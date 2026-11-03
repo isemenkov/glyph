@@ -290,9 +290,9 @@ Modified:
 ## Status
 
 Planned 2026-11-03. Implemented 2026-11-03: `make ci` green (338
-tests, 8 PNG cases on lavapipe), references looked at by eye. Pending:
-Phase E.3, the check by hand with `make run` on Locus (needs the
-maintainer's approval).
+tests, 8 PNG cases on lavapipe), references looked at by eye. Phase
+E.3, the check by hand with `make run` on Locus, passed 2026-11-03
+together with change 015's. Landed 2026-11-03.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
