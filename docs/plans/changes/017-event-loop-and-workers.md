@@ -221,9 +221,10 @@ Modified:
 ## Status
 
 Planned 2026-11-03. Implemented 2026-11-03 as 0.1.15 (untagged):
-Phases A–C and E done, Phase D wired; `make ci` green. Open: the check
-by hand on Locus (D.4), including startup to first frame in a release
-build, whose number then goes into render.md's measurements table.
+Phases A–E done; `make ci` green (419 tests). Phase D.4, the check by
+hand on Locus, passed 2026-11-03; the release startup to first frame
+was not reported separately, so render.md keeps the change 014
+numbers.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
