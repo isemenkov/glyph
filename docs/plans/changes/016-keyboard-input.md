@@ -260,8 +260,9 @@ Modified:
 ## Status
 
 Planned 2026-11-03. Implemented 2026-11-03, `make ci` green (407
-tests). Pending: Phase D.4, the check by hand with `make run` on Locus
-(also the time of a 100 000 count on `move_char_right`), and the diff
+tests). Phase D.4, the check by hand with `make run` on Locus, passed
+2026-11-03; the input method commit and the time of a 100 000 count
+on `move_char_right` were not reported separately. Pending: the diff
 mutation run.
 
 | Deferred | Why | Where it would go |
