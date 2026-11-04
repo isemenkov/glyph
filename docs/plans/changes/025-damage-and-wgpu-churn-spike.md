@@ -272,7 +272,8 @@ to the implementation plan. `make ci`: fmt, clippy, doc tests and
 `cargo deny` pass; nextest 664 of 665, `glyph-editor`
 `commands_keep_the_cursor_model` fails on a saved proptest seed
 (`move_line_down`, `yank`, `insert_register` over `\r\r\n`), code
-this change does not touch; landed once that is fixed.
+this change does not touch; landed once that is fixed. Landed
+2026-11-04: the seed passes since change 026, `make ci` green.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

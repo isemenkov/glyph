@@ -188,10 +188,22 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `keep_breaks` returns the widened change set | It returns the fix on the edited text; `Editor::apply` composes it, and `change::map_kept` maps the selection through it | The transaction's own selection is in the edited text's positions and must move with the fix; `Selection::map` put a range end before a replaced `\r` (a linewise `P` lost its `\n`) |
+| Only the lone `\r` next to the edit is touched | With an LF ending, the lone `\r`s right before it become `\n` too | `\r\r` + `\n` would join again once the second `\r` is `\n` |
+| — | A `\r` or `\n` that was half of a `\r\n` before the edit is left alone | The edit split or rebuilt that pair; no line is lost |
+| Fix the saved seed only | Also: a value ending in a lone `\r` pastes linewise (`paste_text`) | `make ci` found a second seed (yank a lone-`\r` line, `p`), failing on master too; folded in with the maintainer's go-ahead |
+| New case tests only | Two `backspace_and_delete` cases changed (`\re\n` minus `e` now `\n\n`) | They expected the join this change removes |
+| `tests/editor.rs` untouched | Its string model applies `keep_breaks`; its saved seeds (`tests/editor.proptest-regressions`) committed | `Editor::apply` now fixes raw edits, so the model must too; the seeds cover the CRLF fix |
+| Case tests in `tests/registers.rs` or `tests/commands.rs` | Seed, `enter`, `d` and typing in `tests/commands.rs`; lone-`\r` linewise paste in `tests/registers.rs` | Where each fits |
 
 ## Status
 
-Planned 2026-11-04.
+Planned 2026-11-04. Landed 2026-11-04: `keep_breaks` and `map_kept`
+in `glyph-core`, run by `Editor::apply`; lone-`\r` values paste
+linewise; both saved seeds pass; `make ci` green. No mutation diff
+run (one function pair in a pure crate; skipped this session on
+request).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| Proptest property: a linewise paste raises the line count by the pasted lines | Needs an oracle for per-range register values and several cursors on one line, a rewrite of the generator | A later `glyph-editor` test change |
