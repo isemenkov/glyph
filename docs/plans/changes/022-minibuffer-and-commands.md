@@ -286,13 +286,12 @@ Architecture files, testing rows, CHANGELOG, roadmap row.
 
 ## Status
 
-Planned 2026-11-04. Implemented 2026-11-04: `make ci` passes. Diff
-mutation run and the manual Locus check pending.
+Planned 2026-11-04. Implemented 2026-11-04: `make ci` passes. Checked
+by hand on Locus 2026-11-04. Diff mutation run pending.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
 | Diff mutation run over `glyph-editor` | Skipped this session on request | Next mutation run |
-| Manual check on Locus (IME in the prompt, `:` on a non-Latin layout, close with changes) | Needs the desktop session | Maintainer |
 | Path completion | Needs directory reads on a worker | S23 or a later change |
 | Buffer list and switching | Picker | S23 |
 | Persistent prompt history | Sessions | S29 |
