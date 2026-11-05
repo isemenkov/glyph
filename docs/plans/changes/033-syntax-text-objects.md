@@ -292,7 +292,8 @@ Modified:
 Planned 2026-11-05; open questions settled by the maintainer's "make
 the best" (plain objects in, patch bump). Approved 2026-11-05
 ("implement"). Implemented 2026-11-05 as 0.1.28 (untagged): `make ci`
-passes; the Locus check of the definition of done is pending.
+passes. Locus check passed 2026-11-05 (maintainer: "all works
+perfect"). Landed.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
