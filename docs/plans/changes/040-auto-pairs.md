@@ -237,7 +237,7 @@ Locus pending.
 | Deferred | Why | Where it would go |
 |---|---|---|
 | Syntax-aware pairing (strings, comments; `'` for Rust char literals) | Needs a highlight lookup at the cursor | Follow-up change when the plain rules annoy |
-| Wrapping a selection by typing an opener | Insert mode has gaps only | S27 (surround) |
+| Wrapping a selection by typing an opener | Insert mode has gaps only | Done: `m s` wraps each range (change [041](041-surround.md)) |
 | Multi-character pairs, tags | Rules above are per character | Follow-up change when asked |
 | Trimming blank-line whitespace, `indent` key | Need a cursor-move hook and editor settings | Editor settings change |
 | Reload of `auto-pairs` | Config read at start | S34 |
