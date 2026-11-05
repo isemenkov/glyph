@@ -368,8 +368,9 @@ Modified:
 
 ## Status
 
-Implemented and checked on Locus; version 0.1.29 (untagged). Not
-landed while `make ci` fails on the change-033 bug below.
+Landed; version 0.1.29 (untagged). Implemented and checked on Locus;
+the change-033 bug below that kept `make ci` failing is fixed by change
+[035](035-text-object-on-a-line-break.md).
 
 - All phases in. `make ci`: fmt, clippy, doc tests and `cargo deny`
   pass; nextest 995 of 996 pass. The failing one,
