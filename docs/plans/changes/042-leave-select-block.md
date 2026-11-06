@@ -71,7 +71,7 @@ Out of scope:
 | Not in `Editor::after_command` | No post-command settle for every command | A blanket settle would hide the next bug of this kind from the proptest |
 | Rule | `fit(text, range, Normal)` on every range | Already the rule for objects and matches; keeps longer ranges, turns a one-grapheme range on a break into the block before it |
 | Proptest seed | Add the failing seed back to `tests/commands.proptest-regressions` | Change 041 left it out to keep `make ci` green; it guards this fix |
-| Version | 0.2.2, patch, untagged | Fix; if another change lands first, the next free patch |
+| Version | 0.2.3, patch, untagged | Fix; change 043 took 0.2.2 first |
 
 ## Files created / modified
 
@@ -130,10 +130,15 @@ Architecture files, changelog, version, roadmap row, plan status.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Version 0.2.2 | 0.2.3 | Change 043 landed first with 0.2.2 (the plan's fallback) |
+| Seed added back to `tests/commands.proptest-regressions` | Fixed test `yank_from_select_mode_keeps_the_cursor_model` in `tests/commands.rs` running the found steps through the proptest's `check` | Change 041 never saved the seed's hash, so it cannot be restored; the steps are known and fail without the fix |
+| Audit adds `fit_selection` where needed; `search.rs` only if `:s` needs it | Pastes fit when nothing was pasted (empty register, empty value, too large; the system paste's failure, timeout and cancel through a new `Editor::fit_focused` in `editor.rs`); `:s` fits on every path (no match, size refusal); `d` no longer leaves select mode before the register check, so an unknown register keeps select mode | Those paths returned to normal mode and kept the select-mode ranges; `editor.rs` was not in the file list |
+| `fit` on every range | A range whose span `fit` keeps is left as it is | `fit` re-makes a backward one-grapheme block forward; `y` must leave valid blocks untouched |
+| `tests/select.rs`: `v f ret v` on `ab\ncd` leaves the block on `b` | Lone breaks set up in select mode directly (`setup(S, …)`) and through `v [ p ] p` from the end cursor | `f ret` from `b` selects `b` and the break (two graphemes, valid), and `;` collapses off the break; no other key path makes a lone break |
 
 ## Status
 
-Planned 2026-11-05, waiting for approval.
+Planned 2026-11-05, implemented 2026-11-06 (0.2.3, untagged).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
