@@ -1,0 +1,172 @@
+# Change 067 Implementation Plan — Git status picker (S46, experiment `git`)
+
+A picker over every changed file of the repository, so the user sees
+what changed without opening files: staged and unstaged marks, new
+(untracked), deleted, renamed and conflicted files. Enter opens a file
+(with its inline changes shown when `git_diff` is on); keys in the
+picker stage or unstage the whole file, untracked files included, or
+everything. First step of the experiment `git` (repository workflow:
+status, commit, sync, branches; change [055](055-phase-5-git.md)). A
+file explorer with git marks is a later, separate change.
+
+Roadmap row: [change requests](../../roadmap.md#change-requests).
+Builds on [056](056-git-backend.md), [066](066-stage-hunks.md),
+[editing-model.md](../../architecture/editing-model.md#pickers).
+
+## Scope recap
+
+In scope:
+
+- **Experiment** `"git"` in `EXPERIMENTS`, row in `config.md`. Its
+  commands are `exp_git_<action>`; `exp_git_diff_*` and `exp_git_log_*`
+  stay with their own experiments (`Experiments::of_command` takes the
+  longest matching name).
+- **Command** `exp_git_status`: for the repository of the focused
+  document (else of the working directory) runs `git status
+  --porcelain=v2 -z --untracked-files=all --renames` (a read:
+  `GIT_OPTIONAL_LOCKS=0`) and opens `PickerKind::GitStatus { root }`.
+  No repository: `not a git repository`; clean: `no changes` and no
+  picker.
+- **Rows**: `<X><Y>  <path>` with git's two status letters (index,
+  worktree: `M`, `A`, `D`, `R`, `T`, `U`, `?` for untracked, space for
+  none), renamed as `old → new`, paths relative to the root; order:
+  conflicted, staged, unstaged, untracked, each by path. The letters
+  are colored by letter with `diff-added` (`A`, `?`), `diff-changed`
+  (`M`, `R`, `T`) and `diff-deleted` (`D`, `U`) from 061; untracked
+  `??` is dimmed. Fuzzy matching on the path only.
+- **Keys** while the picker is open (fixed picker keys, as `C-v`; not
+  keymap bindings):
+  - `ret`, `C-v`, `C-s`: open the file (a deleted file: message
+    `deleted in the work tree`); with `git_diff` on, its view shows
+    changes (`exp_git_diff_toggle` on).
+  - `A-s`: stage the row's file if any part is unstaged or untracked,
+    else unstage it; the picker stays open, re-runs status and keeps
+    the selection on the same path.
+  - `A-a`: stage everything if anything is unstaged, else unstage
+    everything.
+- **Stage / unstage a file**:
+  - open document with unsaved edits: its current text is staged by
+    066's blob write (whole text), so staging matches what is shown;
+  - otherwise `git add -- <path>` (also stages deletions and untracked
+    files), conflicted files too (marks them resolved, as `git add`);
+  - unstage: `git restore --staged -- <path>`; a file not in `HEAD`:
+    `git rm --cached --quiet -- <path>`.
+  - All: `git add -A` / `git restore --staged .` (`git rm -r --cached
+    .` on a repository without commits), after staging open modified
+    documents' texts as above.
+  - Errors: `cannot stage <path>: <first stderr line>`.
+  - After each write the bases of open documents refresh (056).
+- **Stage by pattern** (idea from oyui's `:add **/*md`): typed commands
+  `:exp_git_add <glob>` and `:exp_git_unstage <glob>` (also in the
+  palette). The glob is git's own pathspec magic, `:(glob)<glob>`
+  relative to the repository root (`*` within a directory, `**`
+  across), so no glob crate is needed: `git status --porcelain=v2 -z
+  -- ':(glob)<glob>'` lists the matching changed files, then each is
+  staged or unstaged by the file rules above (open modified documents
+  by their shown text). Message `staged N files` / `unstaged N files`,
+  or `no changed file matches <glob>`.
+- **Parser** in `glyph-git`: porcelain v2 entries (ordinary `1`,
+  renamed `2`, unmerged `u`, untracked `?`, ignored skipped), split at
+  any byte.
+- **Docs**: `editing-model.md` (pickers, experimental commands),
+  `git.md`, `config.md`, `CHANGELOG.md`.
+
+Out of scope:
+
+- Discarding whole files (dangerous; hunk revert exists).
+- A panel or file explorer view (later change).
+- Ignored files.
+
+## Sources of truth
+
+- `git-status(1)` porcelain v2 format; `git-add(1)`, `git-restore(1)`,
+  `git-rm(1)`; `gitglossary(7)` pathspec magic `glob`.
+- oyui (github.com/emilien-jegou/oyui): bulk staging by glob, idea
+  only.
+- Picker keys and kinds (change 037), 066's blob staging.
+
+## Decisions
+
+| Decision | Proposal | Why |
+|---|---|---|
+| Experiment | New `git` for status, commit, sync, branches (067–070) | Maintainer agreed; repository writes tried apart from the diff view |
+| What decides keeping it | Promoted after daily use shows the whole flow (status, stage, commit, push, pull, switch) needs no terminal and never surprises (unexpected merge, lost staging, lost unsaved text); else changed or removed | Process rule |
+| Where the list lives | A picker | Maintainer: no panels for now; file explorer later |
+| Picker keys | `A-s`, `A-a` | Printable keys go to the query; `A-` keys are unused in pickers |
+| Unsaved documents | Stage the shown text | Same rule as hunks (066); staging never takes stale disk text silently |
+| Pattern staging | `:exp_git_add` / `:exp_git_unstage` with git's `:(glob)` pathspec | Maintainer approved the idea from oyui; git matches, so no new dependency and the same rules as `git add` |
+| Version bump | Patch, `0.3.19`, untagged | Adding an experiment is a patch |
+
+## Files created / modified
+
+Created:
+
+- `crates/glyph-git/src/status.rs`
+- `docs/plans/changes/067-git-status-picker.md` (this file)
+
+Modified:
+
+- `crates/glyph-config/src/experimental.rs`
+- `crates/glyph-editor/src/picker.rs` (`GitStatus`, keys), `commands.rs`,
+  `request.rs`
+- `crates/glyph-ui/src/picker.rs` (letter colors)
+- `crates/glyph/src/git.rs`, `app.rs`
+- `Cargo.toml` (version), `Cargo.lock`
+- `docs/architecture/editing-model.md`, `git.md`, `config.md`,
+  `docs/roadmap.md`, `CHANGELOG.md`
+
+## Phase A — Parser and picker
+
+1. Experiment entry; porcelain v2 parser.
+2. Picker kind, rows, order, open.
+
+## Phase B — Staging keys
+
+1. `A-s`, `A-a` with the rules above; refresh and keep selection.
+2. `:exp_git_add`, `:exp_git_unstage`.
+3. Docs, changelog, version, roadmap, plan status.
+
+## Tests
+
+- Parser: each entry kind, rename with old path, spaces and newlines in
+  names, split at every byte.
+- Picker: order, labels, open, deleted row message.
+- Binary in a temporary repository: stage and unstage modified,
+  untracked, deleted, renamed and conflicted files; stage all; a
+  modified open document stages its shown text; repository without
+  commits; `:exp_git_add **/*.md` stages only Markdown files in every
+  directory, `:exp_git_unstage docs/*` only files directly in `docs`,
+  a pattern matching nothing gives the message.
+- Experiment off: `exp_git_status` not registered.
+- `make ci`.
+
+## Definition of done
+
+- The picker lists changes as `git status` does and stages and
+  unstages files as above.
+- Version `0.3.19`, `CHANGELOG.md` `## [0.3.19] - <date> (untagged)`
+  under **Added**: "**Experimental:** `[experimental] git = true` adds
+  `exp_git_status`, a picker of changed files that stages and unstages
+  them (`A-s`, `A-a`), and `:exp_git_add` / `:exp_git_unstage` by
+  glob."
+- Docs updated, roadmap row and plan status filled, `make ci` passes.
+
+## Open risks to watch during implementation
+
+- `git status` with `--untracked-files=all` in a repository with huge
+  untracked trees (build output not ignored) is slow; status runs on a
+  worker, and the picker shows rows as they come if it passes 200 ms.
+
+## Deviations
+
+| Planned | Implemented | Why |
+|---|---|---|
+
+## Status
+
+Planned 2026-11-07.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| Discard whole file | Dangerous, not asked for | Later change if asked |
+| Git marks in a file explorer | File explorer is its own later plan | That change or one after it |

@@ -1,0 +1,250 @@
+# Change 082 Implementation Plan — Project grep, prefixes and field filters
+
+A project-wide text search in a picker (`space /`), searched again for
+each query as it is typed, with the matches previewed in their file;
+a way to freeze the results and narrow them with fuzzy matching; query
+prefixes that switch the file picker to other pickers (`>` commands,
+`/` grep, `:` line), as VS Code's quick open does; and field filters
+(`%path:src`) that match one column of any picker. Glyph has no search
+across files today. Built on the cells, actions, preview and marks of
+change [081](081-picker-foundation.md). A core feature, not an
+experiment.
+
+Roadmap row: [change requests](../../roadmap.md#change-requests).
+Builds on [editing-model.md](../../architecture/editing-model.md#pickers)
+(pickers, ranking, generations, the search query syntax),
+[concurrency.md](../../architecture/concurrency.md) (workers, one job
+at a time, cancellation), [files.md](../../architecture/files.md)
+(the `ignore` walk of the file picker, decoding),
+[workspace.md](../../architecture/workspace.md) (dependencies) and
+changes [031](031-search-and-replace.md) (search, smart case),
+[037](037-fuzzy-picker.md) and [081](081-picker-foundation.md).
+
+## Scope recap
+
+In scope:
+
+- **Live sources** in the picker core: a kind is `Static` (items
+  given once), `Streamed` (files: chunks appended) or `Live { debounce
+  }` (items asked for again per query). For a live kind a query edit
+  waits `debounce` without another edit, raises the generation and
+  queues one search; chunks of an older generation are dropped; the
+  first chunk of the new generation replaces the rows (the old rows stay
+  until then, so the list does not blank while typing). The status row
+  shows `…` while a search runs.
+- **Grep** (`global_search`, `space /`, palette, `:grep [text]` opening
+  it with the text as query):
+  - `PickerKind::Grep { root, options }`, live with an 80 ms pause.
+    Searches every file the file picker lists (same `ignore` walk and
+    filters) under the project root, in parallel on the worker pool.
+  - The query is literal text by default, smart case. `A-r` toggles
+    regex (the `regex` crate syntax `/` uses), `A-c` toggles case
+    sensitive, `A-w` toggles whole word. The title shows `Grep` and
+    `.*` `Aa` `ab` in `picker-match` when on, in the status text color
+    when off. An invalid regex shows its error in the status row and
+    keeps the last rows.
+  - Modified open documents are searched in their rope, not on disk,
+    and scratch documents are not searched; every other path on disk.
+    Binary files (a NUL byte) are skipped.
+  - Rows: path (cut left, column `path`, matched in frozen mode),
+    `<line>:<col>` (`Dim`), the line text (column `text`, matched in
+    frozen mode), the matched range in `picker-match`. A line over 300
+    chars shows 300 chars around the match after `…`.
+  - At most 10 000 matches; the status row shows `10000+ in 731 files`
+    at the cap. The search stops at the cap.
+  - Order: as found while the search runs; when it ends, sorted by
+    path then line, the selection kept by target.
+  - Actions: `ret` go to (pushes a jump), `C-v` / `C-s` in splits,
+    marks open several files as change 081 does. The preview shows the
+    file at the match with the matched range on `search-hit`.
+  - `A-f` freezes: the rows become a static list, the search text moves
+    to the title (`Grep "fn rank"`), the query empties and fuzzy-ranks
+    the rows on path and text. `A-f` again goes back to the live search
+    with its text in the query.
+  - Resume (`space .`) runs the search again; the query history of
+    change 081 keeps grep queries apart from file queries.
+- **Prefixes** in the file picker: a query starting with one switches
+  the picker in place, the rest of the query going to the new kind;
+  deleting the prefix switches back to files with the rest kept.
+
+  | Prefix | Picker |
+  |---|---|
+  | `>` | Commands (count and register none) |
+  | `/` | Grep |
+  | `:` | Go to line in the focused document: one row `go to line N` (or `N:C`), the preview showing that line; `ret` goes there and pushes a jump |
+  | `?` | The prefixes as rows; `ret` types the chosen prefix |
+
+  The title shows the kind's name. A file name starting with a prefix
+  char is found by typing `\` first (`\>name`). Change 079 adds `@`
+  (outline) and `#` (workspace symbols) to the table when it lands.
+- **Field filters** in every picker: a query word `%<column>:<text>`
+  matches `<text>` (fzf atoms as usual: `'`, `^`, `$`) against that
+  column alone, matched cells or not, so `%doc:register` finds palette
+  commands by their doc. `!%path:test` negates. Columns get names in
+  change 081's `Column` (`path`, `text`, `name`, `keys`, `doc`,
+  `letter`, `title`). An unknown column shows `unknown column %foo,
+  columns: path, text` in the status row and matches nothing.
+
+Out of scope:
+
+- Replace across files: later change.
+- Grouping matches under file headers: later change, if the flat list
+  is not enough.
+- `@` / `#` prefixes: change 079.
+- Searching files outside the project root, or with other include and
+  exclude globs than the file picker's: later change.
+
+## Sources of truth
+
+- ripgrep's `grep-searcher` and `grep-regex` crates (`Searcher`,
+  `Sink`, `BinaryDetection::quit`, `RegexMatcherBuilder` with
+  `case_smart`, `word`, `fixed_strings`), as ripgrep's own
+  `crates/core/search.rs` uses them.
+- Telescope `live_grep` / `grep_string`, fzf-lua `live_grep` with
+  `resume` and the "fuzzy over results" toggle, snacks.nvim grep
+  (`toggle_live`).
+- Helix `global_search` (literal option, file results opened through
+  the picker).
+- VS Code quick open prefixes (`>`, `:`, `@`, `#`, `?`) and its
+  search options (`.*`, `Aa`, `ab`).
+- Helix picker column filters (`%column`).
+
+## Decisions
+
+| Decision | Proposal | Why |
+|---|---|---|
+| Feature status | Core, not an experiment | Maintainer's call |
+| Search engine | `grep-searcher` + `grep-regex` (+ `grep-matcher`), MIT / Unlicense; versions the newest on crates.io at implementation, recorded in `workspace.md` | ripgrep's own engine: literal prefilters, binary detection, line handling and speed on large trees; the `regex` syntax matches `/`. A duplicate `regex-automata` or `regex-syntax` is a cost to name if it appears |
+| Alternative weighed | `glyph_core::search` over a rope per file | Same regex syntax and no new crates, but reads every file into a rope and has no literal prefilter or binary skip; slower where live search matters most |
+| Default matching | Literal, smart case; regex, case and word toggles | Plain text with `(` or `.` should just work (VS Code, Helix's option); regex one key away |
+| Unsaved documents | Searched from their rope | What the user sees is what is searched |
+| Order | Arrival order while running, sorted at the end | Results show at once on large trees; a stable order when done |
+| Cap | 10 000 matches, search stopped | Keeps memory and drawing bounded; a narrower query is the answer |
+| Freeze | `A-f` toggles fuzzy over the results | fzf-lua and snacks offer it; narrowing many matches by path is common |
+| Prefix scope | The file picker only | `space f` is the one entry point; other pickers keep their whole query |
+| Field filter syntax | `%name:text`, one word | One word keeps fzf atoms and negation working; no ambiguity with spaces |
+| Keys | `space /`, `A-r` `A-c` `A-w` `A-f` | Helix's `space /`; `A-` keys are free in pickers; `A-w` is save only in the buffer picker |
+| Version bump | Patch, untagged: the next patch at landing | New feature; a leading `>` `/` `:` `?` in a file query had no use users rely on |
+
+## Files created / modified
+
+Created:
+
+- `crates/glyph/src/grep.rs` (the job: walk, searcher, sink, cancel,
+  cap, unsaved documents).
+- `crates/glyph-editor/src/picker/source.rs` (`SourceMode`, debounce,
+  generation replace), `picker/prefix.rs`, `picker/filter.rs`.
+- `crates/glyph-editor/tests/grep.rs`.
+
+Modified:
+
+- Root `Cargo.toml` (`[workspace.dependencies]`, version), `deny.toml`
+  if needed, `crates/glyph/Cargo.toml`.
+- `crates/glyph-editor/src/picker/` (`Grep` kind, columns with names,
+  prefix switch, filters in `rank`), `request.rs` (`Request::Grep`,
+  `Request::CancelGrep`), `editor.rs` (answers, freeze), `commands.rs`
+  (`global_search`), `typed.rs` (`:grep`), `lib.rs`.
+- `crates/glyph-config/src/default_keymap.toml` (`space /`).
+- `crates/glyph-ui/src/picker.rs` (option tags in the title, frozen
+  title), snapshots.
+- `crates/glyph/src/app.rs` (dispatch, cancel), `walk.rs` (the walk
+  shared with grep).
+- `crates/glyph-bench` (grep over this repository and a generated tree).
+- Docs: `docs/architecture/editing-model.md` (pickers: live sources,
+  grep, prefixes, filters), `ui.md`, `concurrency.md` (grep job),
+  `workspace.md` (dependencies and why), `testing.md`,
+  `docs/roadmap.md`, `CHANGELOG.md`.
+
+## Phase A — Dependencies and the grep job
+
+1. Add the crates; `make deny`; record in `workspace.md`.
+2. `grep.rs`: parallel walk, matcher from options, sink to chunks,
+   cancel on a newer generation, cap, unsaved ropes, binary skip;
+   unit tests on a temp tree.
+
+## Phase B — Live sources and the grep picker
+
+1. `SourceMode`, debounce, replace by generation, `…`.
+2. `PickerKind::Grep`, rows, options and their keys, errors, sort at
+   the end, actions and preview, `A-f`, `global_search`, `:grep`.
+
+## Phase C — Prefixes and field filters
+
+1. Prefix switch in the file picker, `\` escape, `?` list, `:` line
+   row with preview.
+2. Column names, `%name:text` and `!%name:text` in `rank`, unknown
+   column message.
+
+## Phase D — Benches and docs
+
+1. Benches; docs; changelog; version.
+
+## Tests
+
+- `glyph` binary `grep.rs`: literal with regex chars, regex, smart
+  case, case sensitive, whole word; ignored and hidden files skipped as
+  the file picker does; binary skipped; a modified open document
+  searched from its rope (disk text not matched); the cap stopping the
+  walk; a cancelled generation sending nothing more; long lines cut
+  around the match; CRLF and a BOM file.
+- `glyph-editor` unit: debounce and generation replace (old chunks
+  dropped, rows kept until the first new chunk); prefix parsing and
+  escape; filters with atoms, negation and unknown columns; sort at
+  the end keeping the selection.
+- `tests/grep.rs` through the built-in keymap: `space /` typing,
+  one search per pause, `…`, rows and their order, `ret` landing and
+  pushing a jump, `C-v`, marks opening several files, the preview
+  range; `A-r` with an invalid pattern; `A-f` both ways; `space .`
+  running the search again; `:grep foo`; history apart from files.
+- `tests/picker.rs`: `>` / `/` / `:` / `?` switching and back, the rest
+  of the query kept, `\>`; `%doc:` in the palette, `%path:` in files,
+  `!%path:`.
+- `glyph-ui` snapshots: grep rows with the match range, options in the
+  title, frozen title, the capped status row.
+- Cursor-model property test: random keys in the grep picker (answers
+  given by the test) and prefixes, then cancel; the selection is the
+  one before.
+
+## Definition of done
+
+- Every scope item works; `make ci` passes; `make deny` passes with the
+  new crates.
+- Docs updated: editing-model, ui, concurrency, workspace, testing;
+  roadmap row with status.
+- `CHANGELOG.md`: a `## [x.y.z] - YYYY-MM-DD (untagged)` section with
+  Added entries for project grep, prefixes and field filters; the root
+  `Cargo.toml` version raised one patch.
+- Bench numbers (first rows and full search over this repository and a
+  100 000-file generated tree) in Status.
+- Incremental cache cleared after the last build.
+
+## Open risks to watch during implementation
+
+- Change 081 must land first; if its cells or actions change in
+  implementation, this plan follows its Deviations.
+- `grep-regex` may pull a `regex-automata` / `regex-syntax` version
+  other than the workspace's: name the duplicate in Deviations; if it
+  is a ban in `deny.toml`, lift it in this change as the process says.
+- Sorting at the end moves rows the user is reading; if it jumps in
+  daily use, keep arrival order with a sort key (a later change).
+- A search per pause on a huge tree may keep the workers busy; if the
+  UI thread's frame time moves, lower the worker count for grep.
+- `?` as a prefix hides files whose query starts with `?`; `\?` is the
+  way, named in the docs.
+
+## Deviations
+
+| Planned | Implemented | Why |
+|---|---|---|
+
+## Status
+
+Planned 2026-11-07.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| Replace across files | Needs a review list and multi-file edits | Later change |
+| Matches grouped by file | Flat list first | Later change, if needed |
+| Include / exclude globs | The file picker's filters cover the common case | Later change |
+| `@` and `#` prefixes | Need the symbol pickers | Change 079 |
+| Grep sent to a kept list (`C-q`) | Needs the Locations panel | Change 080, as an action |

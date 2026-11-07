@@ -1,0 +1,285 @@
+# Change 073 Implementation Plan — File explorer (experiment)
+
+A directory browser drawn over the panes, next to the fuzzy file picker:
+one column of the current directory under a path bar, `h` / `l` to go
+up and in, `/` to filter the directory with fuzzy matching, `tab` to
+search everything below it, `v` to show a preview beside the list, and
+marks per row for git status, open and unsaved documents and
+diagnostics. Read-only: file operations come in change
+[074](074-file-operations.md). Experiment `explorer`.
+
+Roadmap row: [change requests](../../roadmap.md#change-requests).
+Builds on [editing-model.md](../../architecture/editing-model.md#pickers)
+(pickers, ranking, generations, keys), [ui.md](../../architecture/ui.md)
+(compositor, `Picker` component, hit testing, theme),
+[concurrency.md](../../architecture/concurrency.md) (workers, stale
+answers), [files.md](../../architecture/files.md) (paths, reading),
+[syntax.md](../../architecture/syntax.md) (highlighting),
+[config.md](../../architecture/config.md#experimental-features) and
+changes [037](037-fuzzy-picker.md) (picker, `LineInput`, `ignore` walk),
+[043](043-experimental-features.md) (experiments) and
+[056](056-git-backend.md) (git status, optional).
+
+## Scope recap
+
+In scope:
+
+- **Commands** (no default key, as every experiment):
+  `exp_explorer` opens the explorer in the directory of the focused
+  document (the working directory for a document without a path), its
+  row on that file; `exp_explorer_root` opens it in the project root
+  (the root `file_picker` uses). Normal and select mode; in insert
+  mode they do nothing, as the pickers. Palette and `:exp-explorer`,
+  `:exp-explorer-root`.
+- **Overlay**: the picker's box, place and background; at most one of
+  prompt, picker and explorer is open (opening one closes the others,
+  as prompt and picker do today). The recovery offer waits for it to
+  close. Over the start dashboard it opens and takes keys first.
+- **Layout**, top to bottom:
+  - Path bar: the directory as segments split by ` › `, the home
+    directory as `~`, the last segment bold; shortened from the left
+    with `…` when too wide. Right side: `deep` in deep search, then
+    `shown / total`.
+  - Filter row, only while a filter is typed or kept: `/ ` and the
+    query.
+  - Rows: directories first, then files, each group by name (natural
+    order, `a2` before `a10`, case folded); directories with `▸ ` and
+    the `explorer-dir` color; symlinks with ` → target` dimmed; the
+    selected row on `selection`; matched chars in `picker-match`.
+  - Marks right-aligned in fixed columns: git (`M`, `A`, `D`, `R`,
+    `?`, `!` conflict), open (`●` open, `●+` modified), diagnostics
+    (`E<n>` `W<n>`, `explorer-error` / `explorer-warning` falling back
+    to the diagnostic colors). On a directory each mark is rolled up
+    from the files below it (any modified → `●+`, sums for counts).
+  - Hint row: `ret open  h up  / filter  tab deep  v preview  ? keys`,
+    on `picker-background` dimmed; `?` shows the full key list in the
+    rows until the next key. Hidden with `[explorer] hints = false`
+    only once the experiment is promoted (not in this change).
+  - Empty directory: one dimmed row `empty`; unreadable: `cannot read
+    <dir>: <error>` and `h` still goes up.
+- **Preview** (`v` toggles, kept across openings in the session): the
+  box is split, list on the left half, preview on the right, one
+  vertical line between them in `explorer-separator` (falls back to
+  the split separator color). A file: its first rows highlighted by
+  its grammar, read on a worker, at most 256 KiB and the rows shown;
+  binary (NUL in the head): `binary · <size>`; over the cap: first
+  256 KiB. A directory: its entries as rows, no marks. Debounced:
+  asked 50 ms after the selection stops moving; an answer for another
+  row is dropped.
+- **Navigation keys** (fixed, as the picker's; the keymap is not used
+  while the explorer is open):
+
+  | Keys | Does |
+  |---|---|
+  | `j` `down` `C-n`, `k` `up` `C-p` | Next / previous row, no wrap |
+  | `g g` / `G`, `home` / `end` | First / last row |
+  | `C-d` / `C-u`, `pagedown` / `pageup` | Half page / page down, up |
+  | `l` `right` `ret` | Enter a directory; open a file (as the picker's `ret`) |
+  | `C-v` / `C-s` | Open a file into a new view right of / below (as the picker) |
+  | `h` `left` `backspace` | Up to the parent, row on the directory left; at `/` nothing |
+  | `/` | Filter: keys edit the query as the picker's (`LineInput`); `ret` keeps the filter and goes back to row keys; `esc` clears it |
+  | `tab` | Toggle deep search: the query ranks every file below the current directory (the `file_picker` walk rooted here), labels relative to it |
+  | `v` | Toggle preview |
+  | `.` | Toggle hidden and ignored entries (off at start: `.gitignore`, `.ignore`, git excludes and dot-files hidden, as `file_picker`) |
+  | `~` / `-` / `_` | Go to home / the focused document's directory / the project root |
+  | `?` | Show every key in the rows |
+  | `q` `esc` `C-c` | Close (`esc` first clears a filter, then closes) |
+
+  `l` on a filter row enters and clears the filter. In deep search
+  `ret` on a file opens it; `h` leaves deep search.
+- **Listing**: `Request::ListDir { explorer, generation, dir, hidden }`
+  on a worker: one `read_dir`, `ignore` rules applied as the file
+  picker's when `hidden` is off, `symlink_metadata` per entry (kind,
+  size, link target). Streams in chunks of 512 into append-only
+  `Items` as the picker's, so 100 000 entries never block the UI.
+  Newer generations drop older answers. Deep search reuses
+  `Request::ListFiles` with the explorer's id.
+- **Ranking**: `picker::rank` with path bonuses on the entry names;
+  fzf atoms, smart case, `RANK_CAP` as the picker.
+- **Refresh**: the directory is listed again on open, on entering it,
+  on `WindowEvent::Focused(true)` while open, after a save into it, and
+  when the watcher of change [056](056-git-backend.md) (`watch.rs`)
+  reports a change in it: one non-recursive watch on the shown
+  directory while the explorer is open, moved on entering another,
+  removed on close, debounced 100 ms. The selection stays on its name
+  when still listed. Without 056 landed, or when the watch fails, the
+  other triggers remain. The preview is read again when its file
+  changes (`IN_CLOSE_WRITE` or `IN_MOVED_TO` on its name).
+- **Marks sources**, each optional and read when the rows change:
+  documents (`Editor::document_at`, modified flag), diagnostics per
+  path (the LSP state), git status when change 056 has landed and the
+  experiment `git` is on (otherwise no git column). A missing source
+  gives no column, not an error.
+- **Mouse**: `Hit::Explorer { row }` over the box as the picker's:
+  click selects, double click as `ret`, wheel scrolls, click outside
+  closes.
+- **Remembered per session**: preview on / off, hidden on / off, the
+  last directory per project root (`exp_explorer_root` opens there next
+  time, row on the last file).
+- **Docs**: `editing-model.md` (new `Explorer` section, keymap
+  table note), `ui.md` (component, hit, theme keys), `config.md`
+  (experiment table), `concurrency.md` (the two requests),
+  `CHANGELOG.md`.
+
+Out of scope:
+
+- Every change on disk (create, rename, move, copy, delete, marks for
+  batches): change [074](074-file-operations.md).
+- Image, PDF or archive previews; file sizes and dates as columns;
+  sorting options.
+- Watching more than the shown directory (deep search results, the
+  previewed directory's subdirectories).
+- Configurable explorer keys; a side panel tree.
+- A default key; `space e` / `space E` are free and proposed for
+  promotion.
+
+## Sources of truth
+
+- yazi (keys, `h` / `l` model, hidden toggle) and Emacs `find-file`
+  (path bar) for behaviour, no code copied.
+- `crates/glyph-editor/src/picker.rs` (`Items`, `rank`, generations),
+  `line.rs` (`LineInput`), `editor.rs` (`picker_key`, overlay rules),
+  `crates/glyph/src/walk.rs` (the `ignore` walk),
+  `crates/glyph-ui/src/picker.rs`, `hit.rs`, `theme.rs`.
+- `crates/glyph-config/src/experimental.rs` (`EXPERIMENTS`).
+
+## Decisions
+
+| Decision | Proposal | Why |
+|---|---|---|
+| Experiment | `explorer`, commands `exp_explorer`, `exp_explorer_root`; kept if the maintainer reaches for it over `file_picker` for browsing in daily use for a few weeks and the single column is not missed as three | New way to move around files; layout and keys need daily use to judge |
+| Columns | One column, preview on demand | Maintainer's choice over yazi's three panels; the list keeps its width |
+| Overlay, not a pane | Same box and rules as the picker | No pane layout change; the explorer is transient like the picker |
+| Own key layer | Fixed keys while open, keymap unused, as the picker | No global binding changes; letters are free for commands here |
+| Filtering | Only after `/` | Bare letters become commands (navigation here, file operations in 074); typing to filter at once would need modifier keys for every command |
+| `p` is not preview | `v` toggles preview | `p` is paste in 074 |
+| Separate state, shared parts | New `explorer` module; reuses `Items`, `rank`, `LineInput`, the walk, the picker's box | One ranking and line-edit implementation; the explorer differs in state (directory, preview, modes) enough not to be a picker kind |
+| Deep search | Rides `Request::ListFiles` rooted at the current directory | Same walk and rules as `file_picker`, no second walker |
+| Git marks | Only with 056 landed and `git` on | The explorer must not depend on another experiment |
+| Refresh | Events plus one inotify watch on the shown directory, through 056's watcher | Files made by a build, a terminal or another tool appear while the user looks at the list, as in file managers; one watch, no thread and no new crate (`rustix` inotify on the `smol` reactor), so the transient overlay costs nothing when closed |
+| Preview cap | 256 KiB, highlighted | Enough to recognise a file; bounded memory and parse time |
+| Version bump | Patch, untagged; the next patch at landing | New feature, off by default |
+
+## Files created / modified
+
+Created:
+
+- `docs/plans/changes/073-file-explorer.md` (this file)
+- `crates/glyph-editor/src/explorer.rs` (state, keys, rows, marks)
+- `crates/glyph-ui/src/explorer.rs` (component)
+- `crates/glyph/src/list_dir.rs` (directory listing and preview read)
+- `crates/glyph-editor/tests/explorer.rs`
+
+Modified:
+
+- `crates/glyph-config/src/experimental.rs` (`explorer`), `theme.rs`
+  (new keys with fallbacks)
+- `crates/glyph-editor/src/lib.rs`, `editor.rs`, `commands.rs`,
+  `request.rs`, `picker.rs` (make `Items` / `rank` usable by the
+  explorer), `session.rs`
+- `crates/glyph-ui/src/lib.rs`, `compositor.rs`, `hit.rs`
+- `crates/glyph/src/app.rs`, `walk.rs`, `mouse.rs`, `watch.rs` (the
+  explorer's directory and preview watch)
+- `crates/glyph-ui/tests/scene.rs` (snapshots)
+- `Cargo.toml` (version), `Cargo.lock`
+- `docs/architecture/editing-model.md`, `ui.md`, `config.md`,
+  `concurrency.md`, `docs/roadmap.md`, `CHANGELOG.md`
+
+## Phase A — State
+
+1. `Explorer { id, dir, items, listing, filter: Option<LineInput>,
+   deep, ranked, selected, scroll, preview, hidden, mode, generation }`;
+   `Mode::Rows | Filter`; natural sort; the key table above as a pure
+   `key(press) -> Action`.
+2. Overlay rules in `Editor`: one of prompt, picker, explorer.
+3. Commands, experiment entry, `Request::ListDir`.
+
+## Phase B — Listing and ranking
+
+1. `list_dir` worker, chunks, `ignore` rules, symlinks, errors as rows.
+2. Ranking through `picker::rank`; deep search through `ListFiles`.
+3. Refresh events and the directory watch; selection kept by name.
+
+## Phase C — Component
+
+1. Path bar, filter row, rows, marks columns, hint row, `?` list.
+2. Hit testing and mouse.
+3. Theme keys with fallbacks; snapshots.
+
+## Phase D — Preview and marks
+
+1. `Request::Preview { explorer, path }`, debounce, cap, binary,
+   directory preview, highlighted rows.
+2. Marks from documents, diagnostics, git (when present), roll-up.
+3. Session memory (preview, hidden, last directory per root).
+
+## Phase E — Docs
+
+1. Docs, changelog, version, roadmap row, plan status.
+
+## Tests
+
+- State: every key of the table; `h` at `/`; `l` on a file opens it and
+  closes; filter `esc` then `esc`; deep toggle; `~` `-` `_`; natural
+  sort (`a2 < a10`, case folded, directories first).
+- Listing: temporary tree with hidden, ignored, symlinked (dangling
+  too) and unreadable entries; `.` toggle; 100 000 entries stream in
+  chunks; a stale generation dropped; selection kept across a refresh;
+  a file created, renamed and removed by another process appears and
+  goes within the debounce; entering a directory moves the watch,
+  closing removes it; a failed watch still refreshes on focus.
+- Ranking: filter matches names only; deep labels relative to the
+  directory.
+- Preview: text, binary, over the cap, directory, debounce drops an
+  answer for another row.
+- Marks: open and modified documents, diagnostics roll-up, no git
+  column without the `git` experiment.
+- Overlay: opening closes prompt / picker; recovery offer waits; over
+  the dashboard.
+- Experiment off: commands refused with `ExperimentOff`, absent from the
+  palette.
+- UI snapshots: browse, filter, deep, preview, empty, error, narrow
+  box (path bar shortened).
+- `make ci`.
+
+## Definition of done
+
+- With `[experimental] explorer = true`, `exp_explorer` and
+  `exp_explorer_root` browse and open files as above; off, nothing
+  changes.
+- Version bumped one patch, `CHANGELOG.md` `## [x.y.z] - <date>
+  (untagged)` under **Added**: "**Experimental:** with `[experimental]
+  explorer = true`, `exp_explorer` and `exp_explorer_root` open a file
+  explorer over the panes: one directory at a time, `/` to filter,
+  `tab` to search below it, `v` to preview, marks for open files,
+  diagnostics and git status."
+- Experiment row in `config.md`, docs updated, roadmap row and plan
+  status filled, `make ci` passes.
+
+## Open risks to watch during implementation
+
+- `picker.rs` coupling: `Items` and `rank` must be shared without the
+  explorer becoming a picker kind; keep the extraction a move, no
+  behaviour change for pickers.
+- Network or slow mounts: `read_dir` and `symlink_metadata` stay on the
+  worker; the UI never stats.
+- Diagnostics roll-up over a deep tree on every row change: compute per
+  listing from a path-prefix map, not per row per frame.
+- Preview highlighting of a 256 KiB file on each selection move: the
+  debounce and the drop of stale answers must hold.
+
+## Deviations
+
+| Planned | Implemented | Why |
+|---|---|---|
+
+## Status
+
+Planned 2026-11-07.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| File operations | Separate risk, own review | Change [074](074-file-operations.md) |
+| Image / archive preview | Not asked for | Later change if asked |
+| Configurable explorer keys, `[explorer]` config table | Experiment first | Promotion change |
+| Default keys `space e` / `space E` | Experiments bind no key | Promotion change |
