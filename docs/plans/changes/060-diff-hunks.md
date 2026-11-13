@@ -168,10 +168,24 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Version `0.3.12` | `0.4.14` | Changes 057 to 059 landed first at 0.4.11 to 0.4.13; one step up from there |
+| `diff::lines` interns every line of both texts | Equal lines at both ends are found by comparing chunks and left out, but for `SLIDE_CONTEXT` (128) kept so sliders and the indent heuristic see the same context; lines are `Cow<str>` tokens, borrowed when in one chunk; `diff::line_count` is public for the editor's mapping | The open risk measured: interning `RopeSlice` lines of a 256 MiB text took 13 s even with no change; now 66 ms for one change, 78 ms for none, 3.5 s for 712 000 hunks ([git.md](../../architecture/git.md#diff-measurements)). No size cap: the worst case holds one worker while the mapped hunks stay shown |
+| Unstaged: "its current text equals the index's there and no part of it is in diff(HEAD, index)" | Unstaged when no hunk of diff(`HEAD`, index) touches the hunk's `HEAD` lines | The first clause contradicts "unstaged"; the "that is" clause, nothing of it in the index, is what is implemented |
+| diff(index, text) and diff(`HEAD`, index) always run | Skipped when the index blob is the `HEAD` blob: diff(index, text) is the `HEAD` diff, diff(`HEAD`, index) empty | The common case (nothing staged) ran the same diff twice |
+| A side without text: not covered | A `HEAD` side without text gives no `Changes`; an index side without text counts as no index (all `Unstaged`) | Nothing to compare against for the signs; the index only sets the staging status |
+| Job and debounce in `app.rs` and `git.rs` | `DiffJob`, `DiffDone`, `Diffs` in a new `crates/glyph/src/git_diff.rs`; `Git` owns the queue and runs the jobs (`GitDone::Diffed`), `app.rs` only routes `GitDiff`; the debounce is an editor deadline (`Editor::deadline` / `tick`, `popup.rs`) | Keeps `App` within the function length lint and the diff state with the rest of git; editor deadlines already join `about_to_wait`'s `WaitUntil` |
+| Mapping property: recomputing gives hunks inside the mapped ones | Property: the lines outside the mapped hunks equal the `HEAD` lines they are paired with, after one to three random edits | The planned property is false where a hunk edge can slide over repeated lines (the recomputed hunk sits elsewhere, equally right); the new one is exact and implies the mapped hunks are a correct, wider diff |
+| No bench | `glyph-bench` target `git_diff` (1 MiB and 256 MiB; one, many, no changes) | To measure the open risk and keep the numbers reproducible |
 
 ## Status
 
-Planned 2026-11-07.
+Planned 2026-11-07. Implemented 2026-11-13: `diff::lines` with
+`imara-diff` 0.2 (hunks equal to `git diff -U0` on the recorded pairs,
+indent-heuristic sliders included), `Changes` with kinds and the
+staging rule, mapping through edits, `GitDiff` requests at once on a
+base and 100 ms after the last edit, one diff job per document, stale
+results dropped by version and base generation; the `git_diff` bench.
+Version 0.4.14, untagged. `make ci` passes (2009 tests).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
