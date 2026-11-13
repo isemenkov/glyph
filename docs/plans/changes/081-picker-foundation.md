@@ -362,10 +362,29 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Builders, actions, preview, resume, history and frecency in `editor.rs` | In a new `crates/glyph-editor/src/pickers.rs` (`impl Editor`), the old picker methods moved there | `editor.rs` is over 4 000 lines; the module keeps the picker's editor side in one place |
+| `tests/picker_actions.rs`, `tests/picker_preview.rs` as test files | Modules of the one `editor` test binary (change 084); the locations and code action resume test in `tests/navigation.rs` | Change 084 made the integration tests one binary; the LSP helpers live in `navigation.rs` |
+| Preview LRU by path and modification time | Cache of the 16 newest paths, emptied when the picker closes | The editor does no I/O and cannot read a modification time; a picker's life bounds how stale a preview gets |
+| `Request::Preview { picker, path }` | `Request::Preview { picker, generation, path, grammar }` | The generation drops older answers; the editor picks the grammar from `languages.toml`, which the worker does not have |
+| Marks and jumps as `Target::Spot` | `Target::Mark { name, spot }` for marks | `A-d` deletes a mark by its letter |
+| "as tabs" | `Place::Tab`: open in no view, a failed open said as for the focused view | Opening as a tab needed a place of its own |
+| Room for several splits found split by split | `size / (2 × least)` splits of the focused view's known size, the rest as tabs | Files open asynchronously, so the views' sizes do not change between the splits being asked for |
+| `●` before the first cell of a marked row | Two cells before every row of a kind with marks, `● ` on a marked one | The columns stay put when a row is marked |
+| `Modified` style (color not named) | Drawn in `warning` | The theme has no modified color; `warning` stands out from the name |
+| A run's visit counts added to the file's on merge | The same, each write adding only the counts since the last written (`frecency::unwritten`, kept with the write sequence) | Idle writes repeat the merge; counts must be added once |
+| Rank over cells vs. labels measured | One-cell (files) vs. two-cell rows measured; files use the one-cell path that matches the cell's text as the label was | The label path is gone; the one-cell path is the planned fast path |
 
 ## Status
 
-Planned 2026-11-07.
+Planned 2026-11-07. Landed 2026-11-13 as 0.4.0 (untagged).
+
+Bench numbers (`cargo bench -p glyph-bench --bench picker`, median):
+rank of 100 000 file rows (one cell) 12.0 ms for `file`, 15.9 ms for
+`mod5fil`; of 100 000 spot rows (two matched cells joined) 76.5 ms and
+34.0 ms; decoding and parsing a 1 MiB Rust file for a preview 227 ms.
+The parse is the open risk: walking over files near 1 MiB shows each
+preview about a quarter second late; the cap stays 1 MiB until the
+maintainer's check decides.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
