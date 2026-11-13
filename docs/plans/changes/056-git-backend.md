@@ -277,11 +277,29 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Version `0.3.8` | `0.4.10` | Changes up to 0.4.9 landed after this plan was written; maintainer chose the next patch |
+| `rustix` `fs` feature added in `Cargo.toml` | No manifest change; `fs::inotify` used | `fs` was already on since change 074 |
+| One `git cat-file --batch --filters` per repository per refresh, streaming parser | One `git cat-file --batch-check` per repository per refresh (oid, type, size of every `HEAD` and `:0:` side), then one `git cat-file --filters --path=<path> <oid>` per side whose blob is new to the document, one read when both sides share it | With `--filters` in batch mode (git 2.47) the header gives the size before filtering while the bytes are filtered, and the object name ends at the first space: the stream cannot be split. Maintainer: investigate and take the best; this keeps checkout-exact text and a refresh without changes costs one process per repository |
+| `Base { head: Option<Rope>, index: Option<(Rope, ObjectId)> }` | `Base { head: Option<Side>, index: Option<Side> }`, `Side { oid, text: Option<Rope> }`; `head_text()` and `index_text()` give the planned shapes | Reusing unchanged blobs needs the `HEAD` oid too, and a binary or too-large blob keeps its oid so it is not read again |
+| `Editor::set_git_base(doc, version_seen, base)` | `set_git_base(doc, refresh, base)` | The base does not depend on the text version; the refresh number orders results, as the scope says |
+| Rediscovery on `:write <path>` | On every path change (`Editor::set_path`), which also covers explorer moves and renames | File operations (change 074) landed after this plan and move documents through `set_path` |
+| `GIT_PAGER` unset | Also `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_COMMON_DIR`, `GIT_OBJECT_DIRECTORY`, `GIT_ALTERNATE_OBJECT_DIRECTORIES`, `GIT_NAMESPACE` unset | A Glyph started from a git hook or a shell with them set would otherwise read another repository |
+| Discovery in the file's directory | In the nearest existing directory above the file | A new file in a directory not made yet still finds its repository |
+| `glyph-editor` depends on `glyph-git` "if it needs the types" | It does, for `Repo` and `ObjectId`; `Base` and `Side` are editor types (they hold ropes) | Decided in phase A: one definition of the types, `glyph-git` has no dependencies |
+| Property test: batch output split at every byte; any byte string round-trips as a blob | Rendered batch-check answers parse back; UTF-8 without NUL is its own text; any bytes give text only when valid | No streaming parser any more (row above) |
+| Watcher test with the inotify limit forced to fail | A watch on a missing directory fails, logs once and watches nothing for that key, other keys unaffected | `max_user_watches` cannot be lowered without root in the dev container |
+| Dubious ownership tested in a repository | Classified from stderr in `glyph-git` tests only | A repository owned by another user cannot be made without root |
+| Measure 20 repositories, the Linux kernel and many ref directories | Not measured | Moved to the deferral table |
+| — | The five dashboard scene snapshots move the `Glyph <version>` line 4 px | `0.4.10` is one character longer and the line is centered; `versionless` replaces the text but not its x. Follow-up below |
 
 ## Status
 
-Planned 2026-11-07.
+Planned 2026-11-07. Implemented 2026-11-13: `glyph-git`, editor git
+state, runner, refresh and git-dir watcher behind `git_diff`; `make ci`
+passes (1926 tests). Version 0.4.10, untagged.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
 | Repository status, branches, log | Not part of base text | Phase 5 open items |
+| Measuring 20 repositories per focus gain, a Linux kernel checkout and a repository with thousands of ref directories | Needs those checkouts; no number decides anything before S37 | Before S37's plan, recorded in `git.md` |
+| Dashboard snapshots that ignore the version's length | Outside this change; every version of another length moves them again | A test change of its own |
