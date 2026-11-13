@@ -11,6 +11,8 @@ file explorer with git marks is a later, separate change.
 
 Roadmap row: [change requests](../../roadmap.md#change-requests).
 Builds on [056](056-git-backend.md), [066](066-stage-hunks.md),
+[081](081-picker-foundation.md) (cells, actions, marks, preview,
+resume, query history),
 [editing-model.md](../../architecture/editing-model.md#pickers).
 
 ## Scope recap
@@ -27,23 +29,41 @@ In scope:
   `GIT_OPTIONAL_LOCKS=0`) and opens `PickerKind::GitStatus { root }`.
   No repository: `not a git repository`; clean: `no changes` and no
   picker.
-- **Rows**: `<X><Y>  <path>` with git's two status letters (index,
-  worktree: `M`, `A`, `D`, `R`, `T`, `U`, `?` for untracked, space for
-  none), renamed as `old → new`, paths relative to the root; order:
-  conflicted, staged, unstaged, untracked, each by path. The letters
-  are colored by letter with `diff-added` (`A`, `?`), `diff-changed`
-  (`M`, `R`, `T`) and `diff-deleted` (`D`, `U`) from 061; untracked
-  `??` is dimmed. Fuzzy matching on the path only.
-- **Keys** while the picker is open (fixed picker keys, as `C-v`; not
-  keymap bindings):
-  - `ret`, `C-v`, `C-s`: open the file (a deleted file: message
-    `deleted in the work tree`); with `git_diff` on, its view shows
-    changes (`exp_git_diff_toggle` on).
-  - `A-s`: stage the row's file if any part is unstaged or untracked,
-    else unstage it; the picker stays open, re-runs status and keeps
-    the selection on the same path.
-  - `A-a`: stage everything if anything is unstaged, else unstage
-    everything.
+- **Rows** as 081's cells, columns `[up_to(1), up_to(1), path()]`
+  (`PickerKind::columns()`): the index letter, the worktree letter
+  (git's `M`, `A`, `D`, `R`, `T`, `U`, `?` for untracked, empty for
+  none) and the path (matched, cut left), renamed as `old → new`,
+  relative to the root; order: conflicted, staged, unstaged, untracked,
+  each by path. Three new `CellStyle`s colour the letters: `Added`
+  (`diff-added`: `A`, `?`), `Changed` (`diff-changed`: `M`, `R`, `T`)
+  and `Deleted` (`diff-deleted`: `D`, `U`) from 061; untracked `??`
+  is `Dim`. Only the path cell is matched.
+- **Actions** (081's table for `PickerKind::GitStatus`, hint row
+  `ret open  C-v/C-s split  tab mark  A-s stage  A-u unstage  A-p
+  preview`):
+
+  | Key | Label | Does | Marks | Stays open |
+  |---|---|---|---|---|
+  | `ret` | open | open the file (a deleted file: `deleted in the work tree`); with `git_diff` on its view shows changes (`exp_git_diff_toggle` on) | Many (selected in view, rest as tabs) | no |
+  | `C-v` / `C-s` | split | as `ret` into splits | Many | no |
+  | `A-s` | stage | stage the rows' files | Many | yes |
+  | `A-u` | unstage | unstage the rows' files | Many | yes |
+
+  "Everything" is `A-a` (081's mark-all) then `A-s` or `A-u`. A
+  `stays_open` action re-runs status (`rebuilt` for this kind asks the
+  worker; rows replace the items as a resumed file list's chunk does),
+  keeping query, selection and marks by path.
+- **Preview** (the diff preview 081 deferred here): `Preview::Diff {
+  root, path, staged }` read on a worker as `git diff --no-color
+  [--cached] -- <path>` (staged when the row has only index changes,
+  else the worktree diff; an untracked file shows its text as 081's
+  `Preview::File`), through 081's preview job, cache and generations;
+  drawn as a text with `+` lines in `diff-added`, `-` lines in
+  `diff-deleted` and `@@` lines `Dim`, a third from the top at the
+  first hunk. Toggled and scrolled with 081's keys.
+- **Resume and history**: `space .` re-runs status and puts back
+  query, selection and marks by path; queries kept under
+  `git-status` in 081's history.
 - **Stage / unstage a file**:
   - open document with unsaved edits: its current text is staged by
     066's blob write (whole text), so staging matches what is shown;
@@ -92,10 +112,11 @@ Out of scope:
 | Experiment | New `git` for status, commit, sync, branches (067–070) | Maintainer agreed; repository writes tried apart from the diff view |
 | What decides keeping it | Promoted after daily use shows the whole flow (status, stage, commit, push, pull, switch) needs no terminal and never surprises (unexpected merge, lost staging, lost unsaved text); else changed or removed | Process rule |
 | Where the list lives | A picker | Maintainer: no panels for now; file explorer later |
-| Picker keys | `A-s`, `A-a` | Printable keys go to the query; `A-` keys are unused in pickers |
+| Picker keys | `A-s` stage, `A-u` unstage as 081 actions on marked rows; all by `A-a` then one of them | 081 made `A-a` mark-all; explicit stage / unstage on marks replaces the stage-all toggle and never guesses the direction for a mixed selection |
+| Diff preview | `Preview::Diff` through 081's preview job | 081 deferred diff previews to this change; one preview path and cache |
 | Unsaved documents | Stage the shown text | Same rule as hunks (066); staging never takes stale disk text silently |
 | Pattern staging | `:exp_git_add` / `:exp_git_unstage` with git's `:(glob)` pathspec | Maintainer approved the idea from oyui; git matches, so no new dependency and the same rules as `git add` |
-| Version bump | Patch, `0.3.19`, untagged | Adding an experiment is a patch |
+| Version bump | Patch, untagged; the next patch at landing | Adding an experiment is a patch |
 
 ## Files created / modified
 
@@ -107,9 +128,13 @@ Created:
 Modified:
 
 - `crates/glyph-config/src/experimental.rs`
-- `crates/glyph-editor/src/picker.rs` (`GitStatus`, keys), `commands.rs`,
-  `request.rs`
-- `crates/glyph-ui/src/picker.rs` (letter colors)
+- `crates/glyph-editor/src/picker/` (`mod.rs` `GitStatus` kind and
+  columns, `item.rs` `CellStyle::{Added, Changed, Deleted}`,
+  `action.rs` its table, `preview.rs` `Preview::Diff`), `pickers.rs`
+  (rows, actions, rebuild, resume), `commands.rs`, `request.rs`
+- `crates/glyph-ui/src/picker.rs` (the three cell colors, diff line
+  colors)
+- `crates/glyph/src/preview.rs` (the diff read)
 - `crates/glyph/src/git.rs`, `app.rs`
 - `Cargo.toml` (version), `Cargo.lock`
 - `docs/architecture/editing-model.md`, `git.md`, `config.md`,
@@ -122,15 +147,21 @@ Modified:
 
 ## Phase B — Staging keys
 
-1. `A-s`, `A-a` with the rules above; refresh and keep selection.
-2. `:exp_git_add`, `:exp_git_unstage`.
-3. Docs, changelog, version, roadmap, plan status.
+1. `A-s`, `A-u` on marked or selected rows with the rules above;
+   refresh keeping query, selection and marks.
+2. Diff preview; resume.
+3. `:exp_git_add`, `:exp_git_unstage`.
+4. Docs, changelog, version, roadmap, plan status.
 
 ## Tests
 
 - Parser: each entry kind, rename with old path, spaces and newlines in
   names, split at every byte.
-- Picker: order, labels, open, deleted row message.
+- Picker: order, cells and styles, open (several marked as tabs),
+  deleted row message, `A-s` / `A-u` on marks and on the selected row,
+  `A-a A-s` staging all, the action table's keys unique and none of
+  081's picker keys; the diff preview (staged, worktree, untracked),
+  `space .` re-running status.
 - Binary in a temporary repository: stage and unstage modified,
   untracked, deleted, renamed and conflicted files; stage all; a
   modified open document stages its shown text; repository without
@@ -144,11 +175,11 @@ Modified:
 
 - The picker lists changes as `git status` does and stages and
   unstages files as above.
-- Version `0.3.19`, `CHANGELOG.md` `## [0.3.19] - <date> (untagged)`
-  under **Added**: "**Experimental:** `[experimental] git = true` adds
-  `exp_git_status`, a picker of changed files that stages and unstages
-  them (`A-s`, `A-a`), and `:exp_git_add` / `:exp_git_unstage` by
-  glob."
+- Version raised one patch, `CHANGELOG.md` `## [x.y.z] - <date>
+  (untagged)` under **Added**: "**Experimental:** `[experimental] git =
+  true` adds `exp_git_status`, a picker of changed files with their
+  diff previewed that stages and unstages them (`A-s`, `A-u`, on marked
+  rows too), and `:exp_git_add` / `:exp_git_unstage` by glob."
 - Docs updated, roadmap row and plan status filled, `make ci` passes.
 
 ## Open risks to watch during implementation
@@ -164,7 +195,9 @@ Modified:
 
 ## Status
 
-Planned 2026-11-07.
+Planned 2026-11-07. Amended 2026-11-13 for change 081: rows as cells,
+`A-s` / `A-u` as actions on marked rows (`A-a` is 081's mark-all, so
+stage-all became `A-a A-s`), the diff preview, resume and history.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

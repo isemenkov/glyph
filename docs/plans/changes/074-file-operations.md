@@ -30,7 +30,8 @@ In scope:
   | `a` | Create: an empty row under the selection, dimmed `+ `, caret in it |
   | `r` | Rename the selected entry: its name becomes editable in the row, caret before the extension (`.` not at the start) |
   | `R` | Rename with the caret at the end |
-  | `space` | Mark / unmark the selected row (`▌` in the gutter), then next row |
+  | `space` | Mark / unmark the selected row, then next row: 081's marks on the explorer's items (`●` in `picker-match` in the two mark cells, `<n> marked ·` before the count), so marks stay through filter changes |
+  | `A-a` | Mark every row shown, or unmark them all (081's key) |
   | `y` / `x` | Take the marked rows (else the selected one) to copy / to move; the path bar shows `<n> to copy` / `<n> to move` |
   | `p` | Paste the taken entries into the current directory |
   | `d` | Delete the marked rows (else the selected one) to the trash, after a question |
@@ -167,6 +168,7 @@ Out of scope:
 
 | Decision | Proposal | Why |
 |---|---|---|
+| Marks | 081's item marks and drawing, marked with `space` (not `tab`, the explorer's deep search) and `A-a` | One marks model and look across pickers and the explorer; `space` is free in the explorer's own key layer |
 | Experiment | Same as 073, `explorer`; `:` commands `exp_explorer_move`, `exp_explorer_copy`, `exp_explorer_delete`, `exp_explorer_new`; kept with 073, if renames and moves from Glyph replace the terminal for the maintainer without a lost file or broken buffer | File operations belong to the explorer's trial; one switch |
 | Editing style | In-row edit with `LineInput`, no buffer, no border | Maintainer's choice over an editable listing (oil.nvim style) |
 | Filtering vs commands | Bare letters are commands, `/` filters (073) | No modifier keys for every operation |
@@ -315,7 +317,8 @@ Modified:
 
 ## Status
 
-Planned 2026-11-07.
+Planned 2026-11-07. Amended 2026-11-13 for change 081: marks are 081's
+(drawing, count, `A-a`), marked with `space`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

@@ -17,6 +17,8 @@ answers), [files.md](../../architecture/files.md) (paths, reading),
 [syntax.md](../../architecture/syntax.md) (highlighting),
 [config.md](../../architecture/config.md#experimental-features) and
 changes [037](037-fuzzy-picker.md) (picker, `LineInput`, `ignore` walk),
+[081](081-picker-foundation.md) (cells and columns, preview job and
+pane, hint row, picker mouse),
 [043](043-experimental-features.md) (experiments) and
 [056](056-git-backend.md) (git status, optional).
 
@@ -42,30 +44,37 @@ In scope:
     `shown / total`.
   - Filter row, only while a filter is typed or kept: `/ ` and the
     query.
-  - Rows: directories first, then files, each group by name (natural
-    order, `a2` before `a10`, case folded); directories with `▸ ` and
-    the `explorer-dir` color; symlinks with ` → target` dimmed; the
-    selected row on `selection`; matched chars in `picker-match`.
-  - Marks right-aligned in fixed columns: git (`M`, `A`, `D`, `R`,
-    `?`, `!` conflict), open (`●` open, `●+` modified), diagnostics
-    (`E<n>` `W<n>`, `explorer-error` / `explorer-warning` falling back
-    to the diagnostic colors). On a directory each mark is rolled up
-    from the files below it (any modified → `●+`, sums for counts).
+  - Rows as 081's `Item` cells, drawn by the picker's `row_text` and
+    `picker::layout`, columns `[fill(Cut::Left) name, up_to(1) git,
+    up_to(2) open, up_to(6) errors, up_to(6) warnings]`: directories
+    first, then files, each group by name (natural order, `a2` before
+    `a10`, case folded); directories with `▸ ` and a new `CellStyle::
+    Dir` (`explorer-dir`); symlinks with ` → target` as a `Dim` cell;
+    the selected row on `selection`; matched chars in `picker-match`.
+  - Marks as those cells: git (`M`, `A`, `D`, `R`, `?`, `!` conflict,
+    with 067's `Added` / `Changed` / `Deleted` styles when 067 has
+    landed, else `Normal`), open (`●` open, `●+` modified,
+    `Modified`), diagnostics (`E<n>` `W<n>`, 081's `Error` / `Warning`
+    as the buffer picker's counts). On a directory each mark is rolled
+    up from the files below it (any modified → `●+`, sums for counts).
   - Hint row: `ret open  h up  / filter  tab deep  v preview  ? keys`,
-    on `picker-background` dimmed; `?` shows the full key list in the
-    rows until the next key. Hidden with `[explorer] hints = false`
-    only once the experiment is promoted (not in this change).
+    drawn as 081's hint row (status text color, cut with `…`) and
+    hidden with 081's `picker-hints = false`; `?` shows the full key
+    list in the rows until the next key.
   - Empty directory: one dimmed row `empty`; unreadable: `cannot read
     <dir>: <error>` and `h` still goes up.
-- **Preview** (`v` toggles, kept across openings in the session): the
-  box is split, list on the left half, preview on the right, one
-  vertical line between them in `explorer-separator` (falls back to
-  the split separator color). A file: its first rows highlighted by
-  its grammar, read on a worker, at most 256 KiB and the rows shown;
-  binary (NUL in the head): `binary · <size>`; over the cap: first
-  256 KiB. A directory: its entries as rows, no marks. Debounced:
-  asked 50 ms after the selection stops moving; an answer for another
-  row is dropped.
+- **Preview**: 081's preview pane and job. `v` (and 081's `A-p`)
+  toggles the same `preview_on` as the pickers, so one setting
+  (`picker-preview`) serves both; the box splits as the picker's (list
+  45 %, separator, preview 55 %, none under 80 cells). A file: 081's
+  `Preview::File` / `Preview::Document` (open documents from their
+  rope), its caps and messages (`binary file`, `file too large to
+  preview`) and the parse cap change [087](087-preview-parse-cap-research.md)
+  settles; the 16-path cache, generations and one job at a time stand
+  in for the debounce. A directory: a new `Preview::Dir { path }`, its
+  entries listed by `Request::ListDir` (no marks), shown as
+  `PreviewBody::Plain` lines. `S-up` / `S-down`, `S-pageup` /
+  `S-pagedown` scroll it as in pickers.
 - **Navigation keys** (fixed, as the picker's; the keymap is not used
   while the explorer is open):
 
@@ -110,8 +119,9 @@ In scope:
   path (the LSP state), git status when change 056 has landed and the
   experiment `git` is on (otherwise no git column). A missing source
   gives no column, not an error.
-- **Mouse**: `Hit::Explorer { row }` over the box as the picker's:
-  click selects, double click as `ret`, wheel scrolls, click outside
+- **Mouse**: as 081's picker mouse, `Hit::Explorer { row }` and 081's
+  `Hit::PickerPreview` over the preview: click selects, double click
+  as `ret`, wheel scrolls the list or the preview, click outside
   closes.
 - **Remembered per session**: preview on / off, hidden on / off, the
   last directory per project root (`exp_explorer_root` opens there next
@@ -137,7 +147,7 @@ Out of scope:
 
 - yazi (keys, `h` / `l` model, hidden toggle) and Emacs `find-file`
   (path bar) for behaviour, no code copied.
-- `crates/glyph-editor/src/picker.rs` (`Items`, `rank`, generations),
+- `crates/glyph-editor/src/picker/` (`Items`, cells, `rank`, preview, generations), `pickers.rs`,
   `line.rs` (`LineInput`), `editor.rs` (`picker_key`, overlay rules),
   `crates/glyph/src/walk.rs` (the `ignore` walk),
   `crates/glyph-ui/src/picker.rs`, `hit.rs`, `theme.rs`.
@@ -157,7 +167,9 @@ Out of scope:
 | Deep search | Rides `Request::ListFiles` rooted at the current directory | Same walk and rules as `file_picker`, no second walker |
 | Git marks | Only with 056 landed and `git` on | The explorer must not depend on another experiment |
 | Refresh | Events plus one inotify watch on the shown directory, through 056's watcher | Files made by a build, a terminal or another tool appear while the user looks at the list, as in file managers; one watch, no thread and no new crate (`rustix` inotify on the `smol` reactor), so the transient overlay costs nothing when closed |
-| Preview cap | 256 KiB, highlighted | Enough to recognise a file; bounded memory and parse time |
+| Preview | 081's pane, job, caps and cache; `v` and `A-p` share `preview_on` | One preview implementation; the parse cap is change 087's; a second cap would make the same file preview differently in the two places |
+| `tab` | Deep search, not 081's mark | The explorer has its own key layer and no marks until 074; 074 decides its mark key against 081's `tab` |
+| Rows | 081's cells and `row_text` | The picker's column drawing, cut and match colors without a second renderer |
 | Version bump | Patch, untagged; the next patch at landing | New feature, off by default |
 
 ## Files created / modified
@@ -166,8 +178,9 @@ Created:
 
 - `docs/plans/changes/073-file-explorer.md` (this file)
 - `crates/glyph-editor/src/explorer.rs` (state, keys, rows, marks)
-- `crates/glyph-ui/src/explorer.rs` (component)
-- `crates/glyph/src/list_dir.rs` (directory listing and preview read)
+- `crates/glyph-ui/src/explorer.rs` (component, reusing the picker's
+  `geometry`, `row_text` and preview drawing, made `pub(crate)`)
+- `crates/glyph/src/list_dir.rs` (directory listing)
 - `crates/glyph-editor/tests/explorer.rs`
 
 Modified:
@@ -175,8 +188,9 @@ Modified:
 - `crates/glyph-config/src/experimental.rs` (`explorer`), `theme.rs`
   (new keys with fallbacks)
 - `crates/glyph-editor/src/lib.rs`, `editor.rs`, `commands.rs`,
-  `request.rs`, `picker.rs` (make `Items` / `rank` usable by the
-  explorer), `session.rs`
+  `request.rs`, `picker/item.rs` (`CellStyle::Dir`), `picker/preview.rs`
+  (`Preview::Dir`), `pickers.rs` (preview shared with the explorer),
+  `session.rs`
 - `crates/glyph-ui/src/lib.rs`, `compositor.rs`, `hit.rs`
 - `crates/glyph/src/app.rs`, `walk.rs`, `mouse.rs`, `watch.rs` (the
   explorer's directory and preview watch)
@@ -208,8 +222,8 @@ Modified:
 
 ## Phase D — Preview and marks
 
-1. `Request::Preview { explorer, path }`, debounce, cap, binary,
-   directory preview, highlighted rows.
+1. The explorer's selection feeding 081's preview (`Preview::File`,
+   `Preview::Document`, the new `Preview::Dir`); `v` / `A-p`.
 2. Marks from documents, diagnostics, git (when present), roll-up.
 3. Session memory (preview, hidden, last directory per root).
 
@@ -230,8 +244,9 @@ Modified:
   closing removes it; a failed watch still refreshes on focus.
 - Ranking: filter matches names only; deep labels relative to the
   directory.
-- Preview: text, binary, over the cap, directory, debounce drops an
-  answer for another row.
+- Preview: an open document's unsaved text, a closed file asked once
+  and kept, a directory's entries, `v` and `A-p` toggling the shared
+  setting, an older answer dropped.
 - Marks: open and modified documents, diagnostics roll-up, no git
   column without the `git` experiment.
 - Overlay: opening closes prompt / picker; recovery offer waits; over
@@ -258,15 +273,15 @@ Modified:
 
 ## Open risks to watch during implementation
 
-- `picker.rs` coupling: `Items` and `rank` must be shared without the
-  explorer becoming a picker kind; keep the extraction a move, no
-  behaviour change for pickers.
+- Picker coupling: 081 made `Items`, `rank`, cells and the preview
+  public pieces; the explorer must use them without becoming a picker
+  kind and without changing picker behaviour.
 - Network or slow mounts: `read_dir` and `symlink_metadata` stay on the
   worker; the UI never stats.
 - Diagnostics roll-up over a deep tree on every row change: compute per
   listing from a path-prefix map, not per row per frame.
-- Preview highlighting of a 256 KiB file on each selection move: the
-  debounce and the drop of stale answers must hold.
+- Preview parse time on large files: change 087's measurements and
+  choice apply here too.
 
 ## Deviations
 
@@ -275,7 +290,10 @@ Modified:
 
 ## Status
 
-Planned 2026-11-07.
+Planned 2026-11-07. Amended 2026-11-13 for change 081: rows as cells
+drawn by the picker's code, 081's preview (pane, job, cache, `A-p`,
+`picker-preview`; own 256 KiB cap and debounce dropped), hint row and
+mouse; `tab` stays deep search.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

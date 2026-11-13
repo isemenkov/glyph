@@ -30,7 +30,9 @@ In scope:
   waits `debounce` without another edit, raises the generation and
   queues one search; chunks of an older generation are dropped; the
   first chunk of the new generation replaces the rows (the old rows stay
-  until then, so the list does not blank while typing). The status row
+  until then, so the list does not blank while typing), through 081's
+  `Picker::replace_on_next_chunk`, so the selection and marks go back
+  by target as a resumed file list's do (081's `Pending`). The status row
   shows `…` while a search runs.
 - **Grep** (`global_search`, `space /`, palette, `:grep [text]` opening
   it with the text as query):
@@ -48,7 +50,10 @@ In scope:
     Binary files (a NUL byte) are skipped.
   - Rows: path (cut left, column `path`, matched in frozen mode),
     `<line>:<col>` (`Dim`), the line text (column `text`, matched in
-    frozen mode), the matched range in `picker-match`. A line over 300
+    frozen mode), the matched range in `picker-match`. 081's cells mark
+    only the query's fuzzy matches (`CellChar`), so this change adds
+    `Cell::hits: Box<[Range<usize>]>` (char ranges drawn in
+    `picker-match` whatever the query), empty for every other kind. A line over 300
     chars shows 300 chars around the match after `…`.
   - At most 10 000 matches; the status row shows `10000+ in 731 files`
     at the cap. The search stops at the cap.
@@ -56,7 +61,11 @@ In scope:
     path then line, the selection kept by target.
   - Actions: `ret` go to (pushes a jump), `C-v` / `C-s` in splits,
     marks open several files as change 081 does. The preview shows the
-    file at the match with the matched range on `search-hit`.
+    file at the match with the matched range on `search-hit`: an open
+    document through 081's `Preview::Document { range }`; a closed file
+    through 081's `Preview::File`, which gains `range` (chars of the
+    line) for this. `C-q` sends the marked or matched rows to change
+    080's Locations once it lands (its action).
   - `A-f` freezes: the rows become a static list, the search text moves
     to the title (`Grep "fn rank"`), the query empties and fuzzy-ranks
     the rows on path and text. `A-f` again goes back to the live search
@@ -80,9 +89,12 @@ In scope:
 - **Field filters** in every picker: a query word `%<column>:<text>`
   matches `<text>` (fzf atoms as usual: `'`, `^`, `$`) against that
   column alone, matched cells or not, so `%doc:register` finds palette
-  commands by their doc. `!%path:test` negates. Columns get names in
-  change 081's `Column` (`path`, `text`, `name`, `keys`, `doc`,
-  `letter`, `title`). An unknown column shows `unknown column %foo,
+  commands by their doc. `!%path:test` negates. 081's `Column` has no
+  name, so this change adds `Column::name` (`path`, `text`, `name`,
+  `keys`, `doc`, `letter`, `title`) to every kind's columns; `rank`
+  scores a filter word against that one cell (081 joins the matched
+  cells into one haystack), the other words against the haystack as
+  before. An unknown column shows `unknown column %foo,
   columns: path, text` in the status row and matches nothing.
 
 Out of scope:
@@ -220,8 +232,10 @@ Modified:
 
 ## Open risks to watch during implementation
 
-- Change 081 must land first; if its cells or actions change in
-  implementation, this plan follows its Deviations.
+- Change 081 landed (0.4.0); this plan follows its Deviations
+  (`Request::Preview` with generation and grammar, the preview cache of
+  16 paths emptied on close, `Target::Mark`, `Place::Tab`). The preview
+  parse cap is change 087's.
 - `grep-regex` may pull a `regex-automata` / `regex-syntax` version
   other than the workspace's: name the duplicate in Deviations; if it
   is a ban in `deny.toml`, lift it in this change as the process says.
@@ -239,7 +253,10 @@ Modified:
 
 ## Status
 
-Planned 2026-11-07.
+Planned 2026-11-07. Amended 2026-11-13 after change 081 landed: live
+replacement through `replace_on_next_chunk`, `Cell::hits`, `range` on
+`Preview::File`, `Column::name` and per-cell filter scoring, `C-q` as
+080's action.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

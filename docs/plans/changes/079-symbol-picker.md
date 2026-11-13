@@ -52,6 +52,16 @@ In scope:
      answered empty.
   The status row shows the source on the right after the count: `lsp`
   or `syntax`, so the user knows which one built the tree.
+- **Rows as 081's cells.** Both kinds are `Item`s with cells in fixed
+  columns (`PickerKind::columns()`) drawn by 081's `row_text` and
+  `picker::layout`. The outline's columns: guides (`Dim`), fold marker,
+  icon, name (the one matched cell), detail (`Dim`, fill, cut right),
+  line (`Dim`, right aligned). This change adds to 081's cells: a
+  `Column::align` (`Left` / `Right`, for the line), `CellStyle::
+  Capture(&'static str)` (the theme's `[syntax]` color of a capture,
+  for icons and the kind tags), and `CellStyle::Struck` (deprecated
+  names, struck as completion items are). A context row's cells are
+  `Dim` and its name not matched.
 - **Outline rows** (`exp_symbols`), one per symbol, in document order:
   - Guides `│ ` `├╴` `└╴` from the root to the row (snacks / trouble
     glyphs), in the status text color.
@@ -78,8 +88,10 @@ In scope:
   range holds the primary cursor (aerial `highlight_closest`); before
   the first symbol, on the first row. The rows from the root to that
   symbol are unfolded.
-- **Live follow** (trouble `preview.type = "main"`): while the outline
-  is open, the focused view shows the selected row's symbol: its
+- **Live follow** in place of 081's preview pane (081 left follow to
+  this change): `PickerKind::Symbols` has no preview (`previews()`
+  false, so the box never splits) and `A-p` does nothing there.
+  While the outline is open, the focused view shows the selected row's symbol: its
   selection range selected (fitted to the mode as `go_to_spot` does)
   and the view scrolled so the symbol's first line sits a third from
   the top. Nothing is pushed on the jump list while moving. `ret`
@@ -114,6 +126,17 @@ In scope:
     An unknown tag matches nothing and the status row shows `no kind
     <tag>`. A query of `@` words alone keeps the tree of the kept kinds
     with their ancestors.
+- **Actions and keys** (081's table): the outline has `ret` go to and
+  `C-v` / `C-s` split (`Marks::One`, so `tab` / `S-tab` move as 081
+  says for kinds without marks); the workspace picker the same. The
+  fold keys below are kind keys tried after the action table, listed
+  in the hint row (`ret go to  C-v/C-s split  A-h/A-l fold  A-H/A-L
+  all`); none of them is one of 081's picker keys (`A-a`, `A-p`,
+  `A-d`, `A-w`, `S-` arrows, `C-up` / `C-down`).
+- **Resume and history**: `space .` reopens the outline asking for the
+  symbols again (selection and folds by name path) and the workspace
+  picker with its query searched again; queries kept as `symbols` and
+  `workspace-symbols` in 081's history.
 - **Folding**, outline only: `A-h` folds the selected symbol (on a
   leaf: its parent, moving the selection there), `A-l` unfolds it,
   `A-H` folds every symbol with children, `A-L` unfolds all. Folded
@@ -137,8 +160,11 @@ In scope:
   `SymbolInformation[]` or `WorkspaceSymbol[]`; a `WorkspaceSymbol`
   whose location has no range is opened at its file's start, and
   `workspaceSymbol/resolve` is not offered. Locations in closed files
-  are read and converted on the workers as `goto_references` does; no
-  live follow. `ret` pushes a jump and goes there.
+  are read and converted on the workers as `goto_references` does.
+  Instead of a follow the workspace picker shows 081's preview pane of
+  the selected symbol's place (open documents from their rope, closed
+  files through 081's preview job), its range marked. `ret` pushes a
+  jump and goes there.
 - **Kind icons**, LSP `SymbolKind` 1–26 to codicons, the mapping VS
   Code uses (glyphs from `glyphnames.json` 3.5.1, in the block change
   075 bundles), with the text tag for `icons = false`:
@@ -219,7 +245,7 @@ Out of scope:
 - Acting on symbols from the outline (rename, delete, move, yank a
   scope, as nvim-navbuddy), a breadcrumb of the current symbol in the
   status bar, outline-linked code folding (editor folds do not exist).
-- Live follow in the workspace picker, `workspaceSymbol/resolve`,
+- `workspaceSymbol/resolve`,
   call and type hierarchy.
 - Symbol queries for grammars Glyph does not have; user query files.
 - JSON array elements as rows; Markdown headings (no Markdown grammar).
@@ -291,13 +317,15 @@ Modified:
   `client.rs` (`document_symbols`, `workspace_symbols`, events,
   `Features`, flat-to-tree), `client/tests.rs`.
 - `crates/glyph-syntax/src/lib.rs`, `grammar.rs` (`QueryKind::Symbols`).
-- `crates/glyph-editor/src/picker.rs` (`PickerKind::Symbols`,
-  `PickerKind::WorkspaceSymbols`, context rows, fold and skip keys),
+- `crates/glyph-editor/src/picker/` (`mod.rs` `PickerKind::Symbols`,
+  `PickerKind::WorkspaceSymbols`, their columns, context rows, fold and
+  skip keys; `item.rs` `Column::align`, `CellStyle::{Capture, Struck}`;
+  `action.rs` their tables), `pickers.rs` (rows, resume),
   `request.rs` (`DocumentSymbols`, `SyntaxSymbols`, `WorkspaceSymbols`),
   `editor.rs` (answers, follow restore, refresh), `lib.rs`, the
   pattern preview's saved place (shared with the follow).
-- `crates/glyph-ui/src/picker.rs` (symbol and workspace rows, right
-  dock), `icons.rs` (symbol kinds, chevrons).
+- `crates/glyph-ui/src/picker.rs` (right-aligned columns, capture and
+  struck cells, right dock), `icons.rs` (symbol kinds, chevrons).
 - `crates/glyph/src/lsp.rs` (requests, conversion of ranges,
   workspace locations), `main` worker dispatch for `SyntaxSymbols`.
 - `crates/glyph-bench` (the two benches).
@@ -420,14 +448,16 @@ Modified:
 
 ## Status
 
-Planned 2026-11-07.
+Planned 2026-11-07. Amended 2026-11-13 for change 081: rows as cells
+(adding right-aligned columns, capture and struck styles), the follow
+kept for the outline and 081's preview pane for the workspace picker,
+action tables, fold keys in the hint row, resume and history.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
 | Outline sidebar panel | Needs a side panel layout | After change 073, if the experiment stays |
 | Actions on symbols (rename, delete, move, yank scope) | Not asked for | Later change if the experiment stays |
 | Current symbol breadcrumb in the status bar | Not asked for | Later change |
-| Follow in the workspace picker | Files mostly closed; needs a read-only preview | With a picker preview pane |
 | `workspaceSymbol/resolve` | rust-analyzer gives full locations | When a server needs it |
 | Tree-sitter outline first, server swapped in | Only if the server is slow in daily use | Follow-up of this experiment |
 | JSON array elements, Markdown headings | No use yet; no Markdown grammar | With a Markdown grammar |

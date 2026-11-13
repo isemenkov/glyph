@@ -18,7 +18,10 @@ In scope:
 - **`exp_git_switch`**: modified (unsaved) documents in the repository
   refuse it with `save or close modified files first`. Otherwise the
   refs picker of 059 (`PickerKind::Refs`, its `for-each-ref` parser)
-  opens in switch mode, current branch left out; Enter runs:
+  opens in switch mode, current branch left out (059's cells, amended
+  for change [081](081-picker-foundation.md)); in this mode the kind's
+  action table has `ret` labelled `switch`, so the hint row reads
+  `ret switch`; Enter runs:
   - local branch: `git switch <name>`;
   - remote branch `<remote>/<name>`: `git switch <name>` when a local
     one of that name exists, else `git switch --track <remote>/<name>`;
@@ -78,7 +81,8 @@ Modified:
 
 - `crates/glyph-git/src/` (switch, check-ref-format, rev-parse args
   and parse)
-- `crates/glyph-editor/src/picker.rs` (switch mode), `commands.rs`,
+- `crates/glyph-editor/src/picker/` and `pickers.rs` (switch mode,
+  its action table), `commands.rs`,
   `request.rs`, `document.rs` (branch of the repository)
 - `crates/glyph-ui/src/status_bar.rs`
 - `crates/glyph/src/git.rs`, `app.rs`, `disk.rs`
@@ -125,7 +129,8 @@ Modified:
 
 ## Status
 
-Planned 2026-11-07.
+Planned 2026-11-07. Amended 2026-11-13 for change 081: switch mode as
+the refs kind's action table.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
