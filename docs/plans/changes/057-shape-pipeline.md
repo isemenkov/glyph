@@ -137,10 +137,18 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Version `0.3.9` | `0.4.11` | Changes up to 0.4.10 landed after this plan was written; the next patch, as in 056 |
+| — | `proptest` added to `glyph-render`'s dev-dependencies | The property tests need it; already a workspace dependency, no new crate |
+| Exact quadratic Bézier distance | The closed form, then two Newton steps on each root, and the nearer end | The closed form loses precision on curves close to straight; nearly straight quadratics (`\|start − 2 control + end\|²` under 1e-6) use the segment distance |
+| — | Cubic pieces capped at 64; a ring's stroke is centered on its radius; a box radius is clamped to half the shorter side; non-finite values, a disc of no radius and a box of no area are dropped | Choices the plan left open; 64 pieces keep 0.25 px for any curve a screen can hold |
+| Bench result recorded | RADV and lavapipe recorded in `render.md` | — |
 
 ## Status
 
-Planned 2026-11-07.
+Planned 2026-11-07. Implemented 2026-11-13: `Shape`, `Layer::shapes`,
+the SDF pipeline drawn between images and text, unit, property and PNG
+tests, the `shapes_4k` bench (RADV 3.7 ms for 10 000 shapes at 4K);
+`make ci` passes (1937 tests). Version 0.4.11, untagged.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
