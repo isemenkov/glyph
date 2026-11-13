@@ -115,10 +115,25 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Version `0.3.13` | `0.4.15` | Changes 057 to 060 landed first at 0.4.11 to 0.4.14; one step up from there |
+| Scrollbar: one tick per hunk at its position | A hunk ticks every pixel row its lines fall on; touching ticks of one kind merge into one quad as before | A long hunk shows its extent, as VS Code's overview ruler; a diagnostic or hit inside it still wins its own row |
+| `TickCache` keyed by the changes' version | Keyed by `Document::git_changes_serial()`, raised whenever a diff result replaces or drops the changes, and only with the experiment on | A result after a base change (a commit, staging) can carry the same document version with other hunks; edits already raise the document version in the key |
+| Accessor for a view's visible hunks | `Changes::hunks_in(lines)` (hunks on the lines, deletions on either boundary) and `Document::git_changes_serial`; `HunkKind` derives `Ord` for the tick order | `Document::git_changes` existed since 060 |
+| Theme keys in `glyph-config/src/theme.rs` | Also `config.rs` (`Colors`, `UserColors`), the built-in `catppuccin-mocha.toml`, the binary's theme mapping in `app.rs` (its field test now builds the lane colors with `map` to stay under the function length lint) | Where every color key lives |
+| Deleted mark "3 px × 8 px" | 3 px wide, 8 px tall, in the diff column | Width × height, as the 3 px bars; fits the 4 px column |
+| Tests | Also `Changes::hunks_in` boundaries, the serial in the stale-result test, the cache rebuilt on a new serial, the diff column hit as gutter; `git.md` names the accessors | Open risk of hit testing; the new accessors |
 
 ## Status
 
-Planned 2026-11-07.
+Planned 2026-11-07. Implemented 2026-11-13: with `git_diff` on, a 4 px
+diff column after the numbers (after the sign cell with numbers off)
+with bars for added and changed lines, a 3 × 8 px bar on a deletion's
+boundary, filled unstaged, half alpha partly staged, outlined staged;
+scrollbar ticks per hunk after diagnostics and hits; theme keys
+`diff-added`, `diff-changed`, `diff-deleted`. Clicks on the column
+select the line (`Hit::Gutter`). With the experiment off the existing
+snapshots are unchanged. Version 0.4.15, untagged. `make ci` passes
+(2015 tests).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
