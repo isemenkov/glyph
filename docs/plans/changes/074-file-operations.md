@@ -314,11 +314,25 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `trash` features `freedesktop` and `chrono` | `chrono` only | The crate has no `freedesktop` feature; its FreeDesktop backend is built on Linux always |
+| "The crate never deletes for good on its own" | It does once: when a per-volume trash refuses (permission denied) it copies the entry into the home trash on another file system and removes the source; a link is copied as its target's data then. `trash.rs` treats a directory holding special files on another device than the home trash as taken by no trash (the copy would hang on a pipe or fail on a socket) | Read in Phase A; the data reaches the trash first, so no loss, but special files cannot follow |
+| `Op::Trash { paths }`, `Remove { paths }` | `FileOp::Trash { path }`, `Remove { path }`, one entry each | A batch counts entries, so the outcome stays exact per entry |
+| Outcome "listing what was done and the first error" | `FileOpsOutcome { done, skipped, failed }`, plus `Request::ResolveFileOps` before the servers are asked | A `:` target that is an existing directory takes the source's name inside it; that needs a stat, done on a worker, before `willRenameFiles` can name the new path |
+| `Mode::Edit` | `ExplorerMode::Edit` | `Mode` is the editor's modal mode; the explorer's modes are `ExplorerMode` |
+| Marks as 081's item marks | The explorer's own marks keyed by path, drawn with 081's mark cells and count | 081 marks item indices, which a listing again replaces; paths survive filters and listings as the plan asks |
+| Taken count in the path bar | In the path bar's count, `<n> to copy · <n> marked · shown/total` | The count sits on the path bar row's right side |
+| New theme key `explorer-error` only in `glyph-ui` | Also in `glyph-config` (`Colors`, `UserColors`, the bundled theme) and `config.md` | A theme key users can set lives in the config like `explorer-dir` |
+| Files: `crates/glyph-ui/src/explorer.rs`, `crates/glyph/tests/file_op.rs`, `crates/glyph-editor/src/jump.rs`, `commands.rs`, `disk.rs` changes | Drawing in `crates/glyph-ui/src/picker.rs` (no explorer component file exists), engine tests in `file_op.rs` and `trash.rs` (the binary has no `tests/` dir), the LSP filters in a new `crates/glyph-lsp/src/file_ops.rs`, `jump.rs` and `commands.rs` unchanged (spots are rewritten from `file_ops.rs`); `disk.rs` gets `saving` and `set_stamp` | Where the code lives |
+| `a`, `r`, `p` in a deep search | Refused with `leave the deep search first` | The plan names no target directory for them there |
+| Palette prefill test | Covered by `typed_prefill` through `Run::Typed`; no palette test | The palette's ranking needs the worker answer; the other `:` command paths are tested |
+| Messages for a single move | `moved <name> to <path>` / `renamed <a> to <b>` (rename within the directory) | The plan's example shows the rename form |
 
 ## Status
 
 Planned 2026-11-07. Amended 2026-11-13 for change 081: marks are 081's
-(drawing, count, `A-a`), marked with `space`.
+(drawing, count, `A-a`), marked with `space`. Implemented 2026-11-13 as
+0.4.7 (untagged); `make ci` not run yet (under 10 GiB free on the
+disk), so not landed.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
