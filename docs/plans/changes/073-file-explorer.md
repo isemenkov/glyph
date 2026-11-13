@@ -287,13 +287,24 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `:exp-explorer`, `:exp-explorer-root` | `:exp_explorer`, `:exp_explorer_root` | Registered commands run from `:` under their own name; no dashed aliases exist for any command |
+| Directory watch through 056's `watch.rs`; git column and marks | Not built: refresh on open, entering, `.`, window focus and saves into the directory; no git column | Change 056 has not landed and there is no `watch.rs`; the plan's fallback applies. Both go to 056's follow-up |
+| Directory preview listed by `Request::ListDir` | `Request::PreviewDir`, run as `PreviewWork::List` in the preview's `Latest<PreviewJob>` and kept in the preview cache as `PreviewFile::Listing` (at most 1000 names) | One preview job at a time with the file previews, the same stop and generations, no second answer path |
+| Path bar's last segment bold | Last segment in the text color, earlier ones dimmed | The renderer's text runs have colors only, no weight |
+| Count `shown / total` | `<matched>/<total>`, `deep · ` before it | Same form as the picker's count |
+| Columns `[name, git, open, errors, warnings]`, `▸ ` and ` → target` inside the name | `[▸, name, → target, open, errors, warnings]` | The icon and link as their own cells keep the name cell the only matched one, so ranking scores the name alone |
+| Session memory through `session.rs` | In memory for the run (`ExplorerState`) | "Remembered per session" read as per run, like `A-p`; nothing is written to the session file |
+| Separate `glyph-ui/src/explorer.rs` component | Drawn by the `Picker` component (a `Shown` of picker or explorer) | The box, geometry, rows, preview and hint row are the picker's; a second component would copy them or make every helper `pub(crate)` across files |
+| Experiment `about` not written in the plan | "A file explorer over the panes: one directory at a time, filter, deep search, preview." | Process asks for the one-line description; taken from the scope recap |
+| 100 000 entries streamed while read | Read and sorted, then handed over in chunks of 512 | Directories-first natural order needs every entry before the first row |
 
 ## Status
 
 Planned 2026-11-07. Amended 2026-11-13 for change 081: rows as cells
 drawn by the picker's code, 081's preview (pane, job, cache, `A-p`,
 `picker-preview`; own 256 KiB cap and debounce dropped), hint row and
-mouse; `tab` stays deep search.
+mouse; `tab` stays deep search. Landed 2026-11-13 as 0.4.5
+(untagged); `make ci` passes.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
@@ -301,3 +312,4 @@ mouse; `tab` stays deep search.
 | Image / archive preview | Not asked for | Later change if asked |
 | Configurable explorer keys, `[explorer]` config table | Experiment first | Promotion change |
 | Default keys `space e` / `space E` | Experiments bind no key | Promotion change |
+| Directory watch, git column and marks | Change 056 not landed | A change after 056 |
