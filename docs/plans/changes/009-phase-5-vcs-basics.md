@@ -132,7 +132,9 @@ Check: relative links in the three touched docs and this plan resolve.
 
 ## Status
 
-Planned 2026-11-02.
+Planned 2026-11-02. Superseded by change
+[055](055-phase-5-git.md) on 2026-11-13: never landed; its steps
+S36–S40 continue there in the wider phase 5 "Git".
 
 | Deferred | Why | Where it would go |
 |---|---|---|

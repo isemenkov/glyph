@@ -177,10 +177,15 @@ the touched docs and this plan resolve.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Open item "File explorer: its own later change" | Written as landed in change 073, git marks a later change | 073 landed after this plan was written |
+| Open items listed panels twice ("Panels" and "A dock") | One "Panels" item | Both said settled by change 080 |
+| Step and open item links relative to `docs/plans/changes/` | Prefixed `plans/changes/` in `implementation-plan.md` | That file lives in `docs/` |
 
 ## Status
 
-Planned 2026-11-07.
+Planned 2026-11-07. Landed 2026-11-13: phase 5 "Git" in the roadmap
+phase list, implementation plan and scope; 009 superseded. Docs-only,
+no version bump.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
