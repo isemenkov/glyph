@@ -149,10 +149,28 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Version `0.3.10` | `0.4.12` | Changes up to 0.4.11 landed after this plan was written; the next patch (maintainer, 2026-11-13) |
+| `push` returns the rows of its commits | `push` holds the last `UP_ROWS` (2) rows back; new `finish()` returns them with fades | The `Up` arrow 2 rows above a commit and the fade after the last row are only known later; returned rows stay final (maintainer: "make the best") |
+| `Row { lane, kind, segments, cut }` | Also `color`; `cuts`; `Segment` and `Cut` carry an `Edge` | The dot needs a color; a lane can carry edges of several children after a join, so rows alone cannot tell which lines to dim; `RowSet::contains_edge` answers exactly (maintainer: "make the best") |
+| `head_chain` set kept and grown | Only used until the chain's first commit lands in lane 0, then dropped; lane 0 then follows first parents | Equivalent in both orders (a child always comes before its parent), and no set of the whole chain is kept |
+| Lane cap: new lanes cut at once | Forks are; a dot with no free lane frees one by cutting the line of the row above with the fewest edges ending there that waited longest (never the trunk) | A dot cannot be cut; the plan left this case open |
+| — | A fork toward a commit a cut line already waits for is cut at once; a cut line comes back in the commit's row when no lane is free in the 2 rows above; free lanes avoid one under a cut arrow | Cases the plan left open |
+| — | `--no-show-signature --no-color --decorate=full`, `--exclude=refs/stash`, `--end-of-options <ref>` in the log args; refs outside heads, remotes and tags dropped | `log.showSignature` would add lines; full names tell `origin/x` from a local `feature/x`; the stash is not a branch; a ref starting with `-` stays a ref |
+| Skipped records logged | Counted (`LogReader::skipped`); the caller (059) logs | `glyph-git` runs nothing and has no logger |
+| `IdReader` not named | `IdReader` for the `rev-list` stream | The chain is read as a stream with the log |
+| Bench location not named | `glyph-bench` target `git_graph`; `glyph-bench` depends on `glyph-git` | All benches live there |
+| Color index from the hash or lane number | 0 only for the trunk and `HEAD`, others 1 to 7 | `HEAD`'s branch keeps a color no other branch takes |
 
 ## Status
 
-Planned 2026-11-07.
+Planned 2026-11-07. Implemented 2026-11-13: `log.rs` (args, streaming
+parser, refs, `IdReader`), `graph.rs` (lanes, trunk, colors, cuts, cap,
+fades, ancestry with edges), examples and properties over random
+histories (every edge traced to its parent, trunk in lane 0, cap,
+batch splits, ancestry), the `git_graph` bench (1 000 000 commits in
+0.84 s, rows 128.5 MiB); `make ci` passes (1956 tests; one run of
+the pre-existing `a_hung_formatter_and_its_child_are_killed` failed
+under load and passed on rerun). Version 0.4.12, untagged.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
