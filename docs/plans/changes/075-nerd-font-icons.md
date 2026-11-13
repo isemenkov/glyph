@@ -232,10 +232,23 @@ attribution), `ui.md` (what each mark shows in both modes),
 
 | Planned | Implemented | Why |
 |---|---|---|
+| A Symbols Nerd Font Mono icon is one cell wide | The cut face's glyphs are 1 em square (2048 of 2048 units, 1.67 JetBrains Mono cells); `TextSystem` measures `cod-error` against `cell_width` and, when they differ, shapes chars of U+EA60–U+EC84 in an `Attrs::metrics` span at `font-size × cell / advance`, so each icon is one cell in any family; a family whose icons already are one cell is left alone | Symbols Only has no base font, so its Mono variant is square; scaling per span fits every family, unlike rescaling the subset to JetBrains Mono's 0.6 em or giving icons two cells. Asked; the maintainer said to take the best option |
+| No new dependency | `unicode-script` 0.5.9 in `[workspace.dependencies]`, used by `glyph-render` | `Fallback::script_fallback` takes `unicode_script::Script`, which `cosmic-text` does not re-export; already in the tree at that version, so no new package |
+| The archive's license file kept under its own name | `NerdFonts-LICENSE` (the archive's `LICENSE`, MIT) and `Codicons-LICENSE`, which `docker/icons-subset.sh` downloads from `microsoft/vscode-codicons` v0.0.45 and checks by SHA-256 | A bare `LICENSE` beside JetBrains Mono and its `OFL.txt` would read as the license of the whole folder; the script regenerates both |
+| `text.rs` checks every `Icon` glyph | `text.rs` checks the first, last and `cod-error` codepoints (face, glyph id, one cell, at 14 and 24 px, with a missing family) and a color span over an icon; the every-`Icon` check is in `icons.rs` | `glyph-render` cannot see `Icon` in `glyph-ui` |
+| UI options carry `icons` | Also `TabBar::labels(editor, tabs, icons)` and `StatusBar::texts(editor, view, icons)` take it; `Icon::Kind(u32)` holds a completion kind, a blank cell outside 1–25 | Both are public and called by tests without a frame |
+| `icons` applied on live reload | Applied at start like every other key | Reload while running is S34, not landed; `apply` over a config is tested |
+| Existing UI tests run with `icons = false` | The scene harness starts from `TEXT_MARKS` (the default options with text marks); new tests turn icons on with `Case::icons` | Keeps every existing snapshot byte for byte |
+| Hand check in `make run` | Not done in this change's session | No display in the session; left for the maintainer |
 
 ## Status
 
-Planned 2026-11-07.
+Planned 2026-11-07. Landed 2026-11-13 as 0.4.4 (untagged): bundled
+codicon face (154 752 bytes) with `IconFallback` and one-cell scaling,
+`Icon` table, `icons` key, icons in the gutter, tab bar, status bar,
+completion menu and dashboard. `TextSystem::new` 20–23 ms against
+45–62 ms before (release, dev image). Hand check in `make run` still
+to do.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
