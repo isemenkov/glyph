@@ -237,10 +237,15 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `profile.rs` with `FrameTimes`, `JobTimes` | Draft has `FrameSample`, `JobKind` (fonts, open, save, disk check, paste, recovery write / scan / restore), a generic `Ring`, `Profile` (`frame`, `job`, `first_frame`, `report`) and `Report { status, table }` | Written against the code of 2026-11-04; job kinds to be checked against today's workers when the rest lands |
 
 ## Status
 
-Planned 2026-11-04, approved 2026-11-04. Not implemented.
+Planned 2026-11-04, approved 2026-11-04. In progress: the pure part
+of phase A is drafted in `crates/glyph/src/profile.rs` with its unit
+tests (untracked, no `mod profile` yet, so it is not built). Still to
+do: the rest of phase A (stamps in `redraw`, job durations), phases
+B–E, and the version, which is the next free patch, no longer 0.1.26.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
