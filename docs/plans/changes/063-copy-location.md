@@ -93,10 +93,16 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Version `0.3.15` | `0.4.16` | Changes 056 to 061 landed first, up to 0.4.15; one step up from there |
+| Files: `commands.rs`, `typed.rs`, `request.rs`, `app.rs`, `project.rs` | Also `editor.rs` (`Editor::working_dir()`, the directory the binary resolves against) and the editor tests (`registers.rs`, `commands.rs`, `keymap.rs`) | The binary had no way to read the working directory the editor holds; the tests list every command |
+| — | Three `glyph-ui` palette snapshots count 158 commands instead of 156 | `copy_location` and `:copy-location` join the palette |
 
 ## Status
 
-Planned 2026-11-07.
+Planned 2026-11-07. Implemented 2026-11-13 as 0.4.16 (untagged):
+`copy_location` and `:copy-location` send `Request::CopyLocation`, the
+binary resolves the path on a blocking job (`project::location_path`)
+and answers with `Editor::location_result`. `make ci` passes.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
