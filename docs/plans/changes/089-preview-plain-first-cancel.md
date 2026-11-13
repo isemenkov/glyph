@@ -164,10 +164,18 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `glyph-editor` tests as unit tests in `pickers.rs` | In `crates/glyph-editor/tests/picker_preview.rs` | The preview tests already live there and drive the editor through keys and public answers |
+| Panic after the first answer delivers `Colors(None)` | `Colors(None)` when the text was sent, else the `cannot read the file` message as before | A panic before the text answer must still end the "loading" preview; a flag set by the job's `send` tells the two apart |
+| The stop raised in `App` as a bare `Arc<AtomicU64>` | `(Option<PickerId>, Arc<AtomicU64>)` | `check_walk` needs the picker of the newest request to know when it is gone |
+| `PreviewJob` as `Read` / `Colors` | `PreviewJob { picker, generation, path, work: PreviewWork }`, `PreviewWork::Read(grammar)` / `Colors(grammar, text)` | The fields shared by both kinds stay in one place |
 
 ## Status
 
-Planned 2026-11-13.
+Planned 2026-11-13. Implemented 2026-11-13, version 0.4.3 (untagged).
+The preview job sends the plain text first, then parses with
+`parse_until` until a newer preview is asked or the picker closes; a
+kept plain file whose parse was stopped is asked again for colors on
+coming back. `make ci` passes.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
