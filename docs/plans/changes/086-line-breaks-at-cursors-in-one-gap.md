@@ -62,10 +62,15 @@ Roadmap row: [roadmap.md](../../roadmap.md#change-requests). Code: `crates/glyph
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `line_break` takes the next cursor's position as a limit | It takes a `room` range: from the end of the previous break's edit to the next cursor (or the text end). `pairs::between` searches backwards no further than its start | The backward search of `pairs::between` from the second cursor reached into the first cursor's edit, so an upper limit alone still overlapped |
+| A paired-delimiter case that still overlaps is merged into one edit | No merge: with `room`, edits never overlap. A closer has to lie inside `room` to move to a line of its own (both `pairs::between` and the tree's `closing_on_next`), so only the cursor at the closer moves it | Merging would drop a cursor's break; without the closer rule `(\| \|)` and `fn f() {\| \|}` left an extra empty line, as both breaks moved the closer |
+| Cursor spots from `ChangeSet::map_pos` | Counted from the chars each earlier edit removes and inserts | `map_pos(Assoc::Before)` at the end of the previous edit's deleted span maps back into it and merges the cursors |
+| Seed in `crates/glyph-editor/proptest-regressions/commands.txt` | Seed in `crates/glyph-editor/tests/commands.proptest-regressions` | Where proptest reads the seeds of that integration test, next to the existing ones |
+| Named test covers the three cases | Also a cursor before `(` and after `)`, and two cursors before spaces and a closer; `pairs::between` unit test covers `room` | Edges of the new limit |
 
 ## Status
 
-Planned.
+Landed in 0.3.11 (untagged), 2026-11-13. `make ci` green.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
