@@ -104,12 +104,15 @@ Open items (no step ids yet, discussed next):
 
 - Review of all changes: one view over every changed file's hunks
   (Zed's project diff), also for a commit from the log.
-- Panels: whether the status list and the log also get a dock panel.
+- Panels: settled by change [080](080-panels.md) (left, right and
+  bottom docks); the status list and the log can become panels in
+  their own changes on it.
 - File explorer: its own later change; git marks in it after that.
 - Not in the minimum flow: discard of whole files, merge and rebase
   commands, stash, force push, pull with merge or rebase, branch
   delete and rename.
-- A dock (left and bottom panels) if the list and log go there.
+- A dock (left and bottom panels): settled by change
+  [080](080-panels.md).
 
 Steps S36–S39, S41 and S42 are the experiment `git_diff` (off by
 default); S44 and S45 are the experiment `git_log`; S46–S50 the

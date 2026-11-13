@@ -94,7 +94,8 @@ In scope:
 Out of scope:
 
 - Discarding whole files (dangerous; hunk revert exists).
-- A panel or file explorer view (later change).
+- A panel (on change [080](080-panels.md)'s docks) or file explorer
+  view (later change).
 - Ignored files.
 
 ## Sources of truth

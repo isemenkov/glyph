@@ -455,7 +455,7 @@ action tables, fold keys in the hint row, resume and history.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
-| Outline sidebar panel | Needs a side panel layout | After change 073, if the experiment stays |
+| Outline sidebar panel | Needs a side panel layout | A panel on change [080](080-panels.md)'s right dock, if the experiment stays |
 | Actions on symbols (rename, delete, move, yank scope) | Not asked for | Later change if the experiment stays |
 | Current symbol breadcrumb in the status bar | Not asked for | Later change |
 | `workspaceSymbol/resolve` | rust-analyzer gives full locations | When a server needs it |

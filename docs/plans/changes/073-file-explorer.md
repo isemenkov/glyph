@@ -313,3 +313,4 @@ mouse; `tab` stays deep search. Landed 2026-11-13 as 0.4.5
 | Configurable explorer keys, `[explorer]` config table | Experiment first | Promotion change |
 | Default keys `space e` / `space E` | Experiments bind no key | Promotion change |
 | Directory watch, git column and marks | Change 056 not landed | A change after 056 |
+| Side panel tree | Docks were not there | A panel on change [080](080-panels.md)'s left dock |
