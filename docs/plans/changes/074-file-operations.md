@@ -332,7 +332,8 @@ Modified:
 Planned 2026-11-07. Amended 2026-11-13 for change 081: marks are 081's
 (drawing, count, `A-a`), marked with `space`. Implemented 2026-11-13 as
 0.4.7 (untagged); `make ci` not run yet (under 10 GiB free on the
-disk), so not landed.
+disk), so not landed. Landed 2026-11-13 with change 091, which fixed
+its clippy warnings; `make ci` passes.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
