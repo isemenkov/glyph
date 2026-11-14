@@ -90,7 +90,10 @@ Out of scope:
 
 ## Status
 
-Planned 2026-11-14.
+Planned 2026-11-14. Landed 2026-11-14 as `0.5.12` (untagged), no
+deviations; `make ci` passes (2222 tests). Change 070 landed unchanged
+before it, so the open risk did not apply. The window with fcitx5 is
+not checked by hand yet.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
