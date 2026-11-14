@@ -162,10 +162,22 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Version `0.3.16` | `0.5.2` | The plan predates 0.3.16 to 0.5.1; the next patch is 0.5.2 |
+| `VirtualRow` spans: char range and a theme role | `RoleSpan` (bytes and the popups' `Role`) and `background: Option<Role>`, drawn in the role's color at a quarter alpha | Reuses the role set the UI already colors; bytes are what `ColorSpan` takes. 065 adds the diff roles it needs |
+| Row map built once per (view, blocks generation, line count) | Built once per `set_blocks`; every query takes the line count | An edit changes the line count; this way it needs no rebuild |
+| Provider seam `Editor::blocks(view)` pulling from providers | Providers push with `Editor::set_blocks(view, BlockSource, blocks)`; `Editor::blocks(view)` reads the merge | A push keeps the map built once per change, and the diff provider (065) already gets results as events |
+| Page moves count rows (`commands.rs`) | Nothing changed | Glyph has no page moves for views yet; only panels page |
+| `Lines::push_colored` changed (`lines.rs`), `crates/glyph/src/mouse.rs` | Unchanged; `Hit::Virtual` handled in `app.rs` | `push_colored` takes a `RopeSlice` from a `&str` as is; the click handling lives in `app.rs` |
+| Cursor kept in view on every scroll | With no line inside the scroll-off band (a block taller than the view) the wheel leaves the cursor where it is, and `scroll_view_to` does not pull the block above the cursor back | Otherwise the wheel could not move through a tall block or would jump back to the block's top |
+| `set_blocks` scrolls to the cursor | Only when the cursor's line was on screen before, never to show the block | A provider result must not move a view the user scrolled away from the cursor |
+| Bench in `typing` | New `virtual_rows` bench, CPU frame only | Isolates scroll plus frame cost without the GPU |
 
 ## Status
 
-Planned 2026-11-07.
+Planned 2026-11-07. Implemented 2026-11-14 as 0.5.2 (untagged):
+`RowMap`, `Top`, row-based scrolling, drawing, gutter, scrollbar and
+`Hit::Virtual`; bench 581.5 µs median per scroll and 4K frame without
+blocks, 592.6 µs with 10 000 blocks. `make ci` passed 2026-11-14.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
