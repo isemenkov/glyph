@@ -327,11 +327,11 @@ typing, moving, splitting, searching, `:profile`) is the maintainer's.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
-| R1 fix: hits with the edits since the answer, mapped on read (d) | Approved, a fix of its own | Own change |
-| R3 fix: per-line spans, `changed_ranges` on the parse worker (b) | Approved, a fix of its own | Own change |
-| R2 fix: narrowing and scoring on up to 8 threads (b)+(c) | Approved, a fix of its own | Own change |
-| R4 fix: one rope walk in `EditorPane::lines` | Approved, a fix of its own | Own change |
-| R4 research: `prepare`'s fixed cost | Approved, a fix of its own | Own change |
-| R5 fix: grapheme steps capped at 1 000 chars | Approved, a fix of its own | Own change |
-| 1.6 µs per drawn search hit (`Rows::spans`) | Found here, outside R1–R5 | Own change |
+| R1 fix: hits with the edits since the answer, mapped on read (d) | Approved, a fix of its own | [101](101-hits-mapped-on-read.md) |
+| R3 fix: per-line spans, `changed_ranges` on the parse worker (b) | Approved, a fix of its own | [100](100-highlights-per-line.md), after [099](099-highlight-precedence.md) |
+| R2 fix: narrowing and scoring on up to 8 threads (b)+(c) | Approved, a fix of its own | [103](103-picker-narrow-and-threads.md) |
+| R4 fix: one rope walk in `EditorPane::lines` | Approved, a fix of its own | [102](102-pane-rope-walks.md) |
+| R4 research: `prepare`'s fixed cost | Approved, a fix of its own | [105](105-prepare-fixed-cost.md) |
+| R5 fix: grapheme steps capped at 1 000 chars | Approved, a fix of its own | [104](104-grapheme-scan-cap.md) |
+| 1.6 µs per drawn search hit (`Rows::spans`) | Found here, outside R1–R5 | [102](102-pane-rope-walks.md) |
 | Real session with `make profile` | Manual, the maintainer's | — |
