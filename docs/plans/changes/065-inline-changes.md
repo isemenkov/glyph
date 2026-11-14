@@ -138,10 +138,22 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Version `0.3.17` | `0.5.3` | The plan predates 0.3.17 to 0.5.2; the next patch is 0.5.3 |
+| `-` in the diff column on old rows | A `diff-deleted` bar over the old rows in the diff column (by the hunk's stage, as 061's marks), a deletion's 8 px mark giving way to it, and `-` in `diff-deleted` right aligned in the number column (none with numbers off) | The diff column is 4 px, narrower than a cell; the maintainer left the choice open ("make the best") |
+| Word diff by `similar` in `glyph-editor` | `glyph_core::diff::words`, run in `Changes::compute` on the diff worker and kept as `Hunk::words` (`Words`, `WORD_DIFF_LINES`) | `similar` is a `glyph-core` dependency only; computing with the hunks keeps it off the UI thread, and `Hunk::new` on an edited hunk drops the marks by itself |
+| Colors as theme roles | `Role::Diff { mark: DiffMark, staged }`, `VirtualRow::marks` (bytes on their role's background), `BlockSource::GitDiff`; `Theme::diff_mark`; a `Role::Diff` row background drawn at its own alpha, not a quarter | 064 left the diff roles to this change; the keys carry their alpha |
+| Old-text parse job in `parse.rs` | `Request::ParseHead`, `ParseJob::head` keyed apart in the same `Parses`, `Editor::head_parse_result`; asked only while a view shows the document's changes; `ParseDone` carries the grammar | One queue per document text; no parse for files nobody looks at inline |
+| Blocks follow the mapped hunks | `Editor::sync_change_blocks` from `take_requests` and the toggle; rows of hunks an edit left alone come from a per-document cache keyed by base lines | Typing in a file with many hunks rebuilds only the touched hunk's rows |
+| Files: `commands.rs`, `view.rs`, `glyph-config/src/theme.rs` | Command in `git_diff.rs`'s table; also `glyph-core/src/diff.rs`, `glyph-editor` `git.rs`, `markup.rs`, `rows.rs`, `request.rs`, `editor.rs`, `lib.rs`; `glyph-ui` `popup.rs`, `theme.rs`; `glyph-config/src/config.rs` and the Mocha theme file | Where the code lives |
+| New line backgrounds | Drawn over the current line's quad | The current line is opaque; the diff colors are translucent, so both show |
+| Docs as listed | Also the `git_diff` row of the experiment table in `config.md`, which listed only the repository and texts | Stale since 061 and 062 |
 
 ## Status
 
-Planned 2026-11-07.
+Planned 2026-11-07. Implemented 2026-11-14 as 0.5.3 (untagged):
+`exp_git_diff_toggle`, old rows highlighted from a `HEAD` parse,
+new-line backgrounds, word marks, staged half alpha, gutter bar and
+`-`. `make ci` passed 2026-11-14.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
