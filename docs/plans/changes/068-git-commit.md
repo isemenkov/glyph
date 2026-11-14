@@ -138,11 +138,35 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Version `0.3.20` | `0.5.6` | The plan predates the 0.4 and 0.5 releases; one patch step from 0.5.5 |
+| Code in `glyph/src/git.rs`, `disk.rs`, `document.rs` (a flag) | New `git_commit.rs` in `glyph-git`, `glyph-editor` and `glyph`, as 067's `git_status.rs`; the editor's commit state names the message document by id; the commit starts from `App::saved` | Same shape as the status picker; no document field for one experiment |
+| A draft is any non-comment text in an existing file | Not when it is `HEAD`'s message | Git leaves the last message in `COMMIT_EDITMSG` after every commit, so it would show up as a draft each time |
+| `git commit --cleanup=strip -F` | `git -c core.commentChar=<prefix> commit …` | Under `auto` git picks a prefix no line starts with, which would keep the comment lines written with `#` |
+| Calls with `glyph_git::ENV` | `COMMIT_ENV`: only `GIT_TERMINAL_PROMPT=0` | Hooks run in the user's locale (`LC_ALL=C` would change their output and tools) |
+| — | Stderr past 64 KiB read and dropped, for every call | A hook writing much would block on a full pipe; the commit has no time limit |
+| Empty message found by git | Checked before running `git commit` | No hook runs for a message that cannot commit |
+| Conflicts checked during a merge, cherry-pick or revert | Checked for every commit | `git stash pop` leaves conflicts without `MERGE_HEAD` |
+| "A second write waits" | It waits, and is dropped when the running commit commits | Its message was the one just committed; running it would commit again |
+| — | A pending quit waits for a running commit; a failed commit cancels it | `:wq` on the last view would otherwise exit before the commit, or hide its failure |
+| — | Files checked against the disk after a commit | Git rewrites `COMMIT_EDITMSG` during a commit; the next save would see a changed file |
+| `amending <hash7>` | `Amending <hash7>`; `No staged changes` when none; `Committing on a detached HEAD` | Same form as `Committing on <branch>`; plan did not name the empty and detached cases |
+| `commit` as language name, not path | `commit` in the status line's file name slot; the language slot shows the language as usual | Reading of the plan line: the path is what is replaced |
+| Language `git-commit` when configured | The language named `git-commit` in `languages.toml`, whatever its file types | Grammars are built in; the name is how the user configures it |
 
 ## Status
 
-Planned 2026-11-07.
+Implemented 2026-11-14, 0.5.6 (untagged). Tests: 11 binary tests in a
+temporary repository (template, comment char, draft kept and git's
+leftover not, amend message only and with staged changes, empty message,
+`pre-commit` and `commit-msg` failures, a hook writing 300 KB, first
+commit, merge with conflicts), 10 `glyph-git` unit tests, 12 editor
+tests, 1 status bar test. `make ci`: fmt, clippy, doc tests and `cargo
+deny` pass; nextest 2153 of 2154, the failure being
+`git_stage::staging_every_hunk_stages_the_text_and_unstaging_every_hunk_gives_head`,
+a proptest case that fails on master too (change 066's hunk matching),
+fixed in change [093](093-hunk-matching-slides.md).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
 | `--no-verify`, author, sign-off options | User config covers the common cases | Later change if asked |
+| A `git-commit` grammar | No grammar for it is built in | A grammar change |
