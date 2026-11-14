@@ -57,7 +57,7 @@ Out of scope:
 | Revert target | Index for unstaged lines, `HEAD` for a fully staged hunk | Reverting never loses staged work silently; a staged-only hunk still reverts, so the command always does something visible |
 | Jump list | As `goto_next_diagnostic` | Same kind of motion |
 | Names | `exp_git_diff_<action>` | Experiment rule |
-| Version bump | Patch, `0.3.14`, untagged | Experiment work |
+| Version bump | Patch, `0.5.1`, untagged | Experiment work |
 
 ## Files created / modified
 
@@ -68,6 +68,8 @@ Created:
 Modified:
 
 - `crates/glyph-editor/src/commands.rs`, `git_diff.rs`
+- `crates/glyph-editor/tests/git_hunks.rs` (created), `tests/main.rs`,
+  `tests/commands.rs`
 - `Cargo.toml` (version), `Cargo.lock`
 - `docs/architecture/editing-model.md`, `docs/roadmap.md`,
   `CHANGELOG.md`
@@ -90,7 +92,7 @@ Modified:
 ## Definition of done
 
 - Commands behave as above.
-- Version `0.3.14`, `CHANGELOG.md` `## [0.3.14] - <date> (untagged)`
+- Version `0.5.1`, `CHANGELOG.md` `## [0.5.1] - <date> (untagged)`
   under **Added**: "**Experimental:** `git_diff` adds commands to go
   to, select and revert changed hunks (`exp_git_diff_next_hunk`, …)."
 - Docs updated, roadmap row and plan status filled, `make ci` passes.
@@ -105,10 +107,18 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Moves "as `goto_next_diagnostic`, including its select-mode extend" | Each range moves as a motion (`goto_line`, `match_brackets`): block in normal mode, extend in select mode, one jump entry; a count past the last hunk stops there | `goto_next_diagnostic` keeps only the primary, never extends and wraps, so it could not be the model for "each selection" and "no wrap"; maintainer chose the best option |
+| First / last hunk with no hunks: unspecified | Message `no changes` | Needed a message |
+| Version `0.3.14` | `0.5.1` | The planned number was stale (workspace at `0.4.16`, then `0.5.0` from change 092 in progress) |
+| "With the experiment off the commands are not registered" | Registered like every `exp_` command; off they are hidden and `run` returns `ExperimentOff`; tested so | That is the experiment rule of change 043 |
+| Code in `commands.rs`, `navigate.rs` | Commands in `git_diff.rs`, its `BUILTIN` chained in `commands.rs` | Next to the hunk model; `goto_next_diagnostic` lives in `diagnostic.rs` |
+| Docs: `editing-model.md` | Also `git.md` (Hunk commands) | The hunk model is documented there |
+| Message `reverted N changes` | `reverted 1 change` for one | Grammar |
 
 ## Status
 
-Planned 2026-11-07.
+Planned 2026-11-07. Implemented 2026-11-14 (`0.5.1`, untagged). `make ci`
+passes (2029 tests, built together with change 092 in progress).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
