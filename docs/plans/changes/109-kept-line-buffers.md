@@ -115,10 +115,47 @@ shaping; the public API of `glyph-render` (`Scene`, `TextRun`,
 
 | Planned | Implemented | Why |
 |---|---|---|
+| The borrow method returns the visible lines' `&Buffer`s | It returns `VisibleBuffers`, a view over the cache that looks a line's buffer up when an area asks for it | Collecting all 215 buffers up front cost 7–8 µs on RADV every frame (one hash lookup per visible line, named by a run or not), above the 5 µs of the definition of done; the view costs nothing for lines no run names |
+| Glyph count taken before `glyphon`'s `prepare` | Counted while `glyphon` reads the areas | One lookup per line instead of two; the count is a diagnostic only |
+| Tests written before the code (phase 2) | Written with it | The new tests use `fonts_and_visible` and `areas`, which did not exist before; none of the old tests changed but the one over `take_visible` |
 
 ## Status
 
-Planned 2026-11-14, waiting for approval.
+Done 2026-11-14, 0.5.27 (untagged). `make ci` passes; PNG goldens
+untouched.
+
+Host as in change [105](105-prepare-fixed-cost.md#status): `bench`
+profile, dev container (lavapipe) and the `gui` container with
+`GLYPH_BENCH_GPU=hardware` (RADV, R7 240 Oland). Before: the bench
+binary built from 0.5.26; after: from this change. Medians of the
+bench's own per-iteration times, two runs each, ranges over the runs.
+
+| Case | RADV before | RADV after | lavapipe before | lavapipe after |
+|---|---|---|---|---|
+| `prepare_split_4k type_char`: every layer emptied | 116–125 µs | 0.8–0.9 µs | 159–172 µs | 2.2–3.6 µs |
+| `prepare_split_4k type_char`: text, one run per line | 540–619 µs | 398–458 µs | 633–659 µs | 447–632 µs |
+| `prepare_split_4k type_char`: whole | 501–578 µs | 388–447 µs | 580–604 µs | 453–643 µs |
+| `prepare_split_4k move_cursor` / `scroll_line`: emptied | 113–127 µs | 0.8 µs | 146–184 µs | 1.9–2.6 µs |
+| `prepare_alone_4k visible_110` / `visible_400` | 34–40 / 148–167 µs | 0.4–0.5 / 0.4–0.6 µs | 56–61 / 208–221 µs | 2.0–2.1 / 2.1–2.7 µs |
+| `full_4k type_char`: `prepare` | 549–604 µs | 427–468 µs | 708–721 µs | 517–549 µs |
+| `full_4k type_char`: sum | 1036–1123 µs | 913–970 µs | 6552–6677 µs | 6367–6532 µs |
+| `full_4k move_cursor` / `scroll_line`: sum | 1065–1115 / 1248–1253 µs | 1037–1045 / 1124–1161 µs | 6744–6808 / 7289–7371 µs | 6263–6654 / 6931–7039 µs |
+
+- "Every layer emptied" is under 1 µs on RADV: the per-line cost of
+  the last `shape_visible` is gone. Whole `prepare` of the typing frame
+  is about 110–130 µs lower on RADV, and the full frame's sum about
+  120–150 µs lower.
+- One run per line now costs no more than the frame's 8 runs (it cost
+  about 30 µs more before): 215 text areas over kept buffers are as
+  cheap for `glyphon` as 8 buffers of many lines.
+- The second lavapipe run of `prepare_split_4k type_char` (642 µs
+  whole) is an outlier against its `move_cursor` / `scroll_line` rows
+  (482 / 443 µs) and the first run (453 µs).
+- Open risks: glyphs land on the same pixels at scales 1 and 1.5 (PNG
+  tests unchanged, and a line shown twice draws like two shaped
+  lines); a line height change reaches the buffers and the areas'
+  spacing (unit tests); the extra areas cost nothing measurable.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| — | | |
