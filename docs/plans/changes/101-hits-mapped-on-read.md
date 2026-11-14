@@ -98,10 +98,30 @@ skip provisional hits.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Fold: map all ranges once | The 33 kept edits composed (`ChangeSet::compose`) and every hit mapped once through the result | Mapping edit by edit costs 33 passes, about 63 ms on one key at `HIT_CAP`; composed it is one pass (1.9 ms). A hit an edit touched and a later one restored comes back after the fold; it is a hit again |
+| Property test equals `map_hits` edit by edit past the fold | Edit by edit up to the fold, composed across it | Follows from the fold above |
+| Files: `search.rs`, `editor.rs`, `pane.rs` | Also `glyph-core` `change.rs`: `map_positions` skips its sort for sorted positions (property test extended); `map_hits` filters in place with one scratch buffer per read | A read through 32 kept edits took 21 µs with an allocation and a sort per edit; now 17 µs, about 0.5 µs per edit |
+| Existing search tests unchanged | `tests/search.rs` reads hits through `overlapping` instead of `ranges()` | `ranges()` now stays the last answer's while provisional, as decided |
 
 ## Status
 
-Planned 2026-11-14, waiting for approval.
+Landed 2026-11-14 as 0.5.22 (untagged).
+
+`hits_type_char` (median of 50, typing bench machine), before → after:
+
+| Hits | Key | Frame |
+|---|---|---|
+| 0 | 12.8 → 13.2 µs | 249 → 253–259 µs |
+| 1 000 | 44.0 → 13.0 µs | 325 → 256–259 µs |
+| 10 000 | 291 → 13.2–13.7 µs | 365 → 276–288 µs |
+| 100 000 | 2 098 → 11.4–14.8 µs | 434 → 392–469 µs |
+
+The frame at 100 000 hits varies by ±40 µs between runs, more than the
+10 µs bound, so the read was measured on its own (a temporary bench,
+removed): 54 hits in a 60-line window at `HIT_CAP` read through 8, 16
+and 32 kept edits in 4.8, 8.6 and 17.2 µs. Over a fold cycle the
+median read is under the 10 µs bound; the worst, 32 kept edits, is
+17 µs.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
