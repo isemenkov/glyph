@@ -101,10 +101,24 @@ Out of scope: preview, walking, the ranker's coalescing of requests
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `Ranked` gains `matched`, the query and the item count | `Ranked::narrow: Narrow { query, items, matched }`, the `Items` copy (a few `Arc`s) in place of the count; narrowing needs `Items::extends` (same chunks, more appended) | A count cannot tell appended items from replaced ones: an answer for the items before a replace (resumed file list, explorer relist) can still be taken, and narrowing from it would keep wrong matches until the query stops extending |
+| Narrowing sent when the new query extends the shown one | The shown ranking's `Narrow` always sent; `rank_after` checks the query and the items | One check, in the function the property test covers; sending costs a few `Arc` clones |
+| `picker::rank` gains narrowing | `rank(items, query, kind, cap)` unchanged (from scratch, threaded); `rank_after(…, before: Option<&Narrow>)` narrows | Callers without an earlier ranking (panel filter, tests) keep their call |
+| `concurrency.md` unchanged | "Pure crates spawn no threads" now allows scoped threads joined before the call returns | The rule contradicted the plan's scoped threads in `glyph-editor`; maintainer asked for the best option: the call stays plain for its caller, no API split across crates |
+| Bench `typed_*` checks compare `Ranked` | They compare rows and total; `typed_a_now` ranks each key after the last and prints per-key times | `Ranked` now carries `narrow`, which the copy does not build |
 
 ## Status
 
-Planned 2026-11-14, waiting for approval.
+Done 2026-11-14, 0.5.24 (untagged).
+
+`typed_a_now` (query `mod5fil` typed key by key, mean per key over the
+seven keys, dev container, 8 threads):
+
+| Rows | One cell | Before (098) | Two cells | Before (098) |
+|---|---|---|---|---|
+| 10 000 | 2.5 ms | — | 3.1 ms | — |
+| 100 000 | 4.4 ms | 14 ms | 6.5 ms | 28 ms |
+| 1 000 000 | 35 ms | 130 ms | 62 ms | 285 ms |
 
 | Deferred | Why | Where it would go |
 |---|---|---|
