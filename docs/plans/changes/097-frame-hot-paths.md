@@ -70,10 +70,15 @@ edit, long-line shaping, grapheme stepping in huge clusters.
 | `crates/glyph-bench/benches/frames.rs`, `crates/glyph-bench/Cargo.toml` | New bench target |
 | `docs/architecture/syntax.md`, `ui.md`, `testing.md` | Kept answer per view; pane draws visible ranges; bench target |
 | `Cargo.toml`, `Cargo.lock`, `CHANGELOG.md`, `docs/roadmap.md`, this plan | Version, entry, row, status |
+| `crates/glyph-render/src/text.rs`, `crates/glyph-render/tests/text.rs`, `docs/architecture/render.md` | Carets kept with the shaped line (deviation) |
 
 ## Phase A — Bench first
 
 1. `frames` target; numbers before the fix recorded here.
+
+Before the fix, medians in the dev container: `split_4k` 1 view
+246 µs, 2 views 2.16 ms; `cursors_4k` 1 cursor 374 µs, 10 000 cursors
+9.74 ms.
 
 ## Phase B — Highlights per view
 
@@ -88,6 +93,16 @@ edit, long-line shaping, grapheme stepping in huge clusters.
    the primary cursor's color is kept when ranges before it are cut,
    a cursor on the last line and at the end of the text still draws.
 2. Bench after; numbers here.
+
+After the cut alone: 2 views 534 µs; 10 000 cursors 750 µs against
+294 µs for one. With the cursors below the screen they cost 253 µs
+against 250 µs, so the cut works. What was left came from the ~50
+cursors the spread puts on screen: `Rows::row` rebuilt the line's
+`Carets` on every call (see Deviations).
+
+After the carets are kept with the shaped line: 1 view 234 µs, 2 views
+521 µs; 1 cursor 234 µs, 10 000 spread cursors 353 µs, 10 000 with
+only the primary on screen (`cursors_off_screen_4k`) 235 µs.
 
 ## Tests
 
@@ -111,10 +126,14 @@ edit, long-line shaping, grapheme stepping in huge clusters.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| 10 000-cursor frame within 10 % of the one-cursor frame, cursors spread over the document | The 10 % target holds for the new case `cursors_off_screen_4k` (235 µs against 234 µs); the spread case, with about 50 cursors on screen, is 353 µs | A spread puts real cursors on screen, and drawing them is work the cut cannot remove. The maintainer asked for the best option |
+| `glyph-render` untouched | `ShapedLine::carets` returns `&Carets` built once per cached line (`OnceCell` in the line cache's entry); `Row` in `pane.rs` borrows them; unit test in `text.rs`; `render.md` updated | Each visible cursor or span rebuilt its line's carets (a `BTreeMap`, a grapheme scan and allocations) on every frame: about 9 µs a cursor. Kept with the line, they are built once per shaped line, and every caller (hit tests, picker, minibuffer) gains too. The layout is made once at shaping, so the kept carets cannot go stale |
+| Two-view frame within 10 % of the one-view frame plus one pane's layout | 521 µs against 234 µs for one view | The highlight query (about 1.2 ms a pane) no longer runs on blink frames (unit test with `Arc::ptr_eq`); the rest is the second pane's own shaping lookup, layout and drawing, which was not measured apart |
 
 ## Status
 
-Planned 2026-11-14, waiting for approval.
+Planned 2026-11-14, approved and landed 2026-11-14 as 0.5.15
+(untagged). `make ci` passed.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
