@@ -126,11 +126,33 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Version `0.3.22` | `0.5.11` | The plan predates the 0.4 and 0.5 releases; one patch step from 0.5.10 |
+| Branch read with `rev-parse --abbrev-ref HEAD` (and `--short HEAD`) | `symbolic-ref --quiet --short HEAD` and `rev-parse --verify --quiet --short=7 HEAD` | `--abbrev-ref HEAD` fails on an unborn branch, so `(no commits)` could not be told from an error |
+| Remote branch: `git switch --track <remote>/<name>` | `git switch --no-guess -c <branch> --track refs/remotes/<remote>/<branch>`, the name split at the longest configured remote | Git derives the local name from the refspec, which can differ from the local branch checked for; the explicit name keeps the check and the switch on one branch, and a remote name may hold `/` |
+| `git switch <name>`, `--detach <tag>` | `--no-guess` on every switch, a tag as `refs/tags/<tag>` | A missing local branch is never made by git's guess; a full ref name cannot be read as an option or a branch |
+| Switch mode of `PickerKind::Refs { filter }` | `PickerKind::Refs { mode: RefsMode }`: `Jump`, `Filter`, `Switch { root }`; `Target::Ref` carries its `RefKind` | The switch picker needs its repository and each ref's kind; one enum keeps the three uses apart |
+| Branch read on the base refreshes (056) | Also with `git` on and `git_diff` off: discovery, watcher and refresh run for the head alone, no base read | 056's backend ran only with `git_diff`; the status line is part of `git` |
+| Refused while a sync runs: switch | Also create, also while the refs are read; the sync's busy roots are read, not held | Creating moves `HEAD` too; holding them would need a sync command for a switch, and git's `index.lock` already keeps a sync from overlapping |
+| Messages as planned | Also `switching to <name>…` and `no other branch or tag` | A large checkout shows nothing otherwise; an empty picker says nothing |
+| Files: `commands.rs`, `request.rs`, `document.rs`, `disk.rs` | `git_branch.rs` created in `glyph-git` (`branch.rs`), `glyph-editor` and the binary; `PromptKind::Branch` in `prompt.rs` and `editor.rs`; the head in `glyph-editor/src/git.rs`; `disk.rs` unchanged (the binary's existing file check runs after a switch); `git` experiment line in `experimental.rs` and `config.md` | Same layering as 068 and 069 |
 
 ## Status
 
 Planned 2026-11-07. Amended 2026-11-13 for change 081: switch mode as
-the refs kind's action table.
+the refs kind's action table. Implemented 2026-11-14, 0.5.11
+(untagged). Tests: 6 `glyph-git` unit tests (head state and label,
+branch names, switch args, remote split, error line), the picker
+action tables with the switch kind, 7 editor tests (experiment off,
+asking with modified files, rows without the current branch and `ret
+switch`, newest read only, refusals and messages, resume, the create
+prompt, the head label), 7 job tests on a clone of a local bare remote
+(refs, remote tracked then switched by its local name, tag detached,
+local changes blocking, unsaved and busy refusals, create with invalid,
+existing and valid names keeping local changes, files of the other
+branch reloading and a gone one reading as modified), 2 refresh tests
+(`git` alone reads branch, detached, unborn and no base; `git_diff`
+alone reads no head), 2 scene tests (branch snapshot; detached, unborn,
+none).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
