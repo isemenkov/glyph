@@ -137,10 +137,22 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Version `0.3.18` | `0.5.4` | The plan predates 0.3.18 to 0.5.3; the next patch is 0.5.4 |
+| Unstage of a new file's last hunk by `git rm --cached` | `git update-index --force-remove -- <path>` | `git rm --cached` refuses when the index differs from both the file and `HEAD`, the usual case after a partial unstage |
+| `update-index --cacheinfo` | `update-index --add --cacheinfo` | A new entry needs `--add` |
+| Step 4 "refresh the base (056)" | The write job reads the document's base itself with a refresh number of its own, applied together with the message; a failed read refreshes the repository | A command right after the message builds on the new index instead of tripping the guard |
+| Unstage by diff(HEAD, index) computed at the command | `Changes::staged`, kept from the diff worker (edits do not move it); `glyph-ui` test constructors gain the field | `compute` already had it; no diff on the UI thread |
+| Stage of a file without an index entry: unspecified base text | The `HEAD` text with the hunks' lines (the hunks show against it) | What the signs show is what gets staged |
+| Failure messages `cannot stage: …` | `cannot unstage: …` and `cannot unstage a conflicted file` for unstage | The message names what failed |
+| Conflicted files refused by both commands | Refused at the write (`ls-files` stage); a conflict has no index side, so unstage says `nothing to unstage` before any write | The editor cannot tell a conflict from a removed entry |
+| Messages as listed | Also `cannot stage: the staged file is not text` | An index blob that is not text cannot be spliced |
+| Files as listed | Also `glyph-git/src/index.rs` (created) and `lib.rs` (`WRITE_ENV`), `glyph-editor/tests/git_stage.rs` (created), `tests/commands.rs` (command list), `tests/main.rs`, `glyph-ui/src/scrollbar.rs`, `glyph-ui/tests/common/mod.rs`, the `git_diff` row of `config.md`; no change in `commands.rs` | Where the code lives; commands are in `git_diff.rs`'s table |
 
 ## Status
 
-Planned 2026-11-07.
+Planned 2026-11-07. Implemented 2026-11-14 as 0.5.4 (untagged):
+both commands, the guarded write job with its base read, the new
+file and removal cases. `make ci` passed 2026-11-14 (2090 tests).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
