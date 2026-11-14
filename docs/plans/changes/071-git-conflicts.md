@@ -186,10 +186,39 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Version `0.3.23` | `0.5.13` | The plan predates the 0.4 and 0.5 releases; one patch step from 0.5.12 |
+| A `!` in the diff column on every conflict line | A 3 px `conflict` bar over the whole conflict in the diff column, drawn over the hunks' marks there | The column is 4 px and holds bars only; no glyph fits. The maintainer asked for the best option |
+| Badge `ours: HEAD`, `theirs: feature/x`, `base` | Badge `ours`, `base`, `theirs` after the marker line; the label stays on the line, dimmed | The label would show twice. The maintainer asked for the best option |
+| Re-parse the edited lines' region on each edit | The whole document once per edited version, only for unmerged files | A line scan; no region bookkeeping that could drift. The maintainer asked for the best option |
+| Unmerged from `git status` `u` entries (067's parser) | `CONFLICTED_ARGS` (`diff --name-only --diff-filter=U`) on each refresh, keeping the path git knows the file by | No untracked-file scan on every refresh; the path is what `git add` takes |
+| `crates/glyph-editor/src/conflict.rs` | `git_conflict.rs` in `glyph-editor` and in the binary, `operation.rs` in `glyph-git` | Named as the other git modules; same layering as 068–070 |
+| Rebase step from `msgnum` / `end` | Also `rebase-apply/next` / `last`; `rebase-apply/applying` (`git am`) is no rebase | An apply-backend rebase writes those |
+| Unsaved documents refuse abort | Also `rebase --continue`; for abort checked before asking and again after | Both rewrite files |
+| `GIT_EDITOR=true` | `REBASE_ENV`: also `GIT_SEQUENCE_EDITOR=true`, `GIT_TERMINAL_PROMPT=0` | Nothing may wait for an editor or a terminal |
+| Messages as planned | Also `no merge, rebase, cherry-pick or revert in progress`, `no conflicts`, `no conflict here`, `no next conflict`, `no previous conflict`, `not aborted`, `<op> aborted`, `cannot abort the <op>: <line>`, `rebase finished`, `rebase stopped: <line>`, `cannot mark <name> resolved: <line>` | Each outcome says what happened |
+| A stage request for the resolved file | 067's `GitStageFiles` with `resolve: Some(<name>)`; `git_files_staged` takes it | Same job, queue and status picker refresh |
+| Files: `commands.rs`, `document.rs`, `request.rs`, `disk.rs`, `app.rs` | Also `prompt.rs` (`PromptKind::GitAbort`), `git.rs` and `git_status.rs` in the editor and the binary, `editor.rs`, `experimental.rs` (the `git` line); `document.rs` and `disk.rs` unchanged (the state is in `GitState`; after a rebase step or abort `App::check_files` runs, as after a switch) | Same layering as 070 |
+| Binary test: resolve with commands, save stages, `exp_git_continue` commits | Commands, save staging and continue in editor tests; in a temporary repository the jobs: a merge continues to `Commit` with the draft from `MERGE_MSG` (068's commit job does the commit, tested there) | A unit test has no window to run the whole app in |
+| `conflict-base-background` overlay 10 % | Overlay 2 `#9399b2` at 10 % | Overlay 0 at 10 % is not visible on the base color |
 
 ## Status
 
-Planned 2026-11-07.
+Planned 2026-11-07. Implemented 2026-11-14, 0.5.13 (untagged).
+Tests: 5 `glyph-git` unit tests (each operation's file, rebase steps
+and precedence, `git am`, labels and abort lines, error lines), 5
+parser tests (two-way, diff3 and several, CRLF and no trailing break,
+unclosed, out-of-order and odd markers, `conflicts_in`), 12 editor
+tests (parsed only when unmerged and after edits, status label and
+the experiment, each side, an empty side, several in one undo step,
+outside a conflict, next and prev with the jump list, save stages,
+save with markers left, continue, abort prompt, experiment off), 5 job
+tests in temporary repositories (merge continue, abort with unsaved
+refusal, rebase through two conflicting steps, rebase abort, busy and
+no repository), 1 refresh test (operation and unmerged read, cleared
+after `git add` and the commit), 1 scrollbar test, 3 scene snapshots
+(two-way with badges and the bar over a hunk, diff3 without the diff
+column, the status line operation). `make ci`: fmt, clippy, nextest
+(2254 of 2254), doc tests and `cargo deny` pass.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
