@@ -82,10 +82,27 @@ input (rows 4–8 of the measurements, within budget).
 
 | Planned | Implemented | Why |
 |---|---|---|
+| A capped step returns the chunk edge it reached | It returns a cap point: the first char start at or after a multiple of `SCAN_CAP` bytes with no UAX #29 boundary in the `SCAN_CAP` bytes before it; `is_grapheme_boundary` holds there too | An edge depends on where the scan started, so `is_grapheme_boundary` said no there and `snap_to_grapheme_prev` (cursor clamp, settle) pulled the cursor back: `l` stuck. Asked; the maintainer chose the best option. No standard limit exists to follow (UAX #29 sets none; UAX #15's 30 non-starters is for normalization) |
+| Pre-context past `SCAN_CAP` counts as a boundary | Same, measured from the position tested, so a fresh test and a step agree | Consistency with `is_grapheme_boundary` |
+| Steps scan about 4 KiB | Up to about 12 KiB: to the next cap point plus its 4 KiB window check | Price of the position-only rule; still 115 / 110 µs on the 10 MB cluster |
+| Regional indicators cross 3× `SCAN_CAP` in at most four steps | Pairs for the first 4 KiB, then one indicator per step; every step lands on a boundary | Such a run is many clusters, not one; the cap bounds each step's work, not their count |
+| Tests with default chunks | Unit tests run with `small_chunks` only (feature unified in test builds); the `large_file` benches, built with default chunks, assert each measured step lands on a boundary within the cap | No test build without the feature |
+| `crates/glyph-bench` untouched | `grapheme_next_capped` / `_prev_capped` and their bench-only helpers removed; the `cluster_10m` input check tests the text (`a` then U+0301 only) instead of stepping | The helpers measured R5's hypothetical cap, now real; a step no longer spans the whole cluster |
+| `SCAN_CAP` private | `pub` in `glyph_core::grapheme` | Tests and benches size their inputs from it |
 
 ## Status
 
-Planned 2026-11-14, waiting for approval.
+Done 2026-11-14, 0.5.25 (untagged).
+
+`large_file -- grapheme_`, slower median of two runs, before → after:
+
+| Input | Next | Previous |
+|---|---|---|
+| `cluster_10m` | 101.5 ms → 115 µs | 31.4 ms → 110 µs |
+| `multi_1m` | 240 → 226 ns | 212 → 233 ns |
+| `multi_100m` | 317 → 305 ns | 294 → 310 ns |
+| `multi_1g` | 428 → 354 ns | 381 → 347 ns |
+| `line_1g` | 519 → 334 ns | 382 → 337 ns |
 
 | Deferred | Why | Where it would go |
 |---|---|---|
