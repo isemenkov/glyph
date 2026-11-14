@@ -237,15 +237,29 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
-| `profile.rs` with `FrameTimes`, `JobTimes` | Draft has `FrameSample`, `JobKind` (fonts, open, save, disk check, paste, recovery write / scan / restore), a generic `Ring`, `Profile` (`frame`, `job`, `first_frame`, `report`) and `Report { status, table }` | Written against the code of 2026-11-04; job kinds to be checked against today's workers when the rest lands |
+| `profile.rs` with `FrameTimes`, `JobTimes` | `FrameSample`, `JobKind`, a generic `Ring`, `Profile` (`frame`, `job`, `first_frame`, `first_frame_shown`, `report`) and `Report { status, table }` | Written against the code of 2026-11-04, checked against today's workers when the rest landed |
+| Job kinds: open, save, paste, recovery | 24 kinds, one per worker answer of 2026-11-14: fonts, open, save, disk check, paste, recovery write / scan / restore, session write, search, file list, directory list, picker rank, preview, parse, file operations, git, git status / log / commit / branch / sync / operation, logo; language server messages, file watches, the clipboard's own events and copied locations are not timed | The workers grew since the plan (changes 031–071); a job left out would be invisible in the report |
+| Submit time carried with each outcome in `app.rs` | `Workers` times every `blocking` and `spawn` job from start to delivery and hands it out with `take_timed`; `Spawner::deliver` results carry none; a system paste (delivered by the clipboard thread) is timed from the request to its answer | One place times every job instead of a field in 24 outcome types |
+| `first_frame_shown` flag kept | Dropped; `Profile::first_frame_shown` answers it | Same fact held once; also keeps `run` under clippy's line limit |
+| `PERF_ARGS` default `-F 999 --call-graph dwarf` | `-e cycles:u --user-callchains -F 999 --call-graph dwarf` | Host `perf_event_paranoid` 2 refuses any call-graph record that asks for kernel callchains, even with `PERFMON` in the container; user-only cycles and callchains are allowed. Without `PERFMON` the event is refused (seccomp), so the `profile` service stays |
+| Version 0.1.26 | 0.5.14 | Next free patch at landing |
 
 ## Status
 
-Planned 2026-11-04, approved 2026-11-04. In progress: the pure part
-of phase A is drafted in `crates/glyph/src/profile.rs` with its unit
-tests (untracked, no `mod profile` yet, so it is not built). Still to
-do: the rest of phase A (stamps in `redraw`, job durations), phases
-B–E, and the version, which is the next free patch, no longer 0.1.26.
+Planned 2026-11-04, approved 2026-11-04, landed 2026-11-14 as
+0.5.14 (untagged): phases A–E. `make profile` records with user-space
+call stacks (see Deviations). `make ci` passes (the three command
+palette snapshots count one more command). `make bench-check` passes
+on lavapipe (slowest: 4K cursor move 7.3 ms against 13 ms) and on RADV
+(4K 1.46–1.63 ms against 2.5 ms, 1080p 0.81–0.99 ms against 2.0 ms);
+with the RADV 1080p budget lowered to 0.5 ms by hand the run listed
+three misses and exited 1.
+
+The profiling pass over the benches and the per-frame and per-key code
+found costs that grow with what is open rather than with what is
+shown. Local fixes: change [097](097-frame-hot-paths.md). Costs whose
+fix needs a design choice: research change
+[098](098-profiling-research.md).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
@@ -255,3 +269,5 @@ B–E, and the version, which is the next free patch, no longer 0.1.26.
 | Automated key replay on Locus | Needs `wtype` and a live session | A follow-up change when asked |
 | `bench-check` in `make ci` | Needs a GPU or minutes of lavapipe | Revisit if regressions slip through |
 | Vertex caching per line | Typing frame meets target (change 025) | When a budget fails |
+| Highlight answer per view, visible cursors only | Found by this change's profiling | Change [097](097-frame-hot-paths.md) |
+| Search hit remap, picker ranking, highlight per edit, typing frame growth, huge clusters | Need measurements and a design choice | Research change [098](098-profiling-research.md) |
