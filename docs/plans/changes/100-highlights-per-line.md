@@ -132,10 +132,34 @@ worker (R3 (c), not chosen); R1, R2, R4, R5 (own changes).
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Per line `Arc<[Span]>` | `Line { len, spans: Box<[Span]> }` | Nothing shares one line's spans; the kept length lets the answer place each line without a rope lookup per line |
+| Edit moved by rebuilding the map | Touched lines removed in place; only the tail after the first edit re-keyed, and only when the line count changed | Rebuilding 200 entries cost up to 200 µs in the key |
+| Answer as the cache's spans | Spans of one highlight meeting at a line end joined | The answer equals `highlight_lines` over the same tree exactly |
+| Per-view kept answer holds a tree copy | It holds `Tree::id` (new); `Syntax::set_tree` returns the tree it replaced; `Editor::parse_result` returns `Result<Option<Tree>, Tree>` (the replaced tree, or the refused one); the app frees them on a `glyph-drop` thread (`workers::Dropper`, held by `parse::Parses`) | The kept answer was the last copy of the replaced tree, freeing it cost 0.2–0.5 ms inside `highlights` after each reparse; approved by the maintainer |
+| `Session::answer` parses on the bench thread | Parses on a thread of its own and frees the given-back trees on another, as the app does | On one thread the allocator adds 150–250 µs to the first query after each edit, which the app never pays (shown in isolation: other allocations first absorb it) |
 
 ## Status
 
-Planned 2026-11-14, waiting for approval.
+Landed 2026-11-14 as 0.5.18 (untagged).
+
+`highlight_type_char` (dev container, 100 000 lines, 200 visible):
+
+| | Before | After |
+|---|---|---|
+| Key | 25 µs | 28–60 µs |
+| Highlights in the key's frame | 1 335 µs | 94–155 µs |
+| Highlights after the reparse | 1 415 µs | 88–158 µs |
+| Reparse (worker) | 4.8 ms | 8.8–9.5 ms |
+
+The after column spans six runs on a loaded host (load average 7,
+other desktop apps busy, 18 % I/O wait); the key, whose code did not
+change, moved from 28 to 60 µs with the load. The quietest run met
+the definition of done (94 and 88 µs); the others did not. Of the
+frame, one line's query takes 20–40 µs and joining 200 lines about
+15 µs. The worker's extra time is `changed_bytes` (about 2 ms) and the
+parse running on a fresh thread in the bench. The predicate risk is
+closed: the Rust, JSON and TOML highlight queries match single
+identifier tokens only.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
