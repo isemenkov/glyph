@@ -89,10 +89,34 @@ samples); shaping; `prepare` (change [105](105-prepare-fixed-cost.md)).
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Table in `Screen`, built in `Screen::new` | `LineTable` beside `Screen`, built by `EditorPane` from `screen.lines()` in `lines` and `render`; `caret` builds one for the cursor's line | The gutter and `Panes` build a `Screen` too and use no line offsets; the walk would cost each about 10 µs a frame for nothing |
+| Walked with `lines_at` | One pass over the rope's chunks from the first line's byte, scanning for `\n`, `\r\n` and `\r` (`cr_lines`); a line inside one chunk keeps its text as that chunk's `&str`, one across chunks is sliced from the rope when drawn | With `lines_at`, each line's `slice` and `char` still descended the rope: panes `lines` 88 µs, `render` 67 µs |
+| Files: `pane.rs` only in `glyph-ui` | Also `lines.rs`: `Lines::push_str_colored` | A `RopeSlice` made from a `&str` counts its chars and breaks again; about a quarter of what was left in `lines` |
+| Tests over generated text | Every text of up to 4 parts from `a`, `日`, `👍`, U+0085, `\r`, `\n`, `\r\n` over every line range, plus a 30-line text across many chunks with lines longer than a chunk; no `proptest` in `glyph-ui` | Exhaustive over the small cases without a new dev dependency; U+0085 fails the test if `unicode_lines` is ever enabled |
 
 ## Status
 
-Planned 2026-11-14, waiting for approval.
+Landed 2026-11-14 as 0.5.23 (untagged).
+
+`make bench ARGS="--bench typing -- split_4k hits_type_char"` in the
+`gui` service with `GLYPH_BENCH_GPU=hardware` (RADV, R7 240), medians
+of 50, before → after (two runs after):
+
+| Case | Before | After |
+|---|---|---|
+| `split_4k type_char` panes `lines` | 190.5 µs | 38.4 / 41.6 µs |
+| `split_4k type_char` panes `render` | 34.1 µs | 24.6 / 25.8 µs |
+| `split_4k type_char` frame | 310.2 µs | 133.9 / 144.3 µs |
+| `hits_type_char 0` frame | 257.7 µs | 110.9 / 112.2 µs |
+| `hits_type_char 100000` frame | 444.0 µs | 147.9 / 124.0 µs |
+
+The 100 000-hit frame is 37 / 12 µs above the 0-hit frame (186 µs
+before): within the 40 µs bound. Panes `lines` is at the 40 µs bound
+(one run under, one 1.6 µs over); `perf` puts about half of it in the
+gutter and status bar lines, out of scope here, and about 19 µs in
+`EditorPane::lines` (186 µs before).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| Scrollbar ticks look up each hit's line in the rope | Out of scope; the largest part left of panes `render` with many hits | A change on the scrollbar |
+| Gutter and status bar lines, about 20 µs of panes `lines` | Out of scope | A change on the gutter |
