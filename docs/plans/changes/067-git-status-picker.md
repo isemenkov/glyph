@@ -193,8 +193,22 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `git status --porcelain=v2 -z --untracked-files=all --renames` | `--branch` added | `# branch.oid (initial)` tells a repository without commits in the same call, which unstaging needs |
+| Unstage a file not in `HEAD` with `git rm --cached --quiet` | `git restore --staged` for every file while `HEAD` names a commit (it drops entries not at `HEAD`); `git rm --cached -f --quiet` only without commits | `rm --cached` refuses a file with staged and unstaged changes (`AM`) without `-f`; `-f` is safe with `--cached`, which keeps the file |
+| Stage all as `git add -A` / `git restore --staged .` after the open documents' texts | `A-a A-s` stages the marked rows in one `git add --pathspec-from-file=-` (paths NUL-separated on stdin), then writes the open documents' texts | `git add -A` after the texts would overwrite them with the disk text; the rows are what the user sees, so files appearing since are not staged |
+| Per-file error `cannot stage <path>: …` | One call for all files without a text; when it fails each file is tried alone to name the failing one | One process for hundreds of rows, the message still names the file |
+| Picker shows rows as they come past 200 ms | The picker opens once the whole status is read; `StatusReader` reads in pieces for a later stream | Showing partial rows needs the job to stream and the picker to settle late rows; left until a slow status shows up in use, noted in git.md's known limits |
+| `Preview::Diff { root, path, staged }` | `old` added; `git diff --no-color --no-ext-diff -M [--cached] -- <path> [<old>]` | Without the old path a staged rename shows as a new file; `-M` and `--no-ext-diff` keep the preview independent of `diff.renames` and external diff tools |
+| Diff drawn with `+` / `-` / `@@` colors | Also no line numbers and no current-line band; header lines before the first hunk dim | Line numbers of the diff text mean nothing there |
+| Unstage rules for conflicted and untracked rows unspecified | Untracked rows and rows without index changes are left out; a conflicted file is not unstaged (`cannot unstage a conflicted file`) | `restore --staged` would drop the conflict stages; untracked paths make it fail |
+| Messages for the picker unspecified; glob `no changed file matches <glob>` | `staged N files` / `unstaged N files` for the picker too; `no staged file matches <glob>` when matches have nothing staged | Same wording on both paths |
+| Glob through `:(glob)` | The glob read runs with `GIT_LITERAL_PATHSPECS=0` (`GLOB_ENV`) | Every other call sets literal pathspecs, which turns the magic into part of the path |
+| One row per status entry | A file deleted in the index and untracked (`git rm --cached`) is one `D?` row | Rows are keyed by path for marks and selection |
+| Files modified as listed | Also created `crates/glyph-editor/src/git_status.rs`, `crates/glyph/src/git_status.rs`, `crates/glyph-editor/tests/git_status.rs`; modified `glyph-editor` `editor.rs`, `typed.rs`, `lib.rs`, `git_diff.rs` (`file_bytes` shared), `picker/rank.rs` (path bonuses), `tests/commands.rs`, `glyph` `main.rs`; `app.rs` gained `apply_settings` and two helpers to stay under the function length lint | The state and jobs got modules of their own as the git log's did |
 
 ## Status
+
+Implemented 2026-11-14 as 0.5.5 (untagged); `make ci` passes.
 
 Planned 2026-11-07. Amended 2026-11-13 for change 081: rows as cells,
 `A-s` / `A-u` as actions on marked rows (`A-a` is 081's mark-all, so
