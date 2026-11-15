@@ -73,7 +73,7 @@ Out of scope:
 | Where the format lives | `glyph-editor/src/hex.rs`, pure, building the rope with `RopeBuilder` row batch by row batch | No I/O, testable alone; no full intermediate `String` |
 | Read-only reason | New `ReadOnly::Hex` | Existing refusals (edit, save, recovery, format) apply with no new checks |
 | Toggle needs a re-read | Yes, from disk, on the read worker | The text document holds no bytes for binary files (lossy); disk is the truth |
-| Version bump | Patch, untagged; the next patch at landing (`0.3.8` if it lands before 056) | New feature, off by default |
+| Version bump | Next patch, untagged | New feature, off by default |
 
 ## Files created / modified
 

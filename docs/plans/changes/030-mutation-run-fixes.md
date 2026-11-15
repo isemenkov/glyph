@@ -80,7 +80,7 @@ Out of scope:
 | Where the logic lives | POSIX `sh` script `docker/mutants.sh`, run inside the container | Needs cgroup files and `/tmp` of the container; no new crate or dependency. Locus's xtask is the model |
 | Jobs | min(cpus / 4, memory / worker peak, (free − 2 GiB) / worker disk), clamped 1..8; worker peak and disk measured on this host during this change, plus 25 % | Same bound as Locus; CPU / 4 leaves each job's build and nextest threads room |
 | Memory share | 90 % of `MemTotal` | Asked by the maintainer; no swap stays, so a runaway mutant is still killed |
-| Version | Patch, 0.1.24 → 0.1.25, untagged | Tooling fix. Changes 028 and 029 are planned but not started; they take the next free patches when they land and record it in Deviations |
+| Version | Next patch, untagged | Tooling fix |
 
 ## Files created / modified
 
@@ -127,7 +127,7 @@ Modified:
 - `make mutants` mutates the pure crates only, in parallel jobs each
   with its own target dir, under the nextest `mutants` profile, with
   memory and disk guards.
-- Version 0.1.25, `## [0.1.25] - 2026-11-04 (untagged)` with a Fixed
+- Version one patch up, `## [x.y.z] - <date> (untagged)` with a Fixed
   entry for the mutation run.
 - Docs, plan status and roadmap row updated.
 
