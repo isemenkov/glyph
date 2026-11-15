@@ -293,6 +293,11 @@ Oland (definition of done: under 0.3 ms) and the 4K frame on RADV,
 and the eye check of the tints against the diff and conflict
 backgrounds (open risks).
 
+Measured later (2026-11-15, RADV Oland, 4K nested Rust): blocks added
+about 1.55 ms to the GPU frame, over the 0.3 ms target, as the boxes
+filled the text area's width. Change
+[142](142-code-block-width.md) ends them past the code instead.
+
 | Deferred | Why | Where it would go |
 |---|---|---|
 | Rounded corners | Needs shapes ordered among `under` quads and overdraw on rows where blocks open or close | A renderer change adding a shape group before `under` quads, with per-corner radii |
