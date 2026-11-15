@@ -445,6 +445,17 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Deprecated names struck "as completion items are" | `CellStyle::Struck` draws a 1 px line through the name's chars; completion stays as it is | Completion dims deprecated labels (change 050) and the renderer had no strike-through; a dimmed name would look like a context row. Asked and approved: strike line |
+| `CellStyle::Capture(&'static str)` for icon and tag colors | `CellStyle::Kind { kind, dim }`, `Fold { open }`, `Folded` | The UI picks the icon or the tag by `icons` and must know the kind; the capture comes from `symbols::kind_capture`, `dim` covers context rows |
+| Guides, fold marker and icon in fixed columns | `Column::inline`: a cell drawn before the next column's cell, cut and padded with it in its width | Fixed columns pad every name to the deepest row's guides, so the tree would not indent |
+| Rust functions inside an `impl` or `trait` are `method` | `method` when they take `self`, else `function`; statics `constant`, unions `struct`, type aliases and associated types `type_parameter`, `macro_rules!` `function`; tuple struct fields are not rows | As rust-analyzer answers (probe and recorded fixture), so both sources give the same outline |
+| Detail: text from the name to the body or the end | Same, minus a trailing `;` / `,`; none for impls, macros (their rules) and TOML tables (`]`) | Those texts are noise |
+| `symbols(syntax, text)` | `symbols(grammar, tree, text)`; `Request::SyntaxSymbols { document, seq, grammar, tree, text }` | `Request` is `PartialEq`, `Syntax` is not |
+| Requests keyed by picker | `Request::DocumentSymbols { document, seq }` and `WorkspaceSymbols { document, seq, query }` with `Asks` seqs | As the other server asks; the editor keeps which picker and version a seq is for |
+| Opening selection: innermost symbol at the cursor, else the first row | Between symbols the last one starting before the cursor | aerial's `highlight_closest`, which the plan cites; before the first symbol still the first row |
+| — | `Component::picker_rows` takes the editor; profile job kind `outline` | The docked box's rows depend on the open kind; the worker job is timed like the others |
+| `symbol_null` U+EA8F per the table | `symbol_boolean` U+EA8F | `cod-symbol_null` is not in `glyphnames.json` 3.5.1; same codepoint |
+| `glyph-ui` tests of the right dock and row layout through scenes | Unit tests of `frame_box` and `row_text` | They pin sizes and text exactly without new PNG goldens |
 
 ## Status
 
@@ -452,6 +463,38 @@ Planned 2026-11-07. Amended 2026-11-13 for change 081: rows as cells
 (adding right-aligned columns, capture and struck styles), the follow
 kept for the outline and 081's preview pane for the workspace picker,
 action tables, fold keys in the hint row, resume and history.
+Implemented 2026-11-15, 0.5.28 (untagged); `make ci` passes (2360
+tests). The experiment stays off until the maintainer's daily use
+decides.
+
+Codepoints checked against `glyphnames.json` 3.5.1: every one in the
+table matches but `symbol_null` (absent, see Deviations).
+
+rust-analyzer 1.100.0 on `crates/glyph-editor/src/editor.rs` (recorded
+as `crates/glyph-lsp/tests/fixtures/rust-analyzer-symbols.json`)
+against the Tree-sitter outline of the same text: 388 symbols, the
+same names, kinds and nesting. Impls are `Object` named `impl Trait
+for Type` and selected by their type, functions taking `self` are
+`Method`. Differences are in details and ranges only: rust-analyzer's
+details are `fn(&self) -> T` and a constant's type alone, Tree-sitter's
+`(&self) -> T` and `: T = value`; rust-analyzer's ranges start at a
+symbol's attributes and doc comments.
+
+Benches (`make bench ARGS="--bench symbols"`, release build in the dev
+container, medians):
+
+| Bench | Expected | Measured |
+|---|---|---|
+| Tree-sitter outline, 10 000 lines of Rust (about 900 symbols), tree parsed before | under 10 ms | 57 ms |
+| 5 000 symbols flattened and drawn as rows (once per answer) | under 3 ms with a query | 7.6 ms |
+| One query over 5 000 symbols, rows drawn: `@fn 42` / `task_7` / `r` (every symbol matching) | under 3 ms | 0.43 / 1.47 / 2.93 ms |
+
+The Tree-sitter outline misses its guess fivefold; nearly all of it is
+the query cursor walking the whole tree (capping its start depth saved
+nothing). It runs on a worker while the box shows `…`, so a 10 000-line
+file waits about 60 ms; a hand-written walk instead of `symbols.scm`
+would be the follow-up if that shows in daily use. Flattening runs once
+per answer; per keystroke the query stays within 3 ms.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
