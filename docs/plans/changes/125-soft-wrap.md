@@ -162,10 +162,18 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `Measure` is `Fn(&str) -> f32` | `Measure { advance, tab, cell }`: the closure plus the tab stop and the line break's cell | Breaking needs the tab stop and the break's width, which a per-grapheme closure cannot give |
+| Measure built on `TextSystem` | `TextSystem::advances()` builds `Advances` with its own `FontSystem` over a copy of the font database | The editor measures inside commands, where the binary's `TextSystem` cannot be borrowed; the copy costs the faces the measure loads |
+| Each row draws its slice of the shaped line at x 0 | Each row is pushed and shaped as its own line holding its slice | Same pixels with no slicing of glyph runs; ligatures, RTL runs and tab stops then work per row, as the breaks measure them |
+| Tabs advance to the next stop | Stops counted from the row's start | Matches how the row's own shaped line lays tabs out |
+| Wrap where the next grapheme crosses | Also the line break's cell counts on the last row, which breaks like a grapheme but never leaves the break alone on a row | An insert cursor at the end of a full row stays visible, with no empty row that normal mode cannot reach |
+| — | The git log view never wraps | Its graph gutter draws one row per line |
+| — | `Editor::set_view_width`, `Viewport::width` | The editor needs the text area in pixels; `set_view_size` keeps its signature |
+| — | `scroll_view_to(view, top)` takes a line while the view wraps | The scrollbar counts lines then |
 
 ## Status
 
-Planned.
+Done in 0.7.5 (untagged).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
