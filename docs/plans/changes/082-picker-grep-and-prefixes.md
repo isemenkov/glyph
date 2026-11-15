@@ -250,18 +250,47 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `@` / `#` prefixes left to change 079 | In the prefix table, each switching only while its experiment (`exp_symbols`, `exp_symbols_workspace`) is on; the `?` list shows only the prefixes on | Change 079 landed (0.5.28) before this one; leaving them out would need a second change for two table rows |
+| `C-q` to Locations deferred to change 080 | `C-q` sends the marked or shown grep rows to Locations | Change 080 landed (0.4.8) |
+| `SourceMode` type | `Source` (`Static`, `Streamed`, `Live { debounce }`) with the search state in `picker::source::Live` | Shorter name, same three modes |
+| Grep searches on the worker pool | `ignore`'s parallel walker on `min(available_parallelism, 8)` threads of its own, started from one blocking job | One walk per search with per-thread searchers, as ripgrep does; per-file worker jobs would queue behind each other and the pool's other work |
+| `walk.rs` shares its walk with grep | `walk.rs` unchanged; `grep.rs` builds its parallel walker with the same filters (`standard_filters`, `git_global`, no links) | The file picker's walk is serial and sorted, grep's parallel; the shared part is four builder calls |
+| Editor side in `picker/` and `editor.rs` | Created `crates/glyph-editor/src/grep.rs` (grep, go to line and prefix pickers) | Keeps `editor.rs` and `picker/` from growing by ~600 lines |
+| Files over 64 MiB not named | Searched as a stream: the line is shown, the match not selected in the closed file (its char in the file is unknown) | Reading huge files whole into memory per search is costly; the row still goes to the line |
+| `?` row `ret` types the prefix | `ret` switches to the prefix's picker, which keeps the prefix as if typed | Same result without editing the query of a picker about to be replaced |
+| Benches over this repository and a generated tree in `glyph-bench` | `glyph-bench` `grep` benches the UI thread's share (a batch taken, the capped end sorted); the search itself is timed by `grep::timings::grep_timings` in the `glyph` binary (ignored, run by hand) | The grep job lives in the binary crate, which `glyph-bench` cannot link |
+| Cursor-model property test with grep answers given by the test | `global_search` among its pickers and `A-r` `A-c` `A-w` `A-f` `>` `/` `?` among its keys, no answers | The selection invariants are checked on the rows each key leaves; answers are covered by `tests/grep.rs` |
 
 ## Status
 
 Planned 2026-11-07. Amended 2026-11-13 after change 081 landed: live
 replacement through `replace_on_next_chunk`, `Cell::hits`, `range` on
 `Preview::File`, `Column::name` and per-cell filter scoring, `C-q` as
-080's action.
+080's action. Implemented 2026-11-15, 0.5.30 (untagged).
+
+`make ci` on 2026-11-15: 2400 of 2401 tests passed; the cursor-model
+property test `commands::commands_keep_the_cursor_model` failed once on
+its kept regression case (`select_regex` with `\n` panicking in
+`regex-cursor`'s `Input::get_chunk_end`, subtract overflow), code this
+change does not touch, and passed in 23 runs after. Open as a separate
+fix.
+
+Grep timings (`grep_timings`, test profile, unoptimized, best of 3, ms):
+
+| Tree | Pattern | First batch | Whole search | Matches |
+|---|---|---|---|---|
+| This repository | `fn rank` | 7.9 | 7.9 | 30 |
+| This repository | `value` | 8.1 | 11.9 | 864 |
+| 100 000 generated files | `fn rank` | 54.0 | 410.3 | 1 000 |
+| 100 000 generated files | `value` | 2.8 | 7.8 | 10 000 (capped) |
+
+UI thread (`glyph-bench` `grep`, bench profile, median): a batch of 512
+matches taken 0.77 ms; the capped search's last answer, sorting 10 000
+rows, 8.9 ms.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
 | Replace across files | Needs a review list and multi-file edits | Later change |
 | Matches grouped by file | Flat list first | Later change, if needed |
 | Include / exclude globs | The file picker's filters cover the common case | Later change |
-| `@` and `#` prefixes | Need the symbol pickers | Change 079 |
-| Grep sent to a kept list (`C-q`) | Needs the Locations panel | Change 080, as an action |
+| Release-profile search timings | Disk space for a second release build | Next grep change |
