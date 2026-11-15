@@ -267,10 +267,31 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `indent` expands tabs by `tab-width` | `Editor::set_tab_width`, default 4; the binary passes its `TAB_WIDTH`, the one the text layout uses | There is no `tab-width` key; maintainer: "make the best" |
+| `code_blocks` runs `blocks.scm` with `QueryCursor::set_byte_range` | `blocks.scm` stays per grammar but is read as a list of node kinds; a `TreeCursor` walk visits only multi-line nodes over the range. A test checks the walk equals the query on every sampled range | The query cursor cost ~3.4 µs per line (0.37 ms per 4K screen per edit or scroll); the walk costs 25 µs per 4K screen. Maintainer: "make the best" |
+| `Editor::code_blocks(view) -> &[CodeBlock]` | `Editor::code_blocks(view, lines) -> CodeBlocks { blocks: Arc<[CodeBlock]>, cursor }` | A `RefCell` cache cannot lend a slice; the drawn lines come from the pane, as for highlights. A cursor off the lines looks up its own line's block |
+| Scene snapshots show blocks | The UI test harness turns code blocks off; new tests turn them on with `Case::code_blocks()` | Keeps the existing scenes as drawn before this change |
 
 ## Status
 
-Planned.
+Done in 0.7.6 (untagged), 2026-11-15. Phases A, B and C landed as
+planned with the deviations above: `blocks.scm` for Rust, JSON and
+TOML, the indentation scan (change 128 has not landed, so this change
+wrote it), the per-view cache, the drawing, theme keys and Mocha
+values, `code-blocks`, `toggle_code_blocks` on `space i`, docs and
+changelog. Soft wrap (125) and horizontal scroll (124) landed first:
+every row of a wrapped line belongs to its line's blocks and the
+edges follow the sideways scroll, both tested. `make ci` passes.
+
+Bench (CPU frame, 4K, medians): a screen 580 µs off, 617 µs on; a
+key in 100 000 nested lines 692 µs off, 801 µs on (the lookup on a
+cache miss 41 µs, of it the walk 25 µs). The remaining UI cost of
+the key bench was not cut further.
+
+Not checked by this session, left to the maintainer: the GPU cost on
+Oland (definition of done: under 0.3 ms) and the 4K frame on RADV,
+and the eye check of the tints against the diff and conflict
+backgrounds (open risks).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
