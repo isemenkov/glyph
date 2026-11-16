@@ -225,10 +225,17 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| First character: printable, `ret` for a line break or `tab` | Printable or `tab`; `ret` as the first key is the repeat of scope item 4 | The two items conflicted; leap's `<enter>` repeat wins, a line break stays reachable as the second character |
+| `Target { view, range }`, `assign(targets, origin, labels, safe)` | `LabelTarget { view, range, row, column }`, `LabelOrigin { view, row, column }`, `assign` as planned | `Target` is already exported by `git_log`; screen row and column ride on the target so `assign` sorts without the layout |
+| Routing in `route.rs` | In `Editor::dispatch_key` (`editor.rs`), handled in `label.rs` | `route.rs` routes worker results to windows; keys are dispatched in `editor.rs` |
+| Not stated | The pair at the primary cursor is no target | Jumping there does nothing and would take the auto-jump |
+| "Each jump pushes a jump-list entry from where the cursor was" | The view landed in pushes its own selection before; a label after an auto-jump first puts the cursor back, so one `C-o` goes past both | Jump lists are per view; `C-o` in the view landed in then undoes the jump |
+| Not stated | A click or an edit of a scanned document drops the labels; the git log view has no targets | Stale ranges would land on the wrong text; the log draws its own rows |
+| Files: `glyph-editor`, `glyph-config`, `glyph-ui`, `glyph-bench` | Also `crates/glyph/src/app.rs` (theme colors, `jump-labels` applied on start and reload), `glyph-config/Cargo.toml` (`unicode-segmentation`, already a workspace dependency), `wrap.rs` (`Measure::width` crate-visible), UI snapshots of the palette (one more command), new bench target `labels` | Needed to wire the plan's items |
 
 ## Status
 
-Planned.
+Done in 0.7.9 (untagged).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
