@@ -154,10 +154,16 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `A-.` repeats once | A count on `A-.` runs the motion that many times, each with its own count | Helix's `repeat_last_motion` does so |
+| Page moves keep the primary's screen row | They do, and the primary is also held inside the scroll-off band of the new top (`C-d` from line 0 lands on the band's first row) | Otherwise the scroll to the cursor after the command would pull the view back, as the wheel avoids the same way |
+| Screen motions go to the line's "first content grapheme" | The first grapheme of the text row, so a wrapped row's own start | Helix does so; the first non-blank is `g s` |
+| `goto_label` repeatable, test "after `g w`" | Not here | Change 126 has not landed; it registers `goto_label` itself |
+| Test "after `m i (` grows to the next pair" | Tested with `m a (` | `m i (` on the inside of a pair finds that same pair, so its repeat keeps the selection, as typing `m i (` twice does; changing that is a text-object change |
+| Files: `lib.rs` | Not touched; `commands.rs` holds the shared row motion (`screen_row_motion`, `text_row_near`), `mouse.rs` the shared wanted-column code (`Wanted`) and `top_within`; tests in `tests/pages.rs` and `tests/wrap.rs`, palette snapshots count the new commands | Where the code it shares lives |
 
 ## Status
 
-Planned.
+Done in 0.7.8 (untagged). `make ci` passes.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
