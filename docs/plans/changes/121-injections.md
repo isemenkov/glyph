@@ -217,13 +217,34 @@ in `cargo tree -d`); if it cannot, stop and ask.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Layers in `Syntax` | In `Tree` (which `Syntax` holds), with the grammar, the edits' bytes and the language names it was parsed with | Every caller of `parse`, `changed_bytes` and the queries keeps its signature; a tree and its layers move, copy and drop together |
+| Language names from the parse request | `LanguageNames` from `Editor::language_names`, added by the app to parse and preview jobs; `parse_with` / `parse_until_with` take it, `parse` / `parse_until` use grammar names | `Request` stays unchanged for its many tests and benches |
+| Reuse by "the injection node it came from" | By grammar, depth and overlapping ranges among the old layers near the changed bytes; layers away from them kept whole with their own layers | Positions after edits are what both share; keeping untouched layers without a reparse was needed for the typed-char cost (470 ms to 142 ms at 1 MB) |
+| Parse order depth first | Breadth first, layers sorted by depth | Hosts before their layers either way; painting needs depth order |
+| `style="…"` → CSS declarations | → `scss` | `tree-sitter-css` has no declarations outside a block (an `ERROR`); SCSS's grammar takes them |
+| Indentation through `@indent` | New capture `@indent.tag`: delimiters are named first and last children | An HTML element's delimiters are its start and end tags, named nodes the token rule refused; turning that rule off for all grammars would change Go's and others' answers |
+| Phase D: symbols, objects, indent | Also a markup element's detail (its start tag) and `keyframe_block_list` ending a detail | Without them script symbols showed `>` and keyframes `{` |
+| — | An old tree's copy gets byte-neutral edits before a reparse whose ranges changed | Tree-sitter does not lex again the token before a new range nor drop one in an emptied range (shown with a bare parser); the proptest found it |
+| Host check of the servers (Phase E.1) | Not run | Neither server is installed on the host; the Arch packages are `vscode-html-languageserver` and `vscode-css-languageserver` (no `vscode-langservers-extracted`), both installing the `vscode-*-language-server` commands the entries use |
+| Risk: stop and ask if a typed char's reparse exceeds a frame | Asked; answer "make the best": the injection overhead was cut (query of changed bytes, kept layers, cached root ranges, `Arc` layers, range edits without allocation) and the rest recorded | The remaining 142 ms is tree-sitter-php's own reparse |
 
 ## Status
 
-Planned.
+Done, 0.8.1 (untagged). `make ci` green.
+
+Measurements (`--bench syntax -- php`, medians; details in
+[syntax.md](../../architecture/syntax.md#measurements)): 1 MB of PHP
+templates with HTML (one combined HTML layer, 2 965 script and style
+layers): first parse 1.28 s, typed char in a script 142 ms (of which
+tree-sitter-php's own root reparse about 150 ms; PHP code alone 22.5
+ms), `Syntax::edit` 1.96 ms, 200-line highlight query 1.74 ms (0.98
+ms for PHP alone). Rust re-parse after a typed char, same machine and day: master 1.95 ms (1 MB) and 92–96 ms (100 MB), this change 2.14 ms and 100 ms, within run-to-run spread; grammars without an injections query skip the layer pass and the root's changed ranges.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| Code blocks of injected layers | Not in this change's scope | A change when asked |
+| Lazy layer edits (`Syntax::edit` about 1 µs per layer after the cursor) | Needs layer positions deferred through every reader | A change if files with thousands of injections matter |
+| tree-sitter-php's 150 ms reparse of HTML-heavy 1 MB files | The grammar's cost, not Glyph's | Investigation change, upstream report |
 | JSDoc, regex, SQL, GraphQL, doc comment injections | Each needs its own grammar | One change each when asked |
 | Blade, Twig and other templates | Separate grammars | A change when asked |
 | Language servers for injected code | One server per document's root language | Change 122 adds several servers per document; HTML-in-PHP servers after it |
