@@ -154,10 +154,14 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| All scans in `object.rs`; `tag.rs` possibly changed | Indentation, subword, number and URL scans in a new `crates/glyph-editor/src/object_scan.rs`; `code_block.rs` `closes` made crate-visible for the closer line; `tag.rs` unchanged (`Element` already has both tag spans) | Keeps `object.rs` readable; reuses the existing closer rule of indentation blocks |
+| `k` / `v` queries for Go, Python, Lua, PHP, JS/TS, CSS, Vue | Rust, JSON and TOML only | Changes 120–123 have not landed; each adds its own `k` / `v` captures (open risk 1) |
+| Around `n` adds a leading `-` or `+` | Only when the sign is not a binary operator (`a-1` keeps `-`) | Deleting `a-1`'s number around must not eat the operator |
+| Repeat selects the enclosing object | For `q`, `x` and inside `i` when the range is not a cursor; around `i` and around `x` grow by their own rules | A one-grapheme result is a cursor, so it cannot be told from the start position |
 
 ## Status
 
-Planned.
+Done in 0.7.10 (untagged).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
