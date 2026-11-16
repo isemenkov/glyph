@@ -13,7 +13,7 @@ threshold:
   their text, on one row, cut at the pane's edge.
 
 One `[diagnostics]` table in `config.toml` sets both. One command,
-`toggle_inline_diagnostics` on `space D`, flips them for the run.
+`toggle_inline_diagnostics` on `space t d`, flips them for the run.
 Underlines, gutter signs, scrollbar ticks, the minibuffer line, the
 hover popup and the Problems panel stay as they are.
 
@@ -105,7 +105,7 @@ In scope:
 - **Toggle** `toggle_inline_diagnostics`:
   - Flips both placements in every view for the rest of the run.
   - Message `inline diagnostics shown` / `inline diagnostics hidden`.
-  - Bound to `space D` (`space d` is the Problems panel).
+  - Bound to `space t d`, under the toggle prefix `space t`.
   - Not kept in sessions; a config reload does not reset it.
 - **Docs**: `ui.md` (pane), `editing-model.md` (virtual rows source,
   command), `config.md` (`[diagnostics]`), `lsp.md` (pointer),
@@ -151,7 +151,7 @@ Out of scope:
 | Dependency `unicode-width` | Add to `[workspace.dependencies]` at the version already in `Cargo.lock` (0.2.x, pulled in today by other crates) | No new crate is built. Std has no display width; hand-rolled east-asian tables go stale |
 | Defaults | `cursor-line = "warning"`, `other-lines = "off"`, `end-of-line = "warning"` | Errors and warnings show without being asked; hints and infos stay in the popup and panel, so the file does not fill up |
 | Text after lines color | Severity color at 70 % alpha, no new theme keys | Reads as an annotation, not code; themes already set the severity colors |
-| Key | `space D` | Next to `space d` (Problems); free |
+| Key | `space t d` | The toggle prefix `space t` of change [143](143-keymap-after-119.md); `d` for diagnostics |
 | Version bump | Next patch, untagged | New feature, backwards compatible (before 1.0) |
 
 ## Files created / modified
@@ -166,7 +166,7 @@ Modified:
 
 - `crates/glyph-config/src/config.rs` (`[diagnostics]`, `Threshold`),
   default `config.toml` comments if it lists keys
-- `crates/glyph-config/src/default_keymap.toml` (`space D`)
+- `crates/glyph-config/src/default_keymap.toml` (`space t d`)
 - `crates/glyph-editor/src/rows.rs` (`BlockSource::Diagnostics`),
   `editor.rs` (sync from `take_requests`, settings, tab width),
   `view.rs` (key), `lib.rs`, `commands.rs` (command table)
@@ -185,7 +185,7 @@ Modified:
    unit tested).
 3. Provider: `BlockSource::Diagnostics`, per-view key, insert-mode
    freeze, cursor-line and other-lines thresholds.
-4. `toggle_inline_diagnostics`, `space D`.
+4. `toggle_inline_diagnostics`, `space t d`.
 
 ## Phase B — After the line
 
@@ -225,7 +225,7 @@ Modified:
   (untagged)` under **Added**: "Diagnostics show inline: the cursor
   line's on rows under it pointing at their column, other lines' after
   their text; `[diagnostics]` in `config.toml` sets each placement's
-  lowest severity, `toggle_inline_diagnostics` (`space D`) flips them."
+  lowest severity, `toggle_inline_diagnostics` (`space t d`) flips them."
 - Docs updated, roadmap row and plan status filled, `make ci` passes.
 
 ## Open risks to watch during implementation

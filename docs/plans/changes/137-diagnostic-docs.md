@@ -44,9 +44,10 @@ In scope:
   - Message `copied diagnostic`, or `no diagnostic here`.
 - **Hover popup**: under each diagnostic's message, its link as a
   markup link line.
-- **Keys**: none by default; both are in the command palette.
+- **Keys**: `open_diagnostic_docs` on `space K`, `copy_diagnostic`
+  on `space D` (change [143](143-keymap-after-119.md)).
 - **Docs**: `lsp.md`, `editing-model.md` (commands), `ui.md` (popup),
-  `CHANGELOG.md`.
+  `keymap.md` (both keys), `CHANGELOG.md`.
 
 Out of scope:
 
@@ -71,7 +72,7 @@ Out of scope:
 | Link source | The server's `codeDescription.href` only | No tables to maintain; the servers that matter send it |
 | Opener | `xdg-open` via `std::process` | Linux only (scope.md); no dependency |
 | Allowed schemes | `http`, `https` | The link comes from a server process; no `file:` or custom handlers launched from it |
-| Default keys | None | Rare actions; palette is enough. No key taken from the space layer |
+| Default keys | `space K` `open_diagnostic_docs`, `space D` `copy_diagnostic` | Every command has a key (keymap design rule 4, change [143](143-keymap-after-119.md)). `K` is the stronger form of `space k` hover, which shows the diagnostic and its link; `d` names diagnostics, `D` acts on the one under the cursor |
 | Version bump | Next patch, untagged | New feature, backwards compatible (before 1.0) |
 
 ## Files created / modified
@@ -86,9 +87,10 @@ Modified:
 - `crates/glyph/src/lsp.rs` (conversion), `app.rs` (open job)
 - `crates/glyph-editor/src/diagnostic.rs` (`docs`, both commands),
   `request.rs` (open request), `popup.rs` (link line)
+- `crates/glyph-config/src/default_keymap.toml` (`space K`, `space D`)
 - `Cargo.toml` (version), `Cargo.lock`
 - `docs/architecture/lsp.md`, `editing-model.md`, `ui.md`,
-  `docs/roadmap.md`, `CHANGELOG.md`
+  `docs/keymap.md`, `docs/roadmap.md`, `CHANGELOG.md`
 
 ## Phase A — Link through the client
 
@@ -99,7 +101,8 @@ Modified:
 
 1. `open_diagnostic_docs` with the request and opener job.
 2. `copy_diagnostic`.
-3. Docs, changelog, version, roadmap, plan status.
+3. `space K`, `space D` in the keymap and `keymap.md`.
+4. Docs, changelog, version, roadmap, plan status.
 
 ## Tests
 

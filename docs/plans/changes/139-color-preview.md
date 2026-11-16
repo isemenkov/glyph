@@ -83,8 +83,8 @@ In scope:
     again at `#1e66f5`.
 - **Toggle** `toggle_color_preview`: flips swatches in every view for
   the run, with the message `color preview shown` / `color preview
-  hidden`. Not in sessions; a reload does not reset it. No default
-  key (command palette and `:`).
+  hidden`. Not in sessions; a reload does not reset it. Bound to
+  `space t c`, under the toggle prefix `space t`.
 - **Docs**: `config.md` (`color-preview`, `color-formats`), `lsp.md`
   (document color), `ui.md` (pointer to swatches),
   `editing-model.md` (command), `workspace.md` (`csscolorparser`),
@@ -135,7 +135,7 @@ Out of scope:
 | Server vs scanner | Both, the server wins at the same start | The server knows things the scanner does not (Tailwind). The scanner covers files with no server |
 | Request timing | 300 ms after the last edit, one in flight per document, older cancelled | VS Code debounces too. A request per key floods slow servers |
 | Insert mode | Freeze the edited line's swatches until insert ends or the cursor leaves the line | Swatches that appear and move while typing pull the eye. The line moving right under the cursor is the worst of it |
-| Toggle key | None | Rarely flipped. `space` keys are scarce. The palette finds it |
+| Toggle key | `space t c` | Every command has a key (keymap design rule 4); the toggle prefix `space t` of change [143](143-keymap-after-119.md) costs no top-level `space` key; `c` for colors |
 | Version bump | Next patch, untagged | New feature, backwards compatible (before 1.0) |
 
 ## Files created / modified
@@ -156,12 +156,13 @@ Modified:
 - `crates/glyph-editor/src/inlays.rs` (`InlaySource::Colors`),
   `editor.rs` (sync, server colors per document, insert freeze),
   `commands.rs` (command table), `lib.rs`
+- `crates/glyph-config/src/default_keymap.toml` (`space t c`)
 - `crates/glyph-bench/benches/virtual_rows.rs` (scanner case)
 - `Cargo.toml` (`csscolorparser`, version), `Cargo.lock`, `deny.toml`
   if `phf` or `uncased` need an entry
 - `docs/architecture/config.md`, `lsp.md`, `ui.md`,
-  `editing-model.md`, `workspace.md`, `docs/roadmap.md`,
-  `CHANGELOG.md`
+  `editing-model.md`, `workspace.md`, `docs/keymap.md`,
+  `docs/roadmap.md`, `CHANGELOG.md`
 
 ## Phase A — Scanner and config
 
@@ -169,7 +170,7 @@ Modified:
 2. Candidate scanner per format with boundary rules; parsing through
    `csscolorparser`; RGBA out (pure, unit tested).
 3. `InlaySource::Colors` from scanned colors over the visible lines
-   and margin, `toggle_color_preview`.
+   and margin, `toggle_color_preview` on `space t c`.
 
 ## Phase B — Language server colors
 
