@@ -130,6 +130,10 @@ nested Rust screen, medians over 40 frames, three runs: blocks add
 0.43–0.47 ms (before: 1.48–1.62 ms), under the 0.5 ms of the
 definition of done. `make ci` passes.
 
+Superseded by change [146](146-code-block-style.md): measured on
+presented frames, full-width boxes cost about the same, so they run to
+the text area's edge again.
+
 | Deferred | Why | Where it would go |
 |---|---|---|
 | Configurable minimum width | 100 cells fits the usual formatters | A config change adding a key |
