@@ -171,10 +171,19 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Unit test: a top corner crossing two gap units and the first row gives three pieces | Two tests of two pieces each: across two gap units, and across one gap unit and the row | The radius is at most half a line, two gap units, and a square starts on a slice edge, so it crosses at most two slices; three pieces cannot happen |
+| Unit test: a deeper box's span inside a parent's square stays plain | A parent's corner piece stops at its child's edge, the rest of its square in that band drawn by the child | Where a child steps half a cell in, the overlap lies in the child's own corner square, so no plain child span shows there; the test checks the cut instead |
+| Bottom corners at the end: blocks on the last drawn row | Any run of slices ending on the last slice when `Place::end` | Same rule, stated per run so the `} else {` run splits keep their own corners |
+| — | A box run lower than two radii gets no corners | Guards the top and bottom squares from overlapping; a run of a row or more never hits it |
+| Scene snapshots: nested scene scrolled to the end | Nested scene without its trailing newline, `g e` | With the trailing empty line the outer box already ended above the last row; without it the box ends on the document's last row, the case fixed |
 
 ## Status
 
-Planned.
+Done in 0.9.4 (untagged). The open risk of nested boxes sharing an
+edge shows once in the nested scene: the closure block and the `if`
+block end together above `} else {`; the child sits 8.4 px (one cell)
+in on the right, at least a radius, so its corner stays inside the
+parent's arc.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
