@@ -146,10 +146,16 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Tests: definitions as `function` or `function.method` | Rust methods defined in an `impl` stay `function` | The Rust crate query captures every `function_item` as `function`; telling methods apart is out of scope |
+| JavaScript calls `function.call` | `^[A-Z]` calls stay `constructor`, `require(…)` stays `function.builtin`, in `ecma/highlights.scm` after the call patterns | The crate query gave them these names through later generic patterns that the appended part would otherwise override |
+| Tests: TypeScript `new Foo()` | Checked in JavaScript only | TypeScript's crate query makes `^[A-Z]` identifiers `type`, as before this change |
+| Tests per grammar on samples | One inline sample per grammar in a new test; fixture expectations updated | Fixtures lack builtin and method calls in several grammars, and other tests share them |
+| Twelve highlighting grammars with functions | Ten (HTML, JSON, TOML have none) | Count in the plan was wrong |
+| `glyph-ui` snapshots where calls are drawn | None changed; `glyph-editor`'s highlight cache test expects `function.call` | No snapshot draws a call; the cache test's edit turns `fn a()` into the call `xfn a()` |
 
 ## Status
 
-Planned.
+Done in 0.9.3 (untagged).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
