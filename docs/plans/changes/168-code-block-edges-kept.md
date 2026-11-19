@@ -175,15 +175,88 @@ model and its tests removed.
   chunk, now over kept signatures (163's deferral). It gets cheaper
   but is not bounded.
 
+## Results
+
+`frames` bench in the dev image, medians, `master` (e0cd3f8) and
+this change built side by side and run alternated, two runs each
+(no GPU in these numbers). Per edit, half a sample (each sample is
+the edit and its reverse), µs, as `master` runs / this change's runs.
+
+`code_blocks_edit_key`:
+
+| Case | 1k | 20k | 200k |
+|---|---|---|---|
+| Rust char | 57, 57 / 40, 40 | 87, 83 / 60, 45 | 61, 81 / 58, 42 |
+| Rust backspace | 132, 66 / 43, 40 | 93, 85 / 52, 67 | 62, 67 / 47, 41 |
+| Rust line break | 58, 54 / 40, 40 | 85, 86 / 52, 49 | 63, 62 / 55, 44 |
+| Rust paste | 89, 84 / 50, 54 | 61, 62 / 47, 45 | 89, 68 / 49, 47 |
+| Plain char | 109, 161 / 13, 14 | 215, 269 / 14, 13 | 126, 124 / 15, 16 |
+| Plain backspace | 116, 108 / 13, 14 | 229, 220 / 13, 13 | 129, 123 / 17, 15 |
+| Plain line break | 226, 148 / 20, 21 | 227, 281 / 24, 22 | 126, 156 / 24, 23 |
+| Plain paste | 371, 253 / 31, 30 | 172, 159 / 35, 32 | 127, 131 / 30, 31 |
+
+`code_blocks_edit_frame` (key and a 4K frame):
+
+| Case | 1k | 20k | 200k |
+|---|---|---|---|
+| Rust char | 463, 492 / 435, 414 | 550, 563 / 475, 428 | 494, 480 / 433, 430 |
+| Rust backspace | 461, 474 / 519, 411 | 531, 539 / 552, 428 | 476, 491 / 518, 409 |
+| Rust line break | 441, 489 / 435, 410 | 532, 534 / 467, 429 | 504, 486 / 537, 413 |
+| Rust paste | 544, 519 / 547, 463 | 457, 453 / 501, 413 | 508, 487 / 424, 421 |
+| Plain char | 448, 490 / 282, 234 | 614, 698 / 306, 286 | 481, 584 / 313, 276 |
+| Plain backspace | 437, 486 / 278, 262 | 596, 696 / 300, 269 | 491, 588 / 313, 284 |
+| Plain line break | 434, 438 / 293, 260 | 608, 586 / 323, 271 | 476, 523 / 323, 298 |
+| Plain paste | 536, 522 / 322, 292 | 497, 520 / 332, 272 | 472, 467 / 330, 301 |
+
+`code_blocks_edit_parse` (key, its new tree taken, a 4K frame; the
+parse itself is done beforehand, as it runs off the frame):
+
+| Case | 1k | 20k | 200k |
+|---|---|---|---|
+| char | 518, 482 / 456, 448 | 556, 578 / 481, 508 | 627, 564 / 462, 479 |
+| backspace | 590, 534 / 452, 449 | 676, 537 / 509, 485 | 503, 518 / 475, 476 |
+| line break | 563, 496 / 431, 424 | 658, 546 / 430, 458 | 481, 487 / 450, 451 |
+| paste | 592, 621 / 514, 504 | 501, 522 / 578, 488 | 549, 722 / 495, 479 |
+
+`code_blocks_key_4k` (key and frame at 100 000 lines): off 203, 201
+/ 243, 200; on 532, 526 / 404, 427. `typing full_4k type_char` on
+lavapipe in the dev image: key 195, 196 / 93, 94 µs, frame 627, 626
+/ 415, 411 µs (163's motivating key was 184–191 µs on RADV).
+
+Against the definition of done, with 163's (a) as the reference:
+
+- Rust key at 20k and 200k, at least 25 µs below (a): met for char,
+  backspace and 20k line break; line break at 200k is 19 and 30 µs
+  below its 74 µs, paste at 20k 18 and 20 µs below its 65 µs
+  (`master` measures 61–62 µs there in this session). Not met for
+  those two cells: with a tree the chunk holding the edited line is
+  still rebuilt by one tree walk on every key, as planned.
+- Plain char and backspace at least 80 µs below (a): 13–17 µs against
+  123–240 µs. Plain line break and paste at least 60 µs below: 20–35
+  µs against 137–238 µs. Met.
+- Plain frame at least 100 µs a frame below (a): key and frame
+  234–332 µs against (a)'s 447–698 µs, the key 13–35 µs of it. Met.
+- New tree with its frame no slower than (a): below `master` in
+  every case but one run of paste at 20k (578 against 501–522 µs;
+  the other run 488). Met within noise.
+
 ## Deviations
 
 | Planned | Implemented | Why |
 |---|---|---|
-| — | | |
+| Edges keyed by the version `edited` follows | Edges keep the version before the edit and accept the next one too until a read at it | `Editor::land` moves the views (reading the edges) before it raises the version; keyed on the raised version, the first measurement showed every key dropping every chunk |
+| 163's rule for indentation | Chunks reading any line from the last non-blank line above the region through it are dropped too | Deeper lines in the region can make that line open a block; the walk tests found it once chunks moved off the grid, which the model's never did |
+| Reparse fallback size from measurements | Changed ranges over 512 lines (what the eight chunks cover) drop every chunk | Past that the comparison walks more tree than the chunks it saves |
+| Benches `code_blocks_edit_key`, `_frame` | Also `code_blocks_edit_parse` | The "new tree no slower" check needs the product's new tree timed; 163's `edges_*_parse` were the model's |
+| Edges description in `render.md` | `editing-model.md`, where the gaps and their edges are described | — |
+| Walk tests 3 seeds | 3 seeds in `make ci`; 60 seeds run once by hand in both modes | Keeps `make ci` fast |
 
 ## Status
 
-Planned.
+Done. Edges are kept per document and mapped through edits and new
+trees; the walk tests and every existing test pass. The Rust key
+targets at 200k line break and 20k paste are missed by 6–7 µs (see
+Results).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
