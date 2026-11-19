@@ -260,9 +260,10 @@ plain frame.
 
 ## Status
 
-Done: numbers and recommendation above, waiting for the maintainer to decide.
+Done: numbers and recommendation above. Asked for the best option,
+(b) + (c) is taken; the fix is change [168](168-code-block-edges-kept.md).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
-| The fix: (b) + (c) | A product change | Its own change, once the recommendation is approved |
+| The fix: (b) + (c) | A product change | Change [168](168-code-block-edges-kept.md) |
 | A top-level wrapper without a tree: no line at indent zero, so the indentation scan starts at line 0 for every chunk | Not measured here (the plain document has a line at indent zero every 40 lines); (c) makes that scan cheap, it does not bound it | The fix, or its own change |
