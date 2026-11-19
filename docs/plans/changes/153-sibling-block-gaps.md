@@ -166,10 +166,16 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `} else {` rule for a later block of the same depth | For a later block no deeper (same depth or shallower) | `if a { if b { … }} else {`: the inner block ends on the shared line too; ending it above with its parent keeps the boxes nested |
+| Separator wherever the outermost ending and starting blocks share a depth | Only when no virtual rows lie between the end and start units | Virtual rows already part the boxes; the units sit on either side of them |
+| — | One-line blocks never end above their line | Guards the line above a block's first, which is not its own |
 
 ## Status
 
-Planned.
+Done in 0.9.5 (untagged). The nested Rust scene rendered to PNG at
+scale 1 shows the parent's tint between the `if` and `else` boxes,
+each with its corners, and the rule of the `if` block stopping above
+`} else {`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
