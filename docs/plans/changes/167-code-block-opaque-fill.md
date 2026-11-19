@@ -150,16 +150,61 @@ Measured as in phase C; kept or dropped by the rule in Decisions.
   type_char` with this fix and change 163, still over 2.5 ms;
   changes 165 / 166 and phase D are what is left at full width.
 
+## Results
+
+`typing` bench, release, medians over 50 iterations, 2026-11-19.
+RADV: R7 240 (Oland) in the `gui` container with
+`GLYPH_BENCH_GPU=hardware`; lavapipe: the dev image. Before: 0.11.5
+(HEAD); after: this change. "Resolved": `GLYPH_BENCH_RESOLVE=1`, one
+pixel copied out of the target after each draw, so RADV resolves its
+fast clear as a presented frame does; before and after alternated in
+one sitting.
+
+| `full_*` draw, RADV | Before | After run 1 / 2 | Before resolved 1 / 2 | After resolved 1 / 2 |
+|---|---|---|---|---|
+| 4K `type_char` | 2412 µs | 1634 / 1595 µs | 2828 / 2821 µs | 2045 / 2007 µs |
+| 4K `move_cursor` | 2363 µs | 1681 / 1586 µs | 2819 / 2766 µs | 2051 / 2113 µs |
+| 4K `scroll_line` | 2453 µs | 1684 / 1609 µs | 2779 / 2811 µs | 2024 / 2059 µs |
+| 1080p `type_char` | 779 µs | 588 / 558 µs | 842 / 845 µs | 642 / 646 µs |
+| 1080p `move_cursor` | 776 µs | 586 / 532 µs | 854 / 873 µs | 644 / 679 µs |
+| 1080p `scroll_line` | 883 µs | 668 / 656 µs | 916 / 958 µs | 707 / 725 µs |
+
+- 4K `full_4k type_char` sum: 4391 µs before, 3325 / 3002 µs after
+  (key, frame and `prepare` vary between runs by clocks).
+- Quad `prepare` (`prepare_split_4k type_char`, quads alone): 150 µs
+  before, 213 / 201 µs after, for 747 base quads flattened; the sweep
+  adds about 55 µs, well under the 151 µs the plan allowed.
+- `split_4k type_char`: panes layer 747 quads in the base, 11 under,
+  17 over; draw 1628 / 1629 µs.
+- lavapipe, one run: 4K `type_char` draw 12.2 ms, `prepare` 657 µs
+  (change 164's product: 16.6–17.4 ms; its (b) + (d) + (e):
+  12.5 ms).
+- Phase D, `clear_4k` / `clear_1080p` (bench-only, removed), two
+  runs: at 4K no base color covers more than the background shows,
+  so the clear stays the background (draw 1626 / 1610 µs against
+  1617 / 1616 µs plain; resolved 1998 / 2035 against 2053 /
+  2024 µs, noise). At 1080p the depth-one tint wins: headless
+  547 / 532 against 605 / 526 µs, resolved 706 / 652 against 655 /
+  644 µs. Under 0.2 ms either way, so dropped.
+
 ## Deviations
 
 | Planned | Implemented | Why |
 |---|---|---|
-| — | | |
+| `Base::color` opaque, composited as a premultiplied color | Any color, composited as the clear stores it (`Rgba::for_target`, straight) | Themes may set `#rrggbbaa` backgrounds; the base then equals what the clear leaves under the quads, alpha included |
+| Every cell one opaque piece | A cell under a second corner keeps its quads from that corner on as pieces blended over the opaque one (drawn right after it, before `under`) | One instance draws one arc; two arcs in a cell blend quadratically in coverage. The pane's tints never stack two corners, so this stays a fallback |
+| `quad::flatten(base, scale, srgb) -> Vec<instance>` | `flatten(base, scale, srgb, &mut Flat)`, buffers kept across frames | No allocation per frame |
+| Phase D judged by the headless `full_4k type_char` draw | Prototyped in the product (main color picked from the flattened pieces, the background drawn where no base lies) and judged headless and with the resolve forced; dropped, prototype removed | Headless frames never resolve RADV's fast clear, so pixels left to the clear look free there but are written when a frame is presented ([render.md](../../architecture/render.md#measurements)); the maintainer asked for the best measure. It paid in neither |
+| — | `GLYPH_BENCH_RESOLVE=1` in the `typing` bench and `OffscreenTarget::texture` in `glyph-render` | To judge phase D and report what the change saves in presented frames |
+| Files: tests reading `layer.under` | Also the scene dump of `glyph-ui`'s tests (a `base` line and the base quads), 94 snapshots whose quads moved from `under` to `base` (checked by script: same quads, same order, nothing else), the damage prototype's item diff and scene cut and `text.rs`'s scene in `glyph-bench`, and `docs/architecture/ui.md` | They read or build layers |
 
 ## Status
 
-Planned.
+Done in 0.11.6 (untagged). 4K `full_4k type_char` draw on RADV
+2412 → 1595–1634 µs, 2821–2828 → 2007–2045 µs with the resolve forced;
+images equal to the blended ones within 2 per channel. Phase D dropped.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
 | Right-edge cap (f) | Changes change 146's full-width design | Its own change, if the maintainer wants it |
+| Clear to the main color (phase D) | Measured: no gain at 4K or 1080p, headless or resolved | Not planned; a scene whose bases cover most of the target with one color would need it measured again |
