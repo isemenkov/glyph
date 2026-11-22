@@ -136,12 +136,218 @@ code block quads (change [164](164-code-block-fill-research.md)).
 
 | Planned | Implemented | Why |
 |---|---|---|
-| — | | |
+| (b) and (c) as bench-only wrappers over `TextPass` | Models in `benches/research/text_prepare.rs` that drive `glyphon` directly over one-line buffers of their own (`Lines`), shaped from `TextSystem::visible_lines` like the product but in the run's color only; the product's text-only `prepare` is timed beside them | `TextPass` and `TextSystem::fonts_and_visible` are crate-private and the plan excludes product changes; the model's (a) lands within about 10 % of the product's text `prepare` in every case, so it stands for it |
+| (c) one renderer per pane and chrome component | One renderer per clip rectangle of a layer (a pane's text, its gutter, the tab bar, the picker's list and query) | The scene does not name components below layers; a clip is the finest group the scene has, so (c)'s numbers are its best case |
+| (b) trims the atlas "only after frames that prepared" | Trimmed every 64th frame, the next frame preparing every renderer | `glyphon` 0.12's `trim` clears `glyphs_in_use`, and only `prepare` marks a glyph in use: after any trim a kept renderer's glyphs are evictable, whatever the frame prepared. `tests/text_prepare.rs` shows a trim after every frame drawing an overwritten glyph under atlas pressure, and the periodic trim not |
+| Kept instances dropped when the atlas grows | Not needed | `glyphon`'s grow keeps every glyph's place and the shader divides by the texture size, so kept instances stay valid; only eviction breaks them |
+| `typing.rs` new cases | `Case` gained `blink`, `wheel`, `two_panes`, `picker` for the text benches only (`TEXT_CASES`); `full_*`, `damage_*` and the budgets keep their three cases | Keeps `bench-check` and earlier numbers comparable |
+| `make ci` over this change's files | Also `crates/glyph-editor/src/code_block.rs` and `tests/code_blocks.rs` formatted, and one `;` added after `drop_changed` in `code_block.rs` | Change 168 landed them unformatted; `make ci`'s `cargo fmt --all` reformats them and clippy's `semicolon_if_nothing_returned` then fails, so no change could pass `make ci`. Maintainer asked for the fix here; nothing behaves differently |
+| The image test as unit tests | Also a check before timing in each bench case: 12 frames, (b) and (c) against (a) with a trim period of 4 | The real frames are only in the bench |
 
 ## Status
 
-Planned.
+Done 2026-11-22, 0.11.8 (untagged). Numbers and recommendation below;
+the maintainer's choice is recorded under it; the fix is change
+[166](166-text-prepare-kept.md), rewritten for the chosen candidate
+before its approval.
+
+Host as in change [105](105-prepare-fixed-cost.md#status): `bench`
+profile, dev container (lavapipe) and the `gui` container with
+`GLYPH_BENCH_GPU=hardware` (RADV, R7 240 Oland). `make bench
+ARGS="--bench typing -- text_prepare"`, two runs per backend, medians
+of 50 frames; runs differed by up to 30 % on RADV (run 2 slower
+throughout), so differences under about 40 µs at 4K are noise.
+
+### What changes between frames
+
+Text areas (one per shown line) per frame, at 4K; layer 0 is the tab
+bar (2 areas, always equal), layer 1 the panes with gutters, layer 2
+the minibuffer (empty), layer 3 the picker.
+
+| Case | Equal | Moved | Changed | Glyphs |
+|---|---|---|---|---|
+| `type_char` | 188 | 0 | 2 | 3 484 |
+| `move_cursor` | 189 | 0 | 1 (the gutter's current line) | 3 482 |
+| `blink` | 190 | 0 | 0 | 3 482 |
+| `scroll_line` | 16 | 172 | 3 | 3 484 |
+| `wheel` (3 lines) | 1 | 184 | 7 | 3 654 |
+| `two_panes` | 302 | 78 | 2 | 7 808 |
+| `picker` | 190 + 88 in the picker | 0 | 2 in the picker | 13 349 |
+
+- A typed char changes two of 190 areas (its line and the status
+  line), a cursor move one (the gutter's current line number), a blink
+  none (the cursor is a quad). A scroll moves nearly every area and
+  changes the lines that enter.
+- `two_panes` at 4K: besides the typed line, 78 areas of the right
+  pane move 10 px up or down on every other frame (the ones traced
+  were its gutter numbers from about row 62 down) while the char is typed and
+  removed; at 1080p nothing moves. A half-line shift of text that did
+  not change looks like a drawing bug of its own; not followed here.
+- So "nothing changed" happens for blinks and hovers; typing and
+  scrolling change little text but `glyphon` redoes all of it.
+
+### `prepare` per candidate
+
+Text-only `prepare` in µs, run 1 | run 2; (a) is the model of the
+product, "product" its text-only `Renderer::prepare`.
+
+RADV, 4K:
+
+| Case | (a) | (b) | (c) | (d) | product |
+|---|---|---|---|---|---|
+| `type_char` | 352 \| 369 | 391 \| 403 | 394 \| 414 | 66 \| 68 | 383 \| 415 |
+| `move_cursor` | 429 \| 433 | 414 \| 457 | 25 \| 25 | 86 \| 87 | 430 \| 452 |
+| `blink` | 361 \| 484 | 8 \| 10 | 12 \| 14 | 74 \| 94 | 386 \| 497 |
+| `scroll_line` | 441 \| 447 | 440 \| 434 | 446 \| 436 | 93 \| 96 | 455 \| 492 |
+| `wheel` | 489 \| 475 | 491 \| 503 | 484 \| 497 | 135 \| 145 | 497 \| 503 |
+| `two_panes` | 790 \| 994 | 792 \| 970 | 387 \| 470 | 143 \| 186 | 816 \| 1076 |
+| `picker` | 1206 \| 1578 | 910 \| 1119 | 27 \| 36 | 182 \| 214 | 1270 \| 1592 |
+
+RADV, 1080p:
+
+| Case | (a) | (b) | (c) | (d) | product |
+|---|---|---|---|---|---|
+| `type_char` | 174 \| 177 | 175 \| 173 | 147 \| 146 | 38 \| 36 | 181 \| 183 |
+| `move_cursor` | 170 \| 171 | 166 \| 173 | 17 \| 16 | 37 \| 36 | 182 \| 187 |
+| `blink` | 178 \| 185 | 5 \| 5 | 7 \| 8 | 37 \| 37 | 195 \| 200 |
+| `scroll_line` | 259 \| 313 | 237 \| 296 | 248 \| 301 | 79 \| 76 | 256 \| 306 |
+| `wheel` | 289 \| 327 | 313 \| 326 | 292 \| 318 | 104 \| 120 | 256 \| 324 |
+| `two_panes` | 390 \| 409 | 401 \| 406 | 151 \| 156 | 73 \| 74 | 408 \| 427 |
+| `picker` | 505 \| 497 | 342 \| 353 | 21 \| 21 | 70 \| 70 | 510 \| 532 |
+
+lavapipe, 4K:
+
+| Case | (a) | (b) | (c) | (d) | product |
+|---|---|---|---|---|---|
+| `type_char` | 503 \| 494 | 542 \| 515 | 572 \| 532 | 143 \| 122 | 570 \| 547 |
+| `move_cursor` | 484 \| 492 | 505 \| 500 | 60 \| 59 | 131 \| 129 | 553 \| 551 |
+| `blink` | 487 \| 498 | 27 \| 26 | 35 \| 36 | 134 \| 135 | 546 \| 564 |
+| `scroll_line` | 520 \| 514 | 548 \| 550 | 580 \| 529 | 157 \| 157 | 564 \| 550 |
+| `wheel` | 566 \| 612 | 607 \| 672 | 614 \| 631 | 233 \| 226 | 618 \| 668 |
+| `two_panes` | 1180 \| 1271 | 1263 \| 1192 | 711 \| 572 | 264 \| 300 | 1272 \| 1484 |
+| `picker` | 1812 \| 2161 | 1379 \| 1386 | 89 \| 94 | 302 \| 326 | 1780 \| 2101 |
+
+lavapipe, 1080p:
+
+| Case | (a) | (b) | (c) | (d) | product |
+|---|---|---|---|---|---|
+| `type_char` | 237 \| 258 | 263 \| 289 | 212 \| 256 | 57 \| 61 | 268 \| 281 |
+| `move_cursor` | 263 \| 250 | 276 \| 243 | 38 \| 29 | 66 \| 60 | 297 \| 290 |
+| `blink` | 260 \| 270 | 8 \| 8 | 13 \| 12 | 64 \| 56 | 276 \| 274 |
+| `scroll_line` | 381 \| 367 | 397 \| 362 | 391 \| 346 | 134 \| 116 | 415 \| 369 |
+| `wheel` | 429 \| 441 | 440 \| 441 | 442 \| 453 | 186 \| 168 | 425 \| 416 |
+| `two_panes` | 620 \| 719 | 724 \| 731 | 315 \| 289 | 172 \| 151 | 725 \| 708 |
+| `picker` | 913 \| 873 | 589 \| 664 | 59 \| 51 | 149 \| 131 | 933 \| 832 |
+
+- (b) helps only a blink: every other case changes something in the
+  panes layer, which then re-prepares whole. Its key check costs up to
+  40 µs at 4K on top of (a) when it cannot skip.
+- (c) also helps a cursor move (the gutter is its own clip), the
+  other pane of a split and the pane under the picker; but a typed
+  char re-prepares its whole pane (3 464 of 3 484 glyphs at 4K) and a
+  scroll moves every line of it, so on the two cases that matter most
+  it gains nothing.
+- (d) is 4 to 6 times faster than (a) in every case that changes
+  text: 66 µs instead of 352 for a typed char, 93 instead of 441 for
+  a scroll, 135 instead of 489 for a wheel notch at 4K on RADV. With
+  nothing changed it still copies and compares every instance (74 µs
+  for a blink), where (b) and (c) do nothing.
+- (d) is a bound: it times the copy, clip, compare and the partial
+  write, plus the first sight of the 2 to 6 lines a scroll brings in
+  (glyph placements from `SwashCache`), but no atlas. An own atlas adds
+  a lookup per glyph of those new lines only (a few hundred per
+  frame), and a per-line check that its glyphs were not evicted.
+  Its write is from the first to the last changed instance; a typed
+  char changes the frame's instance count, so it writes from the line
+  to the end (59 KB at 4K, about 15 µs on RADV per change 105), which
+  per-line slots with spare room would cut.
+
+### Draw, memory, code
+
+- Text-only draw on RADV at 4K: (a) 250–430 µs, (b) and (c) 20 to
+  70 µs less in every case. The difference is the vertex upload
+  `prepare` queued and the draw's submit carries; (d)'s partial write
+  should show the same. lavapipe draws are 5–12 ms whatever the
+  candidate (fill bound). One renderer per clip (5 to 9 at 4K
+  instead of 3 to 4) costs no measurable draw time.
+- Memory: (a) keeps 166 KiB of vertex buffers at 4K (688 KiB with the
+  picker); (b) and (c) the same plus their keys (7 to 12 KB); (d)
+  190–740 KiB of instances per line seen plus its buffer, growing
+  with the lines a session shows until the line cache evicts them.
+  All under 1 MiB.
+- Code, estimated from the models and `glyphon` 0.12's sources:
+  (b) about 60 lines in `text_draw.rs` (keys, skip, trim policy);
+  (c) (b) plus a group id on `TextRun` set by `glyph-ui`'s components,
+  about 150 lines over three crates; (d) replaces `TextRenderer`,
+  `TextAtlas`, `Cache` and `Viewport` (1 640 lines of `glyphon` plus
+  its 130-line shader) with about 900–1 200 lines of Glyph's own: a
+  mask and a color atlas over `etagere` with an LRU and growth, the
+  pipeline and shader, instances per cached line in `TextSystem`'s
+  entries with an atlas generation, and the partial writes; it
+  removes about 200 lines of `text_draw.rs`.
+
+### (e) A change in `glyphon`
+
+From `glyphon`'s repository and crates.io on 2026-11-22:
+
+- 0.12.0 (2026-07-09) is the latest release; releases come about every
+  four months, one per `wgpu` major it supports (it skipped 26 and
+  27, see [render.md](../../architecture/render.md#wgpu-and-glyphon-churn)).
+- No issue or pull request asks for kept instances, skipping
+  unchanged text or partial writes. The closest, issue #181 (a
+  `prepare` that appends, and `render_range`), was closed by the
+  maintainer: they prefer one `TextRenderer` per layer, prepared "with
+  different frequencies", to a new API. Kept instances keyed by the
+  caller would be such an API.
+- Pull request #180, merged on `main` after the 0.12.0 tag (the
+  published 0.12.0 still has `glyphs_in_use`), replaces the in-use set
+  with a generation per glyph. The next release therefore changes what
+  `trim` means, which (b)/(c)'s trim policy depends on.
+- A fork carrying (e) costs a rebase on every `glyphon` release
+  (`main` is already moving the code it would touch) and still waits
+  for `glyphon` on every `wgpu` major; (d) costs about as much code
+  once, and removes the wait: Glyph's shader and pipeline would be its
+  own `wgpu` call sites (about a dozen more than the churn table
+  lists), and a `wgpu` bump no longer waits for a `glyphon` release.
+
+### Expected `full_4k` sums
+
+`full_4k` on RADV now (after changes 162, 167, 168): `type_char`
+3 019 µs (prepare 844), `move_cursor` 2 822 (732), `scroll_line`
+3 024 (754). Taking off (a) − candidate from `prepare`:
+
+| Case | Now | (b) | (c) | (d) |
+|---|---|---|---|---|
+| `type_char` | 3.02 ms | 3.02 | 3.02 | about 2.73 |
+| `move_cursor` | 2.82 ms | 2.82 | about 2.42 | about 2.48 |
+| `scroll_line` | 3.02 ms | 3.02 | 3.02 | about 2.67 |
+
+The change 166 gate ((b)/(c) under about 150 µs on the 4K `full_*`
+cases on RADV: dropped) holds for (b) everywhere and for (c) on
+typing and scrolling.
+
+### Recommendation
+
+**(d), an own text pass with glyph instances kept per shaped line**,
+replacing `glyphon`'s renderer and atlas (`cosmic-text` and `swash`
+stay). It is the only candidate that cuts the cost of the frames
+users wait on most, typing and scrolling (about 0.3 ms off each 4K
+frame on RADV, 4 to 6 times less text `prepare`), and it ends the
+`wgpu` bump's wait on `glyphon`. Costs: about 1 000 lines of own code
+in place of a maintained dependency, and owning glyph rasterization
+bugs `glyphon` would otherwise fix. Within it, a renderer whose areas
+are all unchanged can skip the copy too, which brings blinks and
+hovers down to (b)'s 10 µs. Change 166 is then rewritten for (d)
+before its approval.
+
+Fallback: (c) alone, if replacing `glyphon` is judged too much; it
+saves 0.4 ms on cursor moves, splits and pickers but nothing on typing
+or scrolling.
+
+Maintainer's choice, 2026-11-22: the best option from the research, so
+(d); change 166 is rewritten for it before its approval.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
-| — | | |
+| (d) own text pass, instances kept per line | Research step; the fix is a change of its own | Change [166](166-text-prepare-kept.md), rewritten for (d) |
+| (d) instances diffed per line slot instead of first-to-last | A typed char writes from its line to the end today (59 KB at 4K) | Inside change 166 if (d) is chosen |
