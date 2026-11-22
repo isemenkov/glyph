@@ -143,11 +143,19 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| POSIX `sh` script | `bash` (`set -euo pipefail`, arrays) | Arguments pass through to cargo-mutants and the crate list builds as arrays without word-splitting tricks |
+| Version one patch up, changelog entry in the same change | Landed in commit 54b2090 without a bump or entry; the Fixed line went to 0.3.8, the first version that shipped the script, when the plan was closed on 2026-11-22 | The bookkeeping was missed at landing; the maintainer chose to record it in 0.3.8 rather than bump again for Markdown alone |
+| Override in the `mutants` nextest profile if a proptest exceeds 5 s | None | The baseline's only timeout was the big-file search test, made fast in 0.3.8 instead |
 
 ## Status
 
 Planned 2026-11-04, approved 2026-11-04 (the maintainer approved the
-work of this session in advance). Not implemented.
+work of this session in advance), landed 2026-11-08 in commit 54b2090,
+shipped as 0.3.8 (untagged). Docs and status recorded 2026-11-22 (see
+Deviations). The sample run over `glyph-editor` set one worker at
+3200 MiB peak memory and 1600 MiB of `/tmp`, each with 25 % added; the
+full run of 2026-11-08 used the script, its missed mutants went to
+0.3.10.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
