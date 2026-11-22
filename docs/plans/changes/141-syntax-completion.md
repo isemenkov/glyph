@@ -231,13 +231,34 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `push(&mut self, value: T)` | `push(&mut self, T)` | rust-analyzer's `detail` and `labelDetails.description` carry the parameter types alone (`fn(&mut self, T)`), so no names can be shown; the scope's rule already read that detail |
+| Change-120 servers get rules from fixtures | Rules for gopls, lua-language-server and Intelephense; Pyright and typescript-language-server get kind colors | Captured answers: Pyright and typescript-language-server send no `detail` or `labelDetails` before resolve, so there is nothing to read; gopls, lua-language-server and Intelephense send signatures |
+| Fixtures of rust-analyzer | Trimmed JSON answers of all six servers in `crates/glyph-editor/tests/fixtures/completion/`, captured from the installed servers | The rules of every server are tested against real answers, as Phase C asked |
+| Variables and constants as `let <label>: <detail>;` | Locals with `let`, constants and statics with `const` | `const` gives the name the color it has in the editor; also the kind color goes over a label the grammar leaves plain (a `let` local) |
+| Move `highlight` to a shared spot | Kept in `markup.rs`, crate-visible, also returning whether the parse found an error | One path for hover fences and menu rows without a new module |
+| Fall back on an error node over the shown part | Fall back on any error in the parse | The wrapper is fixed text that parses, so an error lies in the shown part anyway |
+| `lsp.rs` passes the server command into the menu | `ServerFeatures::server`, set with the features on `Ready` | The menu reads it when built; `completion_result` keeps its signature |
+| `labelDetails` joined | `label_detail` and `label_description` kept apart, joined only for the plain detail | Rules read the two parts separately |
+| `Code` holds the line | Static wrapper text around a part of the row text, joined at highlight | `Shown` for 5 000 items took 3.4 ms with a line each; 1.27 ms without |
+| `Theme::syntax_color` | `role_span` with `Role::Syntax` (`Theme::syntax_span`) | No `syntax_color` exists; the hover fences use this path |
+| `CompletionSettings` default | `syntax: false` in the editor's settings, `true` in the config | Like `words` and `paths`: the app always sets it from the config |
+| The right column shows the return type when it did not fit | Parameters cut first, then the end of the row | The return type stays in the row text; a return type too long for the row is cut like any text |
 
 ## Status
 
-Planned.
+Done in 0.11.13 (untagged).
+
+- Benches (`glyph-bench`, `popups`): `shown_text_5000` 1.27 ms median
+  (expected under 1 ms; once per answer), `highlight_20_rows` 0.61 ms
+  median (expected under 1 ms; the first call compiles the highlight
+  query, 58 ms, once per process).
+- Not checked in the running app: the 80-column look and accepting
+  `push` in a live rust-analyzer session; the menu rows, the cut and
+  accept text are covered by tests (accept is unchanged: the shown
+  text is never inserted).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
-| Rules for change-120 servers, if 120 has not landed | Their servers and grammars do not exist yet | A follow-up change after 120 |
+| Rules for Pyright and typescript-language-server | They send the detail only on resolve; reading it would restyle a row once resolved | A follow-up change resolving shown rows or reading resolved details |
 | Bold or underline for matched chars | `ColorSpan` has color only | A render change adding text styles |
 | User-defined rules | Not asked | `languages.toml` per server, when asked |
