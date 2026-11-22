@@ -156,10 +156,20 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| The saved proptest case (`cc 51b64dd3…`) added to `proptest-regressions/line_spans.txt` | A named test, `kept_lines_after_a_lone_cr_equal_a_fresh_query`, runs the shrunk input; the proptest's body moved into a function both call | The seed's full hash was not saved anywhere, and a seed cannot be rebuilt from its shrunk value; the named test runs the exact input every time |
+| Each edit's start anchored in the tree as edited by the later edits | Every point taken from the tree before any edit | Later edits lie after a retain, so they leave every node before them in place: both trees give the same points, and no edit has to be applied between lookups |
+| Phase A: edited nodes' points equal a fresh parse's where the trees have the same nodes, edit region excluded | Every node of the edited and of the reparsed tree has the point Tree-sitter's lexer gives its byte (counting `\n` in the new text), edit region included; the reparsed tree also equals a fresh parse node for node with points when the fresh parse has no errors (Tree-sitter recovers from errors differently when it reparses, lone `\r` or not; its seed is saved in `glyph-syntax/proptest-regressions/edit.txt`) | A fresh parse's points are exactly those; checking against the text covers every node, with no matching of nodes. It fails with the old rows and passes now |
+| `mif` and indentation tests that fail before the fix | `an_edited_tree_after_lone_crs_gives_a_fresh_parses_objects` and `..._indents_as_a_fresh_parse` pass before and after | A search of 400 000 random edits over Rust pieces with lone `\r`s found no case where the old rows changed a text object or an indentation answer that the new rows give as a fresh parse does: the edited points collapse only on nodes spanning the edit, which those queries did not reach. The tests stay as guards; the highlight test and the point proptest catch the bug |
+| `ts_point` walks with `goto_first_child_for_byte` | `tree_point` uses `Node::first_child_for_byte` and `prev_sibling` | The same walk; node methods need no cursor state |
+| 121 layer proptest gets lone `\r` pieces | Also compares each layer's range points, not only bytes | Layers take the same points; the check is free |
 
 ## Status
 
-Planned.
+Done in 0.11.10 (untagged). `input_edits_one_char` went from 0.57 µs
+to 3.9 µs at 1 MB and from 1.2 µs to 5.0 µs at 100 MB;
+`highlight_type_char` stayed within noise (key 213 µs against 195 µs,
+the key's highlights 136 µs against 144 µs, after the parse 93 µs
+against 107 µs).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
