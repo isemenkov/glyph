@@ -225,10 +225,17 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Parse output equals today's `plain_snippet` (property) | `snippet::plain` keeps today's flattening for the experiment off (later mirrors empty, variables by their default); the property holds it to the old code kept as a test oracle. `snippet::parse` (on) fills mirrors and resolves variables | Filled mirrors and equal-text mirrors cannot both match the old flattening; the experiment rule keeps "off" unchanged. Maintainer: take the best |
+| No new dependency | `jiff` 1.0.1 declared in `[workspace.dependencies]` for `glyph-editor` (same features as `trash` pulls) | `CURRENT_*` needs the local zone; already built, no new crate. Maintainer approved |
+| Index `$00` like today (not the final stop) | Indices parse as numbers: `$00` is `$0` | LSP grammar `int`; a property test draws single digits |
+| Transforms skip to the first `}` | A transform's regex, format (with its `${…}`) and options are skipped as a whole | `${1/(.*)/${1:/upcase}/}` left `/}` behind before |
+| "With no session, `tab` types a tab as today" | `tab` with no session does what it did: nothing in insert mode | Insert mode inserts no control text today; unchanged |
+| Accepting a completion while a placeholder is selected | Inserts at the placeholder's start; typing first replaces it as planned | Mapping the menu's ranges through a deletion is a separate change if wanted |
+| A mirror nested in its own placeholder | Dropped | Its text could never equal the placeholder's |
 
 ## Status
 
-Planned.
+Done in 0.11.14 (untagged).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
