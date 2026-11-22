@@ -178,10 +178,19 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `glyph-editor` default on | `CompletionSettings::default()` has `paths: false`; the binary sets it from `path-completion`, whose default is `true` | As change 133's words: an editor without a config (tests, embedding) reads no directory, and every test checking exact request lists passes unchanged |
+| `list_dir.rs` shared entry read, if reusable | Own `list_dir::path_entries` with a plain `read_dir` | The explorer's read applies ignore files and hides dot files; a path names `target/` or `.config/` as readily as any other entry, and dot entries are filtered on the UI thread by the query |
+| Folders first, then files, each in name order, then fuzzy score | Folders before files, then fuzzy score, then name order | Name order before score would leave the score no effect, since names are unique; with an empty query the result is the planned one |
+| The listing kept while the menu stays in that directory | Kept while the cursor stays on a path in that directory, menu open or not | A query the filter emptied gets its menu back on `backspace` without reading again; `esc`, leaving insert mode or leaving the path still drop it |
+| `glyph` integration test | Unit tests in `crates/glyph/src/list_dir.rs` drive the editor and `path_entries` together over a temporary tree (Markdown link, folders walked down, an unreadable and a missing directory), and `app.rs` tests `path-completion` reaching the editor | As change 133: the binary has no harness running the app without a display |
+| Own profile row | The job is timed under the existing `directory list` row | It is the same kind of work as the explorer's listing |
 
 ## Status
 
-Planned.
+Done in 0.11.12 (untagged). The first open risk (regex literals in
+JavaScript) and the second (a directory over 10 000 entries read again
+with the query as a prefix) are not acted on: no listing past the cap
+or noisy trigger has been seen yet. The third waits for change 076.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
