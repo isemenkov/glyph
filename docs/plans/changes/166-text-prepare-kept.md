@@ -182,18 +182,74 @@ docs; `make ci`.
 - Line cache entries grow by their instances (165: under 1 MiB at
   4K); measured in Phase E.
 
+## Results
+
+2026-11-22, `make bench ARGS="--bench typing -- text_prepare full_4k"`,
+dev container (lavapipe) and the `gui` container with
+`GLYPH_BENCH_GPU=hardware` (RADV, R7 240 Oland), two runs each, medians
+of 50 frames. "Before" is change 165's "product" column (the same
+renderer code, measured the same day; see Deviations).
+
+Text-only `prepare` in µs, before (run 1 | run 2) → after (run 1 |
+run 2):
+
+| Case | RADV 4K | RADV 1080p | lavapipe 4K | lavapipe 1080p |
+|---|---|---|---|---|
+| `type_char` | 383 \| 415 → 86 \| 54 | 181 \| 183 → 23 \| 23 | 570 \| 547 → 87 \| 94 | 268 \| 281 → 25 \| 26 |
+| `move_cursor` | 430 \| 452 → 29 \| 33 | 182 \| 187 → 18 \| 18 | 553 \| 551 → 59 \| 59 | 297 \| 290 → 24 \| 30 |
+| `blink` | 386 \| 497 → 16 \| 16 | 195 \| 200 → 8 \| 9 | 546 \| 564 → 30 \| 30 | 276 \| 274 → 11 \| 13 |
+| `scroll_line` | 455 \| 492 → 106 \| 94 | 256 \| 306 → 77 \| 87 | 564 \| 550 → 166 \| 166 | 415 \| 369 → 94 \| 107 |
+| `wheel` | 497 \| 503 → 128 \| 125 | 256 \| 324 → 88 \| 99 | 618 \| 668 → 203 \| 210 | 425 \| 416 → 118 \| 115 |
+| `two_panes` | 816 \| 1076 → 79 \| 99 | 408 \| 427 → 34 \| 34 | 1272 \| 1484 → 158 \| 148 | 725 \| 708 → 50 \| 54 |
+| `picker` | 1270 \| 1592 → 73 \| 72 | 510 \| 532 → 32 \| 32 | 1780 \| 2101 → 143 \| 129 | 933 \| 832 → 48 \| 43 |
+
+`full_4k` on RADV, `prepare` and sum in µs, before (change 165) →
+after (run 1 | run 2):
+
+| Case | `prepare` | Sum |
+|---|---|---|
+| `type_char` | 844 → 256 \| 368 | 3 019 → 2 228 \| 2 669 |
+| `move_cursor` | 732 → 293 \| 268 | 2 822 → 2 407 \| 2 370 |
+| `scroll_line` | 754 → 350 \| 358 | 3 024 → 2 601 \| 2 634 |
+
+On lavapipe `full_4k` `prepare` is 240–334 µs; its sums (13.1–13.7 ms)
+are fill bound.
+
+- Every definition-of-done bound holds: `type_char` 54–86 µs (≤ 120),
+  `scroll_line` 94–106 µs (≤ 150), `blink` 16 µs (≤ 20) at 4K on RADV;
+  no case slower than before on either backend; `full_4k` sums lower
+  by 0.35–0.79 ms for typing and 0.39–0.42 ms for scrolling.
+- Text-only draws on RADV are 150–540 µs as before (165: 250–430);
+  runs differ by up to 2× on RADV draws (clock states), so no draw
+  change is claimed.
+- Instances kept per line: 28 bytes per glyph for each kept variant;
+  the 4K typing screen's 3 484 glyphs are about 95 KiB per variant,
+  and with the cache holding up to three screens of lines and usually
+  one variant per line, under 1 MiB.
+
 ## Deviations
 
 | Planned | Implemented | Why |
 |---|---|---|
-| — | | |
+| Phase A: before numbers measured again, two runs | Change 165's "product" column taken as "before" | Same renderer code (only plan 166 landed after 165), measured the same day with the same bench |
+| Variants keyed by the origin's fraction quantized to `glyphon`'s 4 subpixel bins, bounded by 16 bin pairs | Keyed by the exact fraction left after splitting the origin towards zero; at most 4 variants per line, the most recently used kept | Bins of the origin alone do not decide a glyph's bin (its own fraction adds), so only the exact fraction places glyphs as `glyphon` did; splitting towards zero matches `glyphon`'s truncation of `y` and the sign rule of subpixel bins for negative origins. Four variants cover a scale change and back |
+| Atlas epoch per atlas | Epochs drawn from one counter for all atlases | Two renderers over one `TextSystem` (the sequence tests, the bench check) must not take each other's kept instances |
+| A layer whose areas all equal the last frame's skips its copy | Layers equal at the same place from the first layer on are left in place (no copy, no write); any later layer copies its equal areas one by one | A first version copying whole equal layers made `blink` 31 µs at 4K on RADV, over its 20 µs bound; leaving the unchanged prefix in place brought it to 16 µs, and one path for the rest kept `assemble` short |
+| — | `Renderer::render` keeps its `Result`, though nothing in it fails now; `TextPass::render` returns nothing | Keeps every caller unchanged; dropping it is a separate API change |
+| — | The fragment shader reads texels with `textureLoad`, no sampler | Equal to `glyphon`'s nearest sampling at pixel centres, one binding less |
+| Colors converted to linear in the shader "as `glyphon`'s `ColorMode::Accurate`" | Converted on an sRGB target only | `glyphon` converted on every target, drawing text too dark on a non-sRGB surface; quads already follow the target. Glyph picks an sRGB surface whenever one is offered, so nothing changes there |
+| Atlas pressure test in `tests/png.rs` | A unit test in `text_draw.rs`; atlas tests in `glyph_atlas.rs` | A small atlas cap is crate-private |
+| Line cache entry growth measured in Phase E | Computed from the instance size and the glyph counts the bench prints | The bench has no access to crate-private sizes; the bound is far under the 1 MiB of the risk |
 
 ## Status
 
-Planned; rewritten for change 165's (d) on 2026-11-22, awaiting
-approval.
+Done on 2026-11-22. Glyph draws text with its own pass; `glyphon`,
+`lru` left the tree, `etagere` is a direct dependency. PNG references
+are unchanged, the sequence tests also matched `glyphon`'s own frames
+before the switch, and every bound of the definition of done holds.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
-| Per-line slots with spare room in the vertex buffer | Merged ranges cost about 15 µs at 4K per typed char; slots cost memory and code | A follow-up if the after numbers show the write |
+| Per-line slots with spare room in the vertex buffer | Merged ranges cost little: a typed char is 54–86 µs of text `prepare` at 4K on RADV | A follow-up if a profile shows the write |
 | The two-pane half-line shift seen in change 165 | Not a text-pass issue | Its own change |
+| `Renderer::render` returning `()` | No error is left, but changing it touches every caller | A follow-up API change |
