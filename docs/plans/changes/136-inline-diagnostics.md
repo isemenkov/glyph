@@ -252,10 +252,18 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| The binary passes `TAB_WIDTH` to the editor | Already done: `Editor::tab_width`, set from `TAB_WIDTH` since before this change | Nothing to add |
+| Rebuilt from `take_requests` | Also from `set_diagnostics`, a view resize and a rewrap | The binary does not take requests after a server's diagnostics or a resize, so rows would wait for the next key |
+| Rebuilt when the cursor line changes | Only when `cursor-line` and `other-lines` differ | The cursor line then changes nothing; `j` / `k` with both set stay cheap |
+| Soft wrap (125) takes columns per wrapped row | Done here: a wrapped line's column counts from the start of the row holding the diagnostic | 125 landed first |
+| Source and code after the message | After the message's first line, as `Diagnostic::summary` puts them | Rows of a multi-line message read like the minibuffer line |
+| Scene snapshots of the older diagnostics tests | Those tests hide inline diagnostics (`set_inline_diagnostics_shown(false)`); new tests cover them | Keeps the gutter, underline, hover and Problems snapshots about what they test |
 
 ## Status
 
-Planned.
+Done in 0.11.15 (untagged). `virtual_rows` bench: setting 10 000
+diagnostics on a 100 000-line file with `other-lines` on rebuilds the
+rows in about 87 ms (median, dev container).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
