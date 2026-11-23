@@ -244,10 +244,16 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `History::apply_joined(tx, selection_before, rope, now)` | Takes `saved: Option<Revision>` as well | The history does not know the saved revision; the document does. |
+| `LineIndent::In { closer }` the closer's text | `closer: Option<String>`, `None` after an `@indent.after` header | A header has no closing delimiter. |
+| `Top` outside every indent node | `None` (keep indentation) outside every indent node of a grammar with `@indent.after` captures (Python, Lua) | There a block ends by indentation alone, so `Top` would move any line of a Python body to column 0; keeping it matches Scope's "indentation-based languages keep their indentation". |
+| `move_run` needs no clearing | `Editor::set_mode` clears the focused view's `move_run` on a mode change | `v v` or `i esc` can leave document, revision, selection and mode all the same, and the run must still end there (Scope). |
+| Selections built from the line offset and reindent | Also kept on grapheme boundaries: a block cursor whose whitespace a dedent removed stays a block, and ranges snap to whole graphemes | The cursor-model proptest found both: indenting a line starting with a ZWJ joins it with the inserted space. |
+| Files list | Also `docs/keymap.md` (the four keys), the command list of `tests/commands.rs`, the binding counts of `tests/keymap.rs`, the command count in three `glyph-ui` palette snapshots, `Context::tab_width` | The keymap doc test requires every default binding listed; reindent counts tabs to the editor's tab width. |
 
 ## Status
 
-Planned.
+Implemented in 0.11.22 (untagged).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
