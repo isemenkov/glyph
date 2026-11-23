@@ -133,10 +133,14 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Files: `glyph-editor` and `glyph-config` only for the logic | `glyph-core/src/search.rs` gets `Query::ignores_case` | The exclusion needs the pattern's real case rule (`\W` or `\p{Greek}` do not make it case-sensitive); guessing from the pattern text would differ from the search |
+| `glyph-ui/src/pane.rs` modified | Unchanged; the labels come through `jump_marks` as change 126's do | The 126 drawing already puts a mark's label on the cell after its target |
+| Config applied by `glyph-config` alone | `crates/glyph/src/app.rs` hands `search-labels` to the editor in `apply_settings`, with a start and reload test | Every editor setting is applied there; the plan's file list missed it |
+| Jump pushed, `n` continues (tested on one line) | The jump test uses matches on separate lines | The jump list keeps one place per line, as for `ret` |
 
 ## Status
 
-Planned.
+Done in 0.11.21 (untagged).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
