@@ -135,10 +135,15 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `glyph_syntax::object::ancestors` with its own test | No new syntax function: `select_node_label` steps `glyph_syntax::expand` on the primary range exactly as `expand_selection` does, snapping each step to the mode's range; the chain test is the existing `expand_walks_up_named_nodes` | `expand` already never returns an equal range, and stepping from the snapped range keeps every label equal to what `A-o` reaches |
+| `route.rs` and `lib.rs` modified | Unchanged; the label keys go through the existing `label_key`, `JumpMark` was already exported | Nothing to change there |
+| Label at start, else at end | A node whose start is taken or off screen and whose end is off screen or taken gets no label | No free place to draw it; such a node is the root or an outer node reachable with `A-o` |
+| `JumpMark` unchanged | `JumpMark` gets `target: Option<Range>` (the highlighted chars) and `at` (the char the label covers) instead of `range` | Node labels highlight one node and draw labels at starts and ends |
+| Docs: `editing-model.md`, `keymap.md` | Also `ui.md` (what a mark carries) and a node label section in `keymap.md`'s fixed keys | They describe the drawing and the keys while labels show |
 
 ## Status
 
-Planned.
+Done in 0.11.20 (untagged).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
