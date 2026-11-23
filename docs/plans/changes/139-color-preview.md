@@ -254,14 +254,19 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Debounce and stale-answer mapping in the binary's LSP manager (`crates/glyph/src/lsp.rs`) | The editor debounces (`Editor::deadline` / `tick`, as git diffs and word indexes do) and maps an answer through a `since` change set composed on every edit, as completion (050) does; the binary's task keeps one request per document, cancels the older one and converts UTF-16 ranges to chars of the request's rope | The binary only sees LSP text changes and cannot map char positions; the editor already had the mapping. Maintainer: "research, make the best" |
+| No CSS-like built-in language, so `names` has no default user (scope, open risks, deferral table) | `css` and `scss` take `["hex", "hex-short", "functions", "names"]`, `html` `["hex", "hex-short", "functions"]` in `default_languages.toml` | Those languages exist since 367867a; the plan predates them. HTML leaves names out so prose words such as `red` get no swatch. Maintainer: "make the best" |
+| `csscolorparser` 0.9.1, `phf` and `uncased` as two new crates | 0.9.2; six new packages (`phf`, `phf_macros`, `phf_generator`, `phf_shared`, `siphasher`, `uncased`) | 0.9.2 is the newest patch, which the lock picks anyway. `named-colors` pulls `phf` with its macro crates |
+| Relative colors (`rgb(from …)`) out of scope | A relative color with a literal base (`rgb(from red r g b)`) gets a swatch; one with `var()` or other context does not | The parser takes the literal form; the scanner hands it every function candidate, as planned |
+| Scanned colors rebuilt when the version or lines change | Each line's scan is kept while the formats stay: a scroll scans only the lines it brings in, an edit drops the lines it touches and renumbers the rest | The bench measured 650 µs per wheel notch with a full rescan, over the 200 µs target; now 88 µs per notch and 111 µs per typed char; `color_swatches_edit` and a test of edits moving cached lines were added for it |
 
 ## Status
 
-Planned.
+Done in 0.11.18 (untagged).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
 | `colorPresentation`, color picker | Editing colors is a feature of its own | Follow-up change |
 | Background and foreground modes | Swatch chosen | Follow-up: a value of `color-preview` |
 | `0x` literals, Sass/Less variables, `var()`, relative colors | Need context or a base color | Follow-up change if asked |
-| `color-formats` defaults for CSS-like languages | Those languages do not exist yet | The change that adds them |
+| `color-formats` for Vue | No Vue language yet | Change 122, which adds it |
