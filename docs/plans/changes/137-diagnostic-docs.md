@@ -137,10 +137,14 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Opener in `app.rs` | `app.rs` starts the job; the spawn itself is `link::open` in a new `crates/glyph/src/link.rs` | Keeps the spawn and its tests apart from the app loop |
+| Fake `xdg-open` on `PATH` | The test runs the fake script by its path | Changing `PATH` in a test changes the whole process's environment |
+| Capability in `protocol.rs` | Field in `protocol.rs`, set in `glyph-lsp/src/client.rs` | That is where the client builds its capabilities |
+| Files listed | Also every test and bench building a `Diagnostic` (new `docs` field) | A new field of a public struct |
 
 ## Status
 
-Planned.
+Done in 0.11.16 (untagged).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
