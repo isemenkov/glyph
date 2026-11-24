@@ -157,10 +157,22 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `:exp-hex-toggle` | `:exp_hex_toggle` | Registered commands run on the `:` line by their own name; no command anywhere takes a dashed alias |
+| No language and no server for a dump | Also no git changes (`ask_git` skips `Hex` documents) | The base from `HEAD` is the file's text, so the gutter would mark every row of the dump as changed |
+| `Request::Reread { document, hex }` | `Request::Reread { document, version, path, hex }` | The worker needs the path, and a result for a document edited since must be dropped |
+| Files: `glyph-editor` and `glyph` only | Also `glyph-core` (`RopeBuilder` re-exported beside `Rope`), `git.rs`, `recovery.rs`, `lsp.rs`, `module_path.rs` (`ReadAs::Text`) | `glyph-editor` reaches ropey only through `glyph-core`; every `file::read` caller names its mode |
+| Toggle message for text | `<name> as text`, or why it is read-only | The plan named no message for going back to text |
+| Reload never flips to text | A dump whose file grew over 32 MiB reloads as text with the size message; `Editor::reload` asks for language and git again when the hex state changes | The dump cannot hold it; same rule as opening |
+| Test: a file at the cap as dump | At-the-cap test through `read_limited` with a 100-byte limit; the real cap is tested one byte over | A real 32 MiB dump took 4.5 s in the debug test profile |
+| Every row 78 chars, last row padded so its ASCII column lines up | The short last row pads the hex columns, and then with spaces after its closing bar | Both rules of the scope hold, and a space inside the bars would read as byte `0x20` |
+| Measure in Phase B | 32 MiB random file: 0.42–0.67 s, peak RSS about 219 MiB (bench profile, dev container, temporary test not kept) | Under 1 s, so the cap stays |
+| `finished` in `app.rs` | `#[allow(clippy::too_many_lines)]` (101 lines), as `requests` has | One more outcome arm |
 
 ## Status
 
-Planned 2026-11-07.
+Planned 2026-11-07. Implemented 2026-11-24 in 0.11.33 (untagged).
+The gutter and scrollbar with 2 M rows were not checked by eye in this
+change; the scene tests do not cover a dump that long.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
