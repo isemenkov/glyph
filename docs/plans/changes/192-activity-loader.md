@@ -254,10 +254,22 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Every guard in a job or `Waiting` | A paste, a file operation batch and a jump in the git log are held on the UI thread while the editor waits for them (`App::follow`) | Each spans several jobs or none; a guard per job would restart its seconds, and the batches of a jump are each too short to show |
+| A question to several servers ends with the last answer | It ends when the answer is decided (the first server with one, or all merged), and at the latest with the last answer | After a jump landed nobody waits for the other servers |
+| The session's times are read and written as "packets" | Any bytes received count | A large read packet on a slow link takes longer than 5 s and is not silence |
+| `quitting once` / `switching once` | They take the label of the running save | The save is the oldest activity and would hide them behind `+1` |
+| `GitOperation` labels name the operation | `continuing` / `aborting` until the job read which one is stopped | The request does not know it |
+| Window token | The token of a project start shows; that of a linked window does not | It is waited for 500 ms at most |
+| `git_log.rs`'s `Guard` for `GitLogMore` | None; the jump is followed | As the first row |
+| Files as listed | Also `glyph-bench` (`loader_4k`), `switch.rs`, `file_ops.rs`, `glyph-remote` as a dev-dependency of `glyph-ui` | The frame criterion of the definition of done; the dashboard tests need a target |
+| Existing tests change where a message moved | `git_sync` (`fetch…`, progress), `git_commit` (`committing…`), `git_branch` (`switching to dev…`), `git_log` (`loading history…`); snapshots `file_picker_with_a_query_and_a_long_label` and `grep_rows_mark_the_match_and_the_title_the_options` lose the `…` | As planned |
+| Checked with `tc netem` and `kill -STOP` on a real host | A stand-in `ssh` on `PATH` (6 s before the hello, `No route to host`, a server holding its 4th reply 9 s) under a headless compositor; the stopped server is also a test over `sftp-server` with `SIGSTOP` | No second host here |
 
 ## Status
 
-Planned.
+Done (0.11.38, untagged). Idle: 0 context switches over 4 s, local and
+remote. `loader_4k`: median 241.8 µs without and 241.7 µs with the
+loader.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
