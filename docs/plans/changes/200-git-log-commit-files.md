@@ -144,10 +144,23 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `diff-tree … --root --first-parent <id>` | `diff-tree … --end-of-options <parent> <id>`, `--root … <id>` for a root commit; `Request::GitCommitFiles` carries `parent` | `--first-parent` without `-m` lists nothing for a merge (git 2.56); naming the first parent is the same diff on every git version |
+| `cat-file --filters --path=<path> <id>:<path>` | One batch-check of the blob ids `--raw` gave, then `cat-file --filters --path=<path> <blob>` each | The batch-check gives the size for `WHOLE_FILE_LIMIT` before reading, as the refresh does; a read past the limit would fail instead of saying not text, and a submodule is told by its mode |
+| `PickerKind::CommitFiles { root, id }` | `{ root, id, title }` | The title `<hash7> <subject>` comes from the log row; kept in the kind so `space .` shows it again |
+| Jobs in their own job set | `crates/glyph/src/git_commit_files.rs` holds the reads; `GitLogJobs` runs them as git log jobs (`LogDone::CommitFiles`, `LogDone::CommitFile`) | They belong to the log; no new outcome, profile row or routing |
+| `glyph-git` `blob.rs`: blob read by revision | `oid_line` (a batch-check line for an object id) | The blobs come from `--raw`, so no revision lookup is needed |
+| — | A base with neither side diffs as all added (`diffable` in `git_diff.rs`) | An added file's base has no parent side; the refresh never makes such a base |
+| — | `git_stage_hunk` / `git_unstage_hunk` check writability first | The plan's read-only refusal; they said `not a git file` for a document without a path |
+| — | Preview cache keyed by `Kept` (file, staged or work tree diff, commit) instead of `Option<bool>` | The commit preview of a path is kept apart from its file and diffs, and gets colors |
+| — | `glyph_editor` re-exports `ChangedFile`, `FileChange`, `FileSide` | The UI scene test builds rows without a `glyph-git` dependency |
+| Docs: `docs/keymap.md` table | Also the `[git-log]` example in "Changing keys" moved from `d` to `i` | `d` is bound by default now |
 
 ## Status
 
-Planned 2026-11-25.
+Planned 2026-11-25. Done 2026-11-25, 0.11.46 (untagged). Large
+commits: 20 000 added files take about 335 ms and 2.5 MB of
+`diff-tree` output (git 2.56), so every file is read
+([git.md](../../architecture/git.md#commit-files)).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
