@@ -130,10 +130,25 @@ in the status bar.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Control characters dropped, the text cut by the loader's room | Also line breaks and tabs become one space, and title and message are cut to 200 chars in the task | Dropping a line break joins two words; a huge text would cost every frame its cutting |
+| Tokens in `lsp.rs` | In `lsp/progress.rs` with its own tests; also `activity.rs` of the binary, `glyph-editor/tests/activity.rs` and the fixtures `glyph-lsp/tests/fixtures/*-progress.jsonl` | `lsp.rs` is long, and the rate is tested with given instants; the guard needs to say whose work it is |
+| Malformed values give no event | No `Progress` event, but a `debug` log event | That is how the client logs |
+| A token's life not named | Forgotten with its `end`; anything after `shutdown` ignored | A token is used once (LSP 3.17); a stopped server must not start work again |
+| Seconds of a joined entry not named | The request's | It is how long the user waits; it goes on unchanged as the progress ends |
+| Reports of several tokens | One event with all of them (`ActivityEvent::Progresses`) | Ten updates a second per server, not per token |
+| Stopping the server ends it, checked by hand | By tests (`stopping_every_server_ends_their_work`, restart, crash, rust-analyzer's shutdown) | A hand check would race the short indexing |
 
 ## Status
 
-Planned.
+Done (0.11.39, untagged). `make ci`: 3355 tests passed. Checked in a
+headless compositor: a new crate shows `rust-analyzer: Indexing
+9/21 (libc + 1 more)  42%  3s` until it ends; a Vue 3 project of 3001
+files shows `typescript-language-server: Initializing JS/TS language
+features…`, go to definition meanwhile `definition: Initializing JS/TS
+language features…  3s`, then jumps. The tests with a real
+rust-analyzer take as long with the capability as without (about 6 s).
+No `begin` without an `end` in the recordings of rust-analyzer 1.100.0,
+`gopls` 0.24.0 and `typescript-language-server` 6.0.0, so no time limit.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
