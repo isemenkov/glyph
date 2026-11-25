@@ -251,10 +251,45 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `RequestFailed` for a cancelled request | Also -32802 (`ServerCancelled`) is `Cancelled` | The server gave it up, it did not fail |
+| A TypeScript server's failed answer to Volar | Also a response with `success: false`; null, no content and a request given up are answers without a body | `typescript-language-server` hands a failure on in both forms; the others are no failures |
+| Every `logMessage` in the list | Those of type log and debug stay in the log file; `showMessage` of those types is kept, not said | Servers log per request, and 200 of them would push the errors out |
+| Failures kept as errors | A changed text and a request given up are kept as info; a request out as its server ends is not kept | Both are routine while typing; the crash is kept itself |
+| Mark for every failure shown | Only for the server's own error | The mark of a crash must clear with the restart |
+| One server with nothing found said as `no definition found` | With several, a bridge request of Volar's that failed, was abandoned or had no TypeScript server is said in its place (`Gather::unhelped`) | Found by hand: the TypeScript server answers `[]` at once while it loads and Volar answers `[]` when its request dies, so `no definition found` replaced the reason |
+| Crash, missing and failed start replace any message | As a server's own message: not one a command set since the last key | The crash would replace `ended before answering` at once |
+| Full command in every state | The file name; the full command in `not found` alone | A configured path is long, and matters where it is not found |
+| `restarting <command>` set by `:lsp-restart` | Set as a server's message | `not found` after it must show |
+| A task's answers at its end | Also of every command still in its channel, and on a restart or stop; taken from an older process by their sequence numbers | A restart left the old asks open |
+| `Result<_, String>` towards the editor | `ServerFailure { text, message }`; `goto_result` takes `now`; `hover_failed`, `completion_failed`, `signature_failed` | Showing a failure marks its message; the late go to is tested with given instants |
+| `set_server_states` alone | Also `set_servers` | The list names servers without an open document too |
+| `signature_help` without a server | Says `no language server for this file` | It was silent |
+| Outline of a file without a tree whose server fails | Says the failure | It ended with no message |
+| Failed reading of a go-to's places answered empty | Answered with the reason | It read as nothing found |
+| stderr read by lines | By bytes, what is not UTF-8 replaced | One such byte ended the reading |
+| Files named in the plan | Also `glyph-editor/src/{breadcrumbs,document,route,window}.rs`, `glyph/src/lsp/{fault.rs,component.rs,tests/messages.rs}`, `app/ssh.rs`, `docs/keymap.md`; no change in `error.rs` and `icons.rs` | `lsp.rs` is long; the icon was there already |
 
 ## Status
 
-Planned.
+Done (0.11.40, untagged). `make ci`: 3394 tests passed. A run right
+after the build failed three git tests (`git timed out`) as the disk
+was busy, with file tests of 5 to 12 s; none of them is touched here,
+and the next run passed.
+
+Checked with the real servers in `ukasko-new` by a temporary test that
+drove the editor and `lsp.rs` without a window: a normal start of the
+Vue pair says and marks nothing and the first definition jumps after
+49 s; a wrong plugin location says `typescript-language-server cannot
+answer vue-language-server: <semantic> TypeScript Server Error (6.0.3)`
+on the first go to; a renamed `vue-language-server` is marked and named
+by `gd`; `kill -9` of the TypeScript server during its load answers the
+go to with `typescript-language-server ended before answering` and the
+mark clears with the restart; `intelephense`, `rust-analyzer` and `vls`
+start without a message or mark. The status bar and the list were not
+looked at in a window; scene and editor tests cover them.
+
+No server that answers an error for a position without a symbol, or
+shows info at each start, was found in these.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
