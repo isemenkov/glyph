@@ -184,10 +184,21 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `commit --amend --only` | With `--allow-empty` and `i18n.commitEncoding=UTF-8` | Git refuses to amend a commit that changes nothing; the file is UTF-8 whatever the config says |
+| `rev-list … --parents --ancestry-path=<id> <id>~..HEAD`, `<id>..HEAD` for a root | `--ancestry-path <id>..HEAD` with `<id>` put first, parents from the commit objects | `<id>~` is only the first parent: on a merge it lists the merged side too. One form for roots and merges, works before git 2.38 |
+| `cat-file commit` per commit, `-F <message file>` | `cat-file --batch`, 256 commits a call; message on stdin | One process less per commit, no files |
+| Raw message bytes | `i18n.commitEncoding` set to each commit's `encoding` header | `commit-tree` would drop the header; a non-UTF-8 message without one is still converted by git (known limit) |
+| `branch -r --contains` | `for-each-ref --count=1 --contains` over `refs/remotes` | Plumbing, stops at the first |
+| `HEAD` moved refuses | Another branch at the same commit refuses too | The message names the branch it rewrites |
+| Open document focused | `already rewording <hash7>` for another commit; a document on the file not from a reword is closed, modified it refuses | Saving must not give one commit another's text |
+| Log cursor mapped | Also for later commits, the place the log was left without a view, and a reload landing before the outcome | The message document covers the log's view, and the git dir watcher can reload first |
+| `lib.rs`, `request.rs`, `git_log.rs`, `git_commit.rs`, `keymap.rs` | Also `default_keymap.toml` (in place of `keymap.rs`), `prompt.rs`, `breadcrumbs.rs`, `editor.rs`, `project.rs`, `status_bar.rs`, `activity.rs`, `app/ssh.rs`, `profile.rs` | Prompt kind, `reword` in the status line and breadcrumbs, loader label, job kind |
 
 ## Status
 
-Planned 2026-11-25.
+Done 2026-11-25, 0.11.47 (untagged). `commit-tree` does not read
+`commit.gpgSign`, so `-S` is passed. About 3 ms a rewritten commit (500
+in 1.5 s in the dev container), so no `fast-import`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
