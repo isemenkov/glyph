@@ -108,10 +108,17 @@ Modified:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| A remote branch on the row follows 070's rule | Same rule, and a local branch that is the checked-out one runs nothing: `already on <branch>` (`BranchOutcome::AlreadyOn`, one `symbolic-ref` call before a local switch), in 070's picker too | The common row `HEAD -> main, origin/main` leaves `origin/main` alone, whose local branch is the current one; switching would do nothing and say `switched to main`. Maintainer: "make the best" |
+| No ref: the detach question | Also no question when the row's only ref is a detached `HEAD`: `already at <hash7>` | Detaching where `HEAD` already is changes nothing |
+| `Commit::refs` without `Head` refs | Remote `HEAD`s (`origin/HEAD`) left out too, as 070's ref list does; each ref takes date and upstream counts from the load's refs | `origin/HEAD` names no branch to switch to; the picker's cells match 070's |
+| Picker over the row's refs | `RefsMode::Switch` gains `commit: Option<ObjectId>`; a resume reads the refs again and keeps those at the commit | Without it a resume would list every ref |
+| `SwitchTo::Commit` | Also `SwitchRef` became an enum (`Ref { kind, name }`, `Commit(id)`) and the question is `PromptKind::GitDetach { root, id }` carrying its answer's data | `Request::GitSwitch` needs to carry a commit; no editor state for the question |
+| Unsaved refusal in the job | Also checked in the editor before the picker or question opens | The picker or question would open only to be refused |
+| Files modified | Also `picker/mod.rs`, `pickers.rs`, `prompt.rs`, `editor.rs` in `glyph-editor`, `activity.rs`, `app.rs` in `glyph`, `default_keymap.toml` in `glyph-config`, the editor's tests (command lists, default binding count), three command palette snapshots in `glyph-ui` (command count) | Mode, prompt kind, key and loader label; one more command |
 
 ## Status
 
-Planned 2026-11-25.
+Planned 2026-11-25. Done 2026-11-25 in 0.11.45 (untagged).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
