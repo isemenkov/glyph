@@ -176,11 +176,15 @@ Out of scope:
 
 | Planned | Implemented | Why |
 |---|---|---|
-| — | — | — |
+| `Request::ParseBase { side: BaseSide, .. }`, an enum beside `ChangesBase` | `side: ChangesBase`; the binary's queue key `(document, Option<ChangesBase>)` | The two enums would have the same two values; one type keeps the view's base and the parsed side from drifting apart |
+| `OldRows` keyed also by the base | One `OldSide` (syntax, its serial, the old rows cache) per base in `GitState::old` | Two views of one document on different bases keep their own cache instead of rebuilding each other's |
+| `Untracked` rows not named | Open against `HEAD`, as before | An untracked file has no base, so either shows nothing; `HEAD` keeps today's behaviour |
+| — | Gutter draws the old bars of the base's hunks first, then the `HEAD` signs; a deletion's sign gives way to a bar on its line | The bars and signs come from two lists now; three scene snapshots changed only in quad order |
 
 ## Status
 
-Planned.
+Done in 0.11.59 (untagged). Every phase landed; the tests above pass
+and `make ci` passes.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
