@@ -230,12 +230,13 @@ out base and head into two trees on one server with
 | `profile.yml` runs each tree's compose file and script | Head's `docker-compose.yml` and `docker/bench-profile.sh` for both trees; a failing base run is a warning, head alone in the comparison | A base from before this change has neither the `bench-profile` service nor the script |
 | `ci/mutants-due.sh` and `docker/mutants.sh` share the list | `ci/mutants-due.sh` reads the `crates=(...)` line of `docker/mutants.sh` | Sourcing the script would run it |
 | `Last run:` gains the commit when known | Date kept alone; the format and reading of the commit added | The commit the 2026-11-08 run tested is not recorded (the date was set on 2026-11-13); the next run records it |
+| `ci.yml` on push to `master` and on pull requests, superseded pull-request runs cancelled | On push to `master` and `workflow_dispatch`; no `pull_request` trigger; a newer push waits | The first push ran the same commit twice, once for its pull request and once for `master`. Maintainer: never both; changes go to `master` without pull requests |
 | `CI` green on a pull request; Hetzner workflows dispatched once | Not done yet | Needs a commit and push, which wait for the maintainer; the Hetzner secrets do not exist yet |
 | Locally narrow checks of the new scripts | `shellcheck -x` and `ci/test.sh` (40 checks) in the rebuilt dev image, `docker/mutants.sh --changed-since` argument handling, `ci/pins.sh`, `cargo update --workspace --offline`, `make deny`; no local `make ci` or bench-profile run | The full check is the `CI` workflow |
 
 ## Status
 
-Implemented; not committed. Pending: `CI` green on a pull request, the
+Implemented (`5a383fa`, trigger fixed after it). Pending: `CI` green on `master`, the
 Hetzner secrets (`HCLOUD_TOKEN`, `RUNNER_TOKEN`), the Ubicloud app for
 `glyph`, one dispatch of each Hetzner workflow and a reaper dry run.
 
