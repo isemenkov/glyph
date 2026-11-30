@@ -101,7 +101,9 @@ One phase: the retry loop; the test run alone in the container
 
 ## Status
 
-Implemented (0.12.4, untagged). The test passes alone in the dev
+Implemented (0.12.4, untagged); incomplete, finished by change
+[216](216-rust-analyzer-rename-submit-retry.md): the rename request
+stayed asked once and `retry` did not wait. The test passes alone in the dev
 container (with the other two rust-analyzer tests); `cargo clippy -p
 glyph --all-targets` and `cargo fmt` clean. The full check is left to
 the `CI` workflow on the next push to `master`.
