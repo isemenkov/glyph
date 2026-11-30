@@ -112,4 +112,4 @@ to two CPUs (`taskset -c 0,1`); `cargo clippy -p glyph --all-targets
 
 | Deferred | Why | Where it would go |
 |---|---|---|
-| `a_crash_is_kept_with_what_the_server_wrote_and_its_restart_clears_the_mark` flaky (1 of 9 two-CPU runs): a server exiting before the first write is reported as `crashed (cannot write to the server: Broken pipe (os error 32); exit status: 3)` | The message users see changes, not this test fix | Its own change |
+| `a_crash_is_kept_with_what_the_server_wrote_and_its_restart_clears_the_mark` flaky (1 of 9 two-CPU runs): a server exiting before the first write is reported as `crashed (cannot write to the server: Broken pipe (os error 32); exit status: 3)` | The message users see changes, not this test fix | Change [217](217-crash-message-broken-pipe.md) |
