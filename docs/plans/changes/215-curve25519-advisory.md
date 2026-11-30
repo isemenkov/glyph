@@ -113,7 +113,7 @@ check.
 
 ## Status
 
-Implemented, `CI` run pending. `make deny`: advisories ok, bans ok,
+Implemented; `CI` green on `master` (run 46374618296, with 216). `make deny`: advisories ok, bans ok,
 licenses ok, sources ok.
 
 | Deferred | Why | Where it would go |

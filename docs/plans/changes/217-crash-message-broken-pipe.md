@@ -113,7 +113,7 @@ push on request; the `CI` workflow is the check.
   server that exits at start is reported by its exit status, without
   a broken pipe error before it).
 - [x] Roadmap row updated; 216's deferral row points here.
-- [ ] `CI` green on `master`; incremental cache cleared.
+- [x] `CI` green on `master`; incremental cache cleared.
 
 ## Open risks to watch during implementation
 
@@ -132,7 +132,7 @@ push on request; the `CI` workflow is the check.
 
 ## Status
 
-Implemented in 0.12.6 (untagged); the `CI` run is pending. Checked
+Implemented in 0.12.6 (untagged); `CI` green on `master` (run 46376786552). Checked
 locally: `cargo nextest run -p glyph -E 'test(crash) | test(broken_pipe)'`
 (7 passed), the `glyph` crate pinned to two CPUs 11 times (the crash
 test passed every time), `cargo clippy -p glyph --all-targets -D

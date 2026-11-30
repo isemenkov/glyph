@@ -88,7 +88,7 @@ One phase: the retry; the test alone in the container
   `## [x.y.z] - YYYY-MM-DD (untagged)` with `### Fixed` (the
   rust-analyzer rename test retries the rename on slow machines).
 - [x] Roadmap rows of 214 and 216 updated; 214's status points here.
-- [ ] `CI` green on `master`; incremental cache cleared (cleared).
+- [x] `CI` green on `master`; incremental cache cleared (cleared).
 
 ## Open risks to watch during implementation
 
@@ -107,8 +107,8 @@ One phase: the retry; the test alone in the container
 Implemented (0.12.5, untagged). The three rust-analyzer tests pass
 alone (about 5–7 s each) and in nine whole-crate runs of `glyph` pinned
 to two CPUs (`taskset -c 0,1`); `cargo clippy -p glyph --all-targets
--- -D warnings` and `cargo fmt` clean. The full check is left to the
-`CI` workflow.
+-- -D warnings` and `cargo fmt` clean. `CI` green on `master` (run
+46374618296).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
