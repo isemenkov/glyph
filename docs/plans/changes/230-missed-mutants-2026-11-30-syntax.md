@@ -133,11 +133,47 @@ Then the version and the changelog.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Widen both `inject.rs` property tests (Phase A) | Only `incremental_layers_equal_a_fresh_parse` widened (edits from or up to a range's bound, over a range whole, over the gap between two); `lazily_moved_layers_equal_eagerly_moved_ones` kept as it was | The widened lazy test finds a real bug: in a PHP page of scripts, deleting a layer's range whole and then inserting at byte 0, `Tree::at(0..0)` gives no layer while the eagerly moved layers give four (seeds below). It fails about once in 20 000 generated cases, roughly one run of 256 in 80, and killed no mutant. Per the open risk it goes to its own change. |
+| Kills through the widened generators | None of the planned property-test kills came: every **T** below is a unit test | 4000 cases per mutant over both property tests killed none of the 15 left below; their only failures were the bug above, which fails without the mutant too. |
+| `touched_before_new_ranges` (12) T, else E | 3 E (a zero-width touch; the two GONE checks of the `gone` filter that no range reaches); 9 left missed | No generated edit makes tree-sitter keep a token the touches exist for. A test needs a hand-made old tree and ranges; left to the follow-up. |
+| `Family::sort` (3), `search` (2), `injections` `>` → `>=` T | Left missed | Same: the property tests reach no case where keeping or not searching a layer differs from a fresh parse. Follow-up. |
+| `intersect` (8) T | 2 T (`a_node_over_two_host_ranges_is_cut_at_the_gap`), 6 E | Empty ranges push nothing and the hosts they step past end before every later range; a host ending at the range's start or end gives the same pieces; the other two assign or check what already holds. |
+| `Layer::edit`, `edit_range`, `shift` (8) T | 5 T (`a_layer_an_edit_emptied_stays_emptied`, `shift_moves_bounds_past_an_edit_and_keeps_those_before`), 3 E | `edit_range` at the edit's start sets the point the bound already has; no range bound reaches GONE: tree-sitter gives it only on 32-bit overflow. |
+| `Layer::clips`, `Injections::touches` T | E | Every caller drops empty clips; a claim that only meets a span makes the search take the layer in and find it again. |
+| `span_of` delete arm T | E | Only single layers' spans are read; `span_of` gives combined ones'. |
+| `dirty` (2) T, else E | E | Both mutants only merge more: every byte stays covered. |
+| `injections` `\|\|` → `&&` | E | An empty range searched too only finds matches whose layers the search then takes in and finds again. |
+| `layers.rs` (11) | 2 T (`Cells::peek`, by `layers_read_back_after_many_edits_equal_eagerly_moved_ones` over 4100 layers), 9 E | `peek` with `%` or `*` takes another slot's copy once the cells pass 64 or 4096 layers: a wrong layer, not a slower one. The rest replay from the same or an older copy, or give one of the few more layers `over` may give. |
+| `indent_in` (6) T | 3 T (`a_header_inside_a_delimited_node_indents_from_its_own_line`), 3 E | `:147` `<` → `<=` is the old `indent_for_newline` exclusion, renamed with the function. The two `&&` → `\|\|` need a header statement holding the delimited node around the byte, which only a missing closer right at the byte gives; an every-byte check of 26 Python, Lua and SQL texts found no input telling them apart. |
+| `header_before` (3) T | 2 T (`a_header_reads_only_its_own_line`), 1 E | `descendant_for_byte_range` takes only nodes ending past the start, so `at..at` finds the node `at..at + 1` does. |
+| `imports.rs` `programs` T | E | Every layer inside a Vue script block is its own script layer: the ECMAScript grammars inject nothing. |
+| `block.rs` (7) T | E | The walk reaches only nodes ending past the range's start (`goto_first_child_for_byte` skips those ending at it); a sibling at the range's end or a one-line node adds no block; a block starts with a non-blank token and the byte after its trimmed end is on its last line. |
+| `edit.rs` `tree_point` (4) T, else E | E | Tree-sitter's points count rows and byte columns as `advance_rows` does, so counting from any node before the byte gives the same point. |
+| `highlight.rs` `highlights` T, else E | E | A capture outside the clips paints no byte: the paint loop cuts each one to them. |
+| `object.rs` `shrink` (4) | T, through HTML and Markdown selections over several trees | As planned; the cases were found by an every-range check of the fallback. |
+| `parse.rs` `changed_bytes` | Its kept changes checked with an HTML tree | Only a grammar with injections keeps its root's changes. |
+
+Seeds of the lazy layer lookup bug (`lazily_moved_layers_equal_eagerly_moved_ones` with the widened generator, each failing without a mutant):
+
+```
+cc 4760126889134c5645d89453f4fcf46696ebdb3190c19a5292595d8ef5e7921b # shrinks to pieces = [3], batches = [([(Index(0), 0, 0, 3, Index(0))], Index(0), 0, false), ([(Index(0), 0, 0, 0, Index(0))], Index(0), 0, true)], grammar = Php
+cc 8fefbc9e38bac49ddcb924246f37f4804482699a04e0be0ccee3c2cff6cc2374 # shrinks to pieces = [0, 7, 3, 7, 3], batches = [([(Index(0), 0, 0, 3, Index(3689348814741910324))], Index(0), 0, false), ([(Index(0), 0, 7, 0, Index(0))], Index(0), 0, true)], grammar = Php
+cc 257fb0b8e5c867c2e7f4685aa4a0dd65fa3a0b93db5deb77a345f76620f0d054 # shrinks to pieces = [6], batches = [([(Index(0), 0, 17, 3, Index(0))], Index(0), 0, false), ([(Index(0), 0, 11, 0, Index(0))], Index(0), 0, false), ([(Index(14757395258967641293), 0, 0, 0, Index(0))], Index(0), 0, true)], grammar = Php
+```
 
 ## Status
 
-Planned.
+Implemented in 0.12.21 (untagged). Of the 100 mutants, 40 are T,
+0 R, 45 E, and 15 stay missed for the follow-up below. Each mutant was
+applied to the code by its diff, the crate's tests run, then reverted
+(proptest failure persistence off): the 40 T mutants fail, the 45 E
+mutants pass. `cargo mutants --list -p glyph-syntax` lists exactly
+those 45 fewer (1100 → 1055); the other pure crates list the same
+15 608 as before. `glyph-syntax` tests pass (153, 3.3 s) and `make
+lint` is clean; the full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| The lazy layer lookup bug and the lazy test's widened generator, with the seeds above | A behaviour fix, outside a test-only change | A follow-up change with a plan |
+| Tests for the 15 missed mutants of `touched_before_new_ranges` (9), `Family::sort` (3), `search` (2) and `injections` (1) | No generated input reaches them; each needs a hand-made old tree | The same follow-up or its own change |
 | A rerun over the touched files | Runs start only on request | `Mutants` scope `diff`, on request |
