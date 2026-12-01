@@ -104,10 +104,25 @@ changelog.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `after_char` (2) T | R: an escape steps `at += 2`; `after_char` is gone | A UTF-8 continuation byte is never a quote or a backslash, so the scan after the escape steps over the rest of the character either way; no test can tell. In `string` the two `at += 2` arms are one (clippy `match_same_arms`). |
+| `number` (5) T | R: the `based` check is gone | A `0` followed by a letter other than `e` has no more digits, `.` or exponent before that letter, so the plain path reads the same token and `0x1F`'s `==` → `!=` and `+` → `*` could not be killed. The planned tests stay as `0.5`, `0e+5`, `0_1`, now for MySQL too. |
+| `split.rs:56` T, else E | E | Statements never touch, so a cursor at one's end has no next one starting there, and the one before is returned either way. |
+| `lexer.rs:347` T, else E | E | `$` is a word byte, so skipping from the `$` ends where skipping from the byte after does. |
+| `split.rs:205` test `BEGIN SELECT 1; SELECT 2; END;` | `BEGIN SELECT 1; x; END;` | The mutant moves to `End` on any word after a semicolon and back to `Trigger` on the next; it differs only when a body statement is one token. |
+| `postgres.rs:53` test `SELECT ALL x` | `DEALLOCATE PREPARE a` | The mutated `&&` is the one between `PREPARE` and `ALL` after `DEALLOCATE`. |
+| `split.rs:87` test: a selection starting in the space before a statement | One starting in the space inside a statement (` AS x`) | A statement's range has no space around it, so only space within it trims. |
+| `danger.rs:89`–`91` tests | Only the `ALTER … DEFAULT (1), DROP d` case | `DELETE FROM t WHERE (a) = 1` finds its `WHERE` before the paren and kills none. |
 
 ## Status
 
-Planned.
+Implemented in 0.12.18 (untagged). All 30 mutants are handled: 18 T,
+8 R (`number` 5, `after_char` 2, the `dollar` guard), 4 E. Each T and
+E mutant was applied to the code by text, the crate's tests run, then
+reverted: the 18 T mutants fail, the 4 E mutants pass; the new `at +=
+2` mutants of the escapes fail too. `cargo mutants --list -p
+glyph-sql` lists exactly the 4 excluded ones fewer (614 → 610).
+`glyph-sql` tests pass (37) and `make lint` is clean; the full check is
+left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
