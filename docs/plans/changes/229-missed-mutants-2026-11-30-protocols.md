@@ -139,10 +139,22 @@ Exclusions checked against `cargo mutants --list`; version, changelog.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `framer.rs:73` (remote) `>=` and `%`: T, else E | E | Compacting more often keeps the buffer as small and reads the same packets; the compaction test kills the other three. |
+| db `framer.rs:178` T, else E, with a compaction test | `%` T by the new wiping test, `>=` E; no separate compaction test | The wiping test reads one frame of three and checks it is zeroed in place, which `%` (always compacting) breaks; `>=` compacts only when exactly half is read, as there. The existing wiping test already kills the other compaction mutants. |
+| `ssh_config.rs:40` test in `tests/ssh_config.rs` | In-module test of `keyword` | A comment or blank line read as a keyword names no `Host` or `Include`, so `parse` gives the same config; only the private `keyword` shows it. |
 
 ## Status
 
-Planned.
+Implemented in 0.12.19 (untagged). All 49 mutants are handled: 35 T,
+3 R (the `feed` clear in `glyph-remote`; the one in `glyph-db-protocol`
+went too, it had no missed mutant), 11 E. Each T and E mutant was
+applied to the code by text, the crate's tests run, then reverted: the
+35 T mutants fail, the 11 E mutants pass. `cargo mutants --list` over
+the four crates no longer lists the 11 excluded ones and still lists
+their neighbours (the `MAX_FRAME` and `MAX_PACKET` checks, the
+compaction's other operators). The four crates' tests pass (299), the
+`glyph-db` tests and the binary's remote tests too, and `make lint` is
+clean; the full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
