@@ -93,10 +93,19 @@ The bench case before and after; `core.md`; version and changelog.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Recovery: diff the touched side again untrimmed | Diff it again with four times that side's context, repeated until no hunk lands within the reach; untrimmed once the context covers the equal lines | Measured on the bench case, untrimming took 1 MiB from 0.19 ms to 5 to 10 ms and 256 MiB from 72 ms to 3.5 s, and the check also fires for a hunk that slid only 6 lines (a short run near the change). The maintainer chose the best option for users. The check reruns after each diff, so a run longer than the context only grows it again; the steps cost at most 4/3 of the last diff. Now 0.37 ms and 72 ms. |
+| Reach read from imara-diff as the slide limit plus scored lines | `SLIDE_REACH` = 122: `MAX_SLIDING` 100, `MAX_BLANKS` 20, the line at the split and the one read that tells 20 blanks from the text's end; the check is on the first and last hunk | Sliding itself is unbounded (`slide_down` goes as far as the lines allow), so the bound is on where the heuristic puts a hunk relative to that slide's end, not on the slide. A group aligned with a removal lands as over the whole texts (no other-side lines past the edge). With the reach set to 1 the property test fails; 3000 cases pass at 122. |
+| Trimming inline in `lines` | `equal_ends` counts the equal lines at both ends, `middle_hunks` diffs between two edges | The loop needs the counts before the context is taken off. |
+| `:103` mutant killed through `lines` | Killed by the unit test `equal_ends_count_whole_equal_lines` | Through `lines` it stays equivalent: one line less context never changes the result now that a hunk near the edge is diffed again. |
+| Bench case in `glyph-bench` `navigation` | `git_diff` (`slide_past_edge_1mib`, `slide_past_edge_256mib`) | The `diff::lines` benches live in `git_diff`; `navigation` benches `diff::diff`. |
 
 ## Status
 
-Planned.
+Implemented in 0.12.17 (untagged). Phase A tests failed before the fix
+(deletion placed at 289, `git diff` at 460) and pass after; the `:103`
+exclusion is removed and its mutant fails `equal_ends_count_whole_equal_lines`.
+`glyph-core` tests pass and `make lint` is clean; the full check is
+left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
