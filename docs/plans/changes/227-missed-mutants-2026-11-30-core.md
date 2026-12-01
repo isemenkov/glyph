@@ -123,11 +123,26 @@ version and the changelog.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `common` `:145`, `:168`, `:177` E | T: `common_counts_the_shared_bytes_across_chunks` | The unit test checks the exact shared byte count over hand-split chunks, which kills them. The planned reason for `:168` was also wrong: with `==` unequal chunks are counted as shared, so the run gets longer, not shorter. |
+| `common` `:166`, `:172`, `:174`, `:181` tests through `lines` | The same unit test of `common`, chunks split by hand | A rope's chunk lengths cannot be chosen through the public API; `pqabcz`/`abc` and `Qc`/`cc` make each `/` mutant count bytes that differ. |
+| `lines` `:103` T | E | A tail one line longer moves the middle's end one line, which only shows when a hunk slides up to that edge. There trimming already differs from the whole diff: one line changed, then 300 equal lines with one deleted, gives the deletion at line 289 trimmed and at 460 whole (`git diff`). Fixing that gap is change [233](233-diff-trim-slide-edge.md); the maintainer chose E here and the fix there. |
+| `join` guard → false: T, else E | E | similar's word diff gives no two changed runs that touch: 0 of 15.3 million pairs of texts of up to five tokens over `a`, `b`, `c`, ` `, `  `. |
+| `is_cap_point` `\|\|` → `&&` T | E | Past `SCAN_CAP` the length check only meets the text's end, where the forward step returns that end whether or not it calls it a cap point. |
+| `grid_points` (5) T | E | `+` → `*` on `first` adds the grid point at or below `lo`, which the filter drops. `first + i` / `last - i`: a scanned range lies in one rope chunk, shorter than `SCAN_CAP`, so it holds one grid point at most and `i` is 0. `&&` → `\|\|`, `<` → `<=`: upward points run from `lo / SCAN_CAP + 1` to `hi / SCAN_CAP` over char starts, so `lo < g <= hi` always holds. |
+| `prev_boundary_before` `+` → `*` T | E | `reach` is 0 or 1 only in the text's first chunk, which ends before the first grid point; any other `reach * SCAN_CAP` is past every grid point, so the exact `is_cap_point` decides as before. (`next_boundary_after`'s `*` is T as planned: a step from byte 1 calls `SCAN_CAP` a cap point.) |
+| Test files | Also a model of the capped boundaries (`capped_boundaries`) in `tests/grapheme.rs`; the trimming property test is 64 cases | The model states the cap-point rule independently of the code. |
 
 ## Status
 
-Planned.
+Implemented in 0.12.16 (untagged). All 33 mutants are handled: 22 T,
+0 R, 11 E. Each was applied to the current code (by text, since change
+225 moved `grapheme.rs`), the crate's tests run, then reverted: the 22
+T mutants fail, the 11 E mutants pass. `cargo mutants --list -p
+glyph-core` lists exactly those 11 fewer (898 → 887). `glyph-core`
+tests pass (164, 1.5 s) and `make lint` is clean; the full check is
+left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
 | A rerun over the touched files to confirm the kills | Mutation runs start only when the maintainer asks | `Mutants` scope `diff`, on request |
+| Trimmed line hunks differ from the whole diff when a hunk slides past the trimmed edge | A behaviour fix, outside a test-only change | Change [233](233-diff-trim-slide-edge.md) |
