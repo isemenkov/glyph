@@ -140,10 +140,25 @@ Unit tests or exclusions for the mutants that survived.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| One new property test in `tests/code_blocks.rs` | Unit tests in `code_block.rs`'s own tests on its `Fixture`, each ending in `assert_fresh` (kept blocks equal a fresh scan) | The existing property test in `tests/code_blocks.rs` already compares kept blocks with a fresh editor after random edits and missed these mutants. They need chunks at chosen lines and new trees with chosen changed ranges (`reparsed`), which only the crate's own tests can set. |
+| `Edges::edited` (3), `Edges::ranges`, `Edges::chunk` `>` → `>=`, `edit_by_indent`, `map_by_indent` (6 of 13), `Sig::packed` `-` → `+` T | E | Each gives the same edges, only built or mapped at another point; reasons in `.cargo/mutants.toml`. The other 7 `map_by_indent` mutants are T. |
+| `scan` `-` → `/`, `drawn_end` guard, `indent_blocks` `<` → `<=` T | E | Blocks end on the line of their last byte; both scans give blocks of two or more lines; the line past the text reads as blank. |
+| `ColorState::edited` (3) T | E | Every version raise follows an edit, which moves or drops the scanned lines; dropped or stale ones are only scanned again. |
+| `queue_document_colors` `delete !` T | E | Server colors come only from an answer, so a document never asked has none to forget. |
+| `SymbolCache::edited`, `queue_breadcrumb_symbols`, `breadcrumbs_server_result` T | E | Reasons in `.cargo/mutants.toml`: an identity change or no symbols moves nothing, a new server forgets the request out, and without a tree asking the tree asks nothing. |
+| `paste_register` `>` → `>=` T, else E | E | One value joined with nothing is itself. |
+| `paste_values` `>` → `>=` T, else E | R | The check now calls `fits_whole_file`, the whole-file limit's own check, so the comparison lives once. |
+| Tests in the topic files named | Also `session.rs` and `explorer.rs` (waiting views, preview loading), `git_commit.rs` and `database_grid.rs` (breadcrumbs of a commit message and a result grid), `wrap.rs` (`row_motion`), and the unit tests of `colors.rs` (`function`) | Those are the files whose fixtures reach the code. |
+| One session | Implemented across two machines; the first left a WIP commit with an applied mutant (`map_by_indent` `:668`) and three clippy errors, which failed `CI` | Reverted and fixed here. |
 
 ## Status
 
-Planned.
+Implemented in 0.12.22 (untagged). All 97 mutants are handled: 70 T,
+1 R, 26 E. `cargo mutants --list -p glyph-editor` lists exactly the 26
+E mutants fewer (12964 → 12938). The T kills were not each rechecked
+by applying the mutant after the move between machines; the deferred
+rerun confirms them. `glyph-editor` tests pass (1908, 47 s) and `make
+lint` is clean; the full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
