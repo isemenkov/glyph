@@ -135,10 +135,23 @@ must report no kill.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Phase A measures with `/usr/bin/time -f %M` | The runner's measure mode runs the test from `python3` and records `ru_maxrss` of `os.wait4`, the same peak RSS | The dev image has no `time` package; `python3` is already in it |
+| `make mutants ARGS="--baseline-only"` for the measurement | The pure crates' tests under nextest's `mutants` profile in the dev container, with the runner in measure mode; `testing.md` gives the steps | cargo-mutants 27.1 has no baseline-only run (`--baseline` is `run` or `skip`), and a measuring mutation run would count the mutants' tests too |
+| `MUTANTS_TEST_MEM` in the environment overrides the limit | The `Makefile` also passes it into the `mutants` service (`-e MUTANTS_TEST_MEM`) | `docker compose run` does not pass the host's environment on its own |
+| The throwaway allocating test aborts under the limit in under a second | It aborts with "memory allocation of 67108864 bytes failed" after 4.3 s (debug build filling 64 MiB vectors up to 2 GiB) | Writing 2 GiB takes that long in a debug build; the point stands: the test stops at 2 GiB on its own instead of growing for 6–16 s to the container's 27.5 GiB |
+| Nothing for tests still running when one fails | The `mutants` profile in `.config/nextest.toml` sets `fail-fast = { max-fail = 1, terminate = "immediate" }` | In the check run `next_packet` `+=` → `*=` failed `read_packets_leave_the_buffer` in 0.02 s, but nextest waited for `any_split_gives_the_same_packets`, which leaks 26-byte packets and reached 2 GiB only after cargo-mutants' 20 s timeout: a caught mutant became a timeout (before this change the container's kill ended it sooner). With immediate termination the hand-applied mutant fails in 0.03 s and the running tests get SIGTERM; it also shortens every caught mutant whose other tests are slow |
+| Apply the `next_packet` mutant by hand, then run `framer.rs`'s mutants | The run over `framer.rs`, which generates that mutant itself; the hand-applied `*=` mutant only checked the immediate termination, with nextest alone | A hand-applied mutant would fail the run's baseline |
 
 ## Status
 
-Planned.
+Done in 0.12.23 (untagged). The largest test without mutations peaked
+at 568 MiB (`glyph-editor`
+`labels::a_document_without_whole_file_features_still_labels`), so the
+limit is 2 GiB; all 2565 tests of the pure crates pass under it. The
+run over `glyph-remote`'s `framer.rs` (46 mutants) had no container
+kill, and 9 runaway mutants aborted on the limit and were caught; the
+one timeout it showed led to the immediate termination above.
+`shellcheck` and `make deny` pass; the full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
