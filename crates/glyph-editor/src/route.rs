@@ -5,23 +5,23 @@ use glyph_core::{ChangeSet, Range};
 use glyph_git::{Details, ObjectId, Repo};
 use glyph_syntax::SyntaxSymbol;
 
-use crate::completion::CompletionItem;
 use crate::document::DocumentId;
 use crate::editor::Editor;
 use crate::error::EditorError;
 use crate::explorer::DirEntry;
-use crate::git_log::{LogBatch, RefsFor, RefsState};
+use crate::git::log::{LogBatch, RefsFor, RefsState};
 use crate::grep::GrepAnswer;
+use crate::lsp::completion::CompletionItem;
+use crate::lsp::server_messages::ServerFailure;
+use crate::lsp::signature::SignatureHelp;
+use crate::lsp::symbols::{SymbolNode, WorkspaceSymbolRow};
+use crate::lsp::workspace_edit::{ActionRow, Prepared, WorkspaceEdit};
 use crate::navigate::Location;
 use crate::picker::{PickerId, PreviewFile, Ranked};
 use crate::popup::Doc;
 use crate::register::SelectionTarget;
 use crate::request::PasteError;
-use crate::server_messages::ServerFailure;
-use crate::signature::SignatureHelp;
-use crate::symbols::{SymbolNode, WorkspaceSymbolRow};
 use crate::window::{WindowId, WindowState};
-use crate::workspace_edit::{ActionRow, Prepared, WorkspaceEdit};
 
 impl Editor {
     fn window_where(&self, owns: impl Fn(&WindowState) -> bool) -> Option<WindowId> {

@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 
 use glyph_core::RopeSlice;
 
-use crate::completion::{CompletionItem, Source};
 use crate::explorer::{DirEntry, EntryKind};
+use crate::lsp::completion::{CompletionItem, Source};
 
 /// Entries a listing holds at most.
 pub const PATH_ENTRIES: usize = 10_000;

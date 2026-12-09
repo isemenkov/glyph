@@ -21,25 +21,25 @@ use glyph_core::{Assoc, ChangeSet, Operation, Range, Transaction};
 
 use crate::command::{Command, Context, Scope};
 use crate::commands;
-use crate::completion::{self, CompletionItem, Source, is_word, word_start};
-use crate::completion_style::{Rules, Shown, Style};
 use crate::cursor;
-use crate::diagnostic;
 use crate::document::{Document, DocumentId};
+use crate::edit::motion::{Class, class_of};
+use crate::edit::words::{self, WORD_ITEMS, WordSource};
 use crate::editor::Editor;
 use crate::error::EditorError;
 use crate::explorer::DirEntry;
 use crate::input::KeyPress;
+use crate::lsp::completion::{self, CompletionItem, Source, is_word, word_start};
+use crate::lsp::completion_style::{Rules, Shown, Style};
+use crate::lsp::diagnostic;
+use crate::lsp::server_messages::ServerFailure;
+use crate::lsp::signature::SignatureHelp;
 use crate::markup::{Markup, Role};
 use crate::mode::Mode;
-use crate::motion::{Class, class_of};
 use crate::path_complete::{self, PathToken};
 use crate::request::Request;
-use crate::server_messages::ServerFailure;
-use crate::signature::SignatureHelp;
 use crate::sync;
 use crate::view::ViewId;
-use crate::words::{self, WORD_ITEMS, WordSource};
 
 pub(crate) const BUILTIN: [Command; 3] = [
     Command {

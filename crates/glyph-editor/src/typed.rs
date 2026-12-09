@@ -1,10 +1,10 @@
 use std::path::PathBuf;
 
 use crate::command::Context;
+use crate::edit::jump;
+use crate::edit::motion;
 use crate::error::EditorError;
-use crate::jump;
 use crate::layout::Axis;
-use crate::motion;
 use crate::request::{Place, Request};
 use crate::search;
 
@@ -368,7 +368,7 @@ const TYPED: [TypedCommand; 33] = [
         bang: false,
         delimited: false,
         completes: None,
-        run: crate::git_status::git_add,
+        run: crate::git::status::git_add,
     },
     TypedCommand {
         name: "git-unstage",
@@ -378,7 +378,7 @@ const TYPED: [TypedCommand; 33] = [
         bang: false,
         delimited: false,
         completes: None,
-        run: crate::git_status::git_unstage,
+        run: crate::git::status::git_unstage,
     },
 ];
 

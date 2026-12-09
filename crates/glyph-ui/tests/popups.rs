@@ -7,9 +7,9 @@ use std::time::Instant;
 use common::Case;
 use glyph_core::Selection;
 use glyph_core::position::Encoding;
-use glyph_editor::completion::Source;
-use glyph_editor::completion::TextEdit;
-use glyph_editor::signature::{Parameter, ParameterLabel, Signature, SignatureHelp};
+use glyph_editor::lsp::completion::Source;
+use glyph_editor::lsp::completion::TextEdit;
+use glyph_editor::lsp::signature::{Parameter, ParameterLabel, Signature, SignatureHelp};
 use glyph_editor::{
     CompletionItem, CompletionSettings, Diagnostic, Doc, Mode, Request, ServerFeatures, Severity,
 };

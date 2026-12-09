@@ -3,8 +3,8 @@ use std::time::Instant;
 
 use glyph_config::{KeymapFile, keymap};
 use glyph_core::Rope;
-use glyph_editor::completion::Source;
-use glyph_editor::completion_style::{self, Rules, Shown, Style};
+use glyph_editor::lsp::completion::Source;
+use glyph_editor::lsp::completion_style::{self, Rules, Shown, Style};
 use glyph_editor::{CompletionItem, CompletionSettings, Editor, Keymap, ServerFeatures};
 use glyph_syntax::Grammar;
 use serde_json::Value;

@@ -6,7 +6,7 @@ use glyph_config::keymap::{self, KeymapFile};
 use glyph_config::{KeyCode, KeySequence, Modifiers};
 use glyph_core::position::Encoding;
 use glyph_core::{ChangeSet, Edit, Rope, Selection, Transaction};
-use glyph_editor::symbols::{SymbolNode, SymbolSource, WORKSPACE_PAUSE, WorkspaceSymbolRow};
+use glyph_editor::lsp::symbols::{SymbolNode, SymbolSource, WORKSPACE_PAUSE, WorkspaceSymbolRow};
 use glyph_editor::{
     DocumentId, Editor, EditorError, KeyPress, Keymap, Location, Mode, PickerKind, PreviewBody,
     Request, ServerFeatures, Where,

@@ -12,8 +12,8 @@ use glyph_core::{Rope, RopeSlice};
 use glyph_syntax::{Grammar, Syntax};
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 
-use crate::diagnostic::Severity;
-use crate::git_diff::DiffMark;
+use crate::git::diff::DiffMark;
+use crate::lsp::diagnostic::Severity;
 
 /// Fenced code larger than this is shown without highlighting.
 const HIGHLIGHT_LIMIT: usize = 64 * 1024;

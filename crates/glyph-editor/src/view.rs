@@ -5,9 +5,9 @@ use std::sync::Arc;
 use glyph_core::{Revision, Selection};
 
 use crate::document::DocumentId;
-use crate::git_diff::{ChangesBase, ChangesKey};
-use crate::inline_diagnostics::DiagnosticsKey;
-use crate::jump::JumpList;
+use crate::edit::jump::JumpList;
+use crate::git::diff::{ChangesBase, ChangesKey};
+use crate::lsp::inline_diagnostics::DiagnosticsKey;
 use crate::mode::Mode;
 use crate::rows::{RowMap, Top};
 use crate::wrap::WrapCache;

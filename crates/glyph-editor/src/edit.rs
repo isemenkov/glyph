@@ -1,0 +1,12 @@
+pub(crate) mod indent;
+pub(crate) mod jump;
+pub(crate) mod label;
+pub(crate) mod motion;
+pub(crate) mod move_text;
+pub(crate) mod object;
+pub(crate) mod object_scan;
+pub(crate) mod pairs;
+pub(crate) mod select;
+pub mod snippet;
+pub(crate) mod surround;
+pub mod words;

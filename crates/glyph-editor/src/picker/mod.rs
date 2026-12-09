@@ -34,10 +34,10 @@ use source::Live;
 pub use source::Source;
 
 use crate::document::DocumentId;
-use crate::git_tree::ChangeTree;
+use crate::git::tree::ChangeTree;
 use crate::line::LineInput;
+use crate::lsp::symbols::Outline;
 use crate::prompt::{self, Browse};
-use crate::symbols::Outline;
 use tree::TreeView;
 
 /// Never reused within an editor, so answers for a closed picker are

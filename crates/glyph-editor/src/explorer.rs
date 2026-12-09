@@ -11,10 +11,10 @@ use glyph_config::{Key, KeyCode, Modifiers};
 
 use crate::editor::Editor;
 use crate::error::EditorError;
-use crate::explorer_git::{GitMark, GitMarks};
 use crate::file_icon::FileIcon;
 use crate::file_ops::{FileOp, Plan, check_name, extension_start, free_name};
 use crate::git::Repo;
+use crate::git::explorer::{GitMark, GitMarks};
 use crate::input::{KeyPress, has_command_modifier, printable};
 use crate::layout::Axis;
 use crate::line::LineInput;

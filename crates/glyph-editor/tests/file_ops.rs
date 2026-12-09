@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use glyph_core::position::{Encoding, LineCol};
-use glyph_editor::workspace_edit::{FileEdit, LspEdit, WorkspaceEdit};
+use glyph_editor::lsp::workspace_edit::{FileEdit, LspEdit, WorkspaceEdit};
 use glyph_editor::{
     Document, Editor, ExplorerMode, FileOp, FileOpFailure, FileOpsOutcome, Prompt, PromptKind,
     Request,

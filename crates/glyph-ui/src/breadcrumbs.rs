@@ -1,4 +1,4 @@
-use glyph_editor::symbols::kind_capture;
+use glyph_editor::lsp::symbols::kind_capture;
 use glyph_editor::{BreadcrumbPart, Breadcrumbs, Editor, ViewId};
 use glyph_render::{Carets, Layer, Rect, Rgba, TextRun};
 

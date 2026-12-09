@@ -9,10 +9,10 @@ use std::fmt::Write;
 use divan::{Bencher, black_box};
 use glyph_config::Languages;
 use glyph_core::Rope;
-use glyph_editor::completion::{CompletionItem, Source, rank, sort_order};
-use glyph_editor::completion_style::{Rules, Shown, Style};
+use glyph_editor::edit::words::{self, WORD_CAP, WORD_ITEMS, WordSource};
+use glyph_editor::lsp::completion::{CompletionItem, Source, rank, sort_order};
+use glyph_editor::lsp::completion_style::{Rules, Shown, Style};
 use glyph_editor::markup::Markup;
-use glyph_editor::words::{self, WORD_CAP, WORD_ITEMS, WordSource};
 
 fn main() {
     divan::main();

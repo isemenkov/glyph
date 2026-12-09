@@ -46,13 +46,13 @@ missing `git` binary is one message.
   store answers, `Request::GitRepo { document, path }` and
   `Request::GitForget { document }` ask. `Base { head, index }` holds a
   `Side { oid, text }` per version present; `text` is `None` for a blob
-  that is not text. `git_diff.rs`: `Changes`, `Hunk`,
+  that is not text. `git/diff.rs`: `Changes`, `Hunk`,
   `Changes::hunks_in`, `Document::git_changes` and
   `git_changes_serial` (raised when a diff result replaces or drops
   them), `Request::GitDiff` and
   `Editor::set_git_changes`; `stage_text`, `unstage_text` and
   `Request::GitWriteIndex` with its `IndexWrite`.
-  `git_status.rs`: the status picker's rows, `Request::GitStatus`,
+  `git/status.rs`: the status picker's rows, `Request::GitStatus`,
   `Request::GitStageFiles` and their answers.
 - `glyph` (`git.rs`, `git_diff.rs`, `git_status.rs`, `watch.rs`): the
   runner, the jobs, the per repository refresh state, the diff jobs,
@@ -176,7 +176,7 @@ Nothing draws them yet.
   not touch. An anchor is a line of the text compared in (the
   document, or `HEAD`) that all three diffs leave unchanged and map
   to the same lines; a block is the run of lines between two anchors
-  (`Blocks` in `git_diff.rs`), where the three texts correspond. A
+  (`Blocks` in `glyph-editor`'s `git/diff.rs`), where the three texts correspond. A
   hunk's changes in the other diffs are those in its block. Hunks
   with no anchor between them share a block and stage together. One
   linear walk of the lines per block set.
@@ -208,7 +208,7 @@ Nothing draws them yet.
 
 ### Hunk commands
 
-Change 062, in `git_diff.rs`, `Scope::Text`; `] g` / `[ g` go to the
+Change 062, in `glyph-editor`'s `git/diff.rs`, `Scope::Text`; `] g` / `[ g` go to the
 next / previous change and `] G` / `[ G` to the last / first (change
 [112](../plans/changes/112-git-explorer-symbols-core.md), as Helix);
 since change [114](../plans/changes/114-keymap-redesign.md) `m g`
@@ -308,7 +308,7 @@ changes` and opens nothing. Only the newest read's answer
   commits.
 - **Rows** (a tree since change
   [161](../plans/changes/161-git-status-tree.md),
-  `glyph_editor::git_tree::ChangeTree` on the shared picker tree,
+  `glyph_editor::git::tree::ChangeTree` on the shared picker tree,
   [editing-model.md](editing-model.md#pickers)): a header row per
   non-empty group, `Conflicts`, `Staged`, `Changes`, `Untracked`
   (`ChangeGroup`), with its file count dim, then the group's files
@@ -447,8 +447,9 @@ git dir ([watcher](#watcher)).
 ### Commit
 
 Change [068](../plans/changes/068-git-commit.md);
-`git_commit.rs` in `glyph-git` (args, parsing, the template),
-`glyph-editor` (commands, the message document) and the binary (jobs).
+`commit.rs` in `glyph-git` (args, parsing, the template),
+`git/commit.rs` in `glyph-editor` (commands, the message document) and
+`git_commit.rs` in the binary (jobs).
 `git_commit` and `git_commit_amend` (`Scope::Global`, `space g c` /
 `space g C` since change 114) ask for the message document of the focused document's
 repository, else the working directory's
@@ -534,9 +535,9 @@ job; only the newest answer, `Editor::git_commit_message`, is taken).
 ### Reword
 
 Change [198](../plans/changes/198-git-log-reword.md); `reword.rs` in
-`glyph-git` (args, parsing, the template), `git_reword.rs` in
-`glyph-editor` (command, question, message document) and in the binary
-(jobs, without a time limit). `git_log_reword` (`R` in the git log)
+`glyph-git` (args, parsing, the template), `git/reword.rs` in
+`glyph-editor` (command, question, message document) and `git_reword.rs`
+in the binary (jobs, without a time limit). `git_log_reword` (`R` in the git log)
 changes the message of the commit under the primary cursor
 ([editing-model.md](editing-model.md#git-log)), any commit `HEAD`
 reaches.
@@ -596,8 +597,8 @@ reaches.
 
 Change [069](../plans/changes/069-git-sync.md);
 `sync.rs` in `glyph-git` (args, stderr parsing, prompt kinds),
-`git_sync.rs` in `glyph-editor` (commands, questions, the remotes
-picker) and in the binary (jobs), `askpass.rs` in the binary.
+`git/sync.rs` in `glyph-editor` (commands, questions, the remotes
+picker) and `git_sync.rs` in the binary (jobs), `askpass.rs` in the binary.
 `git_push`, `git_pull`, `git_fetch` (`Scope::Global`, `space g P` /
 `space g p` / `space g f` since change 114; `git_cancel` `space g x`) ask for `Request::GitSync { job, command, at, remote,
 modified }` in the focused document's repository, else the working
@@ -699,9 +700,9 @@ credentials prompt nothing. When git or ssh still asks, Glyph answers:
 ### Branches
 
 Change [070](../plans/changes/070-git-branches.md);
-`branch.rs` in `glyph-git`, `git_branch.rs` in `glyph-editor`
-(commands, the switch picker, the head of each document) and in the
-binary (jobs). `git_switch` and `git_branch_create`
+`branch.rs` in `glyph-git`, `git/branch.rs` in `glyph-editor`
+(commands, the switch picker, the head of each document) and `git_branch.rs`
+in the binary (jobs). `git_switch` and `git_branch_create`
 (`Scope::Global`, `space g b` / `space g B` since change 114) work in the focused document's
 repository, else the working directory's. The jobs run `git` without
 a time limit, `git switch` with `WRITE_ENV` (it takes `index.lock`).
@@ -793,8 +794,8 @@ a time limit, `git switch` with `WRITE_ENV` (it takes `index.lock`).
 
 Change [071](../plans/changes/071-git-conflicts.md);
 `operation.rs` in `glyph-git` (operation state, continue and abort
-lines), `git_conflict.rs` in `glyph-editor` (parser, commands, resolve
-on save) and in the binary (continue and abort jobs). Starting a merge
+lines), `git/conflict.rs` in `glyph-editor` (parser, commands, resolve
+on save) and `git_conflict.rs` in the binary (continue and abort jobs). Starting a merge
 or rebase is not in Glyph: the conflicts come from outside.
 
 - **Unmerged files and operation**: each refresh of a repository also
@@ -866,7 +867,7 @@ or rebase is not in Glyph: the conflicts come from outside.
 ### Inline changes
 
 Change [065](../plans/changes/065-inline-changes.md), in
-`git_diff.rs`. **`git_diff_toggle`** (`Scope::Text`, `space g d`
+`glyph-editor`'s `git/diff.rs`. **`git_diff_toggle`** (`Scope::Text`, `space g d`
 since change 114, `Editor::toggle_changes(view)`) shows or hides the changes of
 the focused view's document in that view: `changes shown` /
 `changes hidden`, `not a git file` without `Changes`. The state is
@@ -928,7 +929,7 @@ the gutter signs stay either way.
 ### Commit files
 
 Change [200](../plans/changes/200-git-log-commit-files.md),
-`glyph_editor::git_commit_files` and the binary's
+`glyph_editor::git::commit_files` and the binary's
 `git_commit_files.rs` (run as git log jobs). **`git_log_files`**
 (`Scope::Global`, `d` in `[git-log]`) takes the commit under the
 primary cursor of the focused log view (`not in the git log` outside

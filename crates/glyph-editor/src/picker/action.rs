@@ -1,7 +1,7 @@
 use glyph_config::{Key, KeyCode, Modifiers};
 
 use super::{PickerKind, RefsMode};
-use crate::git_tree::ChangeGroup;
+use crate::git::tree::ChangeGroup;
 use crate::layout::Axis;
 
 /// What an action does; what that means depends on the kind.

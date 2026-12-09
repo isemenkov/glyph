@@ -664,7 +664,7 @@ Locations, both in the bottom dock by default.
 ## Jumps and marks
 
 Change [044](../plans/changes/044-marks-and-jump-list.md), module
-`glyph_editor::jump`. Each view keeps a jump list of the places far
+`glyph_editor::edit::jump`. Each view keeps a jump list of the places far
 moves left; the editor keeps 52 named marks. Both hold `Spot { at,
 selection }`.
 
@@ -1486,7 +1486,7 @@ selection commands, `u` and `U` stay in select mode.
 ### Label jump
 
 Change [126](../plans/changes/126-label-jump.md), module
-`glyph_editor::label`, after leap.nvim. `goto_label` (`g w` in normal
+`glyph_editor::edit::label`, after leap.nvim. `goto_label` (`g w` in normal
 and select mode) reaches a place on screen with two characters and at
 most one label.
 
@@ -1617,7 +1617,7 @@ shrink follow the same rule.
   [128](../plans/changes/128-more-text-objects.md) `q`, `x` and the
   inside of `i` on a range (not a cursor) equal to their result take
   the enclosing one, so repeating grows; around `i` grows by itself.
-  The scans of `i`, `s`, `n` and `u` live in `glyph_editor::object_scan`;
+  The scans of `i`, `s`, `n` and `u` live in `glyph_editor::edit::object_scan`;
   `n` and `u` read at most `WHOLE_FILE_LIMIT` bytes of the line either
   way.
 
@@ -1762,7 +1762,7 @@ text here ([keymap](#keymap)); so does an input method's commit.
 ### Moving text
 
 Change [131](../plans/changes/131-move-text.md), module
-`glyph_editor::move_text`, after mini.move and nvim-gomove.
+`glyph_editor::edit::move_text`, after mini.move and nvim-gomove.
 `move_text_up` / `_down` (`A-k` / `A-j`) and `move_text_left` /
 `_right` (`A-h` / `A-l`), in `[normal]`, so select mode has them too.
 
@@ -2384,7 +2384,7 @@ do nothing.
   children.
 - **Symbols** (`symbol_picker`, `space s`, change
   [079](../plans/changes/079-symbol-picker.md), module
-  `glyph_editor::symbols`). The outline of the focused document as a
+  `glyph_editor::lsp::symbols`). The outline of the focused document as a
   tree. Its symbols come from the document's language server when it
   lists `documentSymbolProvider` (`Request::DocumentSymbols { document,
   seq }`, the pending changes sent first), else from its Tree-sitter
@@ -2757,7 +2757,7 @@ being a picker kind.
   rolled up from the open documents below it, computed once per
   listing.
 - Git state (change [113](../plans/changes/113-explorer-git-status.md),
-  `explorer_git.rs`): `Request::ExplorerGitStatus { explorer,
+  `git/explorer.rs`): `Request::ExplorerGitStatus { explorer,
   generation, dir }` reads `git status` of the repository holding the
   directory; `Editor::explorer_git_status` takes the answer (the
   repository and its status, `None` outside one or when the read
@@ -2867,7 +2867,7 @@ wheel scrolls the list or the preview, a click outside closes.
 ## Git log
 
 Change [059](../plans/changes/059-git-log-view.md), module
-`glyph_editor::git_log` and the binary's
+`glyph_editor::git::log` and the binary's
 `git_log.rs`. The log is a **generated document**: `Document::generated`
 holds its name (`git log`, `git log: <ref>` while filtered), which
 `Document::name`, the tab bar and the status line show; it has no

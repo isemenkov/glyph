@@ -1,3 +1,15 @@
+pub(crate) mod branch;
+pub(crate) mod commit;
+pub(crate) mod commit_files;
+pub(crate) mod conflict;
+pub(crate) mod diff;
+pub mod explorer;
+pub mod log;
+pub(crate) mod reword;
+pub(crate) mod status;
+pub(crate) mod sync;
+pub(crate) mod tree;
+
 use std::path::Path;
 use std::time::Instant;
 
@@ -6,7 +18,7 @@ pub use glyph_git::{ObjectId, Repo};
 
 use crate::document::{Document, DocumentId, ReadOnly};
 use crate::editor::Editor;
-use crate::git_diff::{Changes, OldSide};
+use crate::git::diff::{Changes, OldSide};
 use crate::request::Request;
 
 /// One version of a file: its blob, and its text in work tree form
@@ -80,7 +92,7 @@ pub(crate) struct GitState {
     pub(crate) unmerged: Option<std::path::PathBuf>,
     /// The newest refresh whose `operation` and `unmerged` were applied.
     pub(crate) merge_refresh: u64,
-    pub(crate) conflicts: Vec<crate::git_conflict::Conflict>,
+    pub(crate) conflicts: Vec<crate::git::conflict::Conflict>,
     /// The document version `conflicts` were parsed at.
     pub(crate) conflicts_version: Option<u64>,
     /// Raised whenever `conflicts` changes.

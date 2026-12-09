@@ -1,5 +1,5 @@
-use glyph_editor::completion::kind_tag;
-use glyph_editor::symbols::kind_tag as symbol_tag;
+use glyph_editor::lsp::completion::kind_tag;
+use glyph_editor::lsp::symbols::kind_tag as symbol_tag;
 use glyph_editor::{ChangeGroup, FileIcon, GitMark, Severity};
 
 /// A mark the UI draws: an icon from the bundled icon face, or with

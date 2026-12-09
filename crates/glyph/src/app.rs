@@ -223,8 +223,10 @@ pub(crate) fn run(
     };
     app.share_loader();
     app.start_remote();
-    app.lsp
-        .set_snippets(app.editor.experiment(glyph_editor::snippet::EXPERIMENT));
+    app.lsp.set_snippets(
+        app.editor
+            .experiment(glyph_editor::edit::snippet::EXPERIMENT),
+    );
     app.watch_config();
     app.requests();
     app.scan_recovery(false);
@@ -1870,7 +1872,9 @@ impl App {
         self.config.languages = languages;
         self.laravel.configure(&mut self.lsp, &experiments);
         let mut restarted = Vec::new();
-        let snippets = self.editor.experiment(glyph_editor::snippet::EXPERIMENT);
+        let snippets = self
+            .editor
+            .experiment(glyph_editor::edit::snippet::EXPERIMENT);
         let languages_changed = effective != *self.editor.languages();
         if languages_changed || snippets != self.lsp.snippets() {
             self.lsp.set_snippets(snippets);

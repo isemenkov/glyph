@@ -5,8 +5,8 @@ use glyph_config::{Key, KeyCode, KeymapFile, keymap};
 use glyph_core::Rope;
 use glyph_core::Selection;
 use glyph_core::position::{Encoding, LineCol};
-use glyph_editor::completion::TextEdit;
-use glyph_editor::signature::{Parameter, ParameterLabel, Signature, SignatureHelp};
+use glyph_editor::lsp::completion::TextEdit;
+use glyph_editor::lsp::signature::{Parameter, ParameterLabel, Signature, SignatureHelp};
 use glyph_editor::{
     CompletionItem, CompletionSettings, CompletionTrigger, Diagnostic, Doc, DocumentId, Editor,
     KeyPress, Keymap, Mode, Request, ServerFeatures, Severity, SignatureTrigger,

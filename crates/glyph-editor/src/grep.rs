@@ -12,9 +12,9 @@ use glyph_core::{Rope, Selection};
 use crate::command::{Command, Context, Scope};
 use crate::cursor;
 use crate::document::DocumentId;
+use crate::edit::jump::{Spot, Where};
 use crate::editor::Editor;
 use crate::error::EditorError;
-use crate::jump::{Spot, Where};
 use crate::mode::Mode;
 use crate::picker::{
     Cell, CellStyle, GrepKey, GrepOptions, Item, Items, Picker, PickerId, PickerKind, Prefix,

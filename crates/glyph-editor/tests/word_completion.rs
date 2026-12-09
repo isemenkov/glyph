@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use glyph_core::{Range, Rope, Selection};
-use glyph_editor::words::{self, WordSet};
+use glyph_editor::edit::words::{self, WordSet};
 use glyph_editor::{
     CompletionItem, CompletionSettings, DocumentId, Editor, Request, ServerFeatures,
 };

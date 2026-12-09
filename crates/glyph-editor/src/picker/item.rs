@@ -4,10 +4,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::document::DocumentId;
-use crate::explorer_git::GitMark;
+use crate::edit::jump::Spot;
 use crate::file_icon::FileIcon;
-use crate::git_tree::ChangeGroup;
-use crate::jump::Spot;
+use crate::git::explorer::GitMark;
+use crate::git::tree::ChangeGroup;
 use crate::projects::ProjectAt;
 use crate::rows::Guide;
 
@@ -383,7 +383,7 @@ pub enum Target {
         text: String,
     },
     /// A file a commit changed, to open as it was in the commit.
-    CommitFile(Box<crate::git_commit_files::CommitFile>),
+    CommitFile(Box<crate::git::commit_files::CommitFile>),
     /// A folder of the files a commit changed, `path` absolute.
     CommitDir {
         path: PathBuf,

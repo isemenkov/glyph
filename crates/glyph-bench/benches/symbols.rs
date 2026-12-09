@@ -6,7 +6,7 @@ use std::hint::black_box;
 use divan::Bencher;
 use glyph_core::Rope;
 use glyph_editor::Editor;
-use glyph_editor::symbols::{Outline, SymbolNode, SymbolSource};
+use glyph_editor::lsp::symbols::{Outline, SymbolNode, SymbolSource};
 use glyph_syntax::{Grammar, parse, symbols};
 
 /// Valid Rust, repeated to `LINES` lines.

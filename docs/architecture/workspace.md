@@ -56,8 +56,9 @@ uses `glyph-git` for its `Repo` and `ObjectId` types only (change
 recent remote projects and the hosts of typed targets. `glyph-syntax` →
 `glyph-core` is used since change
 [032](../plans/changes/032-tree-sitter-highlighting.md) (rope and
-change sets); `glyph-ui` reaches `glyph-config` and `glyph-syntax` only
-as dev-dependencies of its scene tests. Edges no code uses yet are
+change sets); `glyph-ui` reaches `glyph-config`, `glyph-syntax`,
+`glyph-git` and `glyph-remote` only as dev-dependencies of its scene
+tests. Edges no code uses yet are
 added to the manifests by the first change that needs them.
 
 `glyph-bench` is its own crate so the benches build `glyph-core` as

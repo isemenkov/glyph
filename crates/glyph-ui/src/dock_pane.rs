@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 
 use glyph_core::RopeSlice;
-use glyph_editor::dock::{BOTTOM_MIN, SIDE_MIN};
+use glyph_editor::panels::dock::{BOTTOM_MIN, SIDE_MIN};
 use glyph_editor::{DockSide, Editor, Focus, Panel, PanelId, PanelRow};
 use glyph_render::{ColorSpan, Face, Layer, Quad, Rect, Rgba, TextRun, TextSystem};
 

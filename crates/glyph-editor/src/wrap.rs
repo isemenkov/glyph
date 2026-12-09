@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use glyph_core::RopeSlice;
 use glyph_core::grapheme::next_grapheme_boundary;
 
-use crate::inlays::Affinity;
+use crate::lsp::inlays::Affinity;
 
 /// Kerning and ligatures can make a shaped row a little wider than the
 /// sum of its graphemes' advances.

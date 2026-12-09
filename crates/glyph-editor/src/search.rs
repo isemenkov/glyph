@@ -9,10 +9,10 @@ use glyph_core::{Assoc, ChangeSet, Operation, Range, RopeSlice, Selection, Trans
 use crate::command::{Command, Context, Scope};
 use crate::commands;
 use crate::document::DocumentId;
+use crate::edit::jump::jumping;
+use crate::edit::motion::{Class, class_of};
 use crate::error::EditorError;
-use crate::jump::jumping;
 use crate::mode::Mode;
-use crate::motion::{Class, class_of};
 use crate::prompt::SearchKind;
 use crate::register::SEARCH_REGISTER;
 

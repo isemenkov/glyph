@@ -10,10 +10,10 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::document::DocumentId;
 use crate::editor::Editor;
+use crate::lsp::workspace_edit::WorkspaceEdit;
 use crate::prompt::{Prompt, PromptKind};
 use crate::request::{Place, Request};
 use crate::window::WindowId;
-use crate::workspace_edit::WorkspaceEdit;
 
 /// The most bytes one name may have.
 pub const NAME_MAX: usize = 255;
@@ -638,7 +638,7 @@ impl Editor {
             .flat_map(|view| view.jumps.spots_mut())
             .chain(self.marks.spots_mut());
         for spot in spots {
-            if let crate::jump::Where::Closed { path, .. } = &mut spot.at
+            if let crate::edit::jump::Where::Closed { path, .. } = &mut spot.at
                 && let Some(new) = rewrite(path, from, to)
             {
                 *path = new;

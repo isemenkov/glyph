@@ -7,17 +7,17 @@ use glyph_syntax::{Grammar, Syntax, Tree, input_edits};
 
 use crate::breadcrumbs::SymbolCache;
 use crate::code_block::Edges;
-use crate::colors::ColorState;
+use crate::lsp::colors::ColorState;
 
-use crate::diagnostic::{self, Diagnostic};
+use crate::edit::indent::IndentUnit;
+use crate::edit::words::WordState;
 use crate::git::GitState;
-use crate::indent::IndentUnit;
-use crate::inlays::Inlays;
 use crate::line_spans::LineSpans;
+use crate::lsp::diagnostic::{self, Diagnostic};
+use crate::lsp::inlays::Inlays;
+use crate::lsp::server_messages::ServerStatus;
 use crate::popup::ServerFeatures;
-use crate::server_messages::ServerStatus;
 use crate::sync::{self, Synced};
-use crate::words::WordState;
 
 /// Documents larger than this many bytes get no whole-file features
 /// (highlighting, LSP).
@@ -169,7 +169,7 @@ pub struct Document {
     pub(crate) generated: Option<String>,
     /// The file of a commit a generated document shows; its git base is
     /// the parent's version, which no refresh replaces.
-    pub(crate) commit_file: Option<crate::git_commit_files::CommitAt>,
+    pub(crate) commit_file: Option<crate::git::commit_files::CommitAt>,
     pub(crate) inlays: Inlays,
     pub(crate) colors: ColorState,
     /// The symbols the breadcrumbs show, moved with every edit.

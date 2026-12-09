@@ -1,18 +1,23 @@
 //! The editor's docks and panels: focus moving between views and panels,
 //! the panel keys and commands, the preview of a selected place.
 
+pub mod dock;
+pub(crate) mod locations;
+pub mod panel;
+pub(crate) mod problems;
+
 use std::time::Instant;
 
 use crate::command::{Command, Context, Invocation, Scope};
-use crate::dock::{DEFAULT_BOTTOM, DEFAULT_LEFT, DEFAULT_RIGHT, DockSide};
+use crate::edit::jump::{Spot, Where};
 use crate::editor::Editor;
 use crate::error::EditorError;
 use crate::input::{Action, KeyPress, has_command_modifier, printable};
-use crate::jump::{Spot, Where};
 use crate::layout::Direction;
-use crate::locations::Location;
 use crate::mode::Mode;
-use crate::panel::{FilterKey, Panel, PanelId, PanelKind};
+use crate::panels::dock::{DEFAULT_BOTTOM, DEFAULT_LEFT, DEFAULT_RIGHT, DockSide};
+use crate::panels::locations::Location;
+use crate::panels::panel::{FilterKey, Panel, PanelId, PanelKind};
 use crate::picker::Target;
 use crate::view::ViewId;
 
@@ -178,7 +183,7 @@ impl Editor {
     }
 
     #[must_use]
-    pub const fn docks(&self) -> &crate::dock::Docks {
+    pub const fn docks(&self) -> &crate::panels::dock::Docks {
         &self.window.docks
     }
 
@@ -485,7 +490,7 @@ impl Editor {
 
     /// Runs `change` on the focused panel's list; a new selection shows
     /// its place.
-    fn panel_move(&mut self, change: impl FnOnce(&mut crate::panel::PanelList)) {
+    fn panel_move(&mut self, change: impl FnOnce(&mut crate::panels::panel::PanelList)) {
         let Some(panel) = self.focused_panel_mut() else {
             return;
         };
@@ -803,7 +808,7 @@ fn panel_expand(ctx: &mut Context<'_>) -> Result<(), EditorError> {
 #[allow(clippy::unnecessary_wraps)]
 fn panel_collapse(ctx: &mut Context<'_>) -> Result<(), EditorError> {
     ctx.editor_mut()
-        .panel_move(crate::panel::PanelList::collapse);
+        .panel_move(crate::panels::panel::PanelList::collapse);
     Ok(())
 }
 

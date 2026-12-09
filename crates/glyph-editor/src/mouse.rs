@@ -8,10 +8,10 @@ use glyph_core::{Range, RopeSlice, Selection};
 
 use crate::cursor;
 use crate::document::DocumentId;
+use crate::edit::motion::{self, Class};
 use crate::editor::{Editor, scroll_off};
 use crate::error::EditorError;
 use crate::mode::Mode;
-use crate::motion::{self, Class};
 use crate::rows::{ROW_UNITS, Top, ViewRow, ViewRows};
 use crate::view::ViewId;
 

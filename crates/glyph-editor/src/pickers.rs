@@ -10,13 +10,13 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use crate::command::Invocation;
 use crate::cursor;
 use crate::document::{Document, DocumentId};
+use crate::edit::jump::{Spot, Where};
 use crate::editor::Editor;
 use crate::error::EditorError;
 use crate::explorer::Explorer;
 use crate::frecency::{self, Frecency};
-use crate::git_tree::ChangeTree;
+use crate::git::tree::ChangeTree;
 use crate::input::{KeyPress, has_command_modifier, printable};
-use crate::jump::{Spot, Where};
 use crate::layout::Axis;
 use crate::mode::Mode;
 use crate::picker::{
@@ -64,7 +64,7 @@ pub(crate) struct PickerState {
     visited: Option<PathBuf>,
     /// Unix seconds now.
     pub(crate) clock: fn() -> u64,
-    pub(crate) symbols: crate::symbols::SymbolState,
+    pub(crate) symbols: crate::lsp::symbols::SymbolState,
     pub(crate) grep: crate::grep::GrepState,
 }
 
@@ -82,7 +82,7 @@ impl Default for PickerState {
             frecency: Frecency::default(),
             visited: None,
             clock: system_now,
-            symbols: crate::symbols::SymbolState::default(),
+            symbols: crate::lsp::symbols::SymbolState::default(),
             grep: crate::grep::GrepState::default(),
         }
     }
@@ -97,7 +97,7 @@ impl PickerState {
         self.coloring = None;
         self.last = None;
         self.visited = None;
-        self.symbols = crate::symbols::SymbolState::default();
+        self.symbols = crate::lsp::symbols::SymbolState::default();
         self.grep.leave();
     }
 }
@@ -1362,7 +1362,7 @@ impl Editor {
                 title: title.clone(),
                 text: text.clone(),
             }),
-            Target::CommitFile(file) => crate::git_commit_files::commit_preview(file),
+            Target::CommitFile(file) => crate::git::commit_files::commit_preview(file),
             Target::Project(_)
             | Target::Action { .. }
             | Target::Ref { .. }

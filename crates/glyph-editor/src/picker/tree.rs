@@ -7,9 +7,9 @@
 use nucleo_matcher::Utf32Str;
 
 use super::{Cell, CellChar, CellStyle, Item, Target};
-use crate::git_tree::ChangeTree;
+use crate::git::tree::ChangeTree;
+use crate::lsp::symbols::Outline;
 use crate::rows::Guide;
-use crate::symbols::Outline;
 
 /// One node of a tree flattened in order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

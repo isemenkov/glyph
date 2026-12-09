@@ -4,25 +4,25 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use crate::dashboard::Shown;
-use crate::dock::{DockSide, Docks};
 use crate::document::DocumentId;
+use crate::edit::jump::Spot;
+use crate::edit::label::Labels;
+use crate::edit::snippet::SnippetSession;
 use crate::editor::{Editor, PendingJump, Preview, Waiting, Wanted};
 use crate::error::EditorError;
 use crate::explorer::{Explorer, ExplorerState};
-use crate::git_log::GitLog;
+use crate::git::log::GitLog;
 use crate::input::Pending;
-use crate::jump::Spot;
-use crate::label::Labels;
 use crate::layout::Layout;
 use crate::mode::Mode;
 use crate::mouse::Drag;
-use crate::panel::{Panel, PanelId, PanelKind};
+use crate::panels::dock::{DockSide, Docks};
+use crate::panels::panel::{Panel, PanelId, PanelKind};
 use crate::picker::{Picker, PickerId};
 use crate::popup::Popups;
 use crate::prompt::Prompt;
 use crate::request::Request;
 use crate::search::Hits;
-use crate::snippet::SnippetSession;
 use crate::view::{View, ViewId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

@@ -2,9 +2,9 @@
 
 use glyph_core::Rope;
 
-use crate::dock::DockSide;
 use crate::document::DocumentId;
 use crate::editor::Editor;
+use crate::panels::dock::DockSide;
 use crate::request::Request;
 use crate::view::{View, ViewId};
 use crate::window::WindowState;
@@ -27,7 +27,7 @@ impl Editor {
             self.requests.push(Request::CloseWindow { window });
         }
         self.views.clear();
-        self.marks = crate::jump::Marks::default();
+        self.marks = crate::edit::jump::Marks::default();
         self.locations.places.clear();
         self.locations.current = None;
         self.locations.touched();
@@ -41,7 +41,7 @@ impl Editor {
         self.git_reword.leave();
         self.git_sync.leave();
         self.git_branch.leave();
-        self.git_conflict = crate::git_conflict::ConflictState::default();
+        self.git_conflict = crate::git::conflict::ConflictState::default();
         self.explorer_taken = None;
         self.problem_cache.clear();
         self.forget_view_caches();

@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use glyph_editor::words;
+use glyph_editor::edit::words;
 use glyph_editor::{
     CompletionSettings, DirEntry, DocumentId, Editor, EntryKind, Request, ServerFeatures,
 };

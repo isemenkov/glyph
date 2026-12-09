@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use glyph_core::Rope;
 use glyph_editor::DocumentId;
-use glyph_editor::words::{self, WordSet};
+use glyph_editor::edit::words::{self, WordSet};
 
 /// One index the editor asked for.
 #[derive(Debug, Clone)]

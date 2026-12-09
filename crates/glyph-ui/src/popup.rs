@@ -3,7 +3,7 @@ use std::ops::Range;
 
 use glyph_core::RopeSlice;
 use glyph_core::grapheme::snap_to_grapheme_prev;
-use glyph_editor::completion::matched_all;
+use glyph_editor::lsp::completion::matched_all;
 use glyph_editor::{Editor, MarkupRow, Menu, Role};
 use glyph_render::{ColorSpan, Face, Layer, Rect, Rgba, TextRun, TextSystem};
 

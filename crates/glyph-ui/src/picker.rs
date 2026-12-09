@@ -6,8 +6,8 @@ use glyph_core::grapheme::{snap_to_grapheme_next, snap_to_grapheme_prev};
 use glyph_core::position::line_content_len;
 use glyph_editor::explorer::EditRow;
 use glyph_editor::explorer::{EXPLORER_COLUMNS, EXPLORER_HINTS, EXPLORER_KEYS};
+use glyph_editor::lsp::symbols::kind_capture;
 use glyph_editor::picker::{Align, GAP, layout, unknown_column};
-use glyph_editor::symbols::kind_capture;
 use glyph_editor::{
     Cell, CellChar, CellStyle, ChangeGroup, Column, Cut, DiffLine, Editor, Explorer, ExplorerMode,
     Guide, Item, Picker as Open, PreviewBody, PreviewPane, diff_line,
@@ -351,7 +351,7 @@ impl Picker {
                     .and_then(|outline| outline.unknown_kind())
                     .map_or_else(String::new, |tag| format!("no kind {tag} · "));
                 let source = outline
-                    .and_then(glyph_editor::symbols::Outline::source)
+                    .and_then(glyph_editor::lsp::symbols::Outline::source)
                     .map_or_else(String::new, |source| format!(" · {}", source.name()));
                 let ranked = outline.is_none() && !picker.kind().is_live();
                 let column = ranked

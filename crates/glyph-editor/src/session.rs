@@ -13,13 +13,13 @@ use glyph_core::{Range, Rope, Selection};
 use serde::{Deserialize, Serialize};
 
 use crate::cursor;
-use crate::dock::DockSide;
 use crate::document::DocumentId;
+use crate::edit::jump::{self, JumpList, Spot, Where};
 use crate::editor::Editor;
 use crate::frecency::{self, Visit};
-use crate::jump::{self, JumpList, Spot, Where};
 use crate::layout::{Axis, Layout, Shape};
-use crate::panel::{Panel, PanelId, PanelKind};
+use crate::panels::dock::DockSide;
+use crate::panels::panel::{Panel, PanelId, PanelKind};
 use crate::path_text;
 use crate::prompt::HISTORY_LEN;
 use crate::register::DEFAULT_REGISTER;

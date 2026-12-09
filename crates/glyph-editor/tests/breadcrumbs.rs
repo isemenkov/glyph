@@ -3,7 +3,7 @@ use std::time::Instant;
 
 use glyph_core::position::Encoding;
 use glyph_core::{ChangeSet, Edit, Rope, Selection, Transaction};
-use glyph_editor::symbols::{SymbolNode, SymbolSource};
+use glyph_editor::lsp::symbols::{SymbolNode, SymbolSource};
 use glyph_editor::{
     Axis, BreadcrumbPart, Breadcrumbs, DocumentId, Editor, Encoding as FileEncoding, FileIcon,
     FileText, Invocation, Mode, Place, ReadOnly, Request, SYMBOLS_DEBOUNCE, ServerFeatures,

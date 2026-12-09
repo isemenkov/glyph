@@ -14,18 +14,18 @@ use glyph_core::{Range, RopeSlice, Selection};
 use crate::command::{Command, Context, Scope};
 use crate::cursor;
 use crate::document::DocumentId;
+use crate::edit::jump::{Spot, Where};
 use crate::editor::Editor;
 use crate::error::EditorError;
-use crate::format::FormatAsk;
-use crate::jump::{Spot, Where};
+use crate::lsp::format::FormatAsk;
+use crate::lsp::server_messages::ServerFailure;
+use crate::lsp::workspace_edit::{ActionList, PendingEdit, RenameAsk};
 use crate::picker::{Cell, CellStyle, Item, PickerKind, Target};
 use crate::popup::ServerFeatures;
 use crate::request::Request;
-use crate::server_messages::ServerFailure;
 use crate::sync;
 use crate::view::ViewId;
 use crate::window::WindowId;
-use crate::workspace_edit::{ActionList, PendingEdit, RenameAsk};
 
 pub(crate) const BUILTIN: [Command; 5] = [
     Command {

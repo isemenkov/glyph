@@ -10,30 +10,30 @@ use glyph_core::{
 
 use crate::command::{Command, Context, Scope};
 use crate::cursor;
-use crate::diagnostic;
 use crate::document::{LineEnding, fits_whole_file};
+use crate::edit::indent;
+use crate::edit::jump;
+use crate::edit::motion;
+use crate::edit::object;
+use crate::edit::pairs;
+use crate::edit::select;
+use crate::edit::surround;
 use crate::editor::{Editor, PasteInto};
 use crate::error::EditorError;
-use crate::format;
-use crate::indent;
 use crate::input::INSERT_REGISTER_COMMAND;
-use crate::jump;
 use crate::layout::{Axis, Direction as ViewDirection};
+use crate::lsp::diagnostic;
+use crate::lsp::format;
+use crate::lsp::workspace_edit;
 use crate::mode::Mode;
-use crate::motion;
 use crate::mouse::Wanted;
 use crate::navigate;
-use crate::object;
-use crate::pairs;
 use crate::popup;
 use crate::prompt::{Prompt, PromptKind};
 use crate::register::{CLIPBOARD, DEFAULT_REGISTER, SelectionTarget, is_register};
 use crate::request::Request;
 use crate::rows::{Top, ViewRows};
 use crate::search;
-use crate::select;
-use crate::surround;
-use crate::workspace_edit;
 
 /// Where a paste goes relative to each range.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -414,33 +414,33 @@ pub fn builtin() -> impl Iterator<Item = Command> {
         .into_iter()
         .chain(select::BUILTIN)
         .chain(motion::BUILTIN)
-        .chain(crate::move_text::BUILTIN)
+        .chain(crate::edit::move_text::BUILTIN)
         .chain(search::BUILTIN)
         .chain(object::BUILTIN)
         .chain(surround::BUILTIN)
         .chain(diagnostic::BUILTIN)
-        .chain(crate::inline_diagnostics::BUILTIN)
-        .chain(crate::colors::BUILTIN)
+        .chain(crate::lsp::inline_diagnostics::BUILTIN)
+        .chain(crate::lsp::colors::BUILTIN)
         .chain(jump::BUILTIN)
-        .chain(crate::label::BUILTIN)
+        .chain(crate::edit::label::BUILTIN)
         .chain(popup::BUILTIN)
-        .chain(crate::snippet::BUILTIN)
+        .chain(crate::edit::snippet::BUILTIN)
         .chain(navigate::BUILTIN)
         .chain(workspace_edit::BUILTIN)
         .chain(format::BUILTIN)
         .chain(crate::panels::BUILTIN)
-        .chain(crate::git_log::BUILTIN)
-        .chain(crate::git_commit_files::BUILTIN)
-        .chain(crate::git_reword::BUILTIN)
-        .chain(crate::git_diff::BUILTIN)
-        .chain(crate::git_status::BUILTIN)
-        .chain(crate::git_commit::BUILTIN)
-        .chain(crate::git_sync::BUILTIN)
-        .chain(crate::git_branch::BUILTIN)
-        .chain(crate::git_conflict::BUILTIN)
-        .chain(crate::symbols::BUILTIN)
+        .chain(crate::git::log::BUILTIN)
+        .chain(crate::git::commit_files::BUILTIN)
+        .chain(crate::git::reword::BUILTIN)
+        .chain(crate::git::diff::BUILTIN)
+        .chain(crate::git::status::BUILTIN)
+        .chain(crate::git::commit::BUILTIN)
+        .chain(crate::git::sync::BUILTIN)
+        .chain(crate::git::branch::BUILTIN)
+        .chain(crate::git::conflict::BUILTIN)
+        .chain(crate::lsp::symbols::BUILTIN)
         .chain(crate::grep::BUILTIN)
-        .chain(crate::server_messages::BUILTIN)
+        .chain(crate::lsp::server_messages::BUILTIN)
 }
 
 /// One edit at the cursor position of every range, at most one per

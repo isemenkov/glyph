@@ -18,9 +18,9 @@ use std::time::{Duration, Instant};
 use glyph_config::{Color, Language, LanguageServer, Languages, ServerFeature};
 use glyph_core::position::{Encoding, LineCol, clamped_char};
 use glyph_core::{ChangeSet, Edit, Rope, RopeSlice, diff};
-use glyph_editor::completion::{Source, TextEdit as ItemEdit};
-use glyph_editor::signature::{Parameter, ParameterLabel, Signature, SignatureHelp};
-use glyph_editor::symbols::{SymbolNode, WorkspaceSymbolRow};
+use glyph_editor::lsp::completion::{Source, TextEdit as ItemEdit};
+use glyph_editor::lsp::signature::{Parameter, ParameterLabel, Signature, SignatureHelp};
+use glyph_editor::lsp::symbols::{SymbolNode, WorkspaceSymbolRow};
 use glyph_editor::{
     ActionRow, CompletionItem, CompletionTrigger, Diagnostic, Doc as PopupDoc, DocumentId, Editor,
     FileEdit, FileOp, FormatSource, GotoKind, Location as NavLocation, LspEdit, MessageLevel,

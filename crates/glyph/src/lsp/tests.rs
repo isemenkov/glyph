@@ -1764,7 +1764,7 @@ done
 "#;
     let mut fixture = Fixture::featured("lsp-snippets", rest);
     let mut experiments = glyph_config::Experiments::default();
-    experiments.set(glyph_editor::snippet::EXPERIMENT, true);
+    experiments.set(glyph_editor::edit::snippet::EXPERIMENT, true);
     fixture.editor.set_experiments(experiments.clone());
     fixture.lsp.set_snippets(true);
     let doc = fixture.open("a.rs", "\n");

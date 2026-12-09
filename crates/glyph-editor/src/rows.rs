@@ -7,7 +7,7 @@ use glyph_core::RopeSlice;
 use glyph_core::line_table::LineTable;
 
 use crate::code_block::BlockEdges;
-use crate::inlays::Inlays;
+use crate::lsp::inlays::Inlays;
 use crate::markup::{Role, RoleSpan};
 use crate::wrap::{self, LineInlay, Measure, WrapCache};
 

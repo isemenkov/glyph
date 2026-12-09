@@ -16,11 +16,11 @@ use crate::document::{Document, DocumentId};
 use crate::editor::Editor;
 use crate::error::EditorError;
 use crate::file_icon::FileIcon;
+use crate::lsp::server_messages::ServerFailure;
+use crate::lsp::symbols::{Symbol, SymbolNode, SymbolSource, flattened, innermost, node_of};
 use crate::mode::Mode;
 use crate::picker::tree::Node;
 use crate::request::Request;
-use crate::server_messages::ServerFailure;
-use crate::symbols::{Symbol, SymbolNode, SymbolSource, flattened, innermost, node_of};
 use crate::view::ViewId;
 
 /// How long after the last edit a document's symbols are asked again.

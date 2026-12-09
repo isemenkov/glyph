@@ -5,8 +5,8 @@ use glyph_core::{Direction, Range, RopeSlice};
 
 use crate::cursor;
 use crate::document::WHOLE_FILE_LIMIT;
-use crate::motion;
-use crate::object::is_cursor;
+use crate::edit::motion;
+use crate::edit::object::is_cursor;
 
 /// The char spans of an element's open tag and close tag, `<` to `>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
