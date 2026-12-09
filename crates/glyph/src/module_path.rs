@@ -138,7 +138,7 @@ fn top(file: &Path) -> Option<Landing> {
 }
 
 fn read(file: &Path) -> Option<Rope> {
-    crate::file::read(file, crate::file::ReadAs::Text)
+    crate::files::file::read(file, crate::files::file::ReadAs::Text)
         .ok()
         .map(|loaded| loaded.file.text)
 }

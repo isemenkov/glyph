@@ -13,7 +13,7 @@ use glyph_editor::hex::HEX_LIMIT;
 use glyph_remote::{Attrs, Entry, OpenFlags, Reply, Request, Status, StatusCode};
 
 use super::client::{Session, Ticket, bytes, unexpected};
-use crate::file::{self, BOM, Loaded, ReadAs, SaveError, Stamp};
+use crate::files::file::{self, BOM, Loaded, ReadAs, SaveError, Stamp};
 
 const TEMP_TRIES: u32 = 100;
 

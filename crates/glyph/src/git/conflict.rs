@@ -8,11 +8,11 @@ use glyph_git::Operation;
 use log::warn;
 
 use crate::activity::{Guard, Handle, Loader};
+use crate::git::status::repo_at;
+use crate::git::sync::BusyRoots;
 use crate::git::{
     GitError, MAX_ANSWER, RunError, Runner, message, read_conflicted, read_operation,
 };
-use crate::git_status::repo_at;
-use crate::git_sync::BusyRoots;
 use crate::workers::Workers;
 
 #[derive(Debug)]
@@ -297,7 +297,7 @@ mod tests {
             step(&root, OperationStep::Continue, &[root.join("a.txt")]),
             OperationOutcome::Commit
         );
-        let message = crate::git_commit::write_message(&runner(), &at(&root), false, &[])
+        let message = crate::git::commit::write_message(&runner(), &at(&root), false, &[])
             .unwrap_or_else(|err| panic!("{err:?}"));
         let CommitMessage::Ready { path, .. } = message else {
             panic!("{message:?}");

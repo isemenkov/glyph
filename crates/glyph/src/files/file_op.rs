@@ -14,8 +14,8 @@ use glyph_editor::{DocumentId, FileOp, FileOpFailure, FileOpsOutcome};
 use rustix::fs::{CWD, RenameFlags, renameat_with};
 use rustix::io::Errno;
 
-use crate::file::Stamp;
-use crate::trash::{self, TrashError};
+use crate::files::file::Stamp;
+use crate::files::trash::{self, TrashError};
 
 /// One batch the editor asked for, with the open documents' paths, whose
 /// files are stamped again where they moved.

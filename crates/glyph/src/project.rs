@@ -112,7 +112,7 @@ pub(crate) fn remote_opening(at: &ProjectAt, current: &ProjectAt) -> RemoteOpeni
 /// Whether a Glyph started in `root` would be this one, the owner of
 /// `own`: its project root is the same.
 pub(crate) fn is_own(root: &Path, own: &Path) -> bool {
-    crate::walk::project_root(root) == own
+    crate::files::walk::project_root(root) == own
 }
 
 /// `program` with no arguments in `root`, without input or output, in a

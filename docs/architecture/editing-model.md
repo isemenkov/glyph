@@ -2868,7 +2868,7 @@ wheel scrolls the list or the preview, a click outside closes.
 
 Change [059](../plans/changes/059-git-log-view.md), module
 `glyph_editor::git::log` and the binary's
-`git_log.rs`. The log is a **generated document**: `Document::generated`
+`git/log.rs`. The log is a **generated document**: `Document::generated`
 holds its name (`git log`, `git log: <ref>` while filtered), which
 `Document::name`, the tab bar and the status line show; it has no
 path, is `ReadOnly::Generated` (edits, undo and `:write` refuse with

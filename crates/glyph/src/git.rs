@@ -2,6 +2,16 @@
 //! through the `git` CLI on workers and kept current on open, save,
 //! focus and changes in the git dir.
 
+pub(crate) mod branch;
+pub(crate) mod commit;
+pub(crate) mod commit_files;
+pub(crate) mod conflict;
+pub(crate) mod diff;
+pub(crate) mod log;
+pub(crate) mod reword;
+pub(crate) mod status;
+pub(crate) mod sync;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -14,20 +24,20 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
+use ::log::{debug, warn};
 use glyph_core::Rope;
 use glyph_editor::{
     Base, DocumentId, Editor, IndexWrite, ObjectId, Repo, Request, Side, WHOLE_FILE_LIMIT,
 };
 use glyph_git::{CHECK_ARGS, Check, DISCOVER_ARGS, Failure, Head, Operation, Rev};
-use log::{debug, warn};
 use rustix::process::{Pid, Signal, kill_process_group};
 
 use crate::activity::Loader;
+use crate::files::watch::{self, Changed, Dir, Spec, Watcher};
 use crate::find::Latest;
-use crate::git_commit::read_or_none;
-use crate::git_diff::{DiffDone, DiffJob, Diffs};
+use crate::git::commit::read_or_none;
+use crate::git::diff::{DiffDone, DiffJob, Diffs};
 use crate::lsp::Groups;
-use crate::watch::{self, Changed, Dir, Spec, Watcher};
 use crate::workers::Workers;
 
 /// How long one `git` call may take.
@@ -1649,8 +1659,8 @@ pub(crate) mod tests {
     use std::time::Instant;
 
     use super::*;
+    use crate::files::watch::tests::started;
     use crate::test_dir::TestDir;
-    use crate::watch::tests::started;
     use crate::workers::WakeFn;
 
     pub(crate) fn git(dir: &Path, args: &[&str]) -> String {

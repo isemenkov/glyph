@@ -14,11 +14,11 @@ use glyph_remote::Target;
 use super::client::{Asker, Client, SILENCE, Spawn, State};
 use super::{Backend, Remote};
 use crate::activity::tests::Recorder;
-use crate::disk::{self, Disk};
-use crate::file::{ReadAs, SaveError, Stamp};
+use crate::files::disk::{self, Disk};
+use crate::files::file::{ReadAs, SaveError, Stamp};
+use crate::files::walk::{Listed, Walk};
 use crate::lsp::Groups;
 use crate::test_dir::TestDir;
-use crate::walk::{Listed, Walk};
 
 const SFTP_SERVERS: [&str; 4] = [
     "/usr/lib/openssh/sftp-server",
@@ -744,13 +744,13 @@ fn explorer_listings_match_the_local_ones() {
     let server = Server::new(root, &[]);
     let backend = server.backend();
     for hidden in [false, true] {
-        let local = ok(crate::list_dir::entries(root, hidden, false));
-        let remote = ok(crate::list_dir::entries_in(
+        let local = ok(crate::files::list_dir::entries(root, hidden, false));
+        let remote = ok(crate::files::list_dir::entries_in(
             &backend, root, root, hidden, false,
         ));
         assert_eq!(remote, local, "hidden {hidden}");
     }
-    let names: Vec<String> = crate::list_dir::path_entries(&backend, root)
+    let names: Vec<String> = crate::files::list_dir::path_entries(&backend, root)
         .into_iter()
         .map(|entry| entry.name)
         .collect();

@@ -54,7 +54,7 @@ missing `git` binary is one message.
   `Request::GitWriteIndex` with its `IndexWrite`.
   `git/status.rs`: the status picker's rows, `Request::GitStatus`,
   `Request::GitStageFiles` and their answers.
-- `glyph` (`git.rs`, `git_diff.rs`, `git_status.rs`, `watch.rs`): the
+- `glyph` (`git.rs`, `git/diff.rs`, `git/status.rs`, `files/watch.rs`): the
   runner, the jobs, the per repository refresh state, the diff jobs,
   the status and stage jobs and the watcher.
 
@@ -449,7 +449,7 @@ git dir ([watcher](#watcher)).
 Change [068](../plans/changes/068-git-commit.md);
 `commit.rs` in `glyph-git` (args, parsing, the template),
 `git/commit.rs` in `glyph-editor` (commands, the message document) and
-`git_commit.rs` in the binary (jobs).
+`git/commit.rs` in the binary (jobs).
 `git_commit` and `git_commit_amend` (`Scope::Global`, `space g c` /
 `space g C` since change 114) ask for the message document of the focused document's
 repository, else the working directory's
@@ -536,7 +536,7 @@ job; only the newest answer, `Editor::git_commit_message`, is taken).
 
 Change [198](../plans/changes/198-git-log-reword.md); `reword.rs` in
 `glyph-git` (args, parsing, the template), `git/reword.rs` in
-`glyph-editor` (command, question, message document) and `git_reword.rs`
+`glyph-editor` (command, question, message document) and `git/reword.rs`
 in the binary (jobs, without a time limit). `git_log_reword` (`R` in the git log)
 changes the message of the commit under the primary cursor
 ([editing-model.md](editing-model.md#git-log)), any commit `HEAD`
@@ -598,7 +598,7 @@ reaches.
 Change [069](../plans/changes/069-git-sync.md);
 `sync.rs` in `glyph-git` (args, stderr parsing, prompt kinds),
 `git/sync.rs` in `glyph-editor` (commands, questions, the remotes
-picker) and `git_sync.rs` in the binary (jobs), `askpass.rs` in the binary.
+picker) and `git/sync.rs` in the binary (jobs), `askpass.rs` in the binary.
 `git_push`, `git_pull`, `git_fetch` (`Scope::Global`, `space g P` /
 `space g p` / `space g f` since change 114; `git_cancel` `space g x`) ask for `Request::GitSync { job, command, at, remote,
 modified }` in the focused document's repository, else the working
@@ -701,7 +701,7 @@ credentials prompt nothing. When git or ssh still asks, Glyph answers:
 
 Change [070](../plans/changes/070-git-branches.md);
 `branch.rs` in `glyph-git`, `git/branch.rs` in `glyph-editor`
-(commands, the switch picker, the head of each document) and `git_branch.rs`
+(commands, the switch picker, the head of each document) and `git/branch.rs`
 in the binary (jobs). `git_switch` and `git_branch_create`
 (`Scope::Global`, `space g b` / `space g B` since change 114) work in the focused document's
 repository, else the working directory's. The jobs run `git` without
@@ -795,7 +795,7 @@ a time limit, `git switch` with `WRITE_ENV` (it takes `index.lock`).
 Change [071](../plans/changes/071-git-conflicts.md);
 `operation.rs` in `glyph-git` (operation state, continue and abort
 lines), `git/conflict.rs` in `glyph-editor` (parser, commands, resolve
-on save) and `git_conflict.rs` in the binary (continue and abort jobs). Starting a merge
+on save) and `git/conflict.rs` in the binary (continue and abort jobs). Starting a merge
 or rebase is not in Glyph: the conflicts come from outside.
 
 - **Unmerged files and operation**: each refresh of a repository also
@@ -930,7 +930,7 @@ the gutter signs stay either way.
 
 Change [200](../plans/changes/200-git-log-commit-files.md),
 `glyph_editor::git::commit_files` and the binary's
-`git_commit_files.rs` (run as git log jobs). **`git_log_files`**
+`git/commit_files.rs` (run as git log jobs). **`git_log_files`**
 (`Scope::Global`, `d` in `[git-log]`) takes the commit under the
 primary cursor of the focused log view (`not in the git log` outside
 it) and asks `Request::GitCommitFiles { seq, root, id, parent }`,

@@ -92,10 +92,13 @@ left to `CI`.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Update `exclude_re` patterns naming a renamed `glyph` file | `.cargo/mutants.toml` unchanged | It has no pattern naming a `glyph` file |
+| Path lines only | `git.rs` imports the logger as `::log::{debug, warn}` | The new child `git::log` makes a bare `log` ambiguous there |
+| Path lines only | `trash.rs` tests run their inner tests as `files::trash::tests::…` | They start the test binary with `--exact`, which needs the full module path |
 
 ## Status
 
-planned
+done (0.13.4, untagged). `cargo nextest run -p glyph` (645 passed), `ci/test.sh` and `make lint` pass locally; full check left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

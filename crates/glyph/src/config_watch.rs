@@ -5,7 +5,7 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use crate::config_files::{CONFIG_FILE, KEYMAP_FILE, LANGUAGES_FILE, THEMES_DIR};
-use crate::watch::{Dir, Spec};
+use crate::files::watch::{Dir, Spec};
 
 /// The config dir, the one key of the config watcher.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -86,8 +86,8 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::files::watch::{Changed, DEBOUNCE, Sink, Watcher};
     use crate::test_dir::TestDir;
-    use crate::watch::{Changed, DEBOUNCE, Sink, Watcher};
 
     #[test]
     fn only_config_files_and_themes_count() {

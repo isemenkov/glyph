@@ -19,8 +19,8 @@ use glyph_git::{
 use log::{debug, warn};
 
 use crate::activity::{Guard, Loader};
+use crate::git::commit_files::{read_commit_file, read_commit_files};
 use crate::git::{GitError, RunError, Runner, discover, discover_in, kill, message};
-use crate::git_commit_files::{read_commit_file, read_commit_files};
 use crate::workers::{Spawner, Workers};
 
 /// Refs and commit details past this are not read.

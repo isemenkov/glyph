@@ -17,7 +17,7 @@ use log::debug;
 
 use super::client::{Session, path_of};
 use super::files;
-use crate::walk::{BATCH_TIME, Listed, Walk};
+use crate::files::walk::{BATCH_TIME, Listed, Walk};
 
 /// Directories listed at once.
 pub(crate) const DIRS: usize = 16;

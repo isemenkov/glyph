@@ -728,7 +728,15 @@ mod tests {
             PreviewFile::Message(message) => format!("message: {message}"),
             PreviewFile::Listing(_) => String::new(),
         };
-        let diff = |staged| text(crate::preview::diff(&runner(), &root, &path, None, staged));
+        let diff = |staged| {
+            text(crate::files::preview::diff(
+                &runner(),
+                &root,
+                &path,
+                None,
+                staged,
+            ))
+        };
         assert_eq!(diff(false), "message: no changes");
         write(&path, "one\nthree\n");
         let worktree = diff(false);
@@ -738,7 +746,7 @@ mod tests {
         assert!(diff(true).contains("\n+three\n"));
         git(&root, &["commit", "-qm", "three"]);
         git(&root, &["mv", "a.txt", "b.txt"]);
-        let renamed = text(crate::preview::diff(
+        let renamed = text(crate::files::preview::diff(
             &runner(),
             &root,
             &root.join("b.txt"),

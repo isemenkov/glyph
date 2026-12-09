@@ -10,7 +10,7 @@ use glyph_editor::{
     Grammar, LanguageNames, PREVIEW_BYTES, PickerId, PreviewFile, Syntax, wants_colors,
 };
 
-use crate::file::{BOM, HEAD};
+use crate::files::file::{BOM, HEAD};
 use crate::git::Runner;
 use crate::remote::Backend;
 
@@ -109,7 +109,7 @@ impl PreviewJob {
                         runner, root, blob, ..
                     } => {
                         let rel = self.path.strip_prefix(root).unwrap_or(&self.path);
-                        crate::git_commit_files::preview(runner, root, rel, blob.as_ref())
+                        crate::git::commit_files::preview(runner, root, rel, blob.as_ref())
                     }
                     _ => read_in(&self.backend, &self.path),
                 };
@@ -127,7 +127,7 @@ impl PreviewJob {
             PreviewWork::Colors(grammar, text) => (*grammar, text.clone()),
             PreviewWork::List { hidden } => {
                 let listing =
-                    crate::list_dir::listing(&self.backend, &self.root, &self.path, *hidden);
+                    crate::files::list_dir::listing(&self.backend, &self.root, &self.path, *hidden);
                 return self.answer(PreviewAnswer::File(listing), true);
             }
             PreviewWork::Diff {

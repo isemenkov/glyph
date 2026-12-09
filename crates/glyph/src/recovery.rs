@@ -17,7 +17,7 @@ use glyph_core::{ChangeSet, Rope};
 use glyph_editor::{DocumentId, Editor, Encoding, FileText, path_text};
 use log::{debug, warn};
 
-use crate::file::{self, Stamp};
+use crate::files::file::{self, Stamp};
 use crate::log_file::PanicLog;
 use crate::lsp::Groups;
 use crate::paths::create_private_dir;
@@ -1031,7 +1031,7 @@ fn base(
         let base = FileText::new(doc.text.clone());
         return (base, None, Some((doc.id, doc.version)), true);
     }
-    match backend.read(path, crate::file::ReadAs::Text) {
+    match backend.read(path, crate::files::file::ReadAs::Text) {
         Ok(loaded) => match loaded.file.read_only {
             None => (loaded.file, Some(loaded.stamp), None, true),
             Some(why) => {

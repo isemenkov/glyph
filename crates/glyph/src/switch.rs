@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::disk::QuitStep;
+use crate::files::disk::QuitStep;
 
 /// The project picked and the one whose socket is being claimed.
 #[derive(Debug, Default)]

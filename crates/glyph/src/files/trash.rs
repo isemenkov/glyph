@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 
 use log::debug;
 
-use crate::file_op::reason;
+use crate::files::file_op::reason;
 
 #[derive(Debug)]
 pub(crate) enum TrashError {
@@ -149,7 +149,7 @@ mod tests {
 
     #[test]
     fn entries_go_to_the_home_trash() {
-        in_own_process("trash::tests::entries_go_to_the_home_trash_inner");
+        in_own_process("files::trash::tests::entries_go_to_the_home_trash_inner");
     }
 
     #[test]
@@ -208,7 +208,7 @@ mod tests {
 
     #[test]
     fn the_trash_itself_is_refused() {
-        in_own_process("trash::tests::the_trash_itself_is_refused_inner");
+        in_own_process("files::trash::tests::the_trash_itself_is_refused_inner");
     }
 
     #[test]

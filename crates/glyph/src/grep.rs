@@ -19,7 +19,7 @@ use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder, Sink, SinkMatch}
 use ignore::{WalkBuilder, WalkState};
 use log::debug;
 
-use crate::file::BOM;
+use crate::files::file::BOM;
 
 /// Matches sent at most in one batch.
 const BATCH: usize = 512;

@@ -16,9 +16,9 @@ use glyph_git::{RawCommit, RewordTemplate};
 use log::warn;
 
 use crate::activity::Loader;
+use crate::git::commit::read_or_none;
+use crate::git::sync::BusyRoots;
 use crate::git::{GitError, MAX_ANSWER, RunError, Runner, message, read_operation};
-use crate::git_commit::read_or_none;
-use crate::git_sync::BusyRoots;
 use crate::workers::Workers;
 
 /// Commits read by one call, so its answer stays far below `MAX_COMMITS`.

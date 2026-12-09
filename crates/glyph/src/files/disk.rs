@@ -8,7 +8,7 @@ use glyph_editor::hex::HEX_LIMIT;
 use glyph_editor::{DocumentId, Editor, Encoding, FileText, Place, ReadOnly, Request};
 use log::{info, warn};
 
-use crate::file::{self, Loaded, ReadAs, SaveError, Stamp};
+use crate::files::file::{self, Loaded, ReadAs, SaveError, Stamp};
 use crate::paths;
 use crate::remote::Backend;
 

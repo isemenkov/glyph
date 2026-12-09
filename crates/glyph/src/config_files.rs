@@ -11,7 +11,7 @@ use glyph_core::Rope;
 use glyph_editor::{Encoding, Keymap, Registry};
 use glyph_syntax::{GRAMMARS, Grammar};
 
-use crate::file;
+use crate::files::file;
 
 pub(crate) const CONFIG_FILE: &str = "config.toml";
 pub(crate) const KEYMAP_FILE: &str = "keymap.toml";

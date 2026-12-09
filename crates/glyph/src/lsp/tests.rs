@@ -113,7 +113,7 @@ impl Fixture {
             for request in requests {
                 match request {
                     Request::Open { path, place } => {
-                        match crate::file::read(&path, crate::file::ReadAs::Text) {
+                        match crate::files::file::read(&path, crate::files::file::ReadAs::Text) {
                             Ok(loaded) => {
                                 self.editor.open_file(path, loaded.file, place);
                             }
@@ -127,7 +127,7 @@ impl Fixture {
                     }
                     Request::ResolveFileOps { op, ops } => {
                         self.editor
-                            .file_ops_resolved(op, crate::file_op::resolve(ops));
+                            .file_ops_resolved(op, crate::files::file_op::resolve(ops));
                     }
                     Request::WillRenameFiles { op, files } => {
                         self.lsp

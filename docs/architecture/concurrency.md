@@ -109,7 +109,7 @@ The terminal blueprint's `tokio` is not used.
 - **Pickers** (change [037](../plans/changes/037-fuzzy-picker.md),
   [editing-model.md](editing-model.md#pickers)): `Request::ListFiles`
   starts a blocking job walking the root with `ignore`'s serial
-  `WalkBuilder` (`walk.rs`); it delivers labels through the `Spawner`
+  `WalkBuilder` (`files/walk.rs`); it delivers labels through the `Spawner`
   in batches of 4096 or every 50 ms, whichever comes first, then the
   rest as the job's result. At most 200 000 files (`FILE_CAP`), then
   the message `listed the first 200000 files`. Each walk has a stop

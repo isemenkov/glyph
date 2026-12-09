@@ -9,8 +9,8 @@ use glyph_git::{CommentChar, Staged, Template};
 use log::{debug, warn};
 
 use crate::activity::Loader;
+use crate::git::status::repo_at;
 use crate::git::{GitError, MAX_ANSWER, RunError, Runner, message};
-use crate::git_status::repo_at;
 use crate::workers::Workers;
 
 /// A finished commit job.

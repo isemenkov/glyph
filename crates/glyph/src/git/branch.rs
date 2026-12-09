@@ -9,10 +9,10 @@ use glyph_git::SwitchTo;
 use log::warn;
 
 use crate::activity::Loader;
+use crate::git::commit::read_or_none;
+use crate::git::status::repo_at;
+use crate::git::sync::BusyRoots;
 use crate::git::{GitError, RunError, Runner, message};
-use crate::git_commit::read_or_none;
-use crate::git_status::repo_at;
-use crate::git_sync::BusyRoots;
 use crate::workers::Workers;
 
 /// Refs past this are not read.
@@ -277,7 +277,7 @@ mod tests {
     use glyph_editor::RefEntry;
 
     use super::*;
-    use crate::disk::{self, Disk};
+    use crate::files::disk::{self, Disk};
     use crate::git::tests::{git, runner, write};
     use crate::test_dir::TestDir;
 
@@ -580,7 +580,7 @@ mod tests {
         for id in [a, b] {
             disk.set_stamp(
                 id,
-                Some(crate::file::Stamp::of(
+                Some(crate::files::file::Stamp::of(
                     &fs::metadata(&root).unwrap_or_else(|err| panic!("{err}")),
                 )),
             );

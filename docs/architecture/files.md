@@ -109,7 +109,7 @@ alone, as before.
 
 ## Reading files
 
-`file::read` (`crates/glyph/src/file.rs`), on a worker:
+`file::read` (`crates/glyph/src/files/file.rs`), on a worker:
 
 - `stat` the path first and refuse anything but a regular file
   (`not a regular file`), so a FIFO cannot block the open; then open,
@@ -347,7 +347,7 @@ runs at a time (`another file operation is running`).
 
 ## Trash
 
-`crates/glyph/src/trash.rs` over the `trash` crate
+`crates/glyph/src/files/trash.rs` over the `trash` crate
 ([workspace.md](workspace.md#dependencies)), one entry per call so a
 batch knows what was done. The crate picks the home trash
 (`$XDG_DATA_HOME/Trash`, else `~/.local/share/Trash`) or the mount's

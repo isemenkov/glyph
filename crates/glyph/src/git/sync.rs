@@ -19,9 +19,9 @@ use rustix::process::Uid;
 
 use crate::activity::{Handle, Loader};
 use crate::askpass::{self, Server};
+use crate::git::commit::read_or_none;
+use crate::git::status::repo_at;
 use crate::git::{GitError, MAX_ANSWER, Runner, kill, message};
-use crate::git_commit::read_or_none;
-use crate::git_status::repo_at;
 use crate::workers::Workers;
 
 /// Progress shown at most this often.

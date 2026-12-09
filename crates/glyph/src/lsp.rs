@@ -4099,7 +4099,7 @@ fn read_places(
     let mut read: BTreeMap<PathBuf, Option<Option<Rope>>> = BTreeMap::new();
     for (at, path, range) in closed {
         let text = read.entry(path.clone()).or_insert_with(|| {
-            match crate::file::read(&path, crate::file::ReadAs::Text) {
+            match crate::files::file::read(&path, crate::files::file::ReadAs::Text) {
                 Ok(loaded) => {
                     Some(Some(loaded.file.text).filter(|text| text.len_bytes() <= WHOLE_FILE_LIMIT))
                 }

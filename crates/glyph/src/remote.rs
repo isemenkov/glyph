@@ -19,8 +19,8 @@ use glyph_editor::Encoding;
 use glyph_remote::{Target, TargetPath};
 
 pub(crate) use self::client::{Asker, Client, Spawn, State};
-use crate::file::{self, Loaded, ReadAs, SaveError, Stamp};
-use crate::walk::{Listed, Walk};
+use crate::files::file::{self, Loaded, ReadAs, SaveError, Stamp};
+use crate::files::walk::{Listed, Walk};
 
 /// The host a remote Glyph works on.
 #[derive(Debug, Clone)]
