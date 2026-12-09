@@ -4,6 +4,20 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.1] - 2026-12-09 (untagged)
+
+### Changed
+
+- `serde` 1.0.230 and `pin-project-lite` 0.2.19 replace yanked
+  releases.
+
+### Security
+
+- `serde_json` 1.0.157 fixes RUSTSEC-2026-0649, RUSTSEC-2026-0650 and
+  RUSTSEC-2026-0659: deeply nested JSON in a project's `tsconfig.json`
+  or `jsconfig.json`, or in a language server's message, could
+  overflow the stack and crash Glyph.
+
 ## [0.13.0] - 2026-12-09 (untagged)
 
 ### Removed
