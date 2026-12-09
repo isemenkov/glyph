@@ -9,7 +9,8 @@ Source: both research docs, "Testing" and "Risk" sections.
   formatting slip does not stop the run; `make lint` and the `CI`
   workflow's `docker/ci.sh --check` keep the read-only `--check`),
   shellcheck over `ci/` and `docker/` scripts, `ci/test.sh` (the CI
-  scripts against `ci/testdata/`), then clippy (`-D warnings`,
+  scripts against `ci/testdata/`; they run under any POSIX awk, the
+  dev image's is `mawk`), then clippy (`-D warnings`,
   pedantic), nextest, doc tests, `cargo deny`.
   The cargo steps run with `--locked`: a `Cargo.lock` out of date with
   `Cargo.toml` fails instead of being rewritten. Which changes run it,

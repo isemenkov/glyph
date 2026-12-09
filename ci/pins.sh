@@ -67,8 +67,8 @@ group() {
     awk 'NF == 4 && !(($0) in done) {
             done[$0] = 1
             key = $1 " " $2 " " $3
-            if (!(key in files)) keys[++n] = key
-            files[key] = (key in files) ? files[key] "," $4 : $4
+            if (key in files) files[key] = files[key] "," $4
+            else { keys[++n] = key; files[key] = $4 }
         }
         END { for (i = 1; i <= n; i++) print keys[i], files[keys[i]] }' | sort
 }
