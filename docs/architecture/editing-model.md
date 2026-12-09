@@ -47,6 +47,38 @@ commands. It builds on `glyph-core` for text and transactions,
 
 `glyph-editor` (change [007](../plans/changes/007-editor-documents-views-modes.md)):
 
+- **Owned state** (change
+  [242](../plans/changes/242-editor-state-substructs.md)). `Editor`
+  holds the windows, documents, views, registry, keymap, requests and
+  each feature's single field itself (30 fields); the rest sits in
+  sub-structs whose fields are private to their module, read and
+  changed through methods:
+  - `Settings` (`editor/settings.rs`): the values the binary sets from
+    the config (auto-pairs, soft wrap, code blocks, tab width, labels,
+    primary selection, color preview, breadcrumbs, auto-format,
+    experiments, themes, panel settings, scan limit). `Editor`'s
+    public setters stay, since several act on a change (rewrap, block
+    edges, colors).
+  - `Project` (`project.rs`): the working directory, project root,
+    home, recent and hidden projects, the project `HEAD` read, the
+    remote connection and the ssh hosts.
+  - `Histories` (`editor/history.rs`): `:` and search history, recent
+    palette commands, registers, marks, the last motion and label pair,
+    the paste sequence and the range last offered as the primary
+    selection. Session save and seed go through `save` / `seed`.
+  - `ViewCaches` (`editor/caches.rs`): the highlights, inlays and code
+    blocks kept per view (`RefCell`s, filled while drawing), the text
+    measure and its generation, the blocks generation and the Problems
+    groups. `forget` drops all but the measure; closed views leave the
+    per-view maps on their next fill.
+  - `GitStates` (`git.rs`): each git feature's state type (status,
+    commit files, commit, reword, sync, branch, conflict) and the log
+    loads; its fields are private to `git`, so the feature modules
+    under it use them directly and others call `leave`.
+  - `Serials` (`editor/serials.rs`): the counters (document, view,
+    window and picker ids, find-all generation, hits, colors,
+    diagnostics, popup, focus, shown order), each raised through a
+    `next_*` method that returns the value given out.
 - **Ids.** `DocumentId`, `ViewId` (and `WindowId` since change
   [115](../plans/changes/115-linked-windows.md)): numbers from
   per-kind counters, never reused, so a stale request or worker result

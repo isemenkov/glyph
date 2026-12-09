@@ -454,14 +454,14 @@ impl Editor {
             }
             return;
         }
-        self.log_loads += 1;
+        self.git.log_loads += 1;
         let graph = SharedGraph::new();
         let path = self.focused_document().path().map(PathBuf::from);
         self.requests.push(Request::GitLogLoad {
-            load: self.log_loads,
+            load: self.git.log_loads,
             start: LogStart::Discover {
                 path,
-                dir: self.working_dir.clone(),
+                dir: self.project.working_dir().to_path_buf(),
             },
             order: Order::Topo,
             scope: None,
@@ -472,7 +472,7 @@ impl Editor {
             repo: None,
             order: Order::Topo,
             scope: None,
-            load: self.log_loads,
+            load: self.git.log_loads,
             loading: Some(Loading {
                 graph: graph.clone(),
                 keep: Vec::new(),
@@ -522,8 +522,8 @@ impl Editor {
                 let id = log.line(line)?.row.commit.id.clone();
                 Some((id, line.saturating_sub(*top)))
             });
-        self.log_loads += 1;
-        let load = self.log_loads;
+        self.git.log_loads += 1;
+        let load = self.git.log_loads;
         let graph = SharedGraph::new();
         self.requests.push(Request::GitLogLoad {
             load,

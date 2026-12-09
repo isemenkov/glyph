@@ -464,7 +464,7 @@ impl Editor {
                 return;
             }
             OperationOutcome::AskAbort { root, operation } => {
-                self.git_conflict.asked = Some(root);
+                self.git.conflict.asked = Some(root);
                 let question = format!("abort the {}? (y/n)", operation.name());
                 self.open_prompt(Prompt::new(PromptKind::GitAbort, question));
                 return;
@@ -484,7 +484,7 @@ impl Editor {
     /// The answer to the abort question: `y` aborts, any other key keeps
     /// the operation.
     pub(crate) fn answer_git_abort(&mut self, yes: bool) {
-        let Some(root) = self.git_conflict.asked.take() else {
+        let Some(root) = self.git.conflict.asked.take() else {
             return;
         };
         if !yes {

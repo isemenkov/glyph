@@ -19,7 +19,7 @@ impl Editor {
     /// again only when its diagnostics or its path changed.
     pub(crate) fn problem_groups(&mut self) -> Vec<Arc<Group>> {
         let tabs = self.tabs();
-        let mut cache = std::mem::take(&mut self.problem_cache);
+        let mut cache = std::mem::take(self.caches.problems_mut());
         let mut groups = Vec::new();
         for id in tabs {
             let Some(doc) = self.documents.get(&id) else {
@@ -36,7 +36,8 @@ impl Editor {
                 _ => Arc::new(self.problem_group(id, doc)),
             };
             groups.push(Arc::clone(&group));
-            self.problem_cache
+            self.caches
+                .problems_mut()
                 .insert(id, (doc.diagnostics_stamp, path, group));
         }
         groups

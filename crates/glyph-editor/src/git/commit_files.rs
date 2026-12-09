@@ -171,8 +171,8 @@ impl Editor {
             id: id.clone(),
             title: title(&id, &commit.subject),
         };
-        let seq = self.commit_files.next();
-        self.commit_files.listing = Some((seq, self.window.id, kind, parent.clone()));
+        let seq = self.git.commit_files.next();
+        self.git.commit_files.listing = Some((seq, self.window.id, kind, parent.clone()));
         self.requests.push(Request::GitCommitFiles {
             seq,
             root,
@@ -185,6 +185,7 @@ impl Editor {
     /// over the files, in the window that asked. True when taken.
     pub fn git_commit_files(&mut self, seq: u64, result: Result<Vec<ChangedFile>, String>) -> bool {
         let Some((_, window, kind, parent)) = self
+            .git
             .commit_files
             .listing
             .take_if(|(asked, ..)| *asked == seq)
@@ -227,6 +228,7 @@ impl Editor {
             })
             .collect();
         let folds = self
+            .git
             .commit_files
             .folds
             .get(root)
@@ -259,7 +261,8 @@ impl Editor {
             return;
         }
         if let Some(changes) = picker.changes() {
-            self.commit_files
+            self.git
+                .commit_files
                 .folds
                 .insert(changes.root().to_path_buf(), changes.folds().clone());
         }
@@ -282,8 +285,8 @@ impl Editor {
             self.show_document(document).ok();
             return;
         }
-        let seq = self.commit_files.next();
-        self.commit_files.opening = Some((seq, self.window.id));
+        let seq = self.git.commit_files.next();
+        self.git.commit_files.opening = Some((seq, self.window.id));
         self.requests.push(Request::GitCommitFile {
             seq,
             file: Box::new(file),
@@ -299,6 +302,7 @@ impl Editor {
         result: Result<CommitText, String>,
     ) -> bool {
         let Some((_, window)) = self
+            .git
             .commit_files
             .opening
             .take_if(|(asked, _)| *asked == seq)

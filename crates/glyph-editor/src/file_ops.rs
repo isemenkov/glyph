@@ -636,7 +636,7 @@ impl Editor {
             .views
             .values_mut()
             .flat_map(|view| view.jumps.spots_mut())
-            .chain(self.marks.spots_mut());
+            .chain(self.histories.marks_mut().spots_mut());
         for spot in spots {
             if let crate::edit::jump::Where::Closed { path, .. } = &mut spot.at
                 && let Some(new) = rewrite(path, from, to)
@@ -839,12 +839,12 @@ impl Editor {
     /// relative ones under the working directory.
     pub(crate) fn typed_path(&self, typed: &str) -> PathBuf {
         let path = Path::new(typed);
-        let expanded = match (path.strip_prefix("~"), &self.home) {
-            (Ok(rest), Some(home)) if rest.as_os_str().is_empty() => home.clone(),
+        let expanded = match (path.strip_prefix("~"), self.project.home()) {
+            (Ok(rest), Some(home)) if rest.as_os_str().is_empty() => home.to_path_buf(),
             (Ok(rest), Some(home)) => home.join(rest),
             _ => path.to_path_buf(),
         };
-        normalize(&self.working_dir.join(expanded))
+        normalize(&self.project.working_dir().join(expanded))
     }
 }
 

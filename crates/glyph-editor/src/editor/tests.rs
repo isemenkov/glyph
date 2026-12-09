@@ -1031,10 +1031,10 @@ fn each_view_keeps_its_own_highlights_until_it_closes() {
     assert!(Arc::ptr_eq(&top, &editor.highlights(first, 0..1)));
     assert!(Arc::ptr_eq(&below, &editor.highlights(second, 1..3)));
     assert_eq!(editor.close_view(second), Ok(()));
-    assert!(editor.highlighted.borrow().contains_key(&second));
+    assert!(editor.caches.highlighted().borrow().contains_key(&second));
     let again = editor.highlights(first, 0..2);
     assert!(!Arc::ptr_eq(&top, &again));
-    let kept = editor.highlighted.borrow();
+    let kept = editor.caches.highlighted().borrow();
     assert_eq!(kept.keys().collect::<Vec<_>>(), [&first]);
 }
 

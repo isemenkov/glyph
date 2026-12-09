@@ -322,7 +322,7 @@ impl<'a> Context<'a> {
                 second_char: self.second_char,
                 now: self.now,
             };
-            self.editor.last_motion = Some((name, invocation));
+            self.editor.histories.set_last_motion(name, invocation);
         }
     }
 
@@ -334,7 +334,7 @@ impl<'a> Context<'a> {
     }
 
     pub(crate) const fn tab_width(&self) -> usize {
-        self.editor.tab_width
+        self.editor.settings.tab_width()
     }
 
     pub(crate) const fn editor_mut(&mut self) -> &mut Editor {

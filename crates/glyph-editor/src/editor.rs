@@ -1,5 +1,4 @@
-use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::num::NonZeroUsize;
 use std::ops;
 use std::path::{Path, PathBuf};
@@ -20,15 +19,14 @@ use crate::activity::{Activities, Loading};
 use crate::command::{Command, Context, Invocation, Registry, Scope};
 use crate::commands::{self, Placement};
 use crate::cursor;
-use crate::document::{
-    Document, DocumentId, Encoding, FileText, ReadOnly, WHOLE_FILE_LIMIT, detect_line_ending,
-};
+use crate::document::{Document, DocumentId, Encoding, FileText, ReadOnly, detect_line_ending};
 use crate::edit::indent::IndentUnit;
-use crate::edit::jump::{self, Marks, Spot, Where};
+use crate::edit::jump::{self, Spot, Where};
 use crate::edit::label::Labels;
 use crate::edit::pairs;
 use crate::edit::surround;
 use crate::error::EditorError;
+use crate::git::GitStates;
 use crate::input::{
     Action, KeyPress, Named, Pending, has_command_modifier, printable, register_named,
 };
@@ -40,11 +38,10 @@ use crate::lsp::inline_diagnostics::InlineDiagnostics;
 use crate::lsp::server_messages::{ServerMessages, ServerStatus};
 use crate::mode::Mode;
 use crate::navigate::Asks;
-use crate::panels::PanelSettings;
 use crate::panels::locations::Locations;
 use crate::pickers::PickerState;
-use crate::projects::RunProjects;
-use crate::prompt::{self, Prompt, PromptKind, SearchKind, TagAction};
+use crate::project::Project;
+use crate::prompt::{Prompt, PromptKind, SearchKind, TagAction};
 use crate::register::{CLIPBOARD, ClipText, PRIMARY, Registers, SEARCH_REGISTER, SelectionTarget};
 use crate::request::{PasteError, Place, Request};
 use crate::rows::{Block, BlockSource, ROW_UNITS, Top, ViewRows, Wrap};
@@ -55,6 +52,16 @@ use crate::typed;
 use crate::view::{FollowX, View, ViewId};
 use crate::window::{WindowId, WindowState};
 use crate::wrap::Measure;
+
+mod caches;
+mod history;
+mod serials;
+mod settings;
+
+use caches::ViewCaches;
+use history::Histories;
+use serials::Serials;
+use settings::Settings;
 
 /// Lines kept visible above and below the primary cursor, fewer in views
 /// too short for them.
@@ -188,100 +195,30 @@ impl Waiting {
 /// view's document exists and its selection fits the text. The layout's
 /// leaves are the views.
 #[derive(Debug)]
-#[allow(clippy::struct_excessive_bools)]
 pub struct Editor {
     pub(crate) window: WindowState,
     /// The other windows, each with its own views of the shared documents.
     pub(crate) parked: BTreeMap<WindowId, WindowState>,
-    pub(crate) next_window: u32,
     /// The window input went to last.
     pub(crate) typing: WindowId,
-    /// The last popup request asked, counted over every window.
-    popup_seq: u64,
     pub(crate) explorer_taken: Option<crate::explorer::Taken>,
     pub(crate) documents: BTreeMap<DocumentId, Document>,
     pub(crate) views: BTreeMap<ViewId, View>,
-    /// Raised each time a view gets focus.
-    focus_count: u64,
     pub(crate) registry: Registry,
     pub(crate) keymap: Keymap,
     pub(crate) requests: Vec<Request>,
-    pub(crate) next_picker: u64,
     pub(crate) pickers: PickerState,
     pub(crate) file_ops: crate::file_ops::FileOps,
-    /// The working directory buffer labels are relative to.
-    pub(crate) working_dir: PathBuf,
-    /// The directory the file picker lists.
-    pub(crate) project_root: PathBuf,
-    /// Shown as `~` in project labels.
-    pub(crate) home: Option<PathBuf>,
-    pub(crate) projects: RunProjects,
-    /// Local projects whose directory was gone when the list was read.
-    pub(crate) hidden_projects: BTreeSet<crate::projects::ProjectAt>,
-    /// Given to the document shown next, so the buffer picker lists the
-    /// most recently shown first.
-    next_shown: u64,
-    pub(crate) history: VecDeque<String>,
-    pub(crate) search_history: VecDeque<String>,
-    /// The host and connection of a remote Glyph.
-    pub(crate) remote: Option<crate::remote::Remote>,
-    /// The config's ssh hosts, read for the open `ssh_connect` prompt.
-    pub(crate) ssh_hosts: crate::remote::SshHosts,
-    /// Palette labels of the commands run from it, newest first.
-    pub(crate) recent_commands: VecDeque<String>,
     /// The pattern compiled last.
     query: Option<Query>,
-    generation: u64,
-    hits_serial: u64,
-    /// Raised each time a view's blocks change.
-    blocks_generation: u64,
-    scan_limit: usize,
-    pub(crate) registers: Registers,
-    next_paste: u64,
-    primary_selection: bool,
-    /// The range last offered as the primary selection, with its document
-    /// and version.
-    offered: Option<(DocumentId, u64, Range)>,
-    auto_pairs: bool,
-    /// Whether views wrap lines wider than their text area.
-    soft_wrap: bool,
-    /// Whether document views tint their blocks.
-    pub(crate) code_blocks: bool,
-    /// Cells between tab stops.
-    pub(crate) tab_width: usize,
-    pub(crate) blocked: RefCell<HashMap<ViewId, crate::code_block::Blocked>>,
-    /// How the binary's fonts measure text, raised in generation on
-    /// every new one.
-    pub(crate) measure: Option<(Measure, u64)>,
-    pub(crate) dashboard_on_last_close: bool,
-    /// The characters label jumps use, in order of preference.
-    pub(crate) jump_labels: Vec<char>,
-    /// The pair the last label jump was given, for `g w ret`.
-    pub(crate) last_label_pair: Option<(char, char)>,
-    /// Whether `/` and `?` label the visible matches while typed.
-    pub(crate) search_labels: bool,
-    /// The motion `repeat_last_motion` runs again, with what it was run
-    /// with.
-    pub(crate) last_motion: Option<(&'static str, Invocation)>,
-    experiments: Experiments,
     pub(crate) inline_diagnostics: InlineDiagnostics,
     /// Whether diagnostics show inside the text this run.
     pub(crate) inline_shown: bool,
-    /// Whether `color-preview` is on.
-    pub(crate) color_preview: bool,
     /// Whether swatches show this run.
     pub(crate) colors_shown: bool,
-    /// The sequence number of the last `Request::DocumentColors`.
-    pub(crate) colors_serial: u64,
-    /// Whether shown documents keep their symbols for the breadcrumbs.
-    pub(crate) breadcrumbs: bool,
-    /// The theme in use, and every theme `:theme` can switch to.
-    theme_name: String,
-    theme_names: Vec<String>,
     pub(crate) languages: Languages,
     /// What `languages` calls the languages injected into a document.
     language_names: LanguageNames,
-    pub(crate) marks: Marks,
     pub(crate) restoring: Restoring,
     pub(crate) activities: Activities,
     pub(crate) server_messages: ServerMessages,
@@ -289,31 +226,13 @@ pub struct Editor {
     pub(crate) servers: Vec<ServerStatus>,
     pub(crate) loading: Loading,
     pub(crate) asks: Asks,
-    /// Whether saving formats first in a language that does not say.
-    pub(crate) auto_format: bool,
-    highlighted: RefCell<HashMap<ViewId, Highlighted>>,
-    inlaid: RefCell<HashMap<ViewId, Inlaid>>,
-    next_document: u32,
-    pub(crate) next_view: u32,
-    pub(crate) panel_settings: PanelSettings,
-    /// Raised whenever a document's diagnostics or the open documents
-    /// change, for the Problems panel.
-    pub(crate) diagnostics_serial: u64,
-    /// Each document's Problems group, with the diagnostics stamp and the
-    /// path it was built for.
-    pub(crate) problem_cache:
-        BTreeMap<DocumentId, (u64, Option<PathBuf>, Arc<crate::panels::panel::Group>)>,
     pub(crate) locations: Locations,
-    /// Loads of the git log asked for so far.
-    pub(crate) log_loads: u64,
-    pub(crate) git_status: crate::git::status::StatusState,
-    pub(crate) commit_files: crate::git::commit_files::CommitFilesState,
-    pub(crate) git_commit: crate::git::commit::CommitState,
-    pub(crate) git_reword: crate::git::reword::RewordState,
-    pub(crate) git_sync: crate::git::sync::SyncState,
-    pub(crate) git_branch: crate::git::branch::BranchState,
-    pub(crate) git_conflict: crate::git::conflict::ConflictState,
-    pub(crate) project_head: crate::dashboard::ProjectHead,
+    pub(crate) serials: Serials,
+    pub(crate) settings: Settings,
+    pub(crate) histories: Histories,
+    pub(crate) caches: ViewCaches,
+    pub(crate) project: Project,
+    pub(crate) git: GitStates,
 }
 
 impl Default for Editor {
@@ -333,88 +252,36 @@ impl Editor {
             ..View::new(document)
         };
         Self {
+            git: GitStates::default(),
+            project: Project::default(),
+            caches: ViewCaches::default(),
+            histories: Histories::default(),
+            settings: Settings::default(),
+            serials: Serials::default(),
             window: WindowState::new(WindowId(0), view),
             parked: BTreeMap::new(),
-            next_window: 1,
             typing: WindowId(0),
-            popup_seq: 0,
             explorer_taken: None,
             documents: BTreeMap::from([(document, Document::new(Rope::new(), None))]),
             views: BTreeMap::from([(view, first)]),
-            focus_count: 1,
             registry: Registry::default(),
             keymap: Keymap::default(),
             requests: Vec::new(),
-            next_picker: 1,
             pickers: PickerState::default(),
             file_ops: crate::file_ops::FileOps::default(),
-            working_dir: PathBuf::new(),
-            project_root: PathBuf::new(),
-            home: None,
-            projects: RunProjects::default(),
-            hidden_projects: BTreeSet::new(),
-            next_shown: 1,
-            history: VecDeque::new(),
-            search_history: VecDeque::new(),
-            remote: None,
-            ssh_hosts: crate::remote::SshHosts::default(),
-            recent_commands: VecDeque::new(),
             query: None,
-            generation: 0,
-            hits_serial: 0,
-            blocks_generation: 0,
-            scan_limit: WHOLE_FILE_LIMIT,
-            registers: Registers::default(),
-            next_paste: 0,
-            primary_selection: true,
-            offered: None,
-            auto_pairs: true,
-            soft_wrap: false,
-            code_blocks: true,
-            tab_width: 4,
-            blocked: RefCell::new(HashMap::new()),
-            measure: None,
-            dashboard_on_last_close: true,
-            last_motion: None,
-            jump_labels: glyph_config::JUMP_LABELS_DEFAULT.chars().collect(),
-            last_label_pair: None,
-            search_labels: false,
-            experiments: Experiments::default(),
             inline_diagnostics: InlineDiagnostics::default(),
             inline_shown: true,
-            color_preview: true,
             colors_shown: true,
-            colors_serial: 0,
-            breadcrumbs: false,
-            theme_name: String::new(),
-            theme_names: Vec::new(),
             languages: Languages::builtin(),
             language_names: language_names(&Languages::builtin()),
-            marks: Marks::default(),
             restoring: Restoring::default(),
             activities: Activities::default(),
             server_messages: ServerMessages::default(),
             servers: Vec::new(),
             loading: Loading::default(),
             asks: Asks::default(),
-            auto_format: false,
-            highlighted: RefCell::new(HashMap::new()),
-            inlaid: RefCell::new(HashMap::new()),
-            next_document: 1,
-            next_view: 1,
-            panel_settings: PanelSettings::default(),
-            diagnostics_serial: 0,
-            problem_cache: BTreeMap::new(),
             locations: Locations::default(),
-            git_status: crate::git::status::StatusState::default(),
-            commit_files: crate::git::commit_files::CommitFilesState::default(),
-            git_commit: crate::git::commit::CommitState::default(),
-            git_reword: crate::git::reword::RewordState::default(),
-            git_sync: crate::git::sync::SyncState::default(),
-            git_branch: crate::git::branch::BranchState::default(),
-            git_conflict: crate::git::conflict::ConflictState::default(),
-            project_head: crate::dashboard::ProjectHead::default(),
-            log_loads: 0,
         }
         .with_panels_placed()
     }
@@ -507,8 +374,7 @@ impl Editor {
     }
 
     pub fn open_document(&mut self, rope: Rope, path: Option<PathBuf>) -> DocumentId {
-        let id = DocumentId(self.next_document);
-        self.next_document += 1;
+        let id = self.serials.next_document();
         self.documents.insert(id, Document::new(rope, path));
         if let Some(path) = self.documents.get(&id).and_then(|doc| doc.path.clone()) {
             self.commit_message_opened(id, &path);
@@ -540,8 +406,7 @@ impl Editor {
                 .preview_path
                 .take_if(|wanted| *wanted == path)
                 .is_some();
-        let id = DocumentId(self.next_document);
-        self.next_document += 1;
+        let id = self.serials.next_document();
         self.commit_message_opened(id, &path);
         self.reword_message_opened(id, &path);
         self.documents
@@ -682,22 +547,22 @@ impl Editor {
 
     /// The theme in use, which `:theme` names.
     pub fn set_theme_name(&mut self, name: impl Into<String>) {
-        self.theme_name = name.into();
+        self.settings.set_theme_name(name.into());
     }
 
     #[must_use]
     pub fn theme_name(&self) -> &str {
-        &self.theme_name
+        self.settings.theme_name()
     }
 
     /// The themes `:theme` completes.
     pub fn set_theme_names(&mut self, names: Vec<String>) {
-        self.theme_names = names;
+        self.settings.set_theme_names(names);
     }
 
     #[must_use]
     pub fn theme_names(&self) -> &[String] {
-        &self.theme_names
+        self.settings.theme_names()
     }
 
     /// The file types and grammars documents are highlighted by; every
@@ -773,17 +638,14 @@ impl Editor {
             doc.server_states.clear();
             doc.diagnostics.clear();
             self.requests.push(Request::DidClose { document: id });
-            self.diagnostics_serial += 1;
-            doc.diagnostics_stamp = self.diagnostics_serial;
+            doc.diagnostics_stamp = self.serials.next_diagnostics();
         }
     }
 
     /// Drops what was drawn or offered for views and documents.
     pub(crate) fn forget_view_caches(&mut self) {
-        self.highlighted.get_mut().clear();
-        self.inlaid.get_mut().clear();
-        self.blocked.get_mut().clear();
-        self.offered = None;
+        self.caches.forget();
+        self.histories.forget_offered();
     }
 
     /// Removes the document, telling its server first. Spots on it keep
@@ -803,7 +665,7 @@ impl Editor {
         for window in self.all_windows_mut() {
             window.preview_document.take_if(|preview| *preview == id);
         }
-        self.diagnostics_serial += 1;
+        self.serials.next_diagnostics();
     }
 
     /// Turns the spots on the document into spots on `path` at their
@@ -812,7 +674,9 @@ impl Editor {
         for view in self.views.values_mut() {
             view.jumps.retain_map(|spot| spot.close(id, path, text));
         }
-        self.marks.retain_map(|spot| spot.close(id, path, text));
+        self.histories
+            .marks_mut()
+            .retain_map(|spot| spot.close(id, path, text));
         let before = self.locations.places.len();
         let mut touched = false;
         self.locations.places = std::mem::take(&mut self.locations.places)
@@ -914,7 +778,7 @@ impl Editor {
         let Self {
             documents,
             views,
-            marks,
+            histories,
             locations,
             ..
         } = self;
@@ -928,13 +792,13 @@ impl Editor {
         let spots = views
             .values_mut()
             .flat_map(|view| view.jumps.spots_mut())
-            .chain(marks.spots_mut())
+            .chain(histories.marks_mut().spots_mut())
             .chain(locations.spots_mut());
         for spot in spots {
             spot.reopen(path, id, text);
         }
         locations.touched();
-        self.diagnostics_serial += 1;
+        self.serials.next_diagnostics();
     }
 
     /// Moves the spots on the document through `changes` to its text.
@@ -953,7 +817,7 @@ impl Editor {
             .views
             .values_mut()
             .flat_map(|view| view.jumps.spots_mut())
-            .chain(self.marks.spots_mut());
+            .chain(self.histories.marks_mut().spots_mut());
         for spot in spots {
             spot.map(document, changes);
         }
@@ -1125,12 +989,13 @@ impl Editor {
         document: DocumentId,
         mut items: Vec<Diagnostic>,
     ) -> Result<(), EditorError> {
-        let stamp = self.diagnostics_serial + 1;
-        let doc = self.document_mut(document)?;
+        let doc = self
+            .documents
+            .get_mut(&document)
+            .ok_or(EditorError::UnknownDocument(document))?;
         diagnostic::settle(&mut items, doc.rope.len_chars());
         doc.diagnostics = items;
-        doc.diagnostics_stamp = stamp;
-        self.diagnostics_serial = stamp;
+        doc.diagnostics_stamp = self.serials.next_diagnostics();
         self.sync_diagnostic_blocks();
         Ok(())
     }
@@ -1223,7 +1088,7 @@ impl Editor {
         doc.block_edges.get_mut().reparsed(
             syntax,
             &doc.rope,
-            self.tab_width,
+            self.settings.tab_width(),
             doc.version,
             before,
             changed.as_deref(),
@@ -1256,7 +1121,7 @@ impl Editor {
         let Some(syntax) = &doc.syntax else {
             return Arc::new([]);
         };
-        let mut highlighted = self.highlighted.borrow_mut();
+        let mut highlighted = self.caches.highlighted().borrow_mut();
         if let Some(last) = highlighted.get(&view)
             && last.document == document
             && last.version == doc.version
@@ -1341,8 +1206,7 @@ impl Editor {
         self.seal_focused();
         self.restoring.forget(self.window.focused);
         if let Some(doc) = self.documents.get_mut(&id) {
-            doc.shown = self.next_shown;
-            self.next_shown += 1;
+            doc.shown = self.serials.next_shown();
         }
         let focused = self.window.focused;
         let left = self.focused_spot();
@@ -1427,7 +1291,8 @@ impl Editor {
         };
         let text = doc.rope.slice(..);
         let mut out: Vec<(usize, char)> = self
-            .marks
+            .histories
+            .marks()
             .iter()
             .filter(|(_, spot)| spot.at == Where::Open(document))
             .map(|(name, spot)| {
@@ -1509,7 +1374,7 @@ impl Editor {
     /// The dashboard after a user's close left only a new scratch, unless
     /// `dashboard-on-last-close` is off.
     pub(crate) fn dashboard_after_last_close(&mut self) {
-        if self.dashboard_on_last_close {
+        if self.settings.dashboard_on_last_close() {
             self.show_dashboard();
         }
     }
@@ -1551,8 +1416,7 @@ impl Editor {
             let landing = self.landing(view, next);
             self.put(view, next, landing);
             if let Some(doc) = self.documents.get_mut(&next) {
-                doc.shown = self.next_shown;
-                self.next_shown += 1;
+                doc.shown = self.serials.next_shown();
             }
             self.settle_view(view);
             self.scroll_to_cursor(view);
@@ -1811,7 +1675,7 @@ impl Editor {
                 kind,
                 self.window.mode,
                 1,
-                self.scan_limit,
+                self.settings.scan_limit(),
             );
             match outcome {
                 Ok(search::Outcome::Selected { selection, .. }) => selection,
@@ -1852,7 +1716,7 @@ impl Editor {
         now: Instant,
     ) -> Result<(), EditorError> {
         self.window.prompt = None;
-        prompt::remember(&mut self.search_history, line);
+        self.histories.remember_search(line);
         self.end_preview();
         self.set_search_pattern(line);
         let result = jump::jumping(&mut Context::new(self, None, Invocation::new(now)), |ctx| {
@@ -1901,12 +1765,13 @@ impl Editor {
 
     /// Accepted patterns of this session, oldest first.
     pub fn search_history(&self) -> impl Iterator<Item = &str> {
-        self.search_history.iter().map(String::as_str)
+        self.histories.searches().iter().map(String::as_str)
     }
 
     /// The last search pattern, from the `/` register.
     pub(crate) fn search_pattern(&self) -> Option<String> {
-        self.registers
+        self.histories
+            .registers()
             .get(SEARCH_REGISTER)
             .and_then(<[Rope]>::first)
             .map(ToString::to_string)
@@ -1970,7 +1835,7 @@ impl Editor {
         if !wanted || !self.is_current(document, version) {
             return false;
         }
-        self.hits_serial += 1;
+        let serial = self.serials.next_hits();
         self.window.hits = Some(Hits {
             document,
             version,
@@ -1978,7 +1843,7 @@ impl Editor {
             edits: Vec::new(),
             capped,
             provisional: false,
-            serial: self.hits_serial,
+            serial,
         });
         true
     }
@@ -1987,11 +1852,11 @@ impl Editor {
     /// scans at most; `WHOLE_FILE_LIMIT` unless set.
     #[must_use]
     pub const fn scan_limit(&self) -> usize {
-        self.scan_limit
+        self.settings.scan_limit()
     }
 
     pub const fn set_scan_limit(&mut self, bytes: usize) {
-        self.scan_limit = bytes;
+        self.settings.set_scan_limit(bytes);
     }
 
     /// Asks for the hits of the focused document when the shown ones are
@@ -2017,8 +1882,7 @@ impl Editor {
             return;
         }
         let text = doc.rope.clone();
-        self.generation += 1;
-        let generation = self.generation;
+        let generation = self.serials.next_generation();
         self.window.wanted = Some(Wanted {
             document,
             version,
@@ -2073,10 +1937,7 @@ impl Editor {
     /// `working`, the file picker lists `root`. Both empty until set. A
     /// new root under a shown dashboard has its `HEAD` read.
     pub fn set_directories(&mut self, working: PathBuf, root: PathBuf) {
-        self.working_dir = working;
-        let moved = self.project_root != root;
-        self.project_root = root;
-        if moved {
+        if self.project.set_directories(working, root) {
             self.refresh_project_head();
         }
     }
@@ -2085,18 +1946,19 @@ impl Editor {
     /// set.
     #[must_use]
     pub fn working_dir(&self) -> &Path {
-        &self.working_dir
+        self.project.working_dir()
     }
 
     /// The directory the file picker lists; empty until set.
     #[must_use]
     pub fn project_root(&self) -> &Path {
-        &self.project_root
+        self.project.root()
     }
 
     /// The home directory project labels show as `~`.
     pub fn set_home(&mut self, home: Option<PathBuf>) {
-        self.home = home.filter(|home| home.is_absolute());
+        self.project
+            .set_home(home.filter(|home| home.is_absolute()));
     }
 
     /// The project's name: the last component of its root, lossy as
@@ -2104,14 +1966,15 @@ impl Editor {
     /// (the host's in a remote Glyph), which are no project.
     #[must_use]
     pub fn project_name(&self) -> Option<String> {
-        let home = match &self.remote {
+        let home = match self.project.remote() {
             Some(remote) => remote.home.as_deref(),
-            None => self.home.as_deref(),
+            None => self.project.home(),
         };
-        if home == Some(self.project_root.as_path()) {
+        if home == Some(self.project.root()) {
             return None;
         }
-        self.project_root
+        self.project
+            .root()
             .file_name()
             .map(|name| name.to_string_lossy().into_owned())
     }
@@ -2119,7 +1982,7 @@ impl Editor {
     /// The root as shown: under the home directory with `~` for it.
     #[must_use]
     pub fn root_label(&self, root: &Path) -> String {
-        match self.home.as_deref().map(|home| root.strip_prefix(home)) {
+        match self.project.home().map(|home| root.strip_prefix(home)) {
             Some(Ok(rest)) if rest.as_os_str().is_empty() => "~".to_owned(),
             Some(Ok(rest)) => format!("~/{}", rest.display()),
             _ => root.display().to_string(),
@@ -2142,7 +2005,7 @@ impl Editor {
     }
 
     pub(crate) fn relative(&self, path: &Path) -> String {
-        path.strip_prefix(&self.working_dir)
+        path.strip_prefix(self.project.working_dir())
             .unwrap_or(path)
             .display()
             .to_string()
@@ -2150,7 +2013,7 @@ impl Editor {
 
     /// Accepted `:` lines of this session, oldest first.
     pub fn history(&self) -> impl Iterator<Item = &str> {
-        self.history.iter().map(String::as_str)
+        self.histories.commands().iter().map(String::as_str)
     }
 
     /// Runs a `:` line: `name[!] [argument]`, the name a typed command or
@@ -2167,7 +2030,11 @@ impl Editor {
         };
         if let Some(command) = typed::find(line.name) {
             if !self.command_on(command.name) {
-                let experiment = self.experiments.of_command(command.name).unwrap_or("");
+                let experiment = self
+                    .settings
+                    .experiments()
+                    .of_command(command.name)
+                    .unwrap_or("");
                 return Err(EditorError::ExperimentOff(experiment.to_owned()));
             }
             typed::check(command, line)?;
@@ -2334,8 +2201,7 @@ impl Editor {
 
     /// Adds `view` to the views and the layout, next to the focused one.
     fn insert_view(&mut self, view: View, axis: Axis) -> ViewId {
-        let id = ViewId(self.next_view);
-        self.next_view += 1;
+        let id = self.serials.next_view();
         self.views.insert(id, view);
         let split = self.window.layout.split(self.window.focused, id, axis);
         debug_assert!(
@@ -2384,8 +2250,7 @@ impl Editor {
     }
 
     pub(crate) fn stamp_focus(&mut self) {
-        self.focus_count += 1;
-        let count = self.focus_count;
+        let count = self.serials.next_focus();
         if let Some(view) = self.views.get_mut(&self.window.focused) {
             view.focused_at = count;
         }
@@ -3026,7 +2891,11 @@ impl Editor {
             .ok_or_else(|| EditorError::UnknownCommand(name.to_owned()))?;
         if !self.command_on(command.name) {
             let rest = &command.name[EXPERIMENTAL_PREFIX.len()..];
-            let experiment = self.experiments.of_command(command.name).unwrap_or(rest);
+            let experiment = self
+                .settings
+                .experiments()
+                .of_command(command.name)
+                .unwrap_or(rest);
             return Err(EditorError::ExperimentOff(experiment.to_owned()));
         }
         if let Some(why) = self.refused_remotely(command.name) {
@@ -3139,14 +3008,15 @@ impl Editor {
             return Ok(());
         };
         if let Some(target) = SelectionTarget::of_register(name) {
-            if self.registers.available() && !self.registers.owns(target) {
+            if self.histories.registers().available() && !self.histories.registers().owns(target) {
                 self.start_paste(target, PasteInto::Prompt(id));
                 return Ok(());
             }
             self.tell_unavailable();
         }
         let values = self
-            .registers
+            .histories
+            .registers()
             .get(name)
             .ok_or(EditorError::EmptyRegister(name))?;
         let mut joined = String::new();
@@ -3189,11 +3059,9 @@ impl Editor {
                     prompt: Some(prompt),
                     ..
                 },
-            history,
-            search_history,
+            histories,
             registry,
-            experiments,
-            theme_names,
+            settings,
             ..
         } = self
         else {
@@ -3204,8 +3072,8 @@ impl Editor {
         let ssh = kind == PromptKind::SshTarget;
         let history: &VecDeque<String> = match &own_history {
             Some(own) => own,
-            None if search => search_history,
-            None => history,
+            None if search => histories.searches(),
+            None => histories.commands(),
         };
         let unlisted = matches!(
             kind,
@@ -3240,7 +3108,13 @@ impl Editor {
             KeyCode::Down if plain => prompt.browse(history, false),
             KeyCode::Tab if search || ssh => {}
             KeyCode::Tab if plain || key.mods == Modifiers::SHIFT => {
-                complete_prompt(prompt, registry, experiments, theme_names, !plain);
+                complete_prompt(
+                    prompt,
+                    registry,
+                    settings.experiments(),
+                    settings.theme_names(),
+                    !plain,
+                );
             }
             _ => return None,
         }
@@ -3263,7 +3137,7 @@ impl Editor {
             PromptKind::SshTarget => self.accept_ssh_target(line),
             PromptKind::SurroundTag(action) => return self.accept_tag(*action, line, now),
             PromptKind::Search(kind) => {
-                prompt::remember(&mut self.search_history, line);
+                self.histories.remember_search(line);
                 return self.accept_search(*kind, line, now);
             }
             PromptKind::Command
@@ -3275,7 +3149,7 @@ impl Editor {
             | PromptKind::GitReword { .. }
             | PromptKind::Answer
             | PromptKind::Secret => {
-                prompt::remember(&mut self.history, line);
+                self.histories.remember_command(line);
                 return self.run_typed(line, now);
             }
         }
@@ -3386,8 +3260,7 @@ impl Editor {
             if !changes.is_identity() {
                 doc.version += 1;
             }
-            let id = DocumentId(self.next_document);
-            self.next_document += 1;
+            let id = self.serials.next_document();
             self.documents.insert(id, doc);
             self.pick_language(id);
             self.reopen_spots(id);
@@ -3522,53 +3395,52 @@ impl Editor {
 
     #[must_use]
     pub const fn registers(&self) -> &Registers {
-        &self.registers
+        self.histories.registers()
     }
 
     /// Whether Glyph holds `target`; while it does, pastes from it use the
     /// kept value at once.
     pub const fn set_selection_owned(&mut self, target: SelectionTarget, owned: bool) {
-        self.registers.set_owned(target, owned);
+        self.histories.registers_mut().set_owned(target, owned);
     }
 
     /// Whether the system clipboard can be reached; without it `+` and `*`
     /// are registers inside Glyph.
     pub const fn set_clipboard_available(&mut self, available: bool) {
-        self.registers.set_available(available);
+        self.histories.registers_mut().set_available(available);
     }
 
     /// Whether a selection longer than one grapheme becomes the primary
     /// selection after each input.
     pub const fn set_primary_selection(&mut self, on: bool) {
-        self.primary_selection = on;
+        self.settings.set_primary_selection(on);
     }
 
     /// Whether typing pairs brackets and quotes in insert mode.
     pub const fn set_auto_pairs(&mut self, on: bool) {
-        self.auto_pairs = on;
+        self.settings.set_auto_pairs(on);
     }
 
     /// Whether views wrap lines wider than their text area; each view
     /// keeps its cursor's line on screen.
     pub fn set_soft_wrap(&mut self, on: bool) {
-        if self.soft_wrap == on {
+        if self.settings.soft_wrap() == on {
             return;
         }
-        self.soft_wrap = on;
+        self.settings.set_soft_wrap(on);
         self.rewrap();
     }
 
     #[must_use]
     pub const fn soft_wrap(&self) -> bool {
-        self.soft_wrap
+        self.settings.soft_wrap()
     }
 
     /// How text is measured for wrapping, as the binary's fonts lay it
     /// out; a new one rewraps every view.
     pub fn set_measure(&mut self, measure: Measure) {
-        let generation = self.measure.as_ref().map_or(1, |(_, at)| at + 1);
-        self.measure = Some((measure, generation));
-        if self.soft_wrap {
+        self.caches.set_measure(measure);
+        if self.settings.soft_wrap() {
             self.rewrap();
         }
     }
@@ -3589,12 +3461,12 @@ impl Editor {
 
     /// How `v` wraps its lines, when it does.
     pub(crate) fn wrap_of<'a>(&'a self, v: &'a View) -> Option<Wrap<'a>> {
-        let (measure, generation) = self.measure.as_ref()?;
+        let (measure, generation) = self.caches.measure()?;
         let log = self.git_log_document() == Some(v.document);
         let doc = self.documents.get(&v.document)?;
-        (self.soft_wrap && !log && v.text_width > 0.0).then_some(Wrap {
+        (self.settings.soft_wrap() && !log && v.text_width > 0.0).then_some(Wrap {
             measure,
-            generation: *generation,
+            generation,
             width: v.text_width,
             cache: &v.wraps,
             inlays: &doc.inlays,
@@ -3632,12 +3504,12 @@ impl Editor {
 
     /// Whether closing the last open document shows the dashboard.
     pub const fn set_dashboard_on_last_close(&mut self, on: bool) {
-        self.dashboard_on_last_close = on;
+        self.settings.set_dashboard_on_last_close(on);
     }
 
     /// The experimental features that are on.
     pub fn set_experiments(&mut self, experiments: Experiments) {
-        self.experiments = experiments;
+        self.settings.set_experiments(experiments);
     }
 
     /// Whether the experiment `name` is on.
@@ -3647,12 +3519,12 @@ impl Editor {
     /// In debug builds, when `name` is not a known experiment.
     #[must_use]
     pub fn experiment(&self, name: &str) -> bool {
-        self.experiments.is_on(name)
+        self.settings.experiments().is_on(name)
     }
 
     /// False for an `exp_` command whose experiment is off or unknown.
     pub(crate) fn command_on(&self, name: &str) -> bool {
-        command_on(&self.experiments, name)
+        command_on(self.settings.experiments(), name)
     }
 
     /// The pairs typing in `doc` uses: its language's, none while
@@ -3661,7 +3533,7 @@ impl Editor {
         let language = doc
             .path()
             .and_then(|path| self.languages.language_for(path));
-        pairs::pairs_for(self.auto_pairs, language)
+        pairs::pairs_for(self.settings.auto_pairs(), language)
     }
 
     /// The `seq` of the system paste input waits for.
@@ -3674,7 +3546,7 @@ impl Editor {
     /// to other apps.
     pub(crate) fn write_register(&mut self, name: char, values: Vec<Rope>) {
         if let Some(target) = SelectionTarget::of_register(name) {
-            if self.registers.available() {
+            if self.histories.registers().available() {
                 let separator = self.focused_document().line_ending();
                 self.request(Request::SetSelection {
                     target,
@@ -3684,20 +3556,19 @@ impl Editor {
                 self.tell_unavailable();
             }
         }
-        self.registers.set(name, values);
+        self.histories.registers_mut().set(name, values);
     }
 
     /// The message that the system clipboard cannot be reached, once.
     pub(crate) fn tell_unavailable(&mut self) {
-        if self.registers.tell_unavailable() {
+        if self.histories.registers_mut().tell_unavailable() {
             self.set_message(PasteError::Unavailable.to_string());
         }
     }
 
     /// Asks for `target`'s text; input is held until it comes.
     pub(crate) fn start_paste(&mut self, target: SelectionTarget, into: PasteInto) {
-        let seq = self.next_paste;
-        self.next_paste += 1;
+        let seq = self.histories.next_paste();
         self.window.pending.clear();
         self.window.waiting = Some(Waiting {
             seq,
@@ -3728,7 +3599,8 @@ impl Editor {
         let pasted = match result {
             Ok(text) => {
                 if !text.is_empty() {
-                    self.registers
+                    self.histories
+                        .registers_mut()
                         .set(target.register(), vec![Rope::from_str(&text)]);
                 }
                 match waiting.into {
@@ -3806,7 +3678,7 @@ impl Editor {
     /// Offers the focused primary range as the primary selection when it
     /// is longer than one grapheme and not the one offered last.
     pub(crate) fn offer_primary(&mut self) {
-        if !self.primary_selection || self.window.waiting.is_some() {
+        if !self.settings.primary_selection() || self.window.waiting.is_some() {
             return;
         }
         let view = self.focused_view();
@@ -3818,19 +3690,18 @@ impl Editor {
             return;
         }
         let offered = (document, doc.version, range);
-        if self.offered == Some(offered) {
+        if !self.histories.offer(offered) {
             return;
         }
-        self.offered = Some(offered);
         let values = vec![Rope::from(text.slice(range.from()..range.to()))];
-        if self.registers.available() {
+        if self.histories.registers().available() {
             let separator = doc.line_ending;
             self.request(Request::SetSelection {
                 target: SelectionTarget::Primary,
                 text: ClipText::new(values.clone(), separator),
             });
         }
-        self.registers.set(PRIMARY, values);
+        self.histories.registers_mut().set(PRIMARY, values);
     }
 
     /// The queued requests in the order they were made; empties the queue.
@@ -3928,8 +3799,7 @@ impl Editor {
     }
 
     pub(crate) const fn next_popup_seq(&mut self) -> u64 {
-        self.popup_seq += 1;
-        self.popup_seq
+        self.serials.next_popup()
     }
 
     pub(crate) fn seal_focused(&mut self) {
@@ -4024,8 +3894,7 @@ impl Editor {
         mut blocks: Vec<Block>,
     ) -> Result<(), EditorError> {
         blocks.sort_by_key(|block| block.line);
-        self.blocks_generation += 1;
-        let generation = self.blocks_generation;
+        let generation = self.caches.next_blocks_generation();
         let v = self
             .views
             .get(&view)
@@ -4127,7 +3996,7 @@ impl Editor {
         if doc.inlays.is_empty() {
             return Arc::new([]);
         }
-        let mut inlaid = self.inlaid.borrow_mut();
+        let mut inlaid = self.caches.inlaid().borrow_mut();
         if let Some(last) = inlaid.get(&view)
             && last.document == document
             && last.version == doc.version
@@ -4228,11 +4097,10 @@ impl Editor {
                     .as_mut()
                     .filter(|hits| hits.document == document && hits.version == version)
                 {
-                    self.hits_serial += 1;
                     hits.push(changes);
                     hits.version = version + 1;
                     hits.provisional = true;
-                    hits.serial = self.hits_serial;
+                    hits.serial = self.serials.next_hits();
                 }
             }
         }

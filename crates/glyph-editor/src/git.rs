@@ -21,6 +21,34 @@ use crate::editor::Editor;
 use crate::git::diff::{Changes, OldSide};
 use crate::request::Request;
 
+/// The state of each git feature, owned by its module under `git`.
+#[derive(Debug, Default)]
+pub(crate) struct GitStates {
+    status: status::StatusState,
+    commit_files: commit_files::CommitFilesState,
+    commit: commit::CommitState,
+    reword: reword::RewordState,
+    sync: sync::SyncState,
+    branch: branch::BranchState,
+    conflict: conflict::ConflictState,
+    /// Loads of the git log asked for so far.
+    log_loads: u64,
+}
+
+impl GitStates {
+    /// Drops what each feature waits for, as when leaving the project;
+    /// the log loads count on.
+    pub(crate) fn leave(&mut self) {
+        self.status.leave();
+        self.commit_files.leave();
+        self.commit.leave();
+        self.reword.leave();
+        self.sync.leave();
+        self.branch.leave();
+        self.conflict = conflict::ConflictState::default();
+    }
+}
+
 /// One version of a file: its blob, and its text in work tree form
 /// unless the blob is binary, not UTF-8, too large or a Git LFS pointer.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -103,12 +103,12 @@ impl Editor {
     /// document of the focused document's repository, else the working
     /// directory's, and opens it once written.
     pub(crate) fn git_commit(&mut self, amend: bool) {
-        self.git_commit.seq += 1;
-        let seq = self.git_commit.seq;
-        self.git_commit.asked = Some((seq, amend));
+        self.git.commit.seq += 1;
+        let seq = self.git.commit.seq;
+        self.git.commit.asked = Some((seq, amend));
         let at = StatusAt {
             path: self.focused_document().path().map(Path::to_path_buf),
-            dir: self.working_dir.clone(),
+            dir: self.project.working_dir().to_path_buf(),
         };
         let open = self
             .documents
@@ -132,11 +132,11 @@ impl Editor {
     /// is the newest. A message document already open keeps its text and
     /// comment prefix. True when taken.
     pub fn git_commit_message(&mut self, seq: u64, result: Result<CommitMessage, String>) -> bool {
-        let amend = match self.git_commit.asked {
+        let amend = match self.git.commit.asked {
             Some((asked, amend)) if asked == seq => amend,
             _ => return false,
         };
-        self.git_commit.asked = None;
+        self.git.commit.asked = None;
         match result {
             Ok(CommitMessage::Ready {
                 repo,
@@ -144,11 +144,11 @@ impl Editor {
                 comment,
             }) => {
                 let document = self.document_at(&path);
-                let comment = match &self.git_commit.message {
+                let comment = match &self.git.commit.message {
                     Some(kept) if kept.path == path && document.is_some() => kept.comment.clone(),
                     _ => comment,
                 };
-                self.git_commit.message = Some(Message {
+                self.git.commit.message = Some(Message {
                     repo,
                     path: path.clone(),
                     comment,
@@ -175,10 +175,10 @@ impl Editor {
     /// Asks for the heading and staged files of the open commit message
     /// again, unless a commit of it runs.
     pub fn refresh_commit_comments(&mut self) {
-        if self.git_commit.committing {
+        if self.git.commit.committing {
             return;
         }
-        let Some(message) = &self.git_commit.message else {
+        let Some(message) = &self.git.commit.message else {
             return;
         };
         if !message
@@ -188,13 +188,13 @@ impl Editor {
             return;
         }
         let request = Request::GitCommitComments {
-            seq: self.git_commit.seq + 1,
+            seq: self.git.commit.seq + 1,
             repo: message.repo.clone(),
             comment: message.comment.clone(),
             amend: message.amend,
         };
-        self.git_commit.seq += 1;
-        self.git_commit.refreshing = Some(self.git_commit.seq);
+        self.git.commit.seq += 1;
+        self.git.commit.refreshing = Some(self.git.commit.seq);
         self.requests.push(request);
     }
 
@@ -204,12 +204,12 @@ impl Editor {
     /// comment or blank. A message that read unmodified is saved again.
     /// Dropped unless it is the newest; true when taken.
     pub fn git_commit_comments(&mut self, seq: u64, result: Result<String, String>) -> bool {
-        if self.git_commit.refreshing != Some(seq) {
+        if self.git.commit.refreshing != Some(seq) {
             return false;
         }
-        self.git_commit.refreshing = None;
+        self.git.commit.refreshing = None;
         if let Ok(block) = result
-            && !self.git_commit.committing
+            && !self.git.commit.committing
         {
             self.replace_commit_comments(&block);
         }
@@ -217,7 +217,7 @@ impl Editor {
     }
 
     fn replace_commit_comments(&mut self, block: &str) {
-        let Some(message) = &self.git_commit.message else {
+        let Some(message) = &self.git.commit.message else {
             return;
         };
         let Some(id) = message.document else {
@@ -249,7 +249,7 @@ impl Editor {
         self.map_spots(id, &changes);
         self.map_views(id, &changes);
         if !modified && let Ok(request) = self.save_request(id, None, false) {
-            self.git_commit.quiet = Some((id, self.window.message.clone()));
+            self.git.commit.quiet = Some((id, self.window.message.clone()));
             self.requests.push(request);
         }
     }
@@ -257,7 +257,7 @@ impl Editor {
     /// The repository of the open commit message.
     #[must_use]
     pub fn commit_repo(&self) -> Option<&Repo> {
-        let message = self.git_commit.message.as_ref()?;
+        let message = self.git.commit.message.as_ref()?;
         message
             .document
             .is_some_and(|id| self.documents.contains_key(&id))
@@ -267,14 +267,16 @@ impl Editor {
     /// A save of the document is asked; one after a refresh is then no
     /// longer only the refresh's.
     pub(crate) fn commit_save_asked(&mut self, document: DocumentId) {
-        self.git_commit
+        self.git
+            .commit
             .quiet
             .take_if(|(quiet, _)| *quiet == document);
     }
 
     /// Whether `path` is the message document's file.
     pub(crate) fn is_commit_path(&self, path: &Path) -> bool {
-        self.git_commit
+        self.git
+            .commit
             .message
             .as_ref()
             .is_some_and(|message| message.path == path)
@@ -283,7 +285,7 @@ impl Editor {
     /// Takes the document opened at `path` as the message document when
     /// it is its file.
     pub(crate) fn commit_message_opened(&mut self, id: DocumentId, path: &Path) {
-        if let Some(message) = &mut self.git_commit.message
+        if let Some(message) = &mut self.git.commit.message
             && message.path == path
             && message
                 .document
@@ -296,7 +298,8 @@ impl Editor {
     /// Whether the document is the open commit message.
     #[must_use]
     pub fn is_commit_message(&self, document: DocumentId) -> bool {
-        self.git_commit
+        self.git
+            .commit
             .message
             .as_ref()
             .is_some_and(|message| message.document == Some(document))
@@ -323,7 +326,8 @@ impl Editor {
             return;
         }
         if let Some((_, before)) = self
-            .git_commit
+            .git
+            .commit
             .quiet
             .take_if(|(quiet, _)| *quiet == document)
         {
@@ -336,10 +340,10 @@ impl Editor {
             }
             return;
         }
-        let Some(message) = &self.git_commit.message else {
+        let Some(message) = &self.git.commit.message else {
             return;
         };
-        self.git_commit.committing = true;
+        self.git.commit.committing = true;
         self.requests.push(Request::GitCommit {
             repo: message.repo.clone(),
             file: message.path.clone(),
@@ -351,18 +355,19 @@ impl Editor {
     /// The outcome of `Request::GitCommit`: committed, the message
     /// document closes, unless edited since; otherwise it stays.
     pub fn git_committed(&mut self, outcome: CommitOutcome) {
-        self.git_commit.committing = false;
+        self.git.commit.committing = false;
         match outcome {
             CommitOutcome::Committed { hash, subject } => {
                 let document = self
-                    .git_commit
+                    .git
+                    .commit
                     .message
                     .as_ref()
                     .and_then(|message| message.document)
                     .filter(|&id| self.documents.contains_key(&id));
                 let closed = document.map_or(Ok(false), |id| self.close_buffer_of(id, false));
                 if closed.is_ok() {
-                    self.git_commit.message = None;
+                    self.git.commit.message = None;
                 }
                 self.set_message(format!("committed {hash} {subject}"));
                 if closed == Ok(true) {

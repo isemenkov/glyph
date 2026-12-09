@@ -204,20 +204,20 @@ impl Editor {
     /// Takes the list read at start; the `hidden` projects, gone then,
     /// stay out of the picker.
     pub fn seed_projects(&mut self, projects: &RecentProjects, hidden: BTreeSet<ProjectAt>) {
-        self.projects.projects = projects.merge(&RecentProjects::default());
-        self.hidden_projects = hidden;
+        self.project.projects_mut().projects = projects.merge(&RecentProjects::default());
+        self.project.set_hidden(hidden);
     }
 
     /// A document of the project `at` opened at `now`, Unix seconds.
     pub fn touch_project(&mut self, at: ProjectAt, now: u64) {
-        self.hidden_projects.remove(&at);
-        self.projects.projects.touch(at, now);
+        self.project.unhide(&at);
+        self.project.projects_mut().projects.touch(at, now);
     }
 
     /// The project chosen is no directory any more: said, and dropped.
     pub fn project_gone(&mut self, at: &ProjectAt) {
         self.set_message(format!("{} no longer exists", self.project_label(at)));
-        self.projects.forget(at);
+        self.project.projects_mut().forget(at);
     }
 
     /// Where this Glyph's project is: its root, on the target of a remote
@@ -225,8 +225,8 @@ impl Editor {
     #[must_use]
     pub fn current_project_at(&self) -> ProjectAt {
         ProjectAt {
-            target: self.remote.as_ref().map(|remote| remote.authority.clone()),
-            root: self.project_root.clone(),
+            target: self.project.remote().map(|remote| remote.authority.clone()),
+            root: self.project.root().to_path_buf(),
         }
     }
 
@@ -234,9 +234,10 @@ impl Editor {
     /// first: not this Glyph's own and not one gone when the list was read.
     pub(crate) fn shown_projects(&self) -> Vec<ProjectAt> {
         let current = self.current_project_at();
-        self.projects
+        self.project
+            .projects()
             .projects
-            .listed(&current, |at| !self.hidden_projects.contains(at))
+            .listed(&current, |at| !self.project.is_hidden(at))
             .cloned()
             .collect()
     }
@@ -253,7 +254,7 @@ impl Editor {
 
     #[must_use]
     pub fn projects_state(&self) -> RunProjects {
-        self.projects.clone()
+        self.project.projects().clone()
     }
 }
 

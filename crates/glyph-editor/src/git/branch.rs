@@ -120,9 +120,9 @@ impl Editor {
     }
 
     fn ask_switch_refs(&mut self, at: StatusAt, picker: Option<PickerId>) {
-        self.git_branch.seq += 1;
-        let seq = self.git_branch.seq;
-        self.git_branch.asked = Some((seq, picker));
+        self.git.branch.seq += 1;
+        let seq = self.git.branch.seq;
+        self.git.branch.asked = Some((seq, picker));
         let modified = self.modified_paths();
         self.requests
             .push(Request::GitSwitchRefs { seq, at, modified });
@@ -255,11 +255,11 @@ impl Editor {
     /// The answer to `Request::GitSwitchRefs` `seq`; dropped unless it is
     /// the newest. True when taken.
     pub fn git_switch_refs(&mut self, seq: u64, outcome: BranchOutcome) -> bool {
-        let picker = match self.git_branch.asked {
+        let picker = match self.git.branch.asked {
             Some((asked, picker)) if asked == seq => picker,
             _ => return false,
         };
-        self.git_branch.asked = None;
+        self.git.branch.asked = None;
         let ours = |editor: &Self| {
             editor
                 .window

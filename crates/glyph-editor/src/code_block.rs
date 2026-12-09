@@ -64,21 +64,21 @@ impl Editor {
         if !on {
             self.drop_block_edges();
         }
-        self.code_blocks = on;
+        self.settings.set_code_blocks(on);
     }
 
     #[must_use]
     pub const fn code_blocks_on(&self) -> bool {
-        self.code_blocks
+        self.settings.code_blocks()
     }
 
     /// The cells between tab stops, for the indent of blocks.
     pub fn set_tab_width(&mut self, cells: u16) {
         let cells = usize::from(cells.max(1));
-        if cells != self.tab_width {
+        if cells != self.settings.tab_width() {
             self.drop_block_edges();
         }
-        self.tab_width = cells;
+        self.settings.set_tab_width(cells);
     }
 
     fn drop_block_edges(&mut self) {
@@ -111,14 +111,14 @@ impl Editor {
         let syntax = doc.syntax.as_ref();
         let grammar = syntax.map(Syntax::grammar);
         let tree = syntax.and_then(|syntax| syntax.tree().map(Tree::id));
-        let mut blocked = self.blocked.borrow_mut();
+        let mut blocked = self.caches.blocked().borrow_mut();
         let kept = blocked.get(&view).filter(|last| {
             last.document == v.document
                 && last.version == doc.version
                 && last.grammar == grammar
                 && last.tree == tree
                 && last.lines == lines
-                && last.tab_width == self.tab_width
+                && last.tab_width == self.settings.tab_width()
                 && last.away.as_ref().map(|(at, _)| *at) == away
         });
         if let Some(last) = kept {
@@ -146,7 +146,7 @@ impl Editor {
                 grammar,
                 tree,
                 lines,
-                tab_width: self.tab_width,
+                tab_width: self.settings.tab_width(),
                 away,
                 blocks: Arc::clone(&blocks),
             },
@@ -158,7 +158,7 @@ impl Editor {
     /// leaves there and the blocks it tints; `None` when it draws no
     /// blocks.
     pub(crate) fn block_edges<'a>(&'a self, view: &View) -> Option<BlockEdges<'a>> {
-        if !self.code_blocks || self.git_log_document() == Some(view.document) {
+        if !self.settings.code_blocks() || self.git_log_document() == Some(view.document) {
             return None;
         }
         let doc = self.documents.get(&view.document)?;
@@ -170,7 +170,7 @@ impl Editor {
             edges: &doc.block_edges,
             syntax,
             text: &doc.rope,
-            tab_width: self.tab_width,
+            tab_width: self.settings.tab_width(),
             version: doc.version,
         })
     }

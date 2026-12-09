@@ -199,12 +199,12 @@ impl Editor {
     /// breadcrumbs.
     #[must_use]
     pub const fn breadcrumbs_on(&self) -> bool {
-        self.breadcrumbs
+        self.settings.breadcrumbs()
     }
 
     /// Off until the binary turns it on from `breadcrumbs`.
     pub const fn set_breadcrumbs(&mut self, on: bool) {
-        self.breadcrumbs = on;
+        self.settings.set_breadcrumbs(on);
     }
 
     /// What the breadcrumbs over `view` show; `None` for an unknown view.
@@ -218,9 +218,9 @@ impl Editor {
             .filter(|_| message.is_none() && !doc.is_generated());
         let file = message.map_or_else(|| doc.name(), str::to_owned);
         let dirs =
-            path.map_or_default(|path| dirs_of(path, &self.project_root, self.home.as_deref()));
+            path.map_or_default(|path| dirs_of(path, self.project.root(), self.project.home()));
         let pos = cursor_position(doc.rope.slice(..), shown.selection.primary());
-        let symbols = if self.breadcrumbs {
+        let symbols = if self.settings.breadcrumbs() {
             let cache = &doc.symbols;
             cache
                 .chain(pos)
@@ -302,7 +302,7 @@ impl Editor {
     /// came for `SYMBOLS_DEBOUNCE`. One request per document is out at a
     /// time.
     pub(crate) fn queue_breadcrumb_symbols(&mut self) {
-        if !self.breadcrumbs {
+        if !self.settings.breadcrumbs() {
             return;
         }
         let now = Instant::now();

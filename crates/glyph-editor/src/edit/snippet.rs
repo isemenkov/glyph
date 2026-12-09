@@ -991,16 +991,17 @@ impl Editor {
         while end < text.len_chars() && class_of(text.char(end)) == Class::Word {
             end += 1;
         }
-        let clipboard = self
-            .registers
-            .get(CLIPBOARD)
-            .map_or_else(String::new, |values| {
-                values
-                    .iter()
-                    .map(ToString::to_string)
-                    .collect::<Vec<_>>()
-                    .join("\n")
-            });
+        let clipboard =
+            self.histories
+                .registers()
+                .get(CLIPBOARD)
+                .map_or_else(String::new, |values| {
+                    values
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                });
         let variables = Variables {
             path: doc.path().map(Path::to_path_buf),
             line,

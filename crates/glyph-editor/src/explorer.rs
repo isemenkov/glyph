@@ -1306,12 +1306,6 @@ impl Editor {
             })
     }
 
-    fn next_id(&mut self) -> PickerId {
-        let id = PickerId(self.next_picker);
-        self.next_picker += 1;
-        id
-    }
-
     /// Opens the explorer on `dir` in place of any prompt or picker, `keep`
     /// selected once listed; nothing in insert mode.
     pub(crate) fn open_explorer(&mut self, dir: PathBuf, keep: Option<PathBuf>) {
@@ -1327,7 +1321,7 @@ impl Editor {
             self.take_picker();
         }
         self.window.explorer = None;
-        let id = self.next_id();
+        let id = self.serials.next_picker();
         let mut explorer = Explorer::new(
             id,
             dir,
@@ -1391,7 +1385,7 @@ impl Editor {
     /// `file_explorer`: where it was left last under the project
     /// root, else the root.
     pub(crate) fn explorer_root(&mut self) {
-        let root = self.project_root.clone();
+        let root = self.project.root().to_path_buf();
         let (dir, keep) = self
             .window
             .explorer_state
@@ -1406,7 +1400,7 @@ impl Editor {
         let path = self.focused_document().path();
         match path.and_then(|path| Some((path.parent()?, path))) {
             Some((dir, path)) => (dir.to_path_buf(), Some(path.to_path_buf())),
-            None => (self.working_dir.clone(), None),
+            None => (self.project.working_dir().to_path_buf(), None),
         }
     }
 
@@ -1427,11 +1421,11 @@ impl Editor {
         } else {
             explorer.selected_path().map(|(path, _)| path.to_path_buf())
         };
-        if explorer.dir.starts_with(&self.project_root) {
+        if explorer.dir.starts_with(self.project.root()) {
             self.window
                 .explorer_state
                 .last
-                .insert(self.project_root.clone(), (explorer.dir, selected));
+                .insert(self.project.root().to_path_buf(), (explorer.dir, selected));
         }
     }
 
@@ -1740,7 +1734,7 @@ impl Editor {
     }
 
     fn toggle_deep(&mut self) {
-        let id = self.next_id();
+        let id = self.serials.next_picker();
         let Some(explorer) = &mut self.window.explorer else {
             return;
         };
@@ -1807,7 +1801,7 @@ impl Editor {
                 }
             }
             Step::Home => {
-                if let Some(home) = self.home.clone() {
+                if let Some(home) = self.project.home().map(Path::to_path_buf) {
                     self.explorer_enter(home, None);
                 }
             }
@@ -1816,7 +1810,7 @@ impl Editor {
                 self.explorer_enter(dir, keep);
             }
             Step::Root => {
-                let root = self.project_root.clone();
+                let root = self.project.root().to_path_buf();
                 self.explorer_enter(root, None);
             }
             Step::ToggleDeep => self.toggle_deep(),

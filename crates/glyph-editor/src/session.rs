@@ -4,7 +4,7 @@
 //! visits). Plain types the binary
 //! writes as JSON; the editor builds them and takes them back.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::fmt;
 use std::path::{Path, PathBuf};
@@ -455,24 +455,26 @@ impl Editor {
     #[must_use]
     pub fn history_state(&self) -> RunHistory {
         let registers = self
-            .registers
+            .histories
+            .registers()
             .iter()
             .filter(|(name, _)| is_kept_register(*name))
             .map(|(name, values)| (name, values.iter().map(Rope::to_string).collect()))
             .filter(|(_, values): &(char, Vec<String>)| fits(values))
             .collect();
+        let mut history = History {
+            version: SESSION_VERSION,
+            registers,
+            picker: self.picker_history(),
+            frecency: self.pickers.frecency.own(),
+            ..History::default()
+        };
+        self.histories.save(&mut history);
         RunHistory {
-            history: History {
-                version: SESSION_VERSION,
-                commands: self.history.iter().cloned().collect(),
-                searches: self.search_history.iter().cloned().collect(),
-                registers,
-                palette: self.recent_commands.iter().cloned().collect(),
-                picker: self.picker_history(),
-                frecency: self.pickers.frecency.own(),
-            },
+            history,
             set_registers: self
-                .registers
+                .histories
+                .registers()
                 .changed()
                 .iter()
                 .copied()
@@ -483,20 +485,14 @@ impl Editor {
 
     /// Takes the history of earlier runs as this run's start: the newest
     /// lines up to the caps, the kept registers that fit.
-    pub fn seed_history(&mut self, history: History) {
-        fn newest(lines: Vec<String>, cap: usize) -> VecDeque<String> {
-            let skip = lines.len().saturating_sub(cap);
-            lines.into_iter().skip(skip).collect()
-        }
-        self.history = newest(history.commands, HISTORY_LEN);
-        self.search_history = newest(history.searches, HISTORY_LEN);
+    pub fn seed_history(&mut self, mut history: History) {
+        self.histories.seed(&mut history);
         for (name, values) in history.registers {
             if is_kept_register(name) && fits(&values) {
                 let values = values.iter().map(|value| Rope::from_str(value)).collect();
-                self.registers.seed(name, values);
+                self.histories.registers_mut().seed(name, values);
             }
         }
-        self.recent_commands = history.palette.into_iter().take(RECENT_COMMANDS).collect();
         self.seed_picker_history(history.picker);
         self.pickers.frecency.seed(history.frecency);
     }
@@ -524,13 +520,14 @@ impl Editor {
             return None;
         }
         let marks = self
-            .marks
+            .histories
+            .marks()
             .iter()
             .filter_map(|(name, spot)| Some((name, self.saved_spot(spot)?)))
             .collect();
         Some(Workspace {
             version: SESSION_VERSION,
-            root: self.project_root.clone(),
+            root: self.project.root().to_path_buf(),
             windows,
             active,
             marks,
@@ -683,7 +680,7 @@ impl Editor {
             ..Restoring::default()
         };
         let mut shapes = Vec::new();
-        let mut next_view = self.next_view;
+        let mut next_view = self.serials.peek_view();
         for saved in workspace.windows {
             let mut leaves = Vec::new();
             let shape = shape_of(saved.layout, &mut |view| {
@@ -705,7 +702,7 @@ impl Editor {
         if shapes.is_empty() {
             return;
         }
-        self.next_view = next_view;
+        self.serials.skip_views_to(next_view);
         self.views.clear();
         self.window.pending_jump = None;
         let mut ids = Vec::new();
@@ -747,7 +744,7 @@ impl Editor {
             self.typing = active;
         }
         for (name, spot) in workspace.marks {
-            self.marks.set(name, closed_spot(spot)).ok();
+            self.histories.marks_mut().set(name, closed_spot(spot)).ok();
         }
         for path in restoring.waiting.keys() {
             self.requests.push(Request::Open {

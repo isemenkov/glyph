@@ -286,14 +286,14 @@ impl Editor {
     /// directory, as for recording a project.
     #[must_use]
     pub fn current_project(&self) -> Option<CurrentProject> {
-        let root = &self.project_root;
+        let root = self.project.root();
         let open = !root.as_os_str().is_empty()
             && root != Path::new("/")
-            && self.home.as_ref().is_none_or(|home| root != home);
+            && self.project.home().is_none_or(|home| root != home);
         if !open {
             return None;
         }
-        let read = &self.project_head;
+        let read = self.project.head();
         Some(CurrentProject {
             label: self.root_label(root),
             head: (read.root == *root).then(|| read.head.clone()).flatten(),
@@ -324,10 +324,10 @@ impl Editor {
         }
         self.requests
             .retain(|request| !matches!(request, Request::ProjectHead { .. }));
-        self.project_head.seq += 1;
+        self.project.head_mut().seq += 1;
         self.requests.push(Request::ProjectHead {
-            seq: self.project_head.seq,
-            root: self.project_root.clone(),
+            seq: self.project.head().seq,
+            root: self.project.root().to_path_buf(),
         });
     }
 
@@ -341,13 +341,13 @@ impl Editor {
         root: &Path,
         read: Option<(Repo, Option<Head>)>,
     ) -> bool {
-        if seq != self.project_head.seq || root != self.project_root {
+        if seq != self.project.head().seq || root != self.project.root() {
             return false;
         }
         let (repo, head) = read.map_or((None, None), |(repo, head)| (Some(repo), head));
-        self.project_head.root = root.to_path_buf();
-        self.project_head.repo = repo;
-        self.project_head.head = head;
+        self.project.head_mut().root = root.to_path_buf();
+        self.project.head_mut().repo = repo;
+        self.project.head_mut().head = head;
         true
     }
 
@@ -355,8 +355,8 @@ impl Editor {
     /// watch for `HEAD` moves.
     #[must_use]
     pub fn project_repo(&self) -> Option<&Repo> {
-        let read = &self.project_head;
-        if !self.any_dashboard() || read.root != self.project_root {
+        let read = self.project.head();
+        if !self.any_dashboard() || read.root != self.project.root() {
             return None;
         }
         read.repo.as_ref()

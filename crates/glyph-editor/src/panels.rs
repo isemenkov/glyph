@@ -211,13 +211,13 @@ impl Editor {
 
     #[must_use]
     pub const fn panel_settings(&self) -> &PanelSettings {
-        &self.panel_settings
+        self.settings.panel_settings()
     }
 
     /// Takes the `[panels]` settings: panels move to their docks, and a
     /// size the settings changed applies.
     pub fn set_panel_settings(&mut self, settings: PanelSettings) {
-        let old = self.panel_settings;
+        let old = *self.settings.panel_settings();
         for window in self.all_windows_mut() {
             for side in DockSide::ALL {
                 if settings.size(side) != old.size(side) {
@@ -225,7 +225,7 @@ impl Editor {
                 }
             }
         }
-        self.panel_settings = settings;
+        self.settings.set_panel_settings(settings);
         self.in_every_window(Self::place_panels);
     }
 
@@ -235,7 +235,7 @@ impl Editor {
             .window
             .panels
             .values()
-            .map(|panel| (panel.id, self.panel_settings.side(panel.kind)))
+            .map(|panel| (panel.id, self.settings.panel_settings().side(panel.kind)))
             .collect();
         for (id, side) in placed {
             if self.window.docks.side_of(id) == Some(side) {
@@ -279,10 +279,10 @@ impl Editor {
 
     /// Rebuilds the panels whose sources changed since the last call.
     pub fn settle_panels(&mut self) {
-        if self.window.problems_built != self.diagnostics_serial
+        if self.window.problems_built != self.serials.diagnostics()
             && let Some(id) = self.panel_id(PanelKind::Problems)
         {
-            self.window.problems_built = self.diagnostics_serial;
+            self.window.problems_built = self.serials.diagnostics();
             let groups = self.problem_groups();
             if let Some(panel) = self.window.panels.get_mut(&id) {
                 panel.list.set_groups(groups);
@@ -505,7 +505,7 @@ impl Editor {
     /// Shows the selected place in the last view, focus kept in the
     /// panel and no jump pushed.
     fn preview_selection(&mut self) {
-        if !self.panel_settings.preview {
+        if !self.settings.panel_settings().preview {
             return;
         }
         let Some(spot) = self

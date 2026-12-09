@@ -170,8 +170,7 @@ impl Editor {
             jumps: old.jumps.clone(),
             ..View::new(old.document)
         };
-        let view_id = ViewId(self.next_view);
-        self.next_view += 1;
+        let view_id = self.serials.next_view();
         self.views.insert(view_id, view);
         self.add_window(view_id)
     }
@@ -179,13 +178,14 @@ impl Editor {
     /// A parked window holding `view` alone, its docks and panels as
     /// configured and its explorer settings copied from the active one.
     pub(crate) fn add_window(&mut self, view: ViewId) -> WindowId {
-        let id = WindowId(self.next_window);
-        self.next_window += 1;
+        let id = self.serials.next_window();
         let mut window = WindowState::new(id, view);
         window.explorer_state = self.window.explorer_state.clone();
         window.popups.settings = self.window.popups.settings;
         for side in DockSide::ALL {
-            window.docks.resize(side, self.panel_settings.size(side));
+            window
+                .docks
+                .resize(side, self.settings.panel_settings().size(side));
         }
         self.parked.insert(id, window);
         self.in_window(id, |editor| {

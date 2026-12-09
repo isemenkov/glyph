@@ -100,10 +100,19 @@ regression beyond noise). Full check left to `CI`.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `Editor` under 30 fields | 30 fields | The plan's own "Stays on `Editor`" list (24) plus the six sub-structs is 30; no field outside the groups was left to move without misplacing it. Maintainer asked for the best option |
+| `Settings`: one `apply` from config | Private fields with getters and setters; `Editor`'s public per-value setters stay | An `apply` would change the binary's config code and the public API, outside the files list; several setters act on a change (rewrap, block edges, colors, search labels) |
+| `ViewCaches`: one `forget(view)` replaces scattered removals | `forget()` drops everything but the measure; no per-view `forget` | No per-view removals exist: the maps drop closed views on their next fill, which `each_view_keeps_its_own_highlights_until_it_closes` asserts. `forget` replaces the four clears of `leave_project` (problem cache included) |
+| `GitStates`: each feature gets `&mut` through `GitStates` | Fields private to `git`; the feature modules under it use them directly, others call `GitStates::leave` | Rust privacy lets a module's children read its private fields, so no accessors are needed; `leave` replaces seven lines of `leave_project` |
+| One sub-struct per commit | No commits; each sub-struct built and checked in turn | Commits wait for an explicit request |
+| `make bench` `typing` against a baseline | Not run | Maintainer decision (2026-12-09): benches run once the 239 program is done, as `glyph-bench` reads `editor.rs`, which phases change |
+| Counters raised at call sites through `next_*` | Also `Serials::peek_view` / `skip_views_to` | Session restore numbers views before it knows the layout is kept; ids stay unused when it gives up, as before |
+| Moved fields keep their names | `Settings::panels`, `Project::{root, hidden, head}`, `Histories::{commands, searches}`, `GitStates::{status, commit, …}` | Names inside the owner drop the owner's prefix; clippy's `struct_field_names` refuses `panel_settings` in `Settings` |
+| Methods stay in place | `note_command` moved from `pickers.rs` to `Histories`; the explorer's `next_id` wrapper removed | Each only touched the moved state |
 
 ## Status
 
-planned
+done (0.13.5, untagged)
 
 | Deferred | Why | Where it would go |
 |---|---|---|

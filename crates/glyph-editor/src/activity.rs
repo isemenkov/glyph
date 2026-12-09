@@ -453,7 +453,7 @@ impl Editor {
 
     /// The ssh question that cannot open before what is open closes.
     fn held_ssh_question(&self) -> Option<String> {
-        let remote = self.remote.as_ref()?;
+        let remote = self.project.remote()?;
         self.ssh_question_held()
             .then(|| format!("{} asks a question, close this to answer", remote.host))
     }

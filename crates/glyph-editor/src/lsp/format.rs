@@ -97,7 +97,7 @@ impl Editor {
     /// Whether saving formats first: `auto-format` of the document's
     /// language, else the global one.
     pub fn set_auto_format(&mut self, on: bool) {
-        self.auto_format = on;
+        self.settings.set_auto_format(on);
     }
 
     fn formats_on_save(&self, document: DocumentId) -> bool {
@@ -107,7 +107,7 @@ impl Editor {
         doc.path()
             .and_then(|path| self.languages.language_for(path))
             .and_then(|language| language.auto_format)
-            .unwrap_or(self.auto_format)
+            .unwrap_or(self.settings.auto_format())
     }
 
     /// Who formats the document: its language's formatter, else its
@@ -135,7 +135,7 @@ impl Editor {
             let dir = doc
                 .path()
                 .and_then(|path| path.parent())
-                .map_or_else(|| self.working_dir.clone(), PathBuf::from);
+                .map_or_else(|| self.project.working_dir().to_path_buf(), PathBuf::from);
             return Ok(FormatSource::External {
                 command: formatter.command,
                 args,

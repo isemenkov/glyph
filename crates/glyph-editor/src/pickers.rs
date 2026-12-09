@@ -26,7 +26,6 @@ use crate::picker::{
 };
 use crate::prompt::{self, HISTORY_LEN, Prompt, PromptKind};
 use crate::request::{Place, ProjectOpen, Request};
-use crate::session::RECENT_COMMANDS;
 use crate::typed::{self, ArgKind};
 
 /// Chars of a line shown in a spot's row.
@@ -166,8 +165,7 @@ impl Editor {
             self.take_picker();
         }
         self.close_explorer_for_overlay();
-        let id = PickerId(self.next_picker);
-        self.next_picker += 1;
+        let id = self.serials.next_picker();
         let mut picker = make(id);
         picker.set_height(self.window.picker_height);
         self.window.picker = Some(picker);
@@ -238,7 +236,7 @@ impl Editor {
     /// A picker of the files under the project root, listed by the
     /// binary.
     pub(crate) fn file_picker(&mut self) {
-        let root = self.project_root.clone();
+        let root = self.project.root().to_path_buf();
         let kind = PickerKind::Files { root: root.clone() };
         if let Some(picker) = self.open_picker(kind, Items::default(), true) {
             self.requests.push(Request::ListFiles { picker, root });
@@ -248,7 +246,7 @@ impl Editor {
     /// Lists the file picker that waited until the directories of a
     /// remote Glyph were known.
     pub(crate) fn list_placed_picker(&mut self) {
-        let root = self.project_root.clone();
+        let root = self.project.root().to_path_buf();
         if let Some(picker) = &mut self.window.picker
             && picker.set_files_root(&root)
         {
@@ -389,7 +387,8 @@ impl Editor {
             });
         let items: Vec<Item> = registered.chain(typed).collect();
         let front = self
-            .recent_commands
+            .histories
+            .recent_commands()
             .iter()
             .filter_map(|recent| {
                 items
@@ -463,7 +462,8 @@ impl Editor {
     }
 
     fn mark_items(&self) -> Items {
-        self.marks
+        self.histories
+            .marks()
             .iter()
             .map(|(name, spot)| {
                 let [icon, place, line] = self.spot_cells(spot);
@@ -751,7 +751,7 @@ impl Editor {
     /// one counted last. A remote Glyph counts none: the history is
     /// shared with local ones, where the same path is another file.
     pub(crate) fn note_visit(&mut self) {
-        if self.remote.is_some() {
+        if self.project.remote().is_some() {
             return;
         }
         let Some(path) = self.focused_document().path() else {
@@ -1068,7 +1068,7 @@ impl Editor {
                     .map(|item| item.cells[0].text.to_string());
                 self.take_picker();
                 if let Some(name) = name {
-                    self.note_command(name);
+                    self.histories.note_command(name);
                 }
                 let (count, register) = match *kind {
                     PickerKind::Commands { count, register } => (count, register),
@@ -1146,13 +1146,6 @@ impl Editor {
         Ok(())
     }
 
-    /// Puts a palette label first among the recent commands.
-    fn note_command(&mut self, label: String) {
-        self.recent_commands.retain(|recent| *recent != label);
-        self.recent_commands.push_front(label);
-        self.recent_commands.truncate(RECENT_COMMANDS);
-    }
-
     /// An action that keeps the picker open, on `targets`.
     fn change_rows(&mut self, id: ActionId, targets: &[Target], now: Instant) {
         match id {
@@ -1174,7 +1167,7 @@ impl Editor {
                     1 => self.set_message("1 buffer has unsaved changes"),
                     n => self.set_message(format!("{n} buffers have unsaved changes")),
                 }
-                if to_scratch && self.dashboard_on_last_close {
+                if to_scratch && self.settings.dashboard_on_last_close() {
                     self.close_picker();
                     self.dashboard_after_last_close();
                 }
@@ -1202,14 +1195,14 @@ impl Editor {
             ActionId::DeleteMark => {
                 for target in targets {
                     if let Target::Mark { name, .. } = target {
-                        self.marks.remove(*name);
+                        self.histories.marks_mut().remove(*name);
                     }
                 }
             }
             ActionId::ForgetProject => {
                 for target in targets {
                     if let Target::Project(project) = target {
-                        self.projects.forget(project);
+                        self.project.projects_mut().forget(project);
                     }
                 }
             }

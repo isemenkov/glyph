@@ -397,7 +397,7 @@ fn set_mark(ctx: &mut Context<'_>) -> Result<(), EditorError> {
     };
     let editor = ctx.editor_mut();
     let spot = editor.focused_spot();
-    editor.marks.set(name, spot)
+    editor.histories.marks_mut().set(name, spot)
 }
 
 fn goto_mark(ctx: &mut Context<'_>) -> Result<(), EditorError> {
@@ -405,7 +405,7 @@ fn goto_mark(ctx: &mut Context<'_>) -> Result<(), EditorError> {
         ctx.wait_for_char();
         return Ok(());
     };
-    let spot = ctx.editor().marks.get(name)?.clone();
+    let spot = ctx.editor().histories.marks().get(name)?.clone();
     let editor = ctx.editor_mut();
     if editor.focused_spot() != spot {
         editor.push_jump(editor.focused());

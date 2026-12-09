@@ -143,7 +143,8 @@ impl Editor {
         let path = repo.git_dir.join(glyph_git::REWORD_FILE);
         if let Some(open) = self.document_at(&path) {
             let reworded = self
-                .git_reword
+                .git
+                .reword
                 .messages
                 .get(&path)
                 .filter(|message| message.document == Some(open))
@@ -164,9 +165,9 @@ impl Editor {
     }
 
     fn ask_reword(&mut self, repo: Repo, id: ObjectId, confirmed: bool) {
-        self.git_reword.seq += 1;
-        let seq = self.git_reword.seq;
-        self.git_reword.asked = Some(Asked {
+        self.git.reword.seq += 1;
+        let seq = self.git.reword.seq;
+        self.git.reword.asked = Some(Asked {
             seq,
             window: self.window.id,
             repo: repo.clone(),
@@ -191,7 +192,7 @@ impl Editor {
     /// The answer to `Request::GitRewordMessage` `seq`; dropped unless it
     /// is the newest. True when taken.
     pub fn git_reword_message(&mut self, seq: u64, result: Result<RewordMessage, String>) -> bool {
-        let Some(asked) = self.git_reword.asked.take_if(|asked| asked.seq == seq) else {
+        let Some(asked) = self.git.reword.asked.take_if(|asked| asked.seq == seq) else {
             return false;
         };
         let window = asked.window;
@@ -204,7 +205,8 @@ impl Editor {
             Ok(RewordMessage::Ready(reword)) => {
                 let path = reword.file.clone();
                 let document = self.document_at(&path);
-                self.git_reword
+                self.git
+                    .reword
                     .messages
                     .insert(path.clone(), Message { reword, document });
                 if let Some(id) = document {
@@ -236,13 +238,13 @@ impl Editor {
 
     /// Whether `path` is the file of a reword's message document.
     pub(crate) fn is_reword_path(&self, path: &Path) -> bool {
-        self.git_reword.messages.contains_key(path)
+        self.git.reword.messages.contains_key(path)
     }
 
     /// Takes the document opened at `path` as the message document when
     /// it is its file.
     pub(crate) fn reword_message_opened(&mut self, id: DocumentId, path: &Path) {
-        if let Some(message) = self.git_reword.messages.get_mut(path)
+        if let Some(message) = self.git.reword.messages.get_mut(path)
             && message
                 .document
                 .is_none_or(|open| !self.documents.contains_key(&open))
@@ -253,7 +255,8 @@ impl Editor {
 
     fn reword_message(&self, document: DocumentId) -> Option<&Message> {
         self.documents.get(&document)?;
-        self.git_reword
+        self.git
+            .reword
             .messages
             .values()
             .find(|message| message.document == Some(document))
@@ -287,7 +290,7 @@ impl Editor {
             RewordOutcome::Unchanged => "message unchanged".to_owned(),
             RewordOutcome::Moved => "the branch moved, reword again".to_owned(),
             RewordOutcome::Refused(refusal) => {
-                if let Some(message) = self.git_reword.messages.get(file) {
+                if let Some(message) = self.git.reword.messages.get(file) {
                     let id = message.reword.id.clone();
                     self.reword_refused(&refusal, &id);
                 }
@@ -307,7 +310,7 @@ impl Editor {
             n => format!("reworded {hash}, {n} commits rewritten"),
         };
         let mut closed = Ok(false);
-        if let Some(mut message) = self.git_reword.messages.remove(file) {
+        if let Some(mut message) = self.git.reword.messages.remove(file) {
             let moved: BTreeMap<ObjectId, ObjectId> = moved.into_iter().collect();
             self.move_log_commits(&message.reword.repo, &moved);
             closed = message
@@ -318,7 +321,7 @@ impl Editor {
                 let to = |id: &ObjectId| moved.get(id).unwrap_or(id).clone();
                 message.reword.id = to(&message.reword.id);
                 message.reword.head.id = to(&message.reword.head.id);
-                self.git_reword.messages.insert(file.to_path_buf(), message);
+                self.git.reword.messages.insert(file.to_path_buf(), message);
             }
         }
         self.set_message(said);

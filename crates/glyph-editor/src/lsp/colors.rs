@@ -414,11 +414,11 @@ impl Editor {
     /// Whether `color-preview` is on.
     #[must_use]
     pub const fn color_preview(&self) -> bool {
-        self.color_preview
+        self.settings.color_preview()
     }
 
     pub fn set_color_preview(&mut self, on: bool) {
-        self.color_preview = on;
+        self.settings.set_color_preview(on);
         self.sync_colors();
     }
 
@@ -434,7 +434,7 @@ impl Editor {
     }
 
     const fn colors_on(&self) -> bool {
-        self.color_preview && self.colors_shown
+        self.settings.color_preview() && self.colors_shown
     }
 
     fn color_formats(&self, doc: &Document) -> Formats {
@@ -563,8 +563,7 @@ impl Editor {
 
     fn ask_colors(&mut self, document: DocumentId) {
         self.flush_changes(document);
-        self.colors_serial += 1;
-        let seq = self.colors_serial;
+        let seq = self.serials.next_colors();
         let Some(doc) = self.documents.get_mut(&document) else {
             return;
         };

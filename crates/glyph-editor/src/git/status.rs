@@ -142,9 +142,9 @@ fn by_path(root: &Path, status: Status) -> BTreeMap<PathBuf, StatusEntry> {
 
 impl Editor {
     fn ask_status(&mut self, at: StatusAt, glob: Option<String>, purpose: StatusFor) {
-        self.git_status.seq += 1;
-        let seq = self.git_status.seq;
-        self.git_status.asked = Some((seq, purpose));
+        self.git.status.seq += 1;
+        let seq = self.git.status.seq;
+        self.git.status.asked = Some((seq, purpose));
         self.requests.push(Request::GitStatus { seq, at, glob });
     }
 
@@ -153,7 +153,7 @@ impl Editor {
     pub(crate) fn status_at(&self) -> StatusAt {
         StatusAt {
             path: self.focused_document().path().map(Path::to_path_buf),
-            dir: self.working_dir.clone(),
+            dir: self.project.working_dir().to_path_buf(),
         }
     }
 
@@ -177,7 +177,8 @@ impl Editor {
     pub(crate) fn resume_git_status(&mut self, root: &Path) -> Option<PickerId> {
         let id = self.open_status_picker(root)?;
         let kept = self
-            .git_status
+            .git
+            .status
             .rows
             .as_ref()
             .filter(|rows| rows.repo.root == root)
@@ -194,7 +195,7 @@ impl Editor {
 
     /// Opens an empty status picker of `root` with its folds.
     fn open_status_picker(&mut self, root: &Path) -> Option<PickerId> {
-        let folds = self.git_status.folds.get(root).cloned().unwrap_or_default();
+        let folds = self.git.status.folds.get(root).cloned().unwrap_or_default();
         let changes = ChangeTree::new(root.to_path_buf(), folds);
         let kind = PickerKind::GitStatus {
             root: root.to_path_buf(),
@@ -210,7 +211,8 @@ impl Editor {
             return;
         };
         let root = changes.root().to_path_buf();
-        self.git_status
+        self.git
+            .status
             .folds
             .insert(root.clone(), changes.folds().clone());
         match (picker.selected(), picker.target()) {
@@ -219,10 +221,10 @@ impl Editor {
                     target: target.clone(),
                     offset: selected.saturating_sub(picker.scroll()),
                 };
-                self.git_status.positions.insert(root, position);
+                self.git.status.positions.insert(root, position);
             }
             _ => {
-                self.git_status.positions.remove(&root);
+                self.git.status.positions.remove(&root);
             }
         }
     }
@@ -235,11 +237,11 @@ impl Editor {
         seq: u64,
         result: Result<Option<(Repo, Status)>, String>,
     ) -> bool {
-        let purpose = match &self.git_status.asked {
+        let purpose = match &self.git.status.asked {
             Some((asked, purpose)) if *asked == seq => purpose.clone(),
             _ => return false,
         };
-        self.git_status.asked = None;
+        self.git.status.asked = None;
         let open = match purpose {
             StatusFor::Picker(id) => self
                 .window
@@ -275,7 +277,7 @@ impl Editor {
                 self.set_status_rows(repo, status);
                 let files = self.status_files();
                 if self.open_status_picker(&root).is_some() {
-                    let kept = self.git_status.positions.get(&root).cloned();
+                    let kept = self.git.status.positions.get(&root).cloned();
                     if let Some(picker) = &mut self.window.picker {
                         picker.change_changes(|changes| {
                             changes.set_files(&files);
@@ -319,7 +321,7 @@ impl Editor {
     fn set_status_rows(&mut self, repo: Repo, status: Status) {
         let head = status.head;
         let entries = by_path(&repo.root, status);
-        self.git_status.rows = Some(Rows {
+        self.git.status.rows = Some(Rows {
             repo,
             head,
             entries,
@@ -327,7 +329,8 @@ impl Editor {
     }
 
     fn status_files(&self) -> Vec<ChangeFile> {
-        self.git_status
+        self.git
+            .status
             .rows
             .as_ref()
             .map_or_default(|rows| change_files(rows.entries.values()))
@@ -371,7 +374,7 @@ impl Editor {
     }
 
     fn status_entry(&self, path: &Path) -> Option<&StatusEntry> {
-        self.git_status.rows.as_ref()?.entries.get(path)
+        self.git.status.rows.as_ref()?.entries.get(path)
     }
 
     /// The preview of a status file row: its staged diff in `Staged`, its
@@ -462,7 +465,7 @@ impl Editor {
         if let Target::Path(path) = target
             && let Some(&base) = bases.get(path)
         {
-            self.git_status.show_changes.insert(path.clone(), base);
+            self.git.status.show_changes.insert(path.clone(), base);
         }
     }
 
@@ -470,7 +473,7 @@ impl Editor {
     /// the changes, against the base of the row it was opened from, when
     /// it was opened from the status picker. True when it does.
     pub(crate) fn show_status_changes(&mut self, path: &Path, place: Place) -> bool {
-        let Some(base) = self.git_status.show_changes.remove(path) else {
+        let Some(base) = self.git.status.show_changes.remove(path) else {
             return false;
         };
         if !matches!(place, Place::Focused | Place::Split { .. }) {
@@ -494,7 +497,7 @@ impl Editor {
     /// Stages, or unstages, the files of the status rows `targets`.
     pub(crate) fn stage_rows(&mut self, targets: &[Target], unstage: bool) {
         let paths = self.status_paths(targets);
-        let Some(rows) = &self.git_status.rows else {
+        let Some(rows) = &self.git.status.rows else {
             return;
         };
         let entries: Vec<StatusEntry> = paths

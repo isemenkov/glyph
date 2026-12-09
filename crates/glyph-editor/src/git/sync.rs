@@ -167,9 +167,9 @@ impl Editor {
     /// directory's; a push with `remote` pushes there and sets it as the
     /// upstream.
     pub(crate) fn git_sync(&mut self, command: SyncCommand, at: StatusAt, remote: Option<String>) {
-        self.git_sync.seq += 1;
-        let job = self.git_sync.seq;
-        self.git_sync.running.insert(job, command);
+        self.git.sync.seq += 1;
+        let job = self.git.sync.seq;
+        self.git.sync.running.insert(job, command);
         let modified = if command == SyncCommand::Pull {
             self.documents
                 .values()
@@ -191,16 +191,16 @@ impl Editor {
     /// Whether a push, pull or fetch runs.
     #[must_use]
     pub fn git_syncing(&self) -> bool {
-        !self.git_sync.running.is_empty()
+        !self.git.sync.running.is_empty()
     }
 
     /// `git_cancel`: stops every running sync.
     fn cancel_git_sync(&mut self) {
-        if self.git_sync.running.is_empty() {
+        if self.git.sync.running.is_empty() {
             self.set_message("nothing to cancel");
             return;
         }
-        let jobs = self.git_sync.running.keys().copied().collect();
+        let jobs = self.git.sync.running.keys().copied().collect();
         self.requests.push(Request::GitSyncCancel { jobs });
     }
 
@@ -208,7 +208,7 @@ impl Editor {
     /// `Request::GitSyncAnswer` with `ask`. It opens in the minibuffer at
     /// once, or once the open prompt, picker or explorer closes.
     pub fn git_sync_ask(&mut self, job: u64, ask: u64, prompt: String) {
-        if !self.git_sync.running.contains_key(&job) {
+        if !self.git.sync.running.contains_key(&job) {
             self.requests
                 .push(Request::GitSyncAnswer { ask, answer: None });
             return;
@@ -223,7 +223,7 @@ impl Editor {
     }
 
     fn ask(&mut self, question: Question) {
-        self.git_sync.questions.push_back(question);
+        self.git.sync.questions.push_back(question);
         self.open_offer();
     }
 
@@ -243,19 +243,19 @@ impl Editor {
         {
             return false;
         }
-        if let Some(asking) = &self.git_sync.asking {
+        if let Some(asking) = &self.git.sync.asking {
             if self.prompt_shown(asking.prompt) {
                 return false;
             }
             self.put_question_back();
         }
-        let Some(question) = self.git_sync.questions.pop_front() else {
+        let Some(question) = self.git.sync.questions.pop_front() else {
             return false;
         };
         let prompt = Prompt::new(question.kind.clone(), question.label.clone());
         let id = prompt.id();
         self.open_prompt(prompt);
-        self.git_sync.asking = Some(Asking {
+        self.git.sync.asking = Some(Asking {
             prompt: id,
             question,
         });
@@ -263,8 +263,8 @@ impl Editor {
     }
 
     fn put_question_back(&mut self) {
-        if let Some(asking) = self.git_sync.asking.take() {
-            self.git_sync.questions.push_front(asking.question);
+        if let Some(asking) = self.git.sync.asking.take() {
+            self.git.sync.questions.push_front(asking.question);
         }
     }
 
@@ -272,7 +272,7 @@ impl Editor {
     /// else takes the minibuffer.
     pub(crate) fn displace_question(&mut self) {
         let open = self.window.prompt.as_ref().map(Prompt::id);
-        if let Some(asking) = &self.git_sync.asking
+        if let Some(asking) = &self.git.sync.asking
             && open == Some(asking.prompt)
         {
             self.put_question_back();
@@ -282,11 +282,13 @@ impl Editor {
     /// Drops the questions of the askers `of` picks, closing the prompt
     /// of one that is shown.
     fn drop_questions(&mut self, of: impl Fn(Asker) -> bool) {
-        self.git_sync
+        self.git
+            .sync
             .questions
             .retain(|question| !of(question.asker));
         if let Some(Asking { prompt, .. }) = self
-            .git_sync
+            .git
+            .sync
             .asking
             .take_if(|asking| of(asking.question.asker))
         {
@@ -338,7 +340,8 @@ impl Editor {
     fn close_question(&mut self) -> Option<Question> {
         let open = self.window.prompt.take()?.id();
         let asking = self
-            .git_sync
+            .git
+            .sync
             .asking
             .take_if(|asking| asking.prompt == open)?;
         Some(asking.question)
@@ -368,9 +371,10 @@ impl Editor {
     /// Whether a question of the connection's ssh waits for what is open
     /// to close.
     pub(crate) fn ssh_question_held(&self) -> bool {
-        self.git_sync.asking.is_none()
+        self.git.sync.asking.is_none()
             && self
-                .git_sync
+                .git
+                .sync
                 .questions
                 .iter()
                 .any(|question| matches!(question.asker, Asker::Ssh { .. }))
@@ -384,7 +388,7 @@ impl Editor {
 
     /// Job `job` ended with `outcome`; its questions are dropped.
     pub fn git_sync_done(&mut self, job: u64, outcome: SyncOutcome) {
-        let Some(command) = self.git_sync.running.remove(&job) else {
+        let Some(command) = self.git.sync.running.remove(&job) else {
             return;
         };
         self.drop_questions(|asker| matches!(asker, Asker::Sync { job: of, .. } if of == job));

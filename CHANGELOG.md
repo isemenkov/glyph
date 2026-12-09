@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.5] - 2026-12-09 (untagged)
+
+### Changed
+
+- Internal: `Editor` state grouped by owner.
+
 ## [0.13.4] - 2026-12-09 (untagged)
 
 ### Changed

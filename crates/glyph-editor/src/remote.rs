@@ -50,30 +50,30 @@ pub struct Remote {
 impl Editor {
     /// Makes this a Glyph of `target`'s files, connecting.
     pub fn set_remote(&mut self, target: Option<&Target>) {
-        self.remote = target.map(|target| Remote {
+        self.project.set_remote(target.map(|target| Remote {
             host: target.host.clone(),
             authority: target.authority(),
             status: RemoteStatus::Connecting,
             error: None,
             placed: false,
             home: None,
-        });
+        }));
     }
 
     /// The host's home directory, which is no project.
     pub fn set_remote_home(&mut self, home: Option<PathBuf>) {
-        if let Some(remote) = &mut self.remote {
+        if let Some(remote) = self.project.remote_mut() {
             remote.home = home;
         }
     }
 
     #[must_use]
     pub const fn remote(&self) -> Option<&Remote> {
-        self.remote.as_ref()
+        self.project.remote()
     }
 
     pub fn set_remote_status(&mut self, status: RemoteStatus) {
-        if let Some(remote) = &mut self.remote {
+        if let Some(remote) = self.project.remote_mut() {
             remote.status = status;
             if status == RemoteStatus::Connected {
                 remote.error = None;
@@ -83,7 +83,7 @@ impl Editor {
 
     /// Why the connection failed or broke, or the target did not open.
     pub fn set_remote_error(&mut self, error: String) {
-        if let Some(remote) = &mut self.remote {
+        if let Some(remote) = self.project.remote_mut() {
             remote.error = Some(error);
         }
     }
@@ -91,7 +91,7 @@ impl Editor {
     /// The target's directories are set: its project can be shown, and
     /// what waited for them is listed.
     pub fn set_remote_placed(&mut self) {
-        if let Some(remote) = &mut self.remote {
+        if let Some(remote) = self.project.remote_mut() {
             remote.placed = true;
         }
         self.in_every_window(|editor| {
@@ -114,7 +114,7 @@ impl Editor {
     /// the command that tries again.
     #[must_use]
     pub fn connection_line(&self) -> Option<(String, bool)> {
-        let remote = self.remote.as_ref().filter(|remote| !remote.placed)?;
+        let remote = self.project.remote().filter(|remote| !remote.placed)?;
         Some(match (remote.status, &remote.error) {
             (RemoteStatus::Connected, Some(error)) => (error.clone(), true),
             (RemoteStatus::Connected, None) | (RemoteStatus::Connecting, _) => {
@@ -131,7 +131,7 @@ impl Editor {
 
     /// Why a remote Glyph does not run the command `name`.
     pub(crate) fn refused_remotely(&self, name: &str) -> Option<&'static str> {
-        self.remote.as_ref()?;
+        self.project.remote()?;
         if name.starts_with("git_") {
             Some("git is not available over ssh")
         } else if matches!(name, "grep" | "global_search") {
@@ -149,10 +149,10 @@ impl Editor {
         let mut prompt = Prompt::new(PromptKind::SshTarget, "connect to: ");
         prompt.insert(SCHEME);
         self.open_prompt(prompt);
-        self.ssh_hosts.seq += 1;
-        self.ssh_hosts.hosts.clear();
+        self.project.ssh_hosts_mut().seq += 1;
+        self.project.ssh_hosts_mut().hosts.clear();
         self.requests.push(Request::SshHosts {
-            seq: self.ssh_hosts.seq,
+            seq: self.project.ssh_hosts().seq,
         });
     }
 
@@ -160,8 +160,8 @@ impl Editor {
     /// prompt that asked is open, dropped when a newer one asked or it
     /// closed.
     pub fn set_ssh_hosts(&mut self, seq: u64, hosts: Vec<String>) {
-        if seq == self.ssh_hosts.seq && self.ssh_prompt_history().is_some() {
-            self.ssh_hosts.hosts = hosts;
+        if seq == self.project.ssh_hosts().seq && self.ssh_prompt_history().is_some() {
+            self.project.ssh_hosts_mut().hosts = hosts;
         }
     }
 
@@ -192,7 +192,7 @@ impl Editor {
             .into_iter()
             .filter_map(|at| at.target)
             .collect();
-        let mut hosts = self.ssh_hosts.hosts.clone();
+        let mut hosts = self.project.ssh_hosts().hosts.clone();
         hosts.extend(
             recent
                 .iter()
@@ -243,7 +243,7 @@ impl Editor {
 
     /// `ssh_reconnect`.
     pub(crate) fn ssh_reconnect(&mut self) {
-        match &self.remote {
+        match self.project.remote() {
             None => self.set_message("not connected over ssh"),
             Some(remote) if remote.status == RemoteStatus::Connected => {
                 let message = format!("connected to {}", remote.host);

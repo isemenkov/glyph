@@ -489,7 +489,7 @@ fn goto_label(ctx: &mut Context<'_>) -> Result<(), EditorError> {
             ctx.wait_for_char();
             Ok(())
         }
-        (Some('\n'), None) => match ctx.editor().last_label_pair {
+        (Some('\n'), None) => match ctx.editor().histories.last_label_pair() {
             Some((first, second)) => ctx.editor_mut().label_jump(first, second),
             None => Ok(()),
         },
@@ -509,12 +509,12 @@ const fn plain(code: KeyCode) -> Key {
 impl Editor {
     /// The label characters, in order of preference.
     pub fn set_jump_labels(&mut self, labels: Vec<char>) {
-        self.jump_labels = labels;
+        self.settings.set_jump_labels(labels);
     }
 
     #[must_use]
     pub fn jump_labels(&self) -> &[char] {
-        &self.jump_labels
+        self.settings.jump_labels()
     }
 
     /// The label characters no single key is bound to in the mode, so a
@@ -522,7 +522,8 @@ impl Editor {
     #[must_use]
     pub fn safe_labels(&self) -> Vec<char> {
         let mode = self.window.mode;
-        self.jump_labels
+        self.settings
+            .jump_labels()
             .iter()
             .copied()
             .filter(|&c| {
@@ -613,7 +614,7 @@ impl Editor {
 
     /// Whether `/` and `?` label the visible matches while typed.
     pub fn set_search_labels(&mut self, on: bool) {
-        self.search_labels = on;
+        self.settings.set_search_labels(on);
         if !on {
             self.drop_search_labels();
         }
@@ -621,7 +622,7 @@ impl Editor {
 
     #[must_use]
     pub const fn search_labels(&self) -> bool {
-        self.search_labels
+        self.settings.search_labels()
     }
 
     pub(crate) fn drop_search_labels(&mut self) {
@@ -648,7 +649,7 @@ impl Editor {
         picked: Option<Range>,
     ) {
         self.drop_search_labels();
-        if !self.search_labels {
+        if !self.settings.search_labels() {
             return;
         }
         let Some(v) = self.views.get(&view) else {
@@ -657,7 +658,7 @@ impl Editor {
         let (Some(layout), Some(doc)) = (self.layout_of(v), self.documents.get(&v.document)) else {
             return;
         };
-        let measure = self.measure.as_ref().map(|(measure, _)| measure);
+        let measure = self.caches.measure().map(|(measure, _)| measure);
         let columns = columns_of(measure, &layout, v, &doc.inlays);
         let text = layout.text();
         let top = layout.clamp(v.top);
@@ -697,7 +698,8 @@ impl Editor {
         }
         let ignores_case = query.ignores_case();
         let labels: Vec<char> = self
-            .jump_labels
+            .settings
+            .jump_labels()
             .iter()
             .copied()
             .filter(|&label| {
@@ -757,7 +759,7 @@ impl Editor {
             }
             views
         };
-        let measure = self.measure.as_ref().map(|(measure, _)| measure);
+        let measure = self.caches.measure().map(|(measure, _)| measure);
         let mut origin = LabelOrigin {
             view: focused,
             row: 0,
@@ -810,7 +812,7 @@ impl Editor {
         }
         let mut marks = Vec::new();
         for targets in pairs.into_values() {
-            let assigned = assign(apart(targets), origin, &self.jump_labels, &safe);
+            let assigned = assign(apart(targets), origin, self.settings.jump_labels(), &safe);
             marks.extend(
                 assigned
                     .targets()
@@ -849,7 +851,7 @@ impl Editor {
     /// labels.
     pub(crate) fn label_jump(&mut self, first: char, second: char) -> Result<(), EditorError> {
         self.window.labels = None;
-        self.last_label_pair = Some((first, second));
+        self.histories.set_last_label_pair((first, second));
         let (candidates, origin, seen) = self.label_candidates(first);
         let targets = apart(
             candidates
@@ -858,7 +860,7 @@ impl Editor {
                 .map(|candidate| candidate.target),
         );
         let safe = self.safe_labels();
-        let assigned = assign(targets, origin, &self.jump_labels, &safe);
+        let assigned = assign(targets, origin, self.settings.jump_labels(), &safe);
         let Some(&nearest) = assigned.targets().first() else {
             return Ok(());
         };
@@ -944,7 +946,7 @@ impl Editor {
         let (Some(layout), Some(doc)) = (self.layout_of(v), self.documents.get(&v.document)) else {
             return;
         };
-        let measure = self.measure.as_ref().map(|(measure, _)| measure);
+        let measure = self.caches.measure().map(|(measure, _)| measure);
         let columns = columns_of(measure, &layout, v, &doc.inlays);
         let top = layout.clamp(v.top);
         let rows = layout.fitting(top, v.height);
@@ -978,7 +980,7 @@ impl Editor {
         self.window.labels = Some(Labels {
             seen,
             phase: Phase::Nodes {
-                assigned: Assigned::in_order(targets, &self.jump_labels),
+                assigned: Assigned::in_order(targets, self.settings.jump_labels()),
                 group: 0,
                 nodes: Nodes {
                     view,

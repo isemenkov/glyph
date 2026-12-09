@@ -279,7 +279,7 @@ fn select_textobject(ctx: &mut Context<'_>, around: bool) -> Result<(), EditorEr
     let object = Object::of(c).ok_or(EditorError::UnknownTextObject(c))?;
     ctx.repeatable();
     let mode = ctx.mode();
-    let tab_width = ctx.editor().tab_width;
+    let tab_width = ctx.editor().settings.tab_width();
     let mut found = false;
     let selection = {
         let syntax = match object {

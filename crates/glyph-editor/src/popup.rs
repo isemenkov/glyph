@@ -1241,7 +1241,7 @@ impl Editor {
             doc.text().slice(..),
             self.primary_cursor(),
             base,
-            self.home.as_deref(),
+            self.project.home(),
         )
     }
 

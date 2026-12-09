@@ -836,7 +836,7 @@ fn goto_first_nonwhitespace(ctx: &mut Context<'_>) -> Result<(), EditorError> {
 /// Runs the last repeatable motion again, count times, with the count
 /// and characters it had; nothing before the first.
 fn repeat_last_motion(ctx: &mut Context<'_>) -> Result<(), EditorError> {
-    let Some((name, invocation)) = ctx.editor().last_motion else {
+    let Some((name, invocation)) = ctx.editor().histories.last_motion() else {
         return Ok(());
     };
     let Some(command) = ctx.editor().registry().get(name).copied() else {

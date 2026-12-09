@@ -544,7 +544,7 @@ impl Editor {
                         .map(|inlay| (inlay.pos - row_start, inlay.content.text()))
                         .collect();
                     Placed {
-                        column: column(from, offset - part, self.tab_width, &inlays),
+                        column: column(from, offset - part, self.settings.tab_width(), &inlays),
                         item,
                     }
                 })

@@ -121,7 +121,7 @@ impl Editor {
     /// once, the caret at `cursor`, the options of the last grep.
     pub(crate) fn grep_picker(&mut self, query: &str, cursor: usize) {
         let kind = PickerKind::Grep {
-            root: self.project_root.clone(),
+            root: self.project.root().to_path_buf(),
             options: self.pickers.grep.options,
             frozen: None,
         };
