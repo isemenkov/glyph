@@ -286,3 +286,4 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [246](plans/changes/246-app-domain-controllers.md) | Refactor 239 phase F2: one `app/` module per request domain owning its arms and `App` fields | planned | next patch (untagged) |
 | [247](plans/changes/247-shared-test-fixtures.md) | Refactor 239 phase G: one editor builder in `tests/common` replaces 23 local fixtures | planned | next patch (untagged) |
 | [248](plans/changes/248-code-map.md) | Refactor 239 phase H: `docs/architecture/code-map.md`, feature to files | planned | none (docs-only) |
+| [249](plans/changes/249-glyph-ui-graph-edge.md) | `workspace.md` crate graph: `glyph-ui` line lists only its normal dependencies (`glyph-config` is a dev-dependency) | planned | none (docs-only) |
