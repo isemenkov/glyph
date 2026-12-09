@@ -362,18 +362,6 @@ pub enum Target {
     AllRefs,
     /// A remote to push to, by name.
     Remote(String),
-    /// A password in the keyring.
-    Password(glyph_db_protocol::KeyringItem),
-    /// A connection of `databases.toml`, by name.
-    Connection(String),
-    /// A format `database_export` writes.
-    ExportFormat(glyph_db_protocol::Format),
-    /// The row that opens the form of a new connection.
-    NewConnection,
-    /// A running container that holds a database.
-    Container(Box<crate::database::docker::Picked>),
-    /// A field of the connection form.
-    FormField(crate::database::ConnectionField),
     /// A row of the git status picker: a file of `group`, or with `dir`
     /// a folder or, at the root, the group's header; `path` absolute.
     Change {

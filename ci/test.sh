@@ -306,7 +306,7 @@ hetzner: CI on abc123 did not finish within 0 minutes" \
     check "mutants overrides refused" 1 $?
     check "this repo's mutants limit is read" 0 "$( (mutants_limit "$top/.config/nextest.toml" >/dev/null) && echo 0)"
 
-    check "slow tests of pure crates" "12.262 glyph-editor::editor database_grid::rows_stop_at_the_cap
+    check "slow tests of pure crates" "12.262 glyph-editor::editor grep::the_cap_shows_in_the_count
 10.500 glyph-core rope::tests::kept_edges_match_fresh_ones_with_a_tree" \
         "$(slow_tests "$fixtures/junit.xml" 10 glyph-core glyph-editor)"
     check "no slow tests under a high budget" "" "$(slow_tests "$fixtures/junit.xml" 13 glyph-core glyph-editor)"

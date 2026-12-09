@@ -345,10 +345,6 @@ pub(crate) fn opening(path: &Path, host: Option<&str>) -> String {
     }
 }
 
-fn connecting(name: &str) -> String {
-    format!("connecting to {name}")
-}
-
 /// Where the work of every request shows, `host` being a remote Glyph's.
 /// No wildcard: a new request needs a decision here. `Nothing` is work
 /// nobody waits for, that starts by itself while typing or that ends at
@@ -363,21 +359,9 @@ pub(crate) fn shown(request: &Request, host: Option<&str>) -> Shown {
         Request::Save { path, .. } => Shown::Label(format!("saving {}", name(path))),
         Request::Recover { restore: true } => label("restoring documents"),
         Request::SshConnect { target } => Shown::Label(format!("starting Glyph on {target}")),
-        Request::SshReconnect => Shown::Label(connecting(host.unwrap_or_default())),
-        Request::DatabaseOpen { path, .. } => Shown::Label(opening(path, None)),
-        Request::DatabaseConnect { connection, .. } => Shown::Label(connecting(&connection.name)),
-        Request::DatabaseRun { .. } => label("running the statement"),
-        Request::DatabaseExport { .. } => label("exporting rows"),
-        Request::DatabaseMore { .. } => label("reading rows"),
-        Request::DatabaseSchema { .. } => label("reading the schema"),
-        Request::DatabasePasswords
-        | Request::DatabaseForget { .. }
-        | Request::DatabaseStore { .. }
-        | Request::DatabaseHas { .. } => label("asking the keyring"),
-        Request::DatabaseDockerList { .. } => label("listing containers"),
-        Request::DatabaseDockerAccount { .. } => label("reading the container"),
-        Request::DatabaseEnv { .. } => label("reading .env"),
-        Request::DatabaseExportPath { .. } => label("checking the export path"),
+        Request::SshReconnect => {
+            Shown::Label(format!("connecting to {}", host.unwrap_or_default()))
+        }
         Request::OpenProject { .. } => Shown::Project,
         Request::Format { document, .. } => Shown::Formatting(*document),
         Request::Paste { .. }
@@ -431,17 +415,6 @@ pub(crate) fn shown(request: &Request, host: Option<&str>) -> Shown {
         | Request::OpenLog
         | Request::ProfileReport
         | Request::SshHosts { .. }
-        | Request::DatabaseConfig
-        | Request::DatabaseEdit { .. }
-        | Request::DatabaseConsole { .. }
-        | Request::DatabaseSetCommit { .. }
-        | Request::DatabaseCancel { .. }
-        | Request::DatabaseCloseRun { .. }
-        | Request::DatabaseClose { .. }
-        | Request::DatabaseRestart
-        | Request::DatabaseAnswer { .. }
-        | Request::DatabaseSshAnswer { .. }
-        | Request::DatabaseKeep { .. }
         | Request::SetSelection { .. }
         | Request::CopyLocation { .. }
         | Request::OpenUrl { .. }

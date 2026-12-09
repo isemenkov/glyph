@@ -2006,7 +2006,6 @@ fn left_problems() -> Case {
     let mut case = Case::sized(CODE, Some("main.rs"), (640.0, 240.0));
     case.editor.set_panel_settings(glyph_editor::PanelSettings {
         problems: glyph_editor::DockSide::Left,
-        database: glyph_editor::DockSide::Bottom,
         ..glyph_editor::PanelSettings::default()
     });
     problems(&mut case);
@@ -2045,7 +2044,6 @@ fn long_labels_are_cut_and_positions_kept() {
     let mut case = Case::sized(CODE, Some("main.rs"), (420.0, 240.0));
     case.editor.set_panel_settings(glyph_editor::PanelSettings {
         problems: glyph_editor::DockSide::Left,
-        database: glyph_editor::DockSide::Bottom,
         left_size: 24,
         ..glyph_editor::PanelSettings::default()
     });
@@ -2059,7 +2057,6 @@ fn a_narrow_window_hides_the_docks() {
     let mut case = Case::sized(CODE, Some("main.rs"), (240.0, 200.0));
     case.editor.set_panel_settings(glyph_editor::PanelSettings {
         problems: glyph_editor::DockSide::Left,
-        database: glyph_editor::DockSide::Bottom,
         ..glyph_editor::PanelSettings::default()
     });
     let mut case = case.with_docks().keys("space [");
@@ -3640,164 +3637,4 @@ fn a_selected_group_header_hints_the_group_actions() {
         Some("ret fold  A-s stage all  A-j/A-k group  A-J/A-K file  A-p preview")
     );
     assert_snapshot!(case.layer(3));
-}
-
-mod grid {
-    use glyph_db_protocol::{Cell, Class, Column, Origin};
-    use glyph_editor::Axis;
-    use glyph_ui::Hit;
-    use insta::assert_snapshot;
-
-    use super::common::Case;
-
-    fn text(value: &str) -> Cell {
-        Cell::text(value.as_bytes())
-    }
-
-    fn columns() -> Vec<Column> {
-        let key = Origin {
-            schema: "main".to_owned(),
-            table: "t".to_owned(),
-            column: "id".to_owned(),
-            key: true,
-        };
-        vec![
-            Column::new("id", "", Class::Number, Some(key)),
-            Column::new("name", "", Class::Text, None),
-            Column::new("note", "", Class::Text, None),
-        ]
-    }
-
-    fn rows(count: usize) -> Vec<Vec<Cell>> {
-        (0..count)
-            .map(|n| {
-                let (name, note) = match n % 3 {
-                    0 => (format!("name {n}"), Cell::Null),
-                    1 => (format!("name {n}"), text("NULL")),
-                    _ => ("日本 x".to_owned(), text("text")),
-                };
-                vec![text(&n.to_string()), text(&name), note]
-            })
-            .collect()
-    }
-
-    fn case(count: usize) -> Case {
-        Case::sized("", None, (480.0, 200.0)).grid(columns(), rows(count))
-    }
-
-    #[test]
-    fn the_header_names_the_columns_over_the_rows() {
-        let mut case = case(3);
-        assert_snapshot!(case.snapshot(true));
-    }
-
-    #[test]
-    fn the_header_stays_as_the_rows_scroll_down_and_moves_sideways() {
-        let mut case = case(40).keys("g e");
-        let down = case.snapshot(true);
-        assert!(
-            down.contains("at 70.80 2.00 clip 70.80 0.00 42.00 24.00 #bcbec4ff\n    0 \"* id\""),
-            "{down}"
-        );
-        let mut case = Case::sized("", None, (160.0, 200.0))
-            .grid(columns(), rows(3))
-            .keys("tab tab");
-        assert_snapshot!(case.snapshot(true));
-    }
-
-    #[test]
-    fn an_unfocused_split_dims_every_name() {
-        let mut case = case(3);
-        case.editor
-            .split_view(Axis::Vertical)
-            .unwrap_or_else(|err| panic!("{err}"));
-        case.resize();
-        let mut case = case.keys("C-w h");
-        assert_snapshot!(case.snapshot(true));
-    }
-
-    #[test]
-    fn a_click_past_wide_chars_lands_in_its_cell() {
-        let mut case = case(3);
-        case.scene(true);
-        let view = case.editor.focused();
-        let area = case.text_area(view);
-        let grid = case
-            .editor
-            .grid_of_view(view)
-            .map(|grid| grid.widths().to_vec());
-        assert_eq!(grid, Some(vec![4, 6, 4]));
-        let y = area.y + 2.0 * 20.0 + 10.0;
-        let x = area.x + 8.4 * 16.5;
-        let Hit::Text { pos, .. } = case.hit((x, y)) else {
-            panic!("no text at {x} {y}");
-        };
-        let text = case.editor.focused_document().text().slice(..);
-        let line = text.char_to_line(pos);
-        let at = pos - text.line_to_char(line);
-        let column = case
-            .editor
-            .grid_of_view(view)
-            .and_then(|grid| grid.column_at(line, at));
-        assert_eq!((line, column), (2, Some(2)));
-    }
-}
-
-#[test]
-fn the_database_panel_draws_the_schema_tree_with_icons() {
-    use glyph_db_protocol::{ColumnInfo, EntryKind, FromHelper, SchemaEntry};
-    let mut case = Case::sized(CODE, Some("main.rs"), (640.0, 240.0));
-    let databases = glyph_config::Databases::parse(
-        "[connections.notes]\nengine = \"sqlite\"\npath = \"/data/notes.db\"\n",
-        std::path::Path::new("/c"),
-    )
-    .unwrap_or_else(|err| panic!("{err:?}"));
-    case.editor.set_databases(databases);
-    let mut case = case.with_docks().icons().keys("space q t l j l");
-    let run = case
-        .editor
-        .take_requests()
-        .iter()
-        .find_map(|request| match request {
-            glyph_editor::Request::DatabaseSchema { run, .. } => Some(*run),
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("no read"));
-    case.editor.database_message(FromHelper::Schema {
-        run,
-        entries: vec![SchemaEntry {
-            name: "notes".to_owned(),
-            kind: EntryKind::Table {
-                detail: String::new(),
-            },
-        }],
-        more: 0,
-    });
-    let mut case = case.keys("j l j l");
-    let run = case
-        .editor
-        .take_requests()
-        .iter()
-        .find_map(|request| match request {
-            glyph_editor::Request::DatabaseSchema { run, .. } => Some(*run),
-            _ => None,
-        })
-        .unwrap_or_else(|| panic!("no read"));
-    let column = |name: &str, type_name: &str, primary: bool| SchemaEntry {
-        name: name.to_owned(),
-        kind: EntryKind::Column(ColumnInfo {
-            type_name: type_name.to_owned(),
-            not_null: primary,
-            default: None,
-            generated: false,
-            primary,
-            foreign: false,
-        }),
-    };
-    case.editor.database_message(FromHelper::Schema {
-        run,
-        entries: vec![column("id", "INTEGER", true), column("body", "TEXT", false)],
-        more: 0,
-    });
-    assert_snapshot!(case.snapshot(true));
 }

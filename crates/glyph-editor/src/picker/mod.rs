@@ -102,22 +102,6 @@ pub enum PickerKind {
     Prefixes,
     /// The language servers and their messages.
     ServerMessages,
-    /// The database passwords in the keyring, to delete one.
-    Passwords,
-    /// The formats `database_export` writes.
-    ExportFormat,
-    /// The connections of `databases.toml`, for `pick`: those of the
-    /// project and the shared ones, or `all`.
-    Connections { all: bool, pick: ConnectionPick },
-    /// Every connection of `databases.toml`, to bind to the project or
-    /// unbind.
-    Bind,
-    /// The running containers that hold a database; `context` names
-    /// docker's context when its daemon is not on this machine.
-    Containers { context: Option<String> },
-    /// The fields of a connection being added or changed; `title` names
-    /// it.
-    ConnectionForm { title: String },
     /// The files commit `id` of the repository at `root` changed, to
     /// open as they were in it; `title` is its short hash and subject.
     CommitFiles {
@@ -155,15 +139,6 @@ pub struct TitlePart {
 
 /// The pause in typing before grep searches again.
 pub const GREP_PAUSE: Duration = Duration::from_millis(80);
-
-/// What the connections picker's rows are chosen for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ConnectionPick {
-    /// To connect, or open a console or attach as it was opened for.
-    Open,
-    Edit,
-    Remove,
-}
 
 /// What the refs picker's rows are chosen for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -222,40 +197,6 @@ pub(crate) const GIT_STATUS: [Column; 7] = [
     Column::up_to(2).right(),
 ];
 const REMOTES: [Column; 2] = [Column::up_to(24).named("name"), Column::fill(Cut::Left)];
-const PASSWORDS: [Column; 3] = [
-    Column::up_to(32).named("name"),
-    Column::up_to(12).named("engine"),
-    Column::fill(Cut::Right).named("server"),
-];
-const CONTAINERS: [Column; 5] = [
-    Column::up_to(32).named("container"),
-    Column::up_to(12).named("engine"),
-    Column::fill(Cut::Left).named("image"),
-    Column::up_to(12).named("health"),
-    Column::up_to(16).named("context"),
-];
-const EXPORT_FORMATS: [Column; 2] = [
-    Column::up_to(8).named("format"),
-    Column::fill(Cut::Right).named("written as"),
-];
-const CONNECTIONS: [Column; 4] = [
-    Column::up_to(32).named("name"),
-    Column::up_to(12).named("engine"),
-    Column::fill(Cut::Left).named("server"),
-    Column::up_to(12).named("state"),
-];
-const ALL_CONNECTIONS: [Column; 5] = [
-    Column::up_to(32).named("name"),
-    Column::up_to(12).named("engine"),
-    Column::fill(Cut::Left).named("server"),
-    Column::up_to(12).named("state"),
-    Column::up_to(40).named("projects"),
-];
-const CONNECTION_FORM: [Column; 3] = [
-    Column::up_to(12).named("field"),
-    Column::path().named("value"),
-    Column::fill(Cut::Right).named("problem"),
-];
 const SYMBOLS: [Column; 7] = [
     Column::inline(),
     Column::inline(),
@@ -323,12 +264,6 @@ impl PickerKind {
             Self::Line { .. } => &LINE,
             Self::Prefixes => &PREFIXES,
             Self::ServerMessages => &SERVER_MESSAGES,
-            Self::Passwords => &PASSWORDS,
-            Self::Containers { .. } => &CONTAINERS,
-            Self::ExportFormat => &EXPORT_FORMATS,
-            Self::Connections { all: false, .. } => &CONNECTIONS,
-            Self::Connections { all: true, .. } | Self::Bind => &ALL_CONNECTIONS,
-            Self::ConnectionForm { .. } => &CONNECTION_FORM,
             Self::CommitFiles { .. } => &COMMIT_FILES,
         }
     }
@@ -357,12 +292,6 @@ impl PickerKind {
             | Self::Line { .. }
             | Self::Prefixes
             | Self::ServerMessages
-            | Self::Passwords
-            | Self::Containers { .. }
-            | Self::ExportFormat
-            | Self::Connections { .. }
-            | Self::Bind
-            | Self::ConnectionForm { .. }
             | Self::CommitFiles { .. } => Source::Static,
         }
     }
@@ -394,12 +323,6 @@ impl PickerKind {
             Self::Line { .. } => "line",
             Self::Prefixes => "prefixes",
             Self::ServerMessages => "server-messages",
-            Self::Passwords => "passwords",
-            Self::Containers { .. } => "containers",
-            Self::ExportFormat => "export-formats",
-            Self::Connections { .. } => "connections",
-            Self::Bind => "bind",
-            Self::ConnectionForm { .. } => "connection-form",
             Self::CommitFiles { .. } => "commit-files",
         }
     }
@@ -998,22 +921,6 @@ impl Picker {
         }
         if let PickerKind::CommitFiles { title, .. } = &self.kind {
             return Some(vec![part(title.clone(), None)]);
-        }
-        let title = match &self.kind {
-            PickerKind::Connections { all, pick } => match (pick, all) {
-                (ConnectionPick::Open, false) => None,
-                (ConnectionPick::Open, true) => Some("All connections"),
-                (ConnectionPick::Edit, _) => Some("Edit a connection"),
-                (ConnectionPick::Remove, _) => Some("Remove a connection"),
-            },
-            PickerKind::Bind => Some("Bind to this project"),
-            PickerKind::ConnectionForm { title } => {
-                return Some(vec![part(title.clone(), None)]);
-            }
-            _ => None,
-        };
-        if let Some(title) = title {
-            return Some(vec![part(title.to_owned(), None)]);
         }
         let label = self.kind.label()?;
         let always = matches!(self.kind, PickerKind::Line { .. } | PickerKind::Prefixes);

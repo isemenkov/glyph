@@ -39,12 +39,15 @@ feature priorities and phasing. Overridden there:
   (changes [053](../plans/changes/053-start-dashboard.md),
   [054](../plans/changes/054-dashboard-core.md)), Git (diff signs and
   hunks, changed files, diff viewer, read-only branch log; change
-  [055](../plans/changes/055-phase-5-git.md)), database tools
-  (connections local and over SSH, SQL console, result grid, schema
-  tree; change [078](../plans/changes/078-phase-6-databases.md)).
+  [055](../plans/changes/055-phase-5-git.md)); SQL as a language
+  (highlighting, indentation, folding; change
+  [185](../plans/changes/185-sql-language.md)).
 - **Not:** scripting/plugin runtime, embedded AI tools, review mode
-  with line annotations for AI agents, a separate database client
-  application.
+  with line annotations for AI agents, database tools. Connections,
+  consoles, result grids and schema trees were phase 6 (change
+  [078](../plans/changes/078-phase-6-databases.md)) and moved to
+  Querion, a separate application, in change
+  [236](../plans/changes/236-databases-to-querion.md).
 
 Settled: no scripting; both research docs agree (custom-drawn research,
 "Configuration and Extensibility Decision"). See [config.md](config.md).

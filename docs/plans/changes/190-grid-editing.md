@@ -152,7 +152,9 @@ Modified: `crates/glyph-db-protocol/src/message.rs`,
 
 ## Status
 
-Planned 2026-11-24.
+Planned 2026-11-24. Moved to Querion (236): its working tree code
+went to Querion with the import and was finished there; none of it is
+committed to Glyph.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

@@ -39,8 +39,6 @@ fn builtin_keymap_resolves_against_builtin_commands() {
         .flat_map(|mode| keymap.bindings(mode).map(|(_, name)| name))
         .chain(keymap.panel_bindings().map(|(_, name)| name))
         .chain(keymap.git_log_bindings().map(|(_, name)| name))
-        .chain(keymap.grid_bindings().map(|(_, name)| name))
-        .chain(keymap.tree_bindings().map(|(_, name)| name))
         .collect();
     let commands: BTreeSet<&str> = editor
         .registry()
@@ -51,7 +49,7 @@ fn builtin_keymap_resolves_against_builtin_commands() {
         })
         .collect();
     assert_eq!(bound, commands);
-    assert_eq!(keymap.len(), 477);
+    assert_eq!(keymap.len(), 427);
 }
 
 #[test]
@@ -82,31 +80,6 @@ fn hex_and_ssh_have_default_keys() {
         ("space t h", "hex_toggle"),
         ("space O", "ssh_connect"),
         ("space R", "ssh_reconnect"),
-    ] {
-        for mode in [Mode::Normal, Mode::Select] {
-            assert_eq!(
-                keymap.lookup(mode, &keys(k)),
-                Lookup::Command(command),
-                "{k}"
-            );
-        }
-        assert_eq!(keymap.lookup(Mode::Insert, &keys(k)), Lookup::None, "{k}");
-    }
-}
-
-#[test]
-fn databases_have_default_keys() {
-    let keymap = builtin();
-    for (k, command) in [
-        ("space q f", "database_open"),
-        ("space q c", "database_connect"),
-        ("space q ,", "database_config"),
-        ("space q i", "database_statement"),
-        ("space q n", "database_more"),
-        ("space q x", "database_cancel"),
-        ("space q X", "database_restart"),
-        ("space q d", "database_disconnect"),
-        ("space q k", "database_forget_password"),
     ] {
         for mode in [Mode::Normal, Mode::Select] {
             assert_eq!(
@@ -375,7 +348,7 @@ fn unknown_mode_has_file_and_line() {
     assert_eq!(
         resolve("[normal]\nh = \"undo\"\n\n[visual]\nx = \"undo\"\n").err(),
         Some(vec![format!(
-            "{USER}:4: no mode named visual, use normal, select, insert, panel, git-log, database-grid or database-tree"
+            "{USER}:4: no mode named visual, use normal, select, insert, panel or git-log"
         )])
     );
 }
@@ -386,9 +359,7 @@ fn every_problem_is_reported_and_the_keymap_rejected() {
         resolve("[normal]\nw = \"nope\"\n[Insert]\n[insert]\nx = \"also_nope\"\n").err(),
         Some(vec![
             format!("{USER}:2: no command named nope"),
-            format!(
-                "{USER}:3: no mode named Insert, use normal, select, insert, panel, git-log, database-grid or database-tree"
-            ),
+            format!("{USER}:3: no mode named Insert, use normal, select, insert, panel or git-log"),
             format!("{USER}:5: no command named also_nope"),
         ])
     );
@@ -402,7 +373,7 @@ fn empty_registry_rejects_every_binding() {
         &KeymapFile::default(),
         editor.registry(),
     );
-    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(306));
+    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(256));
 }
 
 #[test]

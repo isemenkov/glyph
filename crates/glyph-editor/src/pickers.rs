@@ -340,12 +340,6 @@ impl Editor {
                 .or_default()
                 .push(format!("{keys} (git log)"));
         }
-        for (keys, name) in self.keymap.grid_bindings() {
-            bound
-                .entry(name)
-                .or_default()
-                .push(format!("{keys} (result)"));
-        }
         let row = |name: String, entry: CommandEntry| {
             Item::new(
                 [
@@ -533,13 +527,7 @@ impl Editor {
             | PickerKind::Grep { .. }
             | PickerKind::Line { .. }
             | PickerKind::Prefixes
-            | PickerKind::Passwords
-            | PickerKind::Containers { .. }
-            | PickerKind::ExportFormat
             | PickerKind::CommitFiles { .. } => None,
-            PickerKind::Connections { all, .. } => Some((self.connection_rows(*all), Vec::new())),
-            PickerKind::Bind => Some((self.connection_items(true), Vec::new())),
-            PickerKind::ConnectionForm { .. } => Some((self.form_items(), Vec::new())),
             PickerKind::ServerMessages => Some((self.server_message_items(), Vec::new())),
         }
     }
@@ -549,22 +537,14 @@ impl Editor {
     /// language server named and the files of a commit (their tree and
     /// folds) are kept as they were. Code actions are not
     /// resumed: their edits are for the text they were asked for; nor are
-    /// remotes, which belong to one push, passwords, which may be gone,
-    /// and connections, whose states change.
+    /// remotes, which belong to one push.
     pub(crate) fn resume_picker(&mut self) {
         let Some(resume) = self.pickers.last.clone() else {
             self.set_message("nothing to resume");
             return;
         };
         let opened = match &resume.kind {
-            PickerKind::CodeActions
-            | PickerKind::Remotes { .. }
-            | PickerKind::Passwords
-            | PickerKind::Containers { .. }
-            | PickerKind::ExportFormat
-            | PickerKind::Connections { .. }
-            | PickerKind::Bind
-            | PickerKind::ConnectionForm { .. } => {
+            PickerKind::CodeActions | PickerKind::Remotes { .. } => {
                 self.set_message("nothing to resume");
                 return;
             }
@@ -808,9 +788,6 @@ impl Editor {
             KeyResult::Grep(key) => self.grep_key(key),
             KeyResult::DropPrefix => self.drop_prefix(),
             KeyResult::Action(id) => return self.picker_action(id, now),
-            KeyResult::Close if matches!(picker.kind(), PickerKind::ConnectionForm { .. }) => {
-                self.leave_form();
-            }
             KeyResult::Close => self.close_picker(),
             KeyResult::TogglePreview => self.pickers.preview_on = !self.pickers.preview_on,
             KeyResult::PreviewLines(lines) => {
@@ -870,9 +847,6 @@ impl Editor {
             return Ok(());
         }
         let unmarked = picker.marked_count() == 0;
-        if self.connections_action(id, &kind) {
-            return Ok(());
-        }
         if id == ActionId::Accept
             && unmarked
             && let Some(open) = &mut self.window.picker
@@ -1040,12 +1014,6 @@ impl Editor {
             | Target::Change { .. }
             | Target::Prefix(_)
             | Target::ServerMessage { .. }
-            | Target::Password(_)
-            | Target::Connection(_)
-            | Target::NewConnection
-            | Target::Container(_)
-            | Target::ExportFormat(_)
-            | Target::FormField(_)
             | Target::CommitFile(_)
             | Target::CommitDir { .. } => Ok(()),
         }
@@ -1091,7 +1059,30 @@ impl Editor {
         now: Instant,
     ) -> Result<(), EditorError> {
         match target {
-            Target::Command(entry) => return self.accept_command(kind, entry.run, now),
+            Target::Command(entry) => {
+                let name = self
+                    .window
+                    .picker
+                    .as_ref()
+                    .and_then(Picker::selected_item)
+                    .map(|item| item.cells[0].text.to_string());
+                self.take_picker();
+                if let Some(name) = name {
+                    self.note_command(name);
+                }
+                let (count, register) = match *kind {
+                    PickerKind::Commands { count, register } => (count, register),
+                    _ => (None, None),
+                };
+                let invocation = Invocation {
+                    count,
+                    register,
+                    char: None,
+                    second_char: None,
+                    now,
+                };
+                return self.run_entry(entry.run, invocation);
+            }
             Target::Project(project) => {
                 self.close_picker();
                 self.requests.push(Request::OpenProject {
@@ -1112,23 +1103,6 @@ impl Editor {
             Target::Remote(remote) => {
                 self.close_picker();
                 self.push_to_remote(kind, remote);
-                return Ok(());
-            }
-            Target::Password(item) => {
-                self.close_picker();
-                self.ask_to_forget(item);
-                return Ok(());
-            }
-            target @ (Target::Connection(_) | Target::Container(_)) => {
-                self.database_target(kind, target);
-                return Ok(());
-            }
-            Target::ExportFormat(format) => {
-                self.export_format_chosen(format);
-                return Ok(());
-            }
-            target @ (Target::NewConnection | Target::FormField(_)) => {
-                self.form_target(&target);
                 return Ok(());
             }
             Target::Prefix(prefix) => {
@@ -1170,38 +1144,6 @@ impl Editor {
         }
         self.scroll_to_cursor(self.window.focused);
         Ok(())
-    }
-
-    /// Runs the palette's chosen command with the palette's count and
-    /// register, and closes the palette.
-    fn accept_command(
-        &mut self,
-        kind: &PickerKind,
-        run: Run,
-        now: Instant,
-    ) -> Result<(), EditorError> {
-        let name = self
-            .window
-            .picker
-            .as_ref()
-            .and_then(Picker::selected_item)
-            .map(|item| item.cells[0].text.to_string());
-        self.take_picker();
-        if let Some(name) = name {
-            self.note_command(name);
-        }
-        let (count, register) = match *kind {
-            PickerKind::Commands { count, register } => (count, register),
-            _ => (None, None),
-        };
-        let invocation = Invocation {
-            count,
-            register,
-            char: None,
-            second_char: None,
-            now,
-        };
-        self.run_entry(run, invocation)
     }
 
     /// Puts a palette label first among the recent commands.
@@ -1273,43 +1215,13 @@ impl Editor {
             }
             ActionId::Stage => self.stage_rows(targets, false),
             ActionId::Unstage => self.stage_rows(targets, true),
-            ActionId::Bind => {
-                if let [Target::Connection(name)] = targets {
-                    self.toggle_binding(name);
-                }
-            }
-            ActionId::EditConnection => {
-                if let [Target::Connection(name)] = targets {
-                    self.edit_connection(name);
-                }
-            }
-            ActionId::RemoveConnection => {
-                if let [Target::Connection(name)] = targets {
-                    self.ask_to_remove(name);
-                }
-            }
-            ActionId::ChangeField => {
-                if let [Target::FormField(field)] = targets {
-                    self.change_field(*field);
-                }
-            }
-            ActionId::Accept
-            | ActionId::Split(_)
-            | ActionId::SendToList
-            | ActionId::NewWindow
-            | ActionId::AllConnections
-            | ActionId::AddConnection
-            | ActionId::SaveConnection
-            | ActionId::GivePassword
-            | ActionId::TestConnection
-            | ActionId::FillFromUrl
-            | ActionId::FillFromEnv => {}
+            ActionId::Accept | ActionId::Split(_) | ActionId::SendToList | ActionId::NewWindow => {}
         }
     }
 
     /// The open picker's items built again, its query, selection and
     /// marks kept on the same targets.
-    pub(crate) fn rebuild_picker(&mut self) {
+    fn rebuild_picker(&mut self) {
         let Some(kind) = self
             .window
             .picker
@@ -1347,8 +1259,7 @@ impl Editor {
         }
         picker.select(n);
         if count >= 2 {
-            let first = picker.kind().actions().first();
-            self.picker_action(first.map_or(ActionId::Accept, |action| action.id), now)?;
+            self.picker_action(ActionId::Accept, now)?;
         }
         Ok(true)
     }
@@ -1459,12 +1370,6 @@ impl Editor {
             | Target::Remote(_)
             | Target::Change { .. }
             | Target::Prefix(_)
-            | Target::Password(_)
-            | Target::Connection(_)
-            | Target::NewConnection
-            | Target::Container(_)
-            | Target::ExportFormat(_)
-            | Target::FormField(_)
             | Target::CommitDir { .. } => None,
         }
     }

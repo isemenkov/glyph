@@ -32,7 +32,7 @@ use crate::input::{
     Action, KeyPress, Named, Pending, has_command_modifier, printable, register_named,
 };
 use crate::jump::{self, Marks, Spot, Where};
-use crate::keymap::{KeyLayer, Keymap};
+use crate::keymap::Keymap;
 use crate::label::Labels;
 use crate::layout::{Axis, Direction, Layout};
 use crate::locations::Locations;
@@ -311,7 +311,6 @@ pub struct Editor {
     pub(crate) git_commit: crate::git_commit::CommitState,
     pub(crate) git_reword: crate::git_reword::RewordState,
     pub(crate) git_sync: crate::git_sync::SyncState,
-    pub(crate) database: crate::database::DatabaseState,
     pub(crate) git_branch: crate::git_branch::BranchState,
     pub(crate) git_conflict: crate::git_conflict::ConflictState,
     pub(crate) project_head: crate::dashboard::ProjectHead,
@@ -412,7 +411,6 @@ impl Editor {
             git_commit: crate::git_commit::CommitState::default(),
             git_reword: crate::git_reword::RewordState::default(),
             git_sync: crate::git_sync::SyncState::default(),
-            database: crate::database::DatabaseState::default(),
             git_branch: crate::git_branch::BranchState::default(),
             git_conflict: crate::git_conflict::ConflictState::default(),
             project_head: crate::dashboard::ProjectHead::default(),
@@ -546,7 +544,6 @@ impl Editor {
         self.next_document += 1;
         self.commit_message_opened(id, &path);
         self.reword_message_opened(id, &path);
-        let console = self.console_opening(&path);
         self.documents
             .insert(id, Document::from_file(file, Some(path)));
         self.pick_language(id);
@@ -577,9 +574,6 @@ impl Editor {
         if let Some(landing) = landing {
             let selection = landing.landing(self.documents[&id].rope.slice(..));
             self.land_spot(self.window.focused, &selection);
-        }
-        if console {
-            self.console_opened(id);
         }
         id
     }
@@ -798,7 +792,6 @@ impl Editor {
         self.detach(id);
         self.forget_git(id);
         self.git_log_closed(id);
-        self.database_result_closed(id);
         self.forget_folds(id);
         let Some(doc) = self.documents.remove(&id) else {
             return;
@@ -1507,9 +1500,6 @@ impl Editor {
         id: DocumentId,
         force: bool,
     ) -> Result<(), EditorError> {
-        if !force && self.close_asks(id) {
-            return Ok(());
-        }
         if self.close_buffer_of(id, force)? {
             self.dashboard_after_last_close();
         }
@@ -2226,13 +2216,8 @@ impl Editor {
         Ok(())
     }
 
-    /// Quits at once with nothing modified and no transaction open;
-    /// otherwise asks first.
+    /// Quits at once with nothing modified; otherwise asks first.
     pub(crate) fn ask_quit(&mut self) {
-        let open = self.sessions_in_transaction();
-        if self.ask_to_roll_back(&open, crate::database_console::RollbackThen::Quit) {
-            return;
-        }
         let modified = self.modified_documents();
         let Some(&first) = modified.first() else {
             self.request(Request::Quit { force: false });
@@ -2329,44 +2314,6 @@ impl Editor {
         let id = self.insert_view(view, axis);
         self.focus(id)?;
         Ok(id)
-    }
-
-    /// A new view on `document` below `from`, in this window, focus left
-    /// where it is; `None` without room or without `from`.
-    pub(crate) fn split_below(&mut self, from: ViewId, document: DocumentId) -> Option<ViewId> {
-        if !self.window.layout.leaves().contains(&from)
-            || self.room(from, Axis::Horizontal).is_err()
-        {
-            return None;
-        }
-        let id = ViewId(self.next_view);
-        self.next_view += 1;
-        self.views.insert(id, View::new(document));
-        if !self.window.layout.split(from, id, Axis::Horizontal) {
-            self.views.remove(&id);
-            return None;
-        }
-        if let Some(doc) = self.documents.get_mut(&document) {
-            doc.shown = self.next_shown;
-            self.next_shown += 1;
-        }
-        self.settle_view(id);
-        Some(id)
-    }
-
-    /// Shows `document` in `view`, which keeps or loses focus as it had.
-    pub(crate) fn show_in(&mut self, view: ViewId, document: DocumentId) {
-        if self.views.get(&view).is_none_or(|v| v.document == document) {
-            return;
-        }
-        let landing = self.landing(view, document);
-        self.put(view, document, landing);
-        if let Some(doc) = self.documents.get_mut(&document) {
-            doc.shown = self.next_shown;
-            self.next_shown += 1;
-        }
-        self.settle_view(view);
-        self.scroll_to_cursor(view);
     }
 
     /// Whether `view` splits along `axis` into halves big enough to read;
@@ -2696,7 +2643,6 @@ impl Editor {
         self.settle_panels();
         self.settle_dashboard();
         self.settle_popups();
-        self.settle_console_errors();
         self.offer_primary();
         self.open_offer();
         result
@@ -2720,12 +2666,7 @@ impl Editor {
             | PromptKind::SurroundTag(_)
             | PromptKind::Rename
             | PromptKind::Branch
-            | PromptKind::SshTarget
-            | PromptKind::DatabaseFile
-            | PromptKind::Statement(_)
-            | PromptKind::ContainerUser
-            | PromptKind::ExportPath
-            | PromptKind::FormField(_) => self.line_key(press, now),
+            | PromptKind::SshTarget => self.line_key(press, now),
             PromptKind::Quit { save } => self.quit_key(press, *save),
             PromptKind::Recover => {
                 self.recover_key(press);
@@ -2755,38 +2696,6 @@ impl Editor {
             PromptKind::Answer | PromptKind::Secret => {
                 self.question_key(press);
                 Ok(())
-            }
-            PromptKind::KeepPassword => {
-                self.keep_password_key(press);
-                Ok(())
-            }
-            PromptKind::FormSecret(_)
-            | PromptKind::KeepFormPassword
-            | PromptKind::BindOnly(_)
-            | PromptKind::DiscardForm
-            | PromptKind::RemoveConnection { .. }
-            | PromptKind::ForgetPassword(_) => {
-                self.connection_prompt_key(kind, press);
-                Ok(())
-            }
-            PromptKind::DatabaseQuestion => {
-                self.window.prompt = None;
-                self.answer_database_question(yes_key(press));
-                Ok(())
-            }
-            PromptKind::ExportReplace => {
-                self.window.prompt = None;
-                self.answer_export_replace(yes_key(press));
-                Ok(())
-            }
-            PromptKind::DatabaseRollback(then) => {
-                let then = *then;
-                self.window.prompt = None;
-                if yes_key(press) {
-                    self.roll_back_then(then)
-                } else {
-                    Ok(())
-                }
             }
         }
     }
@@ -2836,28 +2745,15 @@ impl Editor {
         {
             return result;
         }
-        if self.window.pending.is_empty()
-            && let Some(result) = self.grid_key(press)
-        {
-            return result;
-        }
         let before = (
             self.focused_view().document(),
             self.focused_document().version(),
         );
-        let layer = if self.window.mode == Mode::Insert {
-            None
-        } else if self.git_log_document() == Some(before.0) {
-            Some(KeyLayer::GitLog)
-        } else if self.database.grids.contains_key(&before.0) {
-            Some(KeyLayer::Grid)
-        } else {
-            None
-        };
+        let in_log = self.window.mode != Mode::Insert && self.git_log_document() == Some(before.0);
         match self
             .window
             .pending
-            .feed(&self.keymap, self.window.mode, layer, press)
+            .feed(&self.keymap, self.window.mode, in_log, press)
         {
             Action::Run {
                 name,
@@ -2877,9 +2773,6 @@ impl Editor {
                     },
                 );
                 self.window.pending.forget_ran();
-                if layer == Some(KeyLayer::Grid) && result.is_ok() {
-                    self.grid_moved(name);
-                }
                 let after = (
                     self.focused_view().document(),
                     self.focused_document().version(),
@@ -3289,9 +3182,7 @@ impl Editor {
 
     /// `None` when `key` is not a prompt key.
     fn prompt_key(&mut self, key: Key, now: Instant) -> Option<Result<(), EditorError>> {
-        let own_history = self
-            .ssh_prompt_history()
-            .or_else(|| self.database_prompt_history());
+        let own_history = self.ssh_prompt_history();
         let Self {
             window:
                 WindowState {
@@ -3310,12 +3201,7 @@ impl Editor {
         };
         let kind = prompt.kind().clone();
         let search = matches!(kind, PromptKind::Search(_));
-        let ssh = matches!(
-            kind,
-            PromptKind::SshTarget | PromptKind::FormField(crate::database::ConnectionField::Ssh)
-        );
-        let database_file = kind == PromptKind::DatabaseFile;
-        let statement = matches!(kind, PromptKind::Statement(_));
+        let ssh = kind == PromptKind::SshTarget;
         let history: &VecDeque<String> = match &own_history {
             Some(own) => own,
             None if search => search_history,
@@ -3323,11 +3209,7 @@ impl Editor {
         };
         let unlisted = matches!(
             kind,
-            PromptKind::SurroundTag(_)
-                | PromptKind::Rename
-                | PromptKind::Branch
-                | PromptKind::ContainerUser
-                | PromptKind::FormField(_)
+            PromptKind::SurroundTag(_) | PromptKind::Rename | PromptKind::Branch
         );
         let ctrl = key.mods == Modifiers::CTRL;
         let plain = key.mods.is_empty();
@@ -3356,10 +3238,7 @@ impl Editor {
             KeyCode::Up | KeyCode::Down | KeyCode::Tab if unlisted => {}
             KeyCode::Up if plain => prompt.browse(history, true),
             KeyCode::Down if plain => prompt.browse(history, false),
-            KeyCode::Tab if database_file && (plain || key.mods == Modifiers::SHIFT) => {
-                self.complete_database_file(!plain);
-            }
-            KeyCode::Tab if search || ssh || database_file || statement => {}
+            KeyCode::Tab if search || ssh => {}
             KeyCode::Tab if plain || key.mods == Modifiers::SHIFT => {
                 complete_prompt(prompt, registry, experiments, theme_names, !plain);
             }
@@ -3367,9 +3246,6 @@ impl Editor {
         }
         if self.window.prompt.is_none() {
             self.end_preview();
-            if let PromptKind::FormField(_) = kind {
-                self.show_form();
-            }
         }
         Some(Ok(()))
     }
@@ -3385,12 +3261,6 @@ impl Editor {
             PromptKind::Rename => self.accept_rename(line),
             PromptKind::Branch => self.accept_branch_name(line),
             PromptKind::SshTarget => self.accept_ssh_target(line),
-            PromptKind::DatabaseFile => self.accept_database_file(line),
-            PromptKind::Statement(session) => self.accept_statement(*session, line),
-            PromptKind::FormField(field) => self.accept_field(*field, line),
-            PromptKind::ContainerUser => self.accept_container_user(line),
-            PromptKind::ExportPath => self.accept_export_path(line),
-            PromptKind::FormSecret(_) => {}
             PromptKind::SurroundTag(action) => return self.accept_tag(*action, line, now),
             PromptKind::Search(kind) => {
                 prompt::remember(&mut self.search_history, line);
@@ -3404,16 +3274,7 @@ impl Editor {
             | PromptKind::GitDetach { .. }
             | PromptKind::GitReword { .. }
             | PromptKind::Answer
-            | PromptKind::Secret
-            | PromptKind::KeepPassword
-            | PromptKind::ForgetPassword(_)
-            | PromptKind::BindOnly(_)
-            | PromptKind::KeepFormPassword
-            | PromptKind::DiscardForm
-            | PromptKind::RemoveConnection { .. }
-            | PromptKind::DatabaseQuestion
-            | PromptKind::DatabaseRollback(_)
-            | PromptKind::ExportReplace => {
+            | PromptKind::Secret => {
                 prompt::remember(&mut self.history, line);
                 return self.run_typed(line, now);
             }
@@ -3613,20 +3474,14 @@ impl Editor {
                     | PromptKind::Rename
                     | PromptKind::Branch
                     | PromptKind::SshTarget
-                    | PromptKind::DatabaseFile
-                    | PromptKind::Statement(_)
                     | PromptKind::Answer
                     | PromptKind::Secret
-                    | PromptKind::FormField(_)
-                    | PromptKind::ContainerUser
-                    | PromptKind::FormSecret(_)
             );
             let typed = line && printable(Some(text)).is_some();
             if typed {
                 let before = prompt.input().to_owned();
                 prompt.insert(text);
                 self.after_line_edit(Some(&before));
-                crate::line::wipe(before);
             }
             return Ok(typed);
         }
@@ -3735,8 +3590,7 @@ impl Editor {
     /// How `v` wraps its lines, when it does.
     pub(crate) fn wrap_of<'a>(&'a self, v: &'a View) -> Option<Wrap<'a>> {
         let (measure, generation) = self.measure.as_ref()?;
-        let log = self.git_log_document() == Some(v.document)
-            || self.database.grids.contains_key(&v.document);
+        let log = self.git_log_document() == Some(v.document);
         let doc = self.documents.get(&v.document)?;
         (self.soft_wrap && !log && v.text_width > 0.0).then_some(Wrap {
             measure,
@@ -4005,7 +3859,6 @@ impl Editor {
         self.note_visit();
         self.queue_preview();
         self.queue_log_more();
-        self.queue_grid_more();
         let synced: Vec<DocumentId> = self
             .documents
             .iter()
@@ -4539,7 +4392,7 @@ fn scrolled_top(
 }
 
 /// Whether `press` is a plain `y`.
-pub(crate) fn yes_key(press: &KeyPress) -> bool {
+fn yes_key(press: &KeyPress) -> bool {
     std::iter::once(press.key)
         .chain(press.fallback)
         .any(|key| key.code == KeyCode::Char('y') && key.mods.is_empty())

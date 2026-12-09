@@ -1,6 +1,6 @@
 use glyph_config::{Key, KeyCode, Modifiers};
 
-use super::{ConnectionPick, PickerKind, RefsMode};
+use super::{PickerKind, RefsMode};
 use crate::git_tree::ChangeGroup;
 use crate::layout::Axis;
 
@@ -21,28 +21,6 @@ pub enum ActionId {
     /// Keep the marked rows, else every matched row, in the Locations
     /// panel.
     SendToList,
-    /// Show every connection, or the project's and the shared ones again.
-    AllConnections,
-    /// Bind the row's connection to this project, or unbind it.
-    Bind,
-    /// Open the form of a new connection.
-    AddConnection,
-    /// Open the form of the row's connection.
-    EditConnection,
-    /// Remove the row's connection, asking first.
-    RemoveConnection,
-    /// Ask for the value of the form's field, or step a choice.
-    ChangeField,
-    /// Write the form's connection into `databases.toml`.
-    SaveConnection,
-    /// Ask for the form's password.
-    GivePassword,
-    /// Open a session with the form's values and close it.
-    TestConnection,
-    /// Fill the form from a connection URL.
-    FillFromUrl,
-    /// Fill the form from the project's `.env`.
-    FillFromEnv,
     /// Stage the rows' files.
     Stage,
     /// Unstage the rows' files.
@@ -83,13 +61,6 @@ const C_Q: Key = key(KeyCode::Char('q'), Modifiers::CTRL);
 const C_O: Key = key(KeyCode::Char('o'), Modifiers::CTRL);
 const A_S: Key = key(KeyCode::Char('s'), Modifiers::ALT);
 const A_U: Key = key(KeyCode::Char('u'), Modifiers::ALT);
-const A_O: Key = key(KeyCode::Char('o'), Modifiers::ALT);
-const A_B: Key = key(KeyCode::Char('b'), Modifiers::ALT);
-const A_N: Key = key(KeyCode::Char('n'), Modifiers::ALT);
-const A_E: Key = key(KeyCode::Char('e'), Modifiers::ALT);
-const A_K: Key = key(KeyCode::Char('k'), Modifiers::ALT);
-const A_T: Key = key(KeyCode::Char('t'), Modifiers::ALT);
-const A_V: Key = key(KeyCode::Char('v'), Modifiers::ALT);
 
 const fn action(key: Key, label: &'static str, id: ActionId, marks: Marks) -> Action {
     Action {
@@ -194,44 +165,6 @@ const PREFIXES: [Action; 1] = [action(RET, "type", ActionId::Accept, Marks::One)
 
 const SERVER_MESSAGES: [Action; 1] = [action(RET, "copy", ActionId::Accept, Marks::One)];
 
-const PASSWORDS: [Action; 1] = [action(RET, "forget", ActionId::Accept, Marks::One)];
-const CONTAINERS: [Action; 1] = [action(RET, "connect", ActionId::Accept, Marks::One)];
-const EXPORT_FORMATS: [Action; 1] = [action(RET, "export", ActionId::Accept, Marks::One)];
-
-/// The connections picker's actions: `ret` for its pick, then the keys
-/// every one has.
-const fn connections(ret: Action, all: &'static str) -> [Action; 6] {
-    [
-        ret,
-        staying(A_O, all, ActionId::AllConnections, Marks::One),
-        staying(A_B, "bind", ActionId::Bind, Marks::One),
-        staying(A_N, "add", ActionId::AddConnection, Marks::One),
-        staying(A_E, "edit", ActionId::EditConnection, Marks::One),
-        staying(A_D, "remove", ActionId::RemoveConnection, Marks::One),
-    ]
-}
-
-const CONNECT: Action = action(RET, "connect", ActionId::Accept, Marks::One);
-const EDIT: Action = action(RET, "edit", ActionId::Accept, Marks::One);
-const REMOVE: Action = action(RET, "remove", ActionId::Accept, Marks::One);
-const CONNECTIONS: [Action; 6] = connections(CONNECT, "all");
-const ALL_CONNECTIONS: [Action; 6] = connections(CONNECT, "project");
-const EDIT_CONNECTIONS: [Action; 6] = connections(EDIT, "all");
-const ALL_EDIT_CONNECTIONS: [Action; 6] = connections(EDIT, "project");
-const REMOVE_CONNECTIONS: [Action; 6] = connections(REMOVE, "all");
-const ALL_REMOVE_CONNECTIONS: [Action; 6] = connections(REMOVE, "project");
-
-const CONNECTION_FORM: [Action; 6] = [
-    staying(RET, "change", ActionId::ChangeField, Marks::One),
-    staying(A_S, "save", ActionId::SaveConnection, Marks::One),
-    staying(A_T, "test", ActionId::TestConnection, Marks::One),
-    staying(A_K, "password", ActionId::GivePassword, Marks::One),
-    staying(A_U, "URL", ActionId::FillFromUrl, Marks::One),
-    staying(A_V, ".env", ActionId::FillFromEnv, Marks::One),
-];
-
-const BIND: [Action; 1] = [staying(RET, "bind/unbind", ActionId::Bind, Marks::One)];
-
 const COMMIT_FILES: [Action; 1] = [action(RET, "open", ActionId::Accept, Marks::One)];
 
 const GIT_STATUS: [Action; 5] = [
@@ -271,19 +204,6 @@ impl PickerKind {
             Self::Line { .. } => &LINE,
             Self::Prefixes => &PREFIXES,
             Self::ServerMessages => &SERVER_MESSAGES,
-            Self::Passwords => &PASSWORDS,
-            Self::Containers { .. } => &CONTAINERS,
-            Self::ExportFormat => &EXPORT_FORMATS,
-            Self::Connections { all, pick } => match (pick, all) {
-                (ConnectionPick::Open, false) => &CONNECTIONS,
-                (ConnectionPick::Open, true) => &ALL_CONNECTIONS,
-                (ConnectionPick::Edit, false) => &EDIT_CONNECTIONS,
-                (ConnectionPick::Edit, true) => &ALL_EDIT_CONNECTIONS,
-                (ConnectionPick::Remove, false) => &REMOVE_CONNECTIONS,
-                (ConnectionPick::Remove, true) => &ALL_REMOVE_CONNECTIONS,
-            },
-            Self::Bind => &BIND,
-            Self::ConnectionForm { .. } => &CONNECTION_FORM,
             Self::CommitFiles { .. } => &COMMIT_FILES,
         }
     }
@@ -325,11 +245,6 @@ impl PickerKind {
                 | Self::Refs { .. }
                 | Self::Remotes { .. }
                 | Self::Prefixes
-                | Self::Passwords
-                | Self::Containers { .. }
-                | Self::Connections { .. }
-                | Self::Bind
-                | Self::ConnectionForm { .. }
         )
     }
 
@@ -422,7 +337,7 @@ mod tests {
     use crate::document::DocumentId;
     use crate::picker::GrepOptions;
 
-    fn kinds() -> [PickerKind; 27] {
+    fn kinds() -> [PickerKind; 20] {
         [
             PickerKind::Files {
                 root: PathBuf::from("/r"),
@@ -475,27 +390,6 @@ mod tests {
             },
             PickerKind::Prefixes,
             PickerKind::ServerMessages,
-            PickerKind::Passwords,
-            PickerKind::Connections {
-                all: false,
-                pick: ConnectionPick::Open,
-            },
-            PickerKind::Connections {
-                all: true,
-                pick: ConnectionPick::Open,
-            },
-            PickerKind::Connections {
-                all: false,
-                pick: ConnectionPick::Edit,
-            },
-            PickerKind::Connections {
-                all: true,
-                pick: ConnectionPick::Remove,
-            },
-            PickerKind::Bind,
-            PickerKind::ConnectionForm {
-                title: "New connection".to_owned(),
-            },
             PickerKind::CommitFiles {
                 root: PathBuf::from("/r"),
                 id: glyph_git::ObjectId::parse(&"a".repeat(40)).unwrap_or_else(|| panic!()),
@@ -579,8 +473,7 @@ mod tests {
             sending,
             [
                 false, false, false, true, true, false, true, false, false, false, false, false,
-                false, false, true, true, false, false, false, false, false, false, false, false,
-                false, false, false
+                false, false, true, true, false, false, false, false
             ]
         );
     }
@@ -592,8 +485,7 @@ mod tests {
             marking,
             [
                 true, true, false, true, true, false, true, false, false, false, false, true,
-                false, false, true, true, false, false, false, false, false, false, false, false,
-                false, false, false
+                false, false, true, true, false, false, false, false
             ]
         );
         let previews: Vec<bool> = kinds().iter().map(PickerKind::previews).collect();
@@ -601,8 +493,7 @@ mod tests {
             previews,
             [
                 true, true, true, true, true, false, true, false, false, false, false, true, true,
-                true, true, true, true, false, true, false, false, false, false, false, false,
-                false, true
+                true, true, true, true, false, true, true
             ]
         );
     }
@@ -646,13 +537,6 @@ mod tests {
                 "ret go to  A-p preview",
                 "ret type",
                 "ret copy  A-p preview",
-                "ret forget",
-                "ret connect  A-o all  A-b bind  A-n add  A-e edit  A-d remove",
-                "ret connect  A-o project  A-b bind  A-n add  A-e edit  A-d remove",
-                "ret edit  A-o all  A-b bind  A-n add  A-e edit  A-d remove",
-                "ret remove  A-o project  A-b bind  A-n add  A-e edit  A-d remove",
-                "ret bind/unbind",
-                "ret change  A-s save  A-t test  A-k password  A-u URL  A-v .env",
                 "ret open  A-h/A-l fold  A-H/A-L all  A-J/A-K file  A-p preview",
             ]
         );

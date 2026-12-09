@@ -447,9 +447,7 @@ fn kill(pid: i32) {
 
 /// Logs ssh's stderr and keeps its last line, the reason a connection
 /// that fails gives.
-pub(crate) fn read_stderr(
-    stderr: ChildStderr,
-) -> (Arc<Mutex<String>>, Option<thread::JoinHandle<()>>) {
+fn read_stderr(stderr: ChildStderr) -> (Arc<Mutex<String>>, Option<thread::JoinHandle<()>>) {
     let last_line = Arc::new(Mutex::new(String::new()));
     let kept = Arc::clone(&last_line);
     let thread = thread::Builder::new()
@@ -475,15 +473,7 @@ pub(crate) fn read_stderr(
 fn connect_error(host: &str, line: &str) -> String {
     if line.contains("subsystem request failed") {
         format!("{host} has no sftp subsystem")
-    } else {
-        ssh_failure(host, line)
-    }
-}
-
-/// What an ssh that ended before it connected says, from its last line
-/// on stderr.
-pub(crate) fn ssh_failure(host: &str, line: &str) -> String {
-    if line.contains("ssh_askpass") || line.contains("read_passphrase") {
+    } else if line.contains("ssh_askpass") || line.contains("read_passphrase") {
         format!("cannot connect to {host}: ssh cannot ask here; it needs OpenSSH 8.4 or newer")
     } else if line.is_empty() {
         format!("cannot connect to {host}: ssh exited")
@@ -494,7 +484,7 @@ pub(crate) fn ssh_failure(host: &str, line: &str) -> String {
 
 /// Points ssh's askpass at a new socket answered by `asker`; none when
 /// the socket cannot be made.
-pub(crate) fn ask_through(asker: &Asker, command: &mut Command) -> Option<Server> {
+fn ask_through(asker: &Asker, command: &mut Command) -> Option<Server> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let n = NEXT.fetch_add(1, Ordering::Relaxed);
     let path = asker

@@ -610,11 +610,8 @@ Locations, both in the bottom dock by default.
   one); `resize_dock(side, cells)` sets it, clamped (an edge drag).
   `set_dock_size(side, rows, columns)` from the UI each frame: 0 rows
   means not drawn this frame, and focus inside goes back to the view.
-- **Lists.** A panel's `PanelList` holds a `PanelBody`: `List`, a
-  two-level tree of groups (a file) and items (a place), or `Tree`
-  (change [187](../plans/changes/187-schema-tree.md)), `Node`s in
-  depth-first order with a key, depth, icon and whether they are a
-  branch, folds kept as a set of expanded keys; both have collapsed groups, a selection, a
+- **Lists.** A panel's `PanelList` is a two-level tree of groups (a
+  file) and items (a place), with collapsed groups, a selection, a
   scroll offset and an optional filter. Rows are built for what is
   shown only, as plain `PanelRow`s (`depth`, `chevron`, `label`,
   `spans`, `detail`, `right`, `severity`, `dim`). Groups arrive as
@@ -657,10 +654,6 @@ Locations, both in the bottom dock by default.
   `[ l`, `] q` / `[ q` until change 114) select and go to the next or previous item, wrapping, a jump
   pushed, `location 3 of 12`; `no locations` when empty. Not saved in
   the session.
-- **Database.** The schema tree of
-  [database.md](database.md#schema-tree), left dock by default; its
-  count is empty. The filter shows the matching nodes with their
-  ancestors.
 - **Keys.** The `[panel]` keymap table ([keymap](#keymap)); unbound
   keys reach only the normal-mode bindings of global commands.
 - **Mouse.** A click on a row selects it and focuses the panel (with
@@ -1051,7 +1044,7 @@ and wrapping are tested without a window.
   asks. The answer's items are ranked against the text from the first
   item's edit start (else the word start) to the cursor with
   `nucleo-matcher` (fuzzy atoms), by source (path entries, the
-  database's, the server's, then words), folders before files among path entries, then
+  server's, then words), folders before files among path entries, then
   score, then sort text (an order computed once per
   answer; words keep the order they were picked in), then server
   order, preselected items first while the filter is empty; no match
@@ -1121,15 +1114,6 @@ and wrapping are tested without a window.
   change from another view closes it. The selected item's detail and
   documentation are asked with `completionItem/resolve` 100 ms after
   the selection settles when it has none and the server resolves.
-- **Database** (change [189](../plans/changes/189-schema-completion.md),
-  module `schema_complete`). In a document bound to a connection the
-  menu offers the schema's names after path entries and before the
-  server's items, from the cache at once, at most 200
-  ([database.md](database.md#schema-completion)); words repeating
-  them are left out. A word char under the auto rules and `.` there
-  open it as words do, with no request. A menu that finds nothing
-  while the schema is read opens when it comes; an open one takes the
-  new names.
 - **Late answers.** While a completion is asked or open, every
   transaction from its view that edits only inside its word (typing,
   `backspace`) is composed into a `ChangeSet` from the request's text
@@ -1910,34 +1894,6 @@ not available over ssh`, and `format*` `formatting is not available
 over ssh`, before running; ssh's password, passphrase and host-key
 questions use git sync's question prompts.
 
-### Database commands
-
-`database_open`, `database_statement`, `database_more`,
-`database_cancel`, `database_disconnect` and `database_restart` (change
-[180](../plans/changes/180-database-helper.md)) and
-`database_forget_password` (change
-[181](../plans/changes/181-database-credentials.md)), keys under `space q`:
-[database.md](database.md#commands). Change
-[186](../plans/changes/186-sql-console.md) adds the console's:
-`database_console`, `database_attach`, `database_run`,
-`database_run_all`, `database_pin`, `database_commit`,
-`database_rollback` and `database_commit_mode`
-([database.md](database.md#consoles)). A console's statements are
-marked in its document (`SqlMarks`, moved with every edit as
-diagnostics are), so a statement's error lands where it now is, or is
-dropped when an edit touched it; the error is a diagnostic of source
-`database` beside the servers' ones, gone once an edit touches its
-statement or the console runs again.
-
-Change [191](../plans/changes/191-database-export.md) adds
-`database_export` (`database_export.rs`): the format picker
-(`PickerKind::ExportFormat`), the path prompt (`PromptKind::ExportPath`,
-checked by `Request::DatabaseExportPath` and answered with
-`Editor::export_path_checked`) and the replace question
-(`PromptKind::ExportReplace`); the export's own session and its
-messages stay out of the session messages
-([database.md](database.md#export)).
-
 ### Explorer, git and symbol commands
 
 Experiments until change
@@ -2114,15 +2070,7 @@ for whether to detach `HEAD` at a git log row's commit
 ([git.md](git.md#branches), change
 [199](../plans/changes/199-git-log-switch.md)), `GitReword { repo, id
 }` for whether to rewrite a pushed commit ([git.md](git.md#reword),
-change [198](../plans/changes/198-git-log-reword.md)), `DatabaseFile` and
-`Statement(SessionId)` for the [database commands](#database-commands),
-`DatabaseQuestion` before a dangerous statement and
-`DatabaseRollback(then)` before what would roll back an open
-transaction (change [186](../plans/changes/186-sql-console.md)),
-`Secret` for a database's password too, `KeepPassword` and
-`ForgetPassword(item)` for the keyring (change
-[181](../plans/changes/181-database-credentials.md),
-[database.md](database.md#passwords)), a label, the
+change [198](../plans/changes/198-git-log-reword.md)), a label, the
 input and its cursor (a char index on a grapheme boundary, boundaries
 from `glyph_core::grapheme` over a `RopeSlice` of the input). It is an
 overlay, not a `Mode`: the mode under it stays and the status bar
@@ -2172,9 +2120,6 @@ of running a line. The `Answer` and `Secret` prompts keep no history
 either: `up`, `down` and `tab` do nothing, `backspace` on an empty
 line does nothing, `ret` answers, `esc` refuses and `C-c` refuses and
 stops the sync. A `Secret` prompt draws none of its input.
-`KeepPassword` opens by itself, so it takes `y`, `n`, `esc` and `C-c`
-alone. One window shows a question at a time; the next waits, also in
-another window.
 
 **Typed commands** (`glyph_editor::typed`). `Editor::run_typed(line,
 now)` splits `name[!] [argument]`: the argument is everything after
@@ -2270,9 +2215,8 @@ do nothing.
   `Target::Symbol { symbol, spot }`), `Grep { root, options, frozen }`,
   `Line { document }` and `Prefixes` (change
   [082](../plans/changes/082-picker-grep-and-prefixes.md), below, with
-  `Target::Prefix`), `ServerMessages` ([server
-  messages](#server-messages)) and `Passwords`
-  ([database.md](database.md#passwords), `Target::Password`).
+  `Target::Prefix`) and `ServerMessages` ([server
+  messages](#server-messages)).
   `Item { cells, target, bonus }` (change
   [081](../plans/changes/081-picker-foundation.md)) with `Target::Path`
   (absolute), `Target::Document`, `Target::Command(CommandEntry { run,
@@ -2676,9 +2620,6 @@ do nothing.
 | Grep | go to (many) | go to in splits (many) | `C-q` to Locations (many); `A-r` `A-c` `A-w` options, `A-f` freeze, `A-J` / `A-K` file (grep keys, not actions) |
 | Go to line | go to | — | — |
 | Prefixes | switch to the prefix's picker | — | — |
-| Connections | connect, open the console, attach, edit or remove, as picked | — | `A-o` all / the project's, `A-b` bind, `A-n` add, `A-e` edit, `A-d` remove (change [196](../plans/changes/196-project-connections.md)) |
-| Bind | bind / unbind | — | — |
-| Connection form | change the field | — | `A-s` save, `A-t` test, `A-k` password, `A-u` URL, `A-v` `.env` ([database.md](database.md#the-connection-form)) |
 
   With several rows `ret` opens the selected one when marked (else the
   first marked) in the focused view and the others as tabs
@@ -3023,13 +2964,6 @@ search, selections, mouse, scrolling and splits work unchanged.
 - Commands outside an open log say `the git log is not open`; details,
   copying, switching, files and rewording outside its view `not in the
   git log`.
-
-A result grid (change [184](../plans/changes/184-result-grid.md),
-[database.md](database.md#result-grid)) is a generated document of the
-same kind: one line per row, no soft wrap, pages appended as the log
-appends batches, its own key layer `[database-grid]` looked up as
-`[git-log]` (`KeyLayer::Grid`), and a width change laying the text out
-again with each cursor kept on its cell.
 
 ## Search
 

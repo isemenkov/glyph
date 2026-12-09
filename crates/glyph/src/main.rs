@@ -5,7 +5,6 @@ mod blink;
 mod clipboard;
 mod config_files;
 mod config_watch;
-mod database;
 mod disk;
 mod file;
 mod file_op;
@@ -121,13 +120,9 @@ fn main() {
         &loaded.languages,
         &loaded.settings.config.experimental,
     ));
-    editor.set_databases(loaded.databases);
     editor.set_theme_names(loaded.theme_names);
     editor.set_theme_name(loaded.settings.config.theme.clone());
     editor.set_home(env::var_os("HOME").map(PathBuf::from));
-    if let Ok(paths) = &paths {
-        editor.set_consoles_dir(paths.consoles_dir());
-    }
     let root = if target.is_some() {
         None
     } else {

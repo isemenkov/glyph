@@ -23,6 +23,10 @@ becomes one or more change requests with a plan. Step order:
    credentials outside the config, SQL console with manual commit,
    result grid, schema tree, schema-aware completion, cell editing,
    export (change [078](plans/changes/078-phase-6-databases.md)).
+   Moved to Querion, a separate application, in change
+   [236](plans/changes/236-databases-to-querion.md); Glyph 0.12.30 is
+   the last version with it. SQL as a language stays (change
+   [185](plans/changes/185-sql-language.md)).
 
 Open validation questions (accessibility, huge files) from the
 research get a spike change each before the phase that depends on
@@ -223,7 +227,7 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [187](plans/changes/187-schema-tree.md) | Schema tree panel, lazily read, rows and definitions, schema cache (S56) | done | 0.12.26 (untagged) |
 | [188](plans/changes/188-database-ssh-tunnel.md) | SSH tunnels for database connections (S57) | done | 0.12.28 (untagged) |
 | [189](plans/changes/189-schema-completion.md) | Schema-aware completion in SQL consoles (S58) | done | 0.12.27 (untagged) |
-| [190](plans/changes/190-grid-editing.md) | Editing cells: pending changes, review, one transaction on submit (S59) | planned | next patch (untagged) |
+| [190](plans/changes/190-grid-editing.md) | Editing cells: pending changes, review, one transaction on submit (S59) | moved to Querion (236) | — |
 | [191](plans/changes/191-database-export.md) | Export to CSV, TSV, JSON and SQL, streamed (S60) | done | 0.12.30 (untagged) |
 | [192](plans/changes/192-activity-loader.md) | Loader at the minibuffer's right end for background work (ssh connect, files, git, language servers), loading text in views that stay empty, a host that does not answer named | done | 0.11.38 (untagged) |
 | [193](plans/changes/193-lsp-progress.md) | Language servers' `$/progress` (indexing, project load) in the loader, joined with the request that waits for it | done | 0.11.39 (untagged) |
@@ -269,3 +273,4 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [233](plans/changes/233-diff-trim-slide-edge.md) | Git signs place a hunk as `git diff` does when it slides through a run of equal lines longer than the trimmed context: a side whose hunk lands near the trimmed edge is diffed again with four times the context until none does | implemented | 0.12.17 (untagged) |
 | [234](plans/changes/234-picker-next-file.md) | `A-J` / `A-K` move to the next / previous file in the git status and commit files trees (skipping headers and folders) and to the first row of the next / previous file in project search and Locations | implemented | 0.12.20 (untagged) |
 | [235](plans/changes/235-database-connect-routed.md) | Connections of `databases.toml` open again: `DatabaseConnect` reaches the database helper (dropped since change 182); the app's request dispatch lists every request, so one without a route does not compile | done | 0.12.25 (untagged) |
+| [236](plans/changes/236-databases-to-querion.md) | Databases move to Querion, a separate application: helper, protocol, `glyph-sql`, connections, console, grid, schema tree, export and their config leave Glyph; SQL highlighting stays | done | 0.13.0 (untagged) |

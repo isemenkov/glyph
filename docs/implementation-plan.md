@@ -164,6 +164,12 @@ not experiments. Promoting either is its own change.
 
 ## Phase 6 — Databases
 
+Moved to Querion, a separate application, in change
+[236](plans/changes/236-databases-to-querion.md): Glyph 0.12.30 is the
+last version with the steps below, S55a (the SQL language) stays in
+Glyph, S59 was finished in Querion. The section is kept as the record
+of the phase.
+
 Planned by change [078](plans/changes/078-phase-6-databases.md): the
 decisions of the phase and the default keys of every step are there. The
 UI lives in the editor, the drivers in a helper process `glyph-db`.

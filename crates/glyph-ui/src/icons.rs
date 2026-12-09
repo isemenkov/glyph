@@ -1,6 +1,6 @@
 use glyph_editor::completion::kind_tag;
 use glyph_editor::symbols::kind_tag as symbol_tag;
-use glyph_editor::{ChangeGroup, FileIcon, GitMark, Severity, TreeIcon};
+use glyph_editor::{ChangeGroup, FileIcon, GitMark, Severity};
 
 /// A mark the UI draws: an icon from the bundled icon face, or with
 /// icons off the text mark Glyph showed before icons.
@@ -41,10 +41,6 @@ pub enum Icon {
     Crumb,
     /// Before a git status group's name on its header row.
     Group(ChangeGroup),
-    /// Before the name of a key column of a result grid.
-    Key,
-    /// Before a row of the schema tree.
-    Tree(TreeIcon),
 }
 
 impl Icon {
@@ -74,7 +70,7 @@ impl Icon {
     /// The text mark: `●` for a diagnostic, `[+]`, `[RO]`, the kind's
     /// two-letter tag, nothing before a project, a remote project, a
     /// branch, a window number or a git status group, a git state's
-    /// letter, nothing before a schema tree row, `▸` for a directory, nothing for a file and `›` between
+    /// letter, `▸` for a directory, nothing for a file and `›` between
     /// breadcrumbs.
     #[must_use]
     pub const fn text(self) -> &'static str {
@@ -83,12 +79,7 @@ impl Icon {
             Self::Modified => "[+]",
             Self::ReadOnly => "[RO]",
             Self::Secret => "[hidden]",
-            Self::Project
-            | Self::Remote
-            | Self::Branch
-            | Self::Windows
-            | Self::Group(_)
-            | Self::Tree(_) => "",
+            Self::Project | Self::Remote | Self::Branch | Self::Windows | Self::Group(_) => "",
             Self::Kind(kind) => kind_tag(kind),
             Self::Symbol(kind) => symbol_tag(kind),
             Self::Fold { open: true } => "▾",
@@ -97,7 +88,6 @@ impl Icon {
             Self::Git(mark) => mark.letter(),
             Self::File(icon) => icon.text(),
             Self::Crumb => "›",
-            Self::Key => "*",
         }
     }
 
@@ -126,8 +116,6 @@ impl Icon {
             Self::Branch => "\u{ec6f}",
             Self::File(icon) => file_glyph(icon),
             Self::Group(group) => group_glyph(group),
-            Self::Key => "\u{eb11}",
-            Self::Tree(icon) => tree_glyph(icon),
             Self::Kind(kind) => match kind {
                 1 => "\u{ea93}",
                 2..=4 => "\u{ea8c}",
@@ -153,24 +141,6 @@ impl Icon {
                 _ => " ",
             },
         }
-    }
-}
-
-/// The codicon of a schema tree row: `database`, `symbol-namespace`,
-/// `folder`, `table`, `eye` for a view, `symbol-method`, `symbol-field`,
-/// `list-ordered` for an index, `key`, `symbol-event` for a trigger.
-const fn tree_glyph(icon: TreeIcon) -> &'static str {
-    match icon {
-        TreeIcon::Connection => "\u{eace}",
-        TreeIcon::Schema => "\u{ea8b}",
-        TreeIcon::Folder => "\u{ea83}",
-        TreeIcon::Table => "\u{ebb7}",
-        TreeIcon::View => "\u{ea70}",
-        TreeIcon::Routine => "\u{ea8c}",
-        TreeIcon::Column => "\u{eb5f}",
-        TreeIcon::Index => "\u{eb05}",
-        TreeIcon::Key => "\u{eb11}",
-        TreeIcon::Trigger => "\u{ea86}",
     }
 }
 
@@ -295,10 +265,9 @@ mod tests {
             Icon::Folded,
         ]);
         icons.extend(GIT_MARKS.map(Icon::Git));
-        icons.extend([Icon::Windows, Icon::Crumb, Icon::Key]);
+        icons.extend([Icon::Windows, Icon::Crumb]);
         icons.extend(FILE_ICONS.map(Icon::File));
         icons.extend(ChangeGroup::ALL.map(Icon::Group));
-        icons.extend(TreeIcon::ALL.map(Icon::Tree));
         icons
     }
 

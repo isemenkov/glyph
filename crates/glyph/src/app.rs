@@ -11,8 +11,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use glyph_config::{
-    Breadcrumbs, Color, Colors, Config, Databases, Languages, LineNumbers, PanelDock, TabBar,
-    Threshold,
+    Breadcrumbs, Color, Colors, Config, Languages, LineNumbers, PanelDock, TabBar, Threshold,
 };
 use glyph_editor::{
     ChangesBase, CompletionSettings, DockSide, DocumentId, Editor, EditorError, ExplorerMode,
@@ -45,7 +44,6 @@ use crate::blink::Blink;
 use crate::clipboard::{Clipboard, ClipboardEvent, PASTE_TIMEOUT};
 use crate::config_files::{self, Changes, Loaded as ConfigLoaded, Read, Settings};
 use crate::config_watch::{self, ConfigKey, Reloads};
-use crate::database::{Database, DatabaseDone};
 use crate::disk::{self, Checked, Disk, QuitStep, SaveDone, SaveJob};
 use crate::file::{self as file_io, Loaded, ReadAs, SaveError};
 use crate::file_op::{self, FileOpDone, FileOpJob};
@@ -204,7 +202,6 @@ pub(crate) fn run(
         git_conflict,
         git_reword,
         git_sync,
-        database: Database::new(groups.clone()),
         lsp,
         laravel,
         saver: Saver::new(session),
@@ -577,7 +574,6 @@ pub(crate) const fn panel_settings(config: &Config) -> PanelSettings {
         bottom_size: panels.bottom_size,
         problems: side(panels.problems),
         locations: side(panels.locations),
-        database: side(panels.database),
         preview: panels.preview_panel_selection,
     }
 }
@@ -671,29 +667,14 @@ const fn ime_prompt(kind: &PromptKind) -> bool {
         | PromptKind::Rename
         | PromptKind::Branch
         | PromptKind::SshTarget
-        | PromptKind::DatabaseFile
-        | PromptKind::Statement(_)
-        | PromptKind::Answer
-        | PromptKind::ContainerUser
-        | PromptKind::ExportPath
-        | PromptKind::FormField(_) => true,
+        | PromptKind::Answer => true,
         PromptKind::Quit { .. }
         | PromptKind::Recover
         | PromptKind::FileQuestion
         | PromptKind::GitAbort
         | PromptKind::GitDetach { .. }
         | PromptKind::GitReword { .. }
-        | PromptKind::Secret
-        | PromptKind::FormSecret(_)
-        | PromptKind::KeepPassword
-        | PromptKind::KeepFormPassword
-        | PromptKind::ForgetPassword(_)
-        | PromptKind::BindOnly(_)
-        | PromptKind::DiscardForm
-        | PromptKind::RemoveConnection { .. }
-        | PromptKind::DatabaseQuestion
-        | PromptKind::DatabaseRollback(_)
-        | PromptKind::ExportReplace => false,
+        | PromptKind::Secret => false,
     }
 }
 
@@ -758,28 +739,6 @@ enum Outcome {
         symbols: Vec<glyph_syntax::SyntaxSymbol>,
     },
     Lsp(LspDone),
-    Database(DatabaseDone),
-    /// The path of `databases.toml`, or why it cannot be made.
-    DatabasesMade(Result<PathBuf, String>),
-    /// Change `id` written into `databases.toml` and the file read again
-    /// with the problems found, or why not; `done` is said once applied.
-    DatabasesEdited {
-        id: u64,
-        read: Result<(Databases, Vec<String>), String>,
-        done: String,
-    },
-    /// A console file made, or why not.
-    ConsoleMade(Result<PathBuf, String>),
-    /// Where an export goes and whether a file is there, for check `id`.
-    ExportPath {
-        id: u64,
-        checked: Result<(PathBuf, bool), String>,
-    },
-    /// A project's `.env` read for the connection form `id`, or why not.
-    EnvRead {
-        id: u64,
-        read: Result<glyph_editor::Answer, String>,
-    },
     SessionWritten(Result<(), String>),
     Logo(glyph_editor::WindowId, Result<Image, String>),
     /// The logo resized to a width and height in physical pixels.
@@ -890,12 +849,6 @@ impl From<Changed<PathBuf>> for Outcome {
     }
 }
 
-impl From<DatabaseDone> for Outcome {
-    fn from(done: DatabaseDone) -> Self {
-        Self::Database(done)
-    }
-}
-
 impl From<LspDone> for Outcome {
     fn from(done: LspDone) -> Self {
         Self::Lsp(done)
@@ -943,12 +896,6 @@ fn job_kind(outcome: &Outcome) -> Option<JobKind> {
         Outcome::ConfigRead { .. } | Outcome::ThemeRead { .. } => JobKind::Config,
         Outcome::Clipboard(_)
         | Outcome::Lsp(_)
-        | Outcome::Database(_)
-        | Outcome::DatabasesMade(_)
-        | Outcome::DatabasesEdited { .. }
-        | Outcome::ConsoleMade(_)
-        | Outcome::ExportPath { .. }
-        | Outcome::EnvRead { .. }
         | Outcome::Watched(_)
         | Outcome::ConfigWatched(_)
         | Outcome::Located { .. }
@@ -1025,7 +972,6 @@ struct App {
     parses: Parses,
     lsp: Lsp,
     laravel: Laravel,
-    database: Database,
     git: Git,
     git_log: GitLogJobs,
     git_status: StatusJobs,
@@ -1476,28 +1422,6 @@ impl App {
                 self.lsp.finished(&mut self.editor, &self.workers, done);
                 self.redraw_soon();
             }
-            Outcome::Database(done) => {
-                self.database
-                    .finished(&mut self.editor, done, Instant::now());
-                self.requests();
-                self.redraw_soon();
-            }
-            Outcome::ExportPath { id, checked } => self.editor.export_path_checked(id, checked),
-            Outcome::DatabasesMade(made) | Outcome::ConsoleMade(made) => {
-                self.databases_made(made);
-                self.requests();
-                self.redraw_soon();
-            }
-            Outcome::DatabasesEdited { id, read, done } => {
-                self.databases_edited(id, read, done);
-                self.requests();
-                self.redraw_soon();
-            }
-            Outcome::EnvRead { id, read } => {
-                self.editor.database_env_read(id, read);
-                self.requests();
-                self.redraw_soon();
-            }
             Outcome::SessionWritten(result) => {
                 if let Some(message) = self.saver.finish(result) {
                     self.editor.set_message(message);
@@ -1856,129 +1780,6 @@ impl App {
         }
     }
 
-    /// Opens `databases.toml`, made on a worker when there is none.
-    fn make_databases(&mut self) {
-        let Some(dir) = self.config.dir.clone() else {
-            self.editor.set_message("no config dir");
-            return;
-        };
-        let started = self.workers.blocking(
-            move || Outcome::DatabasesMade(config_files::make_databases(&dir)),
-            |message| Outcome::DatabasesMade(Err(message)),
-        );
-        if let Err(message) = started {
-            self.editor.set_message(message);
-        }
-    }
-
-    /// Looks up on a worker where the export typed as `path` goes.
-    fn check_export_path(&mut self, id: u64, path: PathBuf, base: Option<PathBuf>) {
-        let home = env::var_os("HOME");
-        let started = self.workers.blocking(
-            move || Outcome::ExportPath {
-                id,
-                checked: paths::export_target(&path, base.as_deref(), home.as_deref()),
-            },
-            move |message| Outcome::ExportPath {
-                id,
-                checked: Err(message),
-            },
-        );
-        if let Err(message) = started {
-            self.editor.set_message(message);
-        }
-    }
-
-    /// Makes the console file at `path` when missing, then opens it.
-    fn make_console(&mut self, path: PathBuf) {
-        let started = self.workers.blocking(
-            move || Outcome::ConsoleMade(config_files::make_console(&path)),
-            |message| Outcome::ConsoleMade(Err(message)),
-        );
-        if let Err(message) = started {
-            self.editor.set_message(message);
-        }
-    }
-
-    /// Reads the project's `.env` at `path` on a worker, through the
-    /// project's backend, for the connection form.
-    fn read_env(&mut self, id: u64, path: PathBuf) {
-        let backend = self.backend.clone();
-        let started = self.workers.blocking(
-            move || Outcome::EnvRead {
-                id,
-                read: crate::database::env::read(&backend, &path),
-            },
-            move |message| Outcome::EnvRead {
-                id,
-                read: Err(message),
-            },
-        );
-        if let Err(message) = started {
-            self.editor.database_env_read(id, Err(message));
-        }
-    }
-
-    /// Writes `edit` into `databases.toml` on a worker, then reads the file
-    /// as a reload does. Refused while this Glyph has unsaved changes to it.
-    fn edit_databases(&mut self, id: u64, edit: glyph_config::DatabaseEdit, done: String) {
-        let Some(dir) = self.config.dir.clone() else {
-            self.editor
-                .database_edited(id, None, "no config dir".to_owned());
-            return;
-        };
-        let path = dir.join(config_files::DATABASES_FILE);
-        if !self.backend.is_remote() && crate::database::edit::unsaved(&self.editor, &path) {
-            self.editor
-                .database_edited(id, None, "databases.toml has unsaved changes".to_owned());
-            return;
-        }
-        let previous = self.editor.databases().clone();
-        let started = self.workers.blocking(
-            move || {
-                let read = crate::database::edit::write(&path, &edit).map(|()| {
-                    let mut problems = Vec::new();
-                    let databases = config_files::load_databases(&dir, &previous, &mut problems);
-                    (databases, problems)
-                });
-                Outcome::DatabasesEdited { id, read, done }
-            },
-            move |message| Outcome::DatabasesEdited {
-                id,
-                read: Err(message),
-                done: String::new(),
-            },
-        );
-        if let Err(message) = started {
-            self.editor.database_edited(id, None, message);
-        }
-    }
-
-    fn databases_edited(
-        &mut self,
-        id: u64,
-        read: Result<(Databases, Vec<String>), String>,
-        done: String,
-    ) {
-        match read {
-            Ok((databases, problems)) => {
-                for problem in &problems {
-                    warn!("{problem}");
-                }
-                let message = problems.into_iter().next().unwrap_or(done);
-                self.editor.database_edited(id, Some(databases), message);
-            }
-            Err(message) => self.editor.database_edited(id, None, message),
-        }
-    }
-
-    fn databases_made(&mut self, made: Result<PathBuf, String>) {
-        match made {
-            Ok(path) => self.open_file(&path, Place::Focused),
-            Err(message) => self.editor.set_message(message),
-        }
-    }
-
     /// Reads the config files again on a worker; `asked` by a command.
     fn reload_config(&mut self, asked: bool) {
         if self.config.dir.is_none() {
@@ -1999,11 +1800,9 @@ impl App {
             let dir = self.config.dir.clone();
             let previous = self.config.settings.clone();
             let languages = self.config.languages.clone();
-            let databases = self.editor.databases().clone();
             let started = self.workers.blocking(
                 move || {
-                    let read =
-                        config_files::read_all(dir.as_deref(), &previous, &languages, &databases);
+                    let read = config_files::read_all(dir.as_deref(), &previous, &languages);
                     Outcome::ConfigRead {
                         asked,
                         read: Ok(Box::new(read)),
@@ -2052,13 +1851,11 @@ impl App {
             &self.config.settings,
             self.editor.keymap(),
             &self.config.languages,
-            self.editor.databases(),
         );
         let ConfigLoaded {
             settings,
             keymap,
             languages,
-            databases,
             theme_names,
             problems,
             ..
@@ -2084,7 +1881,6 @@ impl App {
         if languages_changed {
             self.editor.set_languages(effective);
         }
-        self.editor.set_databases(databases);
         self.editor.set_theme_names(theme_names);
         let mut message = config_files::reload_message(&problems, changes, &theme, asked);
         if changes != Changes::default()
@@ -2891,24 +2687,15 @@ impl App {
         }
     }
 
-    /// Asks every language server and the database helper to exit, waits
-    /// for them at most `SERVER_EXIT_WAIT`, then kills their process
-    /// groups.
+    /// Asks every language server to exit, waits for them at most
+    /// `SERVER_EXIT_WAIT`, then kills their process groups.
     fn stop_servers(&mut self) {
         self.lsp.shutdown();
-        self.database.shutdown();
         let deadline = Instant::now() + SERVER_EXIT_WAIT;
-        while (self.lsp.running() || self.database.running()) && Instant::now() < deadline {
+        while self.lsp.running() && Instant::now() < deadline {
             for outcome in self.workers.take() {
-                match outcome {
-                    Outcome::Lsp(done) => {
-                        self.lsp.finished(&mut self.editor, &self.workers, done);
-                    }
-                    Outcome::Database(done) => {
-                        self.database
-                            .finished(&mut self.editor, done, Instant::now());
-                    }
-                    _ => {}
+                if let Outcome::Lsp(done) = outcome {
+                    self.lsp.finished(&mut self.editor, &self.workers, done);
                 }
             }
             thread::sleep(Duration::from_millis(5));
@@ -3235,10 +3022,6 @@ impl App {
                     Some(path) => self.open_file(&path, Place::Focused),
                     None => self.editor.set_message("no log file, logging to stderr"),
                 },
-                Request::DatabaseConfig => self.make_databases(),
-                Request::DatabaseEdit { id, edit, done } => self.edit_databases(id, edit, done),
-                Request::DatabaseConsole { path } => self.make_console(path),
-                Request::DatabaseEnv { id, path } => self.read_env(id, path),
                 Request::SetSelection { target, text } => match self.clipboard.set(target, text) {
                     Ok(()) => self.editor.set_selection_owned(target, true),
                     Err(error) => {
@@ -3306,37 +3089,6 @@ impl App {
                         self.git.watch_log(&self.workers, None);
                     }
                     self.git_log.request(&self.workers, request);
-                }
-                Request::DatabaseExportPath { id, path, base } => {
-                    self.check_export_path(id, path, base);
-                }
-                request @ (Request::DatabaseOpen { .. }
-                | Request::DatabaseConnect { .. }
-                | Request::DatabaseRun { .. }
-                | Request::DatabaseExport { .. }
-                | Request::DatabaseSchema { .. }
-                | Request::DatabaseSetCommit { .. }
-                | Request::DatabaseMore { .. }
-                | Request::DatabaseCancel { .. }
-                | Request::DatabaseCloseRun { .. }
-                | Request::DatabaseClose { .. }
-                | Request::DatabaseRestart
-                | Request::DatabaseAnswer { .. }
-                | Request::DatabaseSshAnswer { .. }
-                | Request::DatabaseKeep { .. }
-                | Request::DatabasePasswords
-                | Request::DatabaseForget { .. }
-                | Request::DatabaseStore { .. }
-                | Request::DatabaseHas { .. }
-                | Request::DatabaseDockerList { .. }
-                | Request::DatabaseDockerAccount { .. }) => {
-                    let home = env::var_os("HOME");
-                    self.database.request(
-                        &mut self.editor,
-                        &self.workers,
-                        request,
-                        home.as_deref(),
-                    );
                 }
                 Request::WillRenameFiles { op, files } => {
                     self.lsp
@@ -3954,7 +3706,6 @@ impl App {
     fn share_loader(&mut self) {
         let loader = &self.loader;
         self.lsp.set_loader(loader.clone());
-        self.database.set_loader(loader.clone());
         self.git.set_loader(loader.clone());
         self.git_log.set_loader(loader.clone());
         self.git_status.set_loader(loader.clone());
@@ -4069,13 +3820,10 @@ impl App {
             self.requests();
             return;
         }
-        let asking = self.editor.prompt().is_some_and(|prompt| {
-            matches!(
-                prompt.kind(),
-                PromptKind::Quit { .. }
-                    | PromptKind::DatabaseRollback(glyph_editor::RollbackThen::Quit)
-            )
-        });
+        let asking = self
+            .editor
+            .prompt()
+            .is_some_and(|prompt| matches!(prompt.kind(), PromptKind::Quit { .. }));
         if asking || self.quitting.is_some() {
             warn!("window closed again, quitting without waiting");
             self.exit(event_loop);
@@ -5014,9 +4762,6 @@ mod tests {
             PromptKind::FileQuestion,
             PromptKind::GitAbort,
             PromptKind::Secret,
-            PromptKind::FormSecret(glyph_editor::FormSecret::Url),
-            PromptKind::KeepPassword,
-            PromptKind::ForgetPassword(glyph_db_protocol::KeyringItem::default()),
         ] {
             assert!(!ime_prompt(&kind), "{kind:?}");
         }
@@ -5188,7 +4933,6 @@ mod tests {
                 bottom_size: 8,
                 problems: PanelDock::Left,
                 locations: PanelDock::Right,
-                database: PanelDock::Bottom,
                 preview_panel_selection: false,
             },
             ..Config::defaults()
@@ -5201,7 +4945,6 @@ mod tests {
                 bottom_size: 8,
                 problems: DockSide::Left,
                 locations: DockSide::Right,
-                database: DockSide::Bottom,
                 preview: false,
             }
         );

@@ -5,7 +5,6 @@ mod compositor;
 mod dashboard;
 mod dock_pane;
 mod graph;
-mod grid;
 mod guides;
 mod gutter;
 mod hit;

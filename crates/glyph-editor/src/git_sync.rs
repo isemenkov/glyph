@@ -5,7 +5,6 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 
 use glyph_config::{KeyCode, Modifiers};
-use glyph_db_protocol::{AskId, SessionId};
 use glyph_git::{Remote, SyncCommand};
 use zeroize::Zeroizing;
 
@@ -96,17 +95,6 @@ impl Answer {
     pub fn as_bytes(&self) -> &[u8] {
         self.0.as_bytes()
     }
-
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    /// The bytes, moved and not copied.
-    #[must_use]
-    pub fn into_bytes(mut self) -> Zeroizing<Vec<u8>> {
-        Zeroizing::new(std::mem::take(&mut *self.0).into_bytes())
-    }
 }
 
 impl std::fmt::Debug for Answer {
@@ -122,10 +110,6 @@ enum Asker {
     Sync { job: u64, ask: u64 },
     /// The ssh of a remote Glyph's connection.
     Ssh { ask: u64 },
-    /// The database helper, for a session.
-    Database { session: SessionId, ask: AskId },
-    /// The ssh of a database's tunnel, in its connect attempt.
-    DatabaseSsh { attempt: u64, ask: u64 },
 }
 
 #[derive(Debug, Clone)]
@@ -238,44 +222,6 @@ impl Editor {
         self.ask(Question::of_git(Asker::Ssh { ask }, prompt));
     }
 
-    /// The ssh of a database's tunnel asks `prompt` in connect attempt
-    /// `attempt`; `Request::DatabaseSshAnswer` answers, opened as
-    /// `git_sync_ask`'s.
-    pub fn database_ssh_ask(&mut self, attempt: u64, ask: u64, prompt: String) {
-        self.ask(Question::of_git(
-            Asker::DatabaseSsh { attempt, ask },
-            prompt,
-        ));
-    }
-
-    /// Connect attempt `attempt` of a database's tunnel ended: its
-    /// questions are dropped, the open one's prompt closed.
-    pub fn database_ssh_questions_end(&mut self, attempt: u64) {
-        self.drop_questions(
-            |asker| matches!(asker, Asker::DatabaseSsh { attempt: of, .. } if of == attempt),
-        );
-    }
-
-    /// The database helper asks for the password of `session`; the answer
-    /// goes back as `Request::DatabaseAnswer`, opened as `git_sync_ask`'s.
-    pub(crate) fn database_ask(&mut self, session: SessionId, ask: AskId, label: String) {
-        self.ask(Question {
-            asker: Asker::Database { session, ask },
-            kind: PromptKind::Secret,
-            label,
-        });
-    }
-
-    /// The database helper asks whether to keep the password of
-    /// `session`; `Request::DatabaseKeep` answers.
-    pub(crate) fn database_ask_to_keep(&mut self, session: SessionId, ask: AskId, label: String) {
-        self.ask(Question {
-            asker: Asker::Database { session, ask },
-            kind: PromptKind::KeepPassword,
-            label,
-        });
-    }
-
     fn ask(&mut self, question: Question) {
         self.git_sync.questions.push_back(question);
         self.open_offer();
@@ -350,33 +296,6 @@ impl Editor {
         }
     }
 
-    /// A session of the database helper closed, or every one with `None`.
-    pub(crate) fn database_questions_end(&mut self, of: Option<SessionId>) {
-        self.drop_questions(|asker| {
-            matches!(asker, Asker::Database { session, .. } if of.is_none_or(|of| of == session))
-        });
-    }
-
-    /// A key in the question whether to keep a password: `y` keeps, `n`
-    /// and `esc` do not, others do nothing, as it opens by itself.
-    pub(crate) fn keep_password_key(&mut self, press: &KeyPress) {
-        for key in std::iter::once(press.key).chain(press.fallback) {
-            let plain = key.mods.is_empty();
-            let keep = match key.code {
-                KeyCode::Char('y') if plain => true,
-                KeyCode::Char('n') | KeyCode::Esc if plain => false,
-                KeyCode::Char('c') if key.mods == Modifiers::CTRL => false,
-                _ => continue,
-            };
-            if let Some(question) = self.close_question()
-                && let Asker::Database { ask, .. } = question.asker
-            {
-                self.requests.push(Request::DatabaseKeep { ask, keep });
-            }
-            return;
-        }
-    }
-
     /// A key in a question's prompt: `ret` answers, `esc` refuses, `C-c`
     /// stops the job; the line keys edit.
     pub(crate) fn question_key(&mut self, press: &KeyPress) {
@@ -436,14 +355,6 @@ impl Editor {
                 ask,
                 answer: answer.filter(|_| !stop),
             }),
-            Asker::DatabaseSsh { ask, .. } => self.requests.push(Request::DatabaseSshAnswer {
-                ask,
-                answer: answer.filter(|_| !stop),
-            }),
-            Asker::Database { ask, session } => {
-                self.test_answered(session, answer.as_ref());
-                self.requests.push(Request::DatabaseAnswer { ask, answer });
-            }
             Asker::Sync { job, ask } => {
                 self.requests.push(Request::GitSyncAnswer { ask, answer });
                 if stop {

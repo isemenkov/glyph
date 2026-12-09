@@ -8,11 +8,6 @@ pub mod completion;
 pub mod completion_style;
 mod cursor;
 pub mod dashboard;
-mod database;
-mod database_console;
-mod database_export;
-pub mod database_grid;
-mod database_tree;
 mod diagnostic;
 pub mod dock;
 mod document;
@@ -73,8 +68,6 @@ pub mod remote;
 mod request;
 mod route;
 mod rows;
-mod schema;
-pub mod schema_complete;
 mod search;
 mod select;
 mod server_messages;
@@ -95,16 +88,13 @@ mod wrap;
 pub use activity::{
     Activities, ActivityId, LOADER_DELAY, LOADER_HOLD, LOADER_SECONDS, Loader, Origin, ServerId,
 };
-pub use breadcrumbs::{BreadcrumbPart, Breadcrumbs, Crumb, NOT_A_SYMBOL, SYMBOLS_DEBOUNCE};
+pub use breadcrumbs::{BreadcrumbPart, Breadcrumbs, Crumb, SYMBOLS_DEBOUNCE};
 pub use code_block::{BlockEdges, CodeBlock, CodeBlocks};
 pub use colors::scan_colors;
 pub use command::{Command, Context, Invocation, Registry, Scope};
 pub use completion::CompletionItem;
 pub use cursor::{cursor_position, grapheme_column};
 pub use dashboard::{CurrentProject, DASHBOARD_PROJECTS, Dashboard, DashboardAction, DashboardRow};
-pub use database::ConnectionField;
-pub use database::Link as DatabaseLink;
-pub use database_console::RollbackThen;
 pub use diagnostic::{Diagnostic, Severity};
 pub use dock::{Dock, DockSide, Docks};
 pub use document::{
@@ -151,14 +141,14 @@ pub use inlays::{Affinity, Inlay, InlayContent, InlaySource, SWATCH_TEXT};
 pub use inline_diagnostics::{EndOfLine, InlineDiagnostics};
 pub use input::{INSERT_REGISTER, KeyPress, MAX_COUNT, Pending, REGISTER_PREFIX};
 pub use jump::{JUMP_LIMIT, JumpList, Spot, Where};
-pub use keymap::{KeyLayer, Keymap, Lookup};
+pub use keymap::{Keymap, Lookup};
 pub use label::{Assigned, JumpMark, LabelOrigin, LabelTarget, assign};
 pub use layout::{Area, Axis, Direction, Gaps, Layout};
 pub use markup::{Markup, MarkupRow, Role, RoleSpan};
 pub use mode::Mode;
 pub use mouse::{ClickKind, Unit};
 pub use navigate::{GotoKind, Location};
-pub use panel::{Panel, PanelId, PanelKind, PanelList, Row as PanelRow, TreeIcon};
+pub use panel::{Panel, PanelId, PanelKind, PanelList, Row as PanelRow};
 pub use panels::{Focus, PanelSettings};
 pub use picker::{
     Action, ActionId, Cell, CellChar, CellStyle, Column, CommandEntry, Cut, DiffLine, GREP_PAUSE,
@@ -171,7 +161,7 @@ pub use popup::{
     ServerFeatures, SignaturePopup, SignatureTrigger,
 };
 pub use projects::{Project, ProjectAt, RECENT_PROJECTS, RecentProjects, RunProjects};
-pub use prompt::{FormSecret, HISTORY_LEN, Prompt, PromptKind, SearchKind, TagAction};
+pub use prompt::{HISTORY_LEN, Prompt, PromptKind, SearchKind, TagAction};
 pub use register::{
     BLACK_HOLE, CLIPBOARD, ClipText, DEFAULT_REGISTER, PRIMARY, Registers, SEARCH_REGISTER,
     SelectionTarget, is_register,

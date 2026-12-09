@@ -12,7 +12,6 @@ publish.workspace = true
 glyph-core.workspace = true
 glyph-editor.workspace = true
 glyph-config.workspace = true
-glyph-db-protocol.workspace = true
 glyph-syntax.workspace = true
 glyph-git.workspace = true
 glyph-lsp.workspace = true
@@ -37,7 +36,6 @@ wayland-client.workspace = true
 wayland-protocols.workspace = true
 wgpu.workspace = true
 winit.workspace = true
-zeroize.workspace = true
 
 [lints]
 workspace = true

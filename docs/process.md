@@ -51,20 +51,6 @@ report says the full check is left to CI. The narrow checks of a Rust
 change end with `make lint`: formatting is the first step of `CI`, and
 tests and clippy do not check it. Releases and `make pkg` stay
 local.
-`make test-mysql` runs the database helper's tests against MySQL 8.4
-(change [183](plans/changes/183-database-mysql.md)), in a `mysql`
-service under its own profile, started and removed for them; `make ci`
-has MariaDB alone, in the dev image. Run it when the helper's MySQL
-code changes.
-`make test-docker` runs the Docker tests (change
-[195](plans/changes/195-database-docker.md)) against a `docker:dind`
-daemon under the `test-docker` profile: the official PostgreSQL, MySQL
-and MariaDB images in each network setup, through all of Glyph. The
-daemon, its images (about 2 GB) and volumes are removed afterwards; it
-never sees the host's daemon. Run it when the code of
-`crates/glyph/src/database/docker.rs`, `relay.rs` or the ways in
-changes; `make ci` has a fake `docker` alone.
-
 `make run` and `make gui-shell` use the `gui` service, which mounts the
 host Wayland socket and `/dev/dri` so the editor opens a window on the
 host session.
@@ -136,8 +122,7 @@ flaky tests first.
 
 `make mutants` runs `cargo mutants` over the pure crates (the list in
 `docker/mutants.sh`: `glyph-core`, `glyph-editor`, `glyph-config`,
-`glyph-db-protocol`, `glyph-lsp`, `glyph-remote`, `glyph-sql`,
-`glyph-syntax`) with memory capped at 90% of the host's
+`glyph-lsp`, `glyph-remote`, `glyph-syntax`) with memory capped at 90% of the host's
 (`MUTANTS_MEM_PERCENT`), and each test process's data memory at
 2 GiB (`MUTANTS_TEST_MEM`). How to read its output: [testing](architecture/testing.md#mutation-testing).
 

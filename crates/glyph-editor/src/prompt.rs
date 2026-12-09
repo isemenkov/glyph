@@ -2,7 +2,6 @@ use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use glyph_db_protocol::{KeyringItem, SessionId};
 use glyph_git::{ObjectId, Repo};
 
 use crate::line::{self, LineInput};
@@ -92,57 +91,13 @@ pub enum PromptKind {
     Branch,
     /// The `ssh://` target `ssh_connect` starts a Glyph on.
     SshTarget,
-    /// The database file `database_open` opens.
-    DatabaseFile,
-    /// The statement `database_statement` runs in this connection; kept
-    /// in memory only.
-    Statement(SessionId),
     /// An answer git or ssh asks for during a push, pull or fetch: a
     /// username or a host-key `yes/no`.
     Answer,
-    /// A password, passphrase, PIN or token git, ssh or a database asks
-    /// for: nothing of it is drawn, as on a terminal; kept in no history, overwritten
+    /// A password, passphrase, PIN or token git or ssh asks for: nothing
+    /// of it is drawn, as on a terminal; kept in no history, overwritten
     /// when the prompt closes.
     Secret,
-    /// Whether to keep a database's password in the keyring: `y` keeps,
-    /// `n` and `esc` do not.
-    KeepPassword,
-    /// Whether to delete a password from the keyring: `y` deletes, any
-    /// other key keeps it.
-    ForgetPassword(KeyringItem),
-    /// Whether to bind the shared connection named to this project alone:
-    /// `y` binds it, any other key keeps it shared.
-    BindOnly(String),
-    /// The value of a field of the connection form; the form comes back
-    /// when it closes.
-    FormField(crate::database::ConnectionField),
-    /// The user to connect as to a container whose variables name none.
-    ContainerUser,
-    /// A secret typed for the connection form, drawn and kept as
-    /// `Secret` is; the form comes back when it closes.
-    FormSecret(FormSecret),
-    /// Whether to keep the password given in the connection form in the
-    /// keyring: `y` keeps it, `n` saves without it, any other key goes
-    /// back to the form.
-    KeepFormPassword,
-    /// Whether to drop the changes of the connection form: `y` drops
-    /// them, any other key goes back to the form.
-    DiscardForm,
-    /// Whether to remove connection `name`: with `here`, `p` takes it
-    /// from this project and `e` removes it everywhere; else `y` removes
-    /// it. Any other key keeps it.
-    RemoveConnection { name: String, here: bool },
-    /// Whether to run a statement a danger was found in: `y` asks the
-    /// next question or runs, any other key runs nothing.
-    DatabaseQuestion,
-    /// Whether to roll back an open transaction to go on: `y` does what
-    /// waited, any other key keeps the transaction.
-    DatabaseRollback(crate::database_console::RollbackThen),
-    /// The file `database_export` writes, on this machine.
-    ExportPath,
-    /// Whether the export replaces the file there: `y` replaces it, any
-    /// other key exports nothing.
-    ExportReplace,
 }
 
 impl PromptKind {
@@ -156,29 +111,14 @@ impl PromptKind {
             | Self::Rename
             | Self::Branch
             | Self::SshTarget
-            | Self::DatabaseFile
-            | Self::Statement(_)
             | Self::Answer
-            | Self::Secret
-            | Self::FormField(_)
-            | Self::ContainerUser
-            | Self::FormSecret(_)
-            | Self::ExportPath => true,
+            | Self::Secret => true,
             Self::Quit { .. }
             | Self::Recover
             | Self::FileQuestion
             | Self::GitAbort
             | Self::GitDetach { .. }
-            | Self::GitReword { .. }
-            | Self::KeepPassword
-            | Self::ForgetPassword(_)
-            | Self::BindOnly(_)
-            | Self::KeepFormPassword
-            | Self::DiscardForm
-            | Self::RemoveConnection { .. }
-            | Self::DatabaseQuestion
-            | Self::DatabaseRollback(_)
-            | Self::ExportReplace => false,
+            | Self::GitReword { .. } => false,
         }
     }
 }
@@ -187,16 +127,8 @@ impl PromptKind {
     /// Whether nothing of its input is drawn, kept or left in memory.
     #[must_use]
     pub const fn is_secret(&self) -> bool {
-        matches!(self, Self::Secret | Self::FormSecret(_))
+        matches!(self, Self::Secret)
     }
-}
-
-/// What a secret prompt of the connection form asks for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FormSecret {
-    Password,
-    /// A connection URL, which may hold a password.
-    Url,
 }
 
 /// The `id` of the next prompt made.
@@ -204,8 +136,6 @@ static NEXT_ID: AtomicU64 = AtomicU64::new(0);
 
 /// Bytes a secret prompt has room for before its text moves.
 const SECRET_ROOM: usize = 256;
-/// As `SECRET_ROOM`, for a URL.
-const URL_ROOM: usize = 4096;
 
 /// One line of input read in the minibuffer: a label, the text typed after
 /// it and the cursor in it as a char index on a grapheme boundary.
@@ -242,9 +172,7 @@ struct Completion {
 impl Prompt {
     pub(crate) fn new(kind: PromptKind, label: impl Into<String>) -> Self {
         let mut line = LineInput::default();
-        if kind == PromptKind::FormSecret(FormSecret::Url) {
-            line.reserve(URL_ROOM);
-        } else if kind.is_secret() {
+        if kind.is_secret() {
             line.reserve(SECRET_ROOM);
         }
         Self {
@@ -406,27 +334,6 @@ impl Prompt {
         names: impl Iterator<Item = &'a str>,
         back: bool,
     ) {
-        let typed = self.line.text().get(at..).unwrap_or_default();
-        if self.completion.is_none() && typed.contains([' ', '!']) {
-            self.browse = None;
-            return;
-        }
-        self.complete_path(at, names, back);
-    }
-
-    /// The only match was completed in whole: `tab` starts anew after it.
-    pub(crate) fn finish_single_completion(&mut self) {
-        self.completion
-            .take_if(|completion| completion.matches.len() == 1);
-    }
-
-    /// As `complete_after`, for input that may have spaces and `!`.
-    pub(crate) fn complete_path<'a>(
-        &mut self,
-        at: usize,
-        names: impl Iterator<Item = &'a str>,
-        back: bool,
-    ) {
         self.browse = None;
         if let Some(completion) = &mut self.completion {
             let len = completion.matches.len();
@@ -444,6 +351,9 @@ impl Prompt {
         let Some((head, typed)) = self.line.text().split_at_checked(at) else {
             return;
         };
+        if typed.contains([' ', '!']) {
+            return;
+        }
         let (head, typed) = (head.to_owned(), typed.to_owned());
         let mut matches: Vec<String> = names
             .filter(|name| name.starts_with(&typed))

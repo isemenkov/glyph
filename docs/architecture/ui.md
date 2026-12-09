@@ -302,12 +302,7 @@ pane and status bar before, in one layer. Since change
 (line height plus 4 px) holds the view's [breadcrumbs](#breadcrumbs)
 unless `breadcrumbs = "off"`, the gutter and text below it; an area
 without room for that row, one text row and the status line has no
-breadcrumbs, the status line keeping its place. Under the breadcrumbs,
-a view on a result grid has the grid's [header](#result-grid) row when
-there is room for it too. The status line is the area's bottom row
-whatever is above the text (change
-[184](../plans/changes/184-result-grid.md): with breadcrumbs it was
-drawn a row too high, over the last text row). The picker overlay is
+breadcrumbs, the status line keeping its place. The picker overlay is
 centered over the whole fill area, status lines included. Each pane
 shapes its own visible lines.
 
@@ -701,31 +696,6 @@ as on any resize. Since change 049 `render` keeps each tab's x span
 document }`, or `Hit::TabEdge { side, document }` with the first tab
 hidden past that edge.
 
-### Result grid
-
-Change [184](../plans/changes/184-result-grid.md)
-(`glyph-ui/src/grid.rs`), for a
-[result grid](database.md#result-grid) document. A row's `NULL` cells
-are drawn in `status-inactive-foreground` (the text `NULL` draws as
-any text), through the pane's usual text path, so selections, search
-hits and jump labels work as on any line. The separators are not dimmed:
-a color span each cost a 4K frame about 0.5 ms more.
-`GridHeader` is a row of its own (line height plus 4 px) under the
-breadcrumbs, on `background` with a 1 px `separator` line under it,
-kept while the rows scroll down and empty when there are none: each
-column's name, after `Icon::Key` (`cod-key` U+EB11, `*` with `icons =
-false`) on a key column, cut to its width, drawn at the x where its
-cells start in the first drawn row (so wide chars and glyphs wider than
-their cell move it with the text), else where a plain row's would, less
-the view's sideways scroll; each name is clipped to its column. The
-primary cursor's column is in `foreground`, the others, and every name
-of a view without focus, in `status-inactive-foreground`. The gutter
-numbers the rows from 1 whatever `line-numbers` says, none while there
-are no rows; the status line shows the rows read before the cursor
-position. The breadcrumbs show the connection and the statement's
-first line, a crumb without an icon (`NOT_A_SYMBOL`) a click on which
-opens nothing.
-
 ### Breadcrumbs
 
 Change [140](../plans/changes/140-breadcrumbs.md)
@@ -1078,7 +1048,6 @@ icon from the bundled icon face ([render.md](render.md#fonts)),
 | Status bar: read-only | `cod-lock` U+EA75 | `[RO]` |
 | Status bar: a language server in trouble (change 194) | `cod-error` U+EA87 | `LSP!` |
 | Dashboard, before each recent project and the open project | `cod-folder` U+EA83 | nothing |
-| Database panel (change 187): connection, schema, folder, table, view, routine, column, index, key, trigger | `cod-database` U+EACE, `cod-symbol_namespace` U+EA8B, `cod-folder` U+EA83, `cod-table` U+EBB7, `cod-eye` U+EA70, `cod-symbol_method` U+EA8C, `cod-symbol_field` U+EB5F, `cod-list_ordered` U+EB05, `cod-key` U+EB11, `cod-symbol_event` U+EA86 | nothing |
 | Dashboard, before the open project's branch (change 176, `Icon::Branch`) | `cod-git_branch` U+EC6F | nothing |
 | Dashboard and project picker, before a recent project on an ssh host (change 177, `Icon::Remote`) | `cod-remote` U+EB3A | nothing (the label starts with `ssh://`) |
 | Completion kind | VS Code's codicon per LSP `CompletionItemKind` (`Icon::for_kind`) | the two-letter tag of `completion::kind_tag` |
@@ -1240,13 +1209,13 @@ over a 4K frame of two panes costs about 6 µs (`glyph-bench`
 | `EditorPane` | Text of a `View`, selections, cursors, inline diagnostics, search hits; drawn by `Panes` |
 | `Gutter` | Sign cell (diagnostics, marks) and line numbers left of a view's text (change 046), git diff marks (change 061); drawn by `Panes` |
 | Scrollbar | Thumb sized to the visible part, diagnostic, search hit and git diff ticks (change 046, 061; `scrollbar` module drawn by `Panes`); thumb drag and track click (change 049); horizontal bar for long lines (change 124) |
-| `StatusBar` | One view's status line: mode, project name (change 218), file, git branch (change 070), search hit count, position, language, encoding; file and position when unfocused. In a remote Glyph (change 076, [remote.md](remote.md)) the focused view shows the host left of the right-hand segments in `status-inactive-foreground`, `connecting to <host>…` while connecting, `<host> disconnected` in `diagnostic-error` while down. The window title is `<project> — Glyph`, `<project> — Glyph — <host>` in a remote Glyph, without the project for no project; every OS window is retitled when the project changes (change 218). A database result shows its session right of the host (change 182, [database.md](database.md#commands)): `<name> RO`, `connecting to <name>…`, or `<name> disconnected` in `diagnostic-error` |
+| `StatusBar` | One view's status line: mode, project name (change 218), file, git branch (change 070), search hit count, position, language, encoding; file and position when unfocused. In a remote Glyph (change 076, [remote.md](remote.md)) the focused view shows the host left of the right-hand segments in `status-inactive-foreground`, `connecting to <host>…` while connecting, `<host> disconnected` in `diagnostic-error` while down. The window title is `<project> — Glyph`, `<project> — Glyph — <host>` in a remote Glyph, without the project for no project; every OS window is retitled when the project changes (change 218). |
 | `Minibuffer` | Prompt line with input, or the message |
 | `Picker` | Fuzzy list over the panes: files and buffers (change 037), commands (change 038); symbols later |
 | `Popup` | Hover with diagnostics, the completion menu and its documentation, signature help, anchored at a document position (change 050) |
 | `TabBar` | One tab per open document over the panes (change 046); click shows, middle click closes (change 049) |
 | `DashboardBox` | The start dashboard over the panes: logo, version, menu, recent projects; hover selects, click runs (changes 053, 054) |
-| `DockPane` | One dock (left, right or bottom, change 080): a header row on `status-background` with a tab per panel (title and count, the active one on `panel-background`, with the tab bar's 2 px `line-number-current` bar while the dock has focus), or the filter line `/ query` with a bar caret while one is typed; under it the active panel's rows on `panel-background`: indentation by depth, chevron `▾`/`▸`, severity `●` in its color, a tree row's icon dimmed (with `icons`, change [187](../plans/changes/187-schema-tree.md)), the label (cut at the right with `…`), the detail dimmed in `status-inactive-foreground` as room allows, the right column right-aligned and never cut; the selected row on `selection` while the panel has focus, on `current-line` otherwise; filter matches in `picker-match`. Framed (change [159](../plans/changes/159-panel-frame.md)) by a 1 px `border` line on all four sides, the corners towards the panes rounded by 8 px (left dock: right corners; right dock: left corners; bottom dock: top corners), the window-edge ones square; the inner fill's corners are 7 px, and header, active tab, focus bar and selected row are pushed through the inner `RoundedBox` (`rounded.rs`), so none squares off past an arc |
+| `DockPane` | One dock (left, right or bottom, change 080): a header row on `status-background` with a tab per panel (title and count, the active one on `panel-background`, with the tab bar's 2 px `line-number-current` bar while the dock has focus), or the filter line `/ query` with a bar caret while one is typed; under it the active panel's rows on `panel-background`: indentation by depth, chevron `▾`/`▸`, severity `●` in its color, the label (cut at the right with `…`), the detail dimmed in `status-inactive-foreground` as room allows, the right column right-aligned and never cut; the selected row on `selection` while the panel has focus, on `current-line` otherwise; filter matches in `picker-match`. Framed (change [159](../plans/changes/159-panel-frame.md)) by a 1 px `border` line on all four sides, the corners towards the panes rounded by 8 px (left dock: right corners; right dock: left corners; bottom dock: top corners), the window-edge ones square; the inner fill's corners are 7 px, and header, active tab, focus bar and selected row are pushed through the inner `RoundedBox` (`rounded.rs`), so none squares off past an arc |
 
 Splits are the editor's layout tree, drawn by `Panes` (change 039).
 

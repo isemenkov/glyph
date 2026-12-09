@@ -4,6 +4,22 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.0] - 2026-12-09 (untagged)
+
+### Removed
+
+- **Breaking:** Databases moved to Querion, a separate application
+  (https://github.com/isemenkov/querion). Glyph no longer has the
+  database helper `glyph-db`, connections and `databases.toml`,
+  database passwords in the keyring, SQL consoles, result grids, the
+  Database panel and its schema tree, completion from a schema, export,
+  ssh tunnels and Docker containers for databases, the `database_*`
+  commands and their `space q` keys. `databases.toml` is no longer read
+  and is left in place; the `[panels]` key `database` and the
+  `[database-grid]` and `[database-tree]` keymap tables are reported as
+  unknown. `.sql` files keep their highlighting, indentation and
+  folding.
+
 ## [0.12.30] - 2026-12-04 (untagged)
 
 ### Added

@@ -89,13 +89,6 @@ still waiting and closes the open one. Answers are never kept, so a
 reconnect asks again unless the agent or a key without a passphrase
 covers it.
 
-Database tunnels (change [188](../plans/changes/188-database-ssh-tunnel.md),
-[database.md](database.md#ssh-tunnels)) share `ask_through`,
-`read_stderr` and `ssh_failure` with this client, but run a master of
-their own: this connection has no `ControlMaster` to forward through.
-In a remote Glyph a connection's tunnel starts from this machine, as in
-a local one; its `ssh` is the connection's own.
-
 ## Backend
 
 `crates/glyph/src/remote.rs`: `Backend::Local` or `Backend::Remote`,
@@ -155,7 +148,7 @@ system with a remote path:
 - **Refused with one line**: `Grep` (`project search is not available
   over ssh`), `FileOp` and `ResolveFileOps` (`file operations are not
   available over ssh`), `Format` (`formatting is not available over
-  ssh`), `DatabaseOpen` (`sqlite files are not available over ssh`), `OpenLog` (`the log is at <local path>`).
+  ssh`), `OpenLog` (`the log is at <local path>`).
 - **Dropped**: `LanguageServer` (logged once at `info`: no language
   servers start over ssh), every git request, `ProjectHead` and
   `PreviewDiff`. The gutter, git status, branch and dashboard branch
@@ -163,8 +156,7 @@ system with a remote path:
 
 The editor refuses first where it can (`Editor::refused_remotely`):
 `git_*` commands say `git is not available over ssh`, and
-`global_search`, `grep`, `format*` and `database_open` give the
-messages above, so no
+`global_search`, `grep` and `format*` give the messages above, so no
 empty picker opens. `OpenProject` of a local project always starts a
 new local Glyph in a remote one, since the backend cannot change in
 place. File visits are not counted (`note_visit`), so the shared

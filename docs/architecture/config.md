@@ -9,7 +9,6 @@ agrees.
 | `config.toml` | Editor and UI settings: theme, font, size, tab width, line numbers, per-color overrides (`[colors]`) |
 | `keymap.toml` | Bindings per mode (keymap layers later), to command names |
 | `languages.toml` | File types, grammar, language server and its settings, formatter |
-| `databases.toml` | Database connections ([below](#databasestoml)) |
 | `themes/<name>.toml` | Colors and styles by highlight and UI key |
 
 - Location: `$XDG_CONFIG_HOME/glyph/` (fallback and rules in
@@ -30,9 +29,7 @@ agrees.
   `config.toml` and `keymap.toml`; `languages.toml` and the theme file
   since change [032](../plans/changes/032-tree-sitter-highlighting.md).
   A bad `languages.toml` or theme file is rejected whole the same way
-  (`keeping the previous languages` / `theme`), and `databases.toml`
-  since change [182](../plans/changes/182-database-postgres.md)
-  (`keeping the previous connections`).
+  (`keeping the previous languages` / `theme`).
 
 ## `config.toml`
 
@@ -112,7 +109,6 @@ Change [080](../plans/changes/080-panels.md); the docks and panels of
 | `bottom-size` | integer 3 to 100; the bottom dock's height in rows | `12` |
 | `problems` | `left`, `right`, `bottom`; the dock the Problems panel is in | `bottom` |
 | `locations` | `left`, `right`, `bottom`; the dock the Locations panel is in | `bottom` |
-| `database` | `left`, `right`, `bottom`; the dock the Database panel is in (change [187](../plans/changes/187-schema-tree.md)) | `left` |
 | `preview-panel-selection` | `true`, `false`; whether moving the selection in a panel shows its place in the last view | `true` |
 
 Errors read as other keys' (`config.toml:2: panels.left-size: must be
@@ -390,14 +386,14 @@ constant = { color = "#c77dbb", italic = true }
 Since change [117](../plans/changes/117-config-reload.md) the files
 apply while Glyph runs:
 
-- Triggers: saving `config.toml`, `keymap.toml`, `languages.toml`,
-  `databases.toml` or a `themes/*.toml` (an inotify watch on the config dir and its `themes`
+- Triggers: saving `config.toml`, `keymap.toml`, `languages.toml` or a
+  `themes/*.toml` (an inotify watch on the config dir and its `themes`
   dir, one reload per 200 ms burst of writes, saves by rename
   included), and `:config-reload`. A config file that is a symlink
   into another dir is not followed: its edits need `:config-reload`.
   When the watch cannot start, `cannot watch the config dir, use
   :config-reload: …` is logged once.
-- One reload reads all five files on a worker, the theme by the new
+- One reload reads all four files on a worker, the theme by the new
   `config.toml`'s name; the keymap is resolved on the UI thread. One
   read runs at a time; reads asked meanwhile wait as one, and the
   waiting one reads over what the running one applied.
@@ -409,8 +405,7 @@ apply while Glyph runs:
   `scroll-lines`, the keymap (pending keys dropped) and the languages
   (each document takes its language again; language servers whose
   settings changed restart, ones whose language lost its server stop,
-  [lsp.md](lsp.md)), and the connections (sessions open keep theirs).
-  `restore-session` decides from then on whether the
+  [lsp.md](lsp.md)). `restore-session` decides from then on whether the
   workspace is written; restoring stays a start-only act.
 - Message: the first problem with ` (N more in the log)`; else
   `reloaded <files>` naming the files whose result changed
@@ -654,110 +649,6 @@ provideFormatter = false
   take all four, `html` all but `names` (prose words such as `red`
   would get swatches). Applied on reload.
 
-## `databases.toml`
-
-Since change [182](../plans/changes/182-database-postgres.md), MySQL
-since [183](../plans/changes/183-database-mysql.md); what
-Glyph does with it is in [database.md](database.md#connections).
-`database_config` opens it, made with every key commented out when
-missing (mode 600). One table per connection, in file order:
-
-```toml
-[connections.shop]
-engine = "postgres"
-host = "db.example.com"   # or the directory of a socket, from /
-port = 5432
-user = "shop"
-database = "shop"         # the server's default when left out
-tls = "verify"            # off, prefer, require, verify
-ca = "~/certs/ca.pem"
-client-cert = "~/certs/me.pem"
-client-key = "~/certs/me.key"
-read-only = true
-commit = "manual"         # or "auto"
-keyring = false
-projects = ["~/code/shop", "ssh://deploy@example.com/srv/shop"]
-
-[connections.orders]
-engine = "mysql"          # MySQL or MariaDB
-host = "db.example.com"   # or socket = "/run/mysqld/mysqld.sock"
-port = 3306
-user = "orders"
-
-[connections.behind]
-engine = "postgres"
-ssh = "deploy@bastion"    # host, user@host or ssh://[user@]host[:port]
-host = "10.0.0.5"         # seen from the ssh host; 127.0.0.1 when left out
-user = "app"
-
-[connections.app]
-engine = "postgres"
-compose = "shop/db"       # or docker = "shop-db-1"; in place of host
-docker-context = "prod"   # docker's current context when left out
-docker-password = false   # read from the container's variables when left out
-user = "app"
-
-[connections.local]
-engine = "sqlite"
-path = "~/data/local.db"
-```
-
-- A name is 1 to 64 of `A-Z a-z 0-9 _ . -`, not starting with `.` or
-  `-`, as a later change names a file after it.
-- `engine`: `postgres` needs `host` and `user`, `port` defaults to
-  5432; `mysql` (MySQL or MariaDB) needs `user` and `host` or `socket`,
-  the socket's file from `/`, which takes the place of the host and has
-  no `port`; `port` defaults to 3306; a `host` from `/` is the error `a
-  socket is given as socket`; `sqlite` needs `path` and takes no server
-  key. Paths start at `/` or `~/`. Values are not empty and have no
-  control characters.
-- `ssh` (change [188](../plans/changes/188-database-ssh-tunnel.md)):
-  the ssh host `host` and `port` are seen from, as `host`, `user@host`
-  or `ssh://[user@]host[:port]` without a path, the host maybe an alias
-  of `~/.ssh/config`; `host` may then be left out for `127.0.0.1`. Not
-  for `sqlite`, nor with a socket. How the tunnel works is in
-  [database.md](database.md#ssh-tunnels).
-- `docker` / `compose` (change
-  [195](../plans/changes/195-database-docker.md)): the container the
-  server runs in, by name or id, or by compose project and service as
-  `<project>/<service>`; each part matches `[a-zA-Z0-9][a-zA-Z0-9_.-]*`,
-  so no value reads as an option. One of the two, in place of `host`
-  (`host: not used with docker`) and of MySQL's `socket`; `port` is the
-  container's, its engine's default when left out. `docker-context` pins
-  a context of the docker command; `docker-password = false` keeps the
-  container's variables from being read. Either of these without
-  `docker` or `compose` is `used with docker or compose only`; none of
-  them is for `sqlite`. With `ssh`, docker runs on the ssh host. How the
-  container is reached is in [database.md](database.md#docker-containers).
-- `tls` defaults to `verify`, `prefer` for loopback hosts and for a
-  container, unless its context is `tcp://` without TLS. A security
-  setting that would be ignored is an error: `ca` without `tls =
-  "verify"`, a client certificate with `tls = "off"` or without its
-  key, TLS keys or `require` / `verify` on a socket.
-- A `password` key is the error `passwords are not kept in config; use
-  ~/.pgpass or ~/.my.cnf, the keyring or the prompt`, before any other
-  check.
-- `read-only = true` keeps every statement in a read-only transaction
-  of its own and refuses transaction control; without it a connection
-  is read-write (change [186](../plans/changes/186-sql-console.md);
-  read-only before it).
-- `commit`: `manual` (the default) begins a transaction before the
-  first statement that needs one and ends it only on `database_commit`
-  or `database_rollback`; `auto` commits each statement by itself.
-  `database_commit_mode` switches a session; another value is the error
-  `"x" is not a mode, use manual or auto`.
-- `projects` (change
-  [196](../plans/changes/196-project-connections.md)): the projects the
-  connection belongs to, each an absolute or `~/` directory or an
-  `ssh://` target with a path, covering the projects at or below it.
-  Without the key a connection is every project's; `[]` is none's.
-  Anything else, or more than 64 entries, is an error naming line and
-  key. What binding does is in [database.md](database.md#projects).
-- Glyph writes the file itself from the connection form, `database_bind`
-  and `database_remove`, keeping comments and the rest of the file as
-  they are ([database.md](database.md#changing-databasestoml)).
-- Unknown keys are errors; the file is rejected whole on any error.
-
 ## `keymap.toml`
 
 One table per mode, one binding per line, the key a key sequence and the
@@ -782,13 +673,9 @@ u = ""
   [114](../plans/changes/114-keymap-redesign.md)) holds the keys of
   the git log: looked up first while the focused view shows the log in
   normal or select mode, any command, the digit and `"` checks of
-  normal mode; keys it leaves unbound reach that mode's bindings.
-  `database-grid` (change [184](../plans/changes/184-result-grid.md))
-  is the same for a result grid. `database-tree` (change
-  [187](../plans/changes/187-schema-tree.md)) is looked up before
-  `[panel]` while the Database panel is focused. An unknown table is
-  `no mode named <name>, use normal, select, insert, panel, git-log,
-  database-grid or database-tree`. Per-language and other minor-mode layers come
+  normal mode; keys it leaves unbound reach that mode's bindings. An
+  unknown table is `no mode named <name>, use normal, select, insert,
+  panel or git-log`. Per-language and other minor-mode layers come
   with the first feature that needs one.
 - `keymap::parse(source, path) -> Result<KeymapFile, Vec<ConfigError>>`
   walks `toml::de::DeTable`, whose keys and values carry byte spans,

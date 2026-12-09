@@ -12,10 +12,9 @@ by spaces are pressed one after another (`space g c`).
 ## Design rules
 
 1. **One job per prefix.** `space` opens pickers and runs
-   project-wide actions, `space g` is git, `space q` is databases
-   (query), `space t` toggles what views show, `g` goes to, `]` / `[`
-   go to the next / previous thing, `m` selects by structure, `C-w`
-   works on views and docks.
+   project-wide actions, `space g` is git, `space t` toggles what
+   views show, `g` goes to, `]` / `[` go to the next / previous
+   thing, `m` selects by structure, `C-w` works on views and docks.
 2. **A bracket letter names a kind** and matches its picker where one
    exists: `d` diagnostics (`space d`), `g` changes (`space g g`), `l`
    locations (`space l`), `b` tabs (`space b`), `x` conflicts, `p`
@@ -246,36 +245,6 @@ next reload; `space t d` and `space t c` last for the rest of the run;
 | `space t c` | `toggle_color_preview` | Show swatches before the colors written in files, or stop showing them |
 | `space t h` | `hex_toggle` | Read the file again as its hex dump, or from the dump back as text |
 
-### Databases (`space q`)
-
-| Keys | Command | What it does |
-|---|---|---|
-| `space q f` | `database_open` | Open a SQLite file |
-| `space q c` | `database_connect` | Pick a connection of `databases.toml` to open |
-| `space q ,` | `database_config` | Open `databases.toml`, made with a commented example when missing |
-| `space q b` | `database_bind` | Pick a connection to bind to this project, or unbind from it |
-| `space q N` | `database_add` | Add a connection to `databases.toml`, bound to this project, in a form |
-| `space q o` | `database_docker` | Pick a running container that holds a database and connect to it |
-| `space q O` | `database_docker_save` | Open the connection made by `database_docker` in the form, bound to this project |
-| `space q C` | `database_edit` | Pick a connection to change in a form |
-| `space q D` | `database_remove` | Pick a connection to remove from `databases.toml` or from this project |
-| `space q q` | `database_console` | Pick a connection and open its console, connected |
-| `space q a` | `database_attach` | Pick a connection for the focused document's statements to run in |
-| `space q r` | `database_run` | Run the selected statements, else the statement under the cursor |
-| `space q R` | `database_run_all` | Run every statement of the document, stopping at the first error |
-| `space q i` | `database_statement` | Run one SQL statement in the focused console's database, else the one opened last |
-| `space q e` | `database_export` | Write the rows of the focused grid's statement, or of the table selected in the Database panel, to a file as CSV, TSV, JSON or SQL |
-| `space q n` | `database_more` | Read the next page of the result, or count pages |
-| `space q x` | `database_cancel` | Cancel the statement of the focused console or result, else the newest running one |
-| `space q p` | `database_pin` | Keep the focused result when the console runs again, or no longer |
-| `space q w` | `database_commit` | Commit the open transaction of the focused console's database |
-| `space q u` | `database_rollback` | Roll back the open transaction of the focused console's database |
-| `space q m` | `database_commit_mode` | Switch the focused console's database between manual and auto commit |
-| `space q t` | `database_tree` | Show the Database panel: the connections' schemas as a tree |
-| `space q d` | `database_disconnect` | Close the database of the focused console or result, else the one opened last |
-| `space q k` | `database_forget_password` | Pick a database password in the keyring to delete |
-| `space q X` | `database_restart` | Stop the database helper, closing every connection; the next open starts it again |
-
 ### Git (`space g`)
 
 | Keys | Command | What it does |
@@ -403,55 +372,6 @@ The command palette shows these keys after the others, marked
 
 `esc` stops a jump that is still loading the commit it goes to.
 
-## Schema tree (`[database-tree]`)
-
-Looked up before the `[panel]` keys while the Database panel is focused;
-the panel keys move, open and fold the tree. `a`, `e`, `D` and `B` act
-on the selected row's connection.
-
-| Keys | Command | What it does |
-|---|---|---|
-| `o` | `database_tree_rows` | Show the selected table's or view's rows in a grid |
-| `c` | `database_tree_console` | Open the console of the selected row's connection |
-| `y` | `database_tree_copy_name` | Copy the selected object's name, quoted where needed |
-| `d` | `database_tree_ddl` | Show the statement that makes the selected object |
-| `r` | `database_tree_refresh` | Read the selected node's part of the schema again |
-| `s` | `database_tree_system` | Show or hide the system schemas and tables |
-| `A` | `database_tree_all` | Show every connection, or only this project's |
-| `a` | `database_add` | Add a connection |
-| `e` | `database_edit` | Edit the selected row's connection |
-| `D` | `database_remove` | Remove the selected row's connection |
-| `B` | `database_bind` | Bind the selected row's connection to this project, or unbind it |
-
-## Result grid (`[database-grid]`)
-
-Looked up first while the focused view shows a result grid, in normal
-and select mode, as `[git-log]` is in the log. The grid is read-only, so
-the mode keys it hides only edit text there, but for `x`, `y` and `K`,
-whose grid forms mean the same, and `tab` (`jump_forward` is still
-`C-i`); `space y` still copies the text as shown. The command palette
-marks these keys `(result)`.
-
-| Keys | Command | What it does |
-|---|---|---|
-| `tab` | `database_cell_next` | Select the next cell, on to the next row |
-| `S-tab` | `database_cell_prev` | Select the previous cell, back to the row before |
-| `J` | `database_cell_down` | Select the cell below |
-| `K` | `database_cell_up` | Select the cell above |
-| `x` | `database_row_select` | Select the rows the selections are on |
-| `X` | `database_column_select` | Select the cursor's column in every read row, 10 000 at most |
-| `y` | `database_copy_tsv` | Copy the cells the selections touch as tab-separated values |
-| `Y` | `database_copy_csv` | Copy them as comma-separated values |
-| `A-y` | `database_copy_tsv_with_header` | Copy them as tab-separated values, the column names first |
-| `A-Y` | `database_copy_csv_with_header` | Copy them as comma-separated values, the column names first |
-| `ret` | `database_show_cell` | Show the whole value of the cell under the cursor |
-| `=` | `database_column_fit` | Fit the cursor's column to its read values |
-| `>` | `database_column_widen` | Widen the cursor's column by 4 cells, times the count |
-| `<` | `database_column_narrow` | Narrow the cursor's column by 4 cells, times the count |
-
-Going to the last row (`g e`, `G`) reads the result on to its end; `esc`
-stops it.
-
 ## Fixed keys
 
 ### Label jump
@@ -566,11 +486,6 @@ marked *many* applies to all of them):
 | Commit files (log `d`) | `ret` open (a folder: fold); `A-h` / `A-l` fold / unfold the folder, `A-H` / `A-L` fold / unfold all; `A-J` / `A-K` next / previous file |
 | Branches (`space g b`, log `p`, `P`) | `ret` switch / go to / show |
 | Remotes (`space g P` without upstream) | `ret` push |
-| Connections (`space q c`, `space q q`, `space q a`, `space q C`, `space q D`) | `ret` connect / open the console / attach / edit / remove; `A-o` every connection or the project's again, `A-b` bind / unbind, `A-n` add, `A-e` edit, `A-d` remove |
-| Bind (`space q b`) | `ret` bind to this project or unbind |
-| Export formats (`space q e`) | `ret` export in that format |
-| Containers (`space q o`) | `ret` connect, through a connection of `databases.toml` on the container when there is one |
-| Connection form (`space q N`, `space q C`) | `ret` change the field, `A-s` save, `A-t` test, `A-k` type the password, `A-u` fill from a URL, `A-v` fill from the project's `.env`; `esc` asks before dropping changes |
 | Line, prefixes | `ret` go to / type |
 
 ### Explorer

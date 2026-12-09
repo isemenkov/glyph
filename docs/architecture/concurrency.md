@@ -1,8 +1,7 @@
 # Concurrency
 
 Source: custom-drawn research, "Event Handling and Concurrency Model".
-The terminal blueprint's `tokio` is not used, but in the database
-helper's process.
+The terminal blueprint's `tokio` is not used.
 
 - **UI thread** runs the `winit` event loop and owns all editor state:
   documents, views, history, UI. It renders. Nothing else changes
@@ -361,14 +360,6 @@ helper's process.
   of the run (the server dropped: stop flag, a wake-up connection, the
   thread joined) refuses it. Cancel marks the job in a shared map and
   kills its process group.
-- **Database helper** (change
-  [180](../plans/changes/180-database-helper.md),
-  [database.md](database.md)): `glyph-db`, a process of its own, driven
-  by one async task as a language server is: commands in, framed stdout
-  out, stderr logged, its group in `Groups`. Requests name a session or
-  run, results the start they came from (a generation). Nothing of it
-  exists before the first open. Inside the helper there is no executor:
-  a reader, a writer and a thread per session.
 - **Loader** (change [192](../plans/changes/192-activity-loader.md),
   [ui.md](ui.md#loader)): work the user waits for is an *activity*.
   `crates/glyph/src/activity.rs` starts one with `Loader::start` from
@@ -397,14 +388,7 @@ helper's process.
 - **Events inside the UI thread** (`DocumentChanged`, `Saved`, …) are
   plain dispatch to subscribers, no channel needed.
 
-`tokio` is banned in `deny.toml` to keep one runtime in Glyph. The
-database helper, a process of its own, is the exception (change
-[182](../plans/changes/182-database-postgres.md)): each PostgreSQL
-session runs a current-thread `tokio` runtime on its own thread for
-`tokio-postgres`, and each MySQL one for `mysql_async` (change
-[183](../plans/changes/183-database-mysql.md)). The ban's `wrappers`
-name `glyph-db` and the driver crates, so `tokio` reached from any other
-crate fails `cargo deny`.
+`tokio` is banned in `deny.toml` to keep one runtime.
 
 ## Open questions
 

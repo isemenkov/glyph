@@ -20,14 +20,11 @@ toolchain the workspace is built and checked with. Cargo's
 | `glyph-syntax` | Tree-sitter parsing, highlights, structural text objects | yes |
 | `glyph-lsp` | Sans-io JSON-RPC / LSP client state machine | yes |
 | `glyph-remote` | `ssh://` targets, SFTP v3 packets, framing, attrs and status codes, and the hosts of an `ssh_config`, without I/O ([remote.md](remote.md)) | yes |
-| `glyph-db-protocol` | Messages between Glyph and its database helper, their framing and limits ([database.md](database.md)) | yes |
-| `glyph-sql` | SQL text cut into tokens and statements for the PostgreSQL and SQLite dialects ([database.md](database.md#sql-text)) | yes |
 | `glyph-git` | `git` command lines and the parsing of their output ([git.md](git.md)); runs nothing | yes |
 | `glyph-laravel` | The `laravel` experiment: Laravel's language server entry, the compose service PHP runs in, the routes picker's rows ([lsp.md](lsp.md#several-servers-per-document)); runs nothing | yes |
 | `glyph-render` | `wgpu` surface, scene and renderer (quad, image, shape and text pipelines), `cosmic-text` shaping and line cache, glyph atlas, bundled font | no |
 | `glyph-ui` | Compositor and components (pane, status bar, picker, popup) | no |
 | `glyph` | Binary: `winit` event loop, worker pool, wiring | no |
-| `glyph-db` | Binary: the database helper, with the drivers ([database.md](database.md)) | no |
 | `glyph-bench` | Benchmarks of `glyph-core`, rendering, typing, `glyph-syntax` and the commit graph layout on large inputs (`make bench`); bench targets only, no library | no |
 
 Pure crates do no I/O, spawn no threads and never depend on
@@ -37,19 +34,16 @@ and mutation-tested.
 Dependencies point downward:
 
 ```
-glyph         → glyph-ui, glyph-editor, glyph-core, glyph-lsp, glyph-git, glyph-laravel, glyph-remote, glyph-db-protocol, glyph-config, glyph-syntax, glyph-render
+glyph         → glyph-ui, glyph-editor, glyph-core, glyph-lsp, glyph-git, glyph-laravel, glyph-remote, glyph-config, glyph-syntax, glyph-render
 glyph-laravel → glyph-config
-glyph-db      → glyph-db-protocol, glyph-sql
 glyph-ui      → glyph-render, glyph-editor, glyph-core, glyph-config
-glyph-editor  → glyph-core, glyph-syntax, glyph-config, glyph-git, glyph-remote, glyph-db-protocol
+glyph-editor  → glyph-core, glyph-syntax, glyph-config, glyph-git, glyph-remote
 glyph-syntax  → glyph-core
 glyph-core    → (none)
 glyph-config  → (none)
 glyph-lsp     → (none)
 glyph-git     → (none)
 glyph-remote  → (none)
-glyph-db-protocol → (none)
-glyph-sql     → (none)
 glyph-bench   → glyph-core, glyph-editor, glyph-config, glyph-render, glyph-ui, glyph-syntax, glyph-git (dev)
 glyph-render  → (none)
 ```
@@ -101,21 +95,8 @@ registry and reports unknown ones with that file and line.
 | `csscolorparser` | 0.9.2, default features (`named-colors`, `std`) | `glyph-editor` | Parses the colors the [color preview](editing-model.md#editor-state) scanner finds (change [139](../plans/changes/139-color-preview.md)): hex, `rgb()`, `hsl()`, `hwb()`, `lab()`, `lch()`, `oklab()`, `oklch()`, `color()` in comma and space syntax with every CSS Color 4 conversion, and the CSS named colors, with no allocation. Written by hand that is about 600 lines of conversions and the name table, which must track the spec. MIT OR Apache-2.0, MSRV 1.85. 0.9.2 over the planned 0.9.1, the newest patch. `named-colors` pulls `phf` 0.14 (with `phf_macros`, `phf_generator`, `phf_shared`, `siphasher`) and `uncased`, six packages new to the tree, more than the plan's two; `num-traits` with `libm` is already there |
 | `unicode-script` | 0.5.9 | `glyph-render` | The `Script` type in `cosmic-text`'s `Fallback` trait, which `cosmic-text` does not re-export; `IconFallback` needs it to pass the platform's script lists through ([render.md](render.md#fonts)). Already in the tree through `cosmic-text` at the same version, so it adds no package (change [075](../plans/changes/075-nerd-font-icons.md)) |
 | `divan` | 0.1.21 (dev), no default features | `glyph-bench` | Benchmarks with an argument per input, throughput counters and allocation counts (`AllocProfiler`); `criterion` is heavier and counts no allocations. No default features drops `clap`'s help and wrap code |
-| `proptest` | 1.12.0 (dev) | `glyph-core`, `glyph-editor`, `glyph-config`, `glyph-syntax`, `glyph-git`, `glyph-ui` (change [138](../plans/changes/138-inline-virtual-text.md): the inlay map round trip), `glyph-db` (change [181](../plans/changes/181-database-credentials.md): password file parsers), `glyph-sql` (change [182](../plans/changes/182-database-postgres.md): the lexer never panics and its statements cover the text) | Property tests against a `String` model with shrinking; std has no generator |
-| `rusqlite` | 0.43.0, no default features, `bundled` + `column_decltype` + `column_metadata` + `limits` | `glyph-db` | SQLite (change [180](../plans/changes/180-database-helper.md)): bundled, so one SQLite version everywhere and no system library; cost: its C build, in the helper only. `column_*` for types and origins, `limits` to refuse `VACUUM INTO` ([database.md](database.md#sqlite)) |
-| `secret-service` | 6.0.0, no default features, `rt-default` + `crypto-rust` | `glyph-db` | The desktop keyring (change [181](../plans/changes/181-database-credentials.md), [database.md](database.md#keyring)): finds, unlocks, stores and deletes items and tells no item from no service; `secret-tool` is one more program to install and exits alike for both. MIT or Apache-2.0. Cost: 40 packages with `zbus` 6 and its own runtime `zruntime`, in the helper only (debug binary 8.2 to 14.1 MB) |
-| `tokio` | 1.54.1, no default features, `io-util` + `macros` + `net` + `rt` + `sync` + `time` | `glyph-db` | The runtime of `tokio-postgres` (change [182](../plans/changes/182-database-postgres.md)): a current-thread runtime on each PostgreSQL session's thread, in the helper only. A driver on `smol` would need a fork or a compatibility layer. Banned everywhere else by `wrappers` in `deny.toml` ([concurrency.md](concurrency.md)) |
-| `tokio-postgres` | 0.7.18, no default features, `runtime` | `glyph-db` | The PostgreSQL protocol, SCRAM, the cancel token, `connect_raw` over any stream (change [182](../plans/changes/182-database-postgres.md), [database.md](database.md#postgresql)); the protocol by hand is thousands of lines. MIT or Apache-2.0. Pulls `postgres-protocol`, `postgres-types`, `tokio-util`, `phf` 0.13 next to `csscolorparser`'s 0.14 and `fallible-iterator` 0.2 next to `rusqlite`'s 0.3 (duplicate warnings), `whoami`, `stringprep`, `md-5` |
-| `tokio-postgres-rustls` | 0.14.0, no default features | `glyph-db` | TLS for `tokio-postgres` through `rustls`, with channel binding from the certificate. Pulls `tokio-rustls`, `x509-cert` (`der`, `spki`, `const-oid` next to `secret-service`'s, a duplicate warning) |
-| `rustls` | 0.23.46, no default features, `ring` + `std` + `tls12` | `glyph-db` | TLS to database servers ([database.md](database.md#tls)), the plan of change [078](../plans/changes/078-phase-6-databases.md); `ring` over `aws-lc-rs`, which needs cmake and a larger C build, and its licence is allowed already. `ring` is reached through the feature, not declared. Pulls `ring`, `rustls-webpki`, `rustls-pki-types`, `untrusted`, `subtle`, `getrandom` 0.2 (a third version, a duplicate warning) |
-| `rustls-native-certs` | 0.8.5 | `glyph-db` | The system's root certificates for `tls = "verify"` without `ca`; `webpki-roots` would ship a list that goes stale and ignores the machine's own CAs. Pulls `openssl-probe` |
-| `mysql_async` | 0.37.1, no default features, `default-rustls-no-provider` + `ring` + `client_ed25519` | `glyph-db` | MySQL and MariaDB (change [183](../plans/changes/183-database-mysql.md), [database.md](database.md#mysql-and-mariadb)): reads a result off the connection with back pressure, on the `tokio` and `rustls` of PostgreSQL; `caching_sha2_password` with RSA, MariaDB's `ed25519`. The synchronous `mysql` crate needs the same TLS crates, `native-tls` brings OpenSSL. MIT or Apache-2.0. Its `rustls` feature cannot be built without `webpki-roots` (CDLA-Permissive-2.0, a data licence without duties on a program, allowed for that crate alone in `deny.toml`), whose roots are turned off for `verify`. Pulls `mysql_common`, `tokio-rustls`, `flate2` (`miniz_oxide`), `lru`, `rand`, `url` and its `idna` / `icu_*` crates, `curve25519-dalek` 4.1.3 (RUSTSEC-2026-0620, AVX-512 backend: ignored in `deny.toml`, change [215](../plans/changes/215-curve25519-advisory.md); that backend is selected only on nightly and Glyph builds on stable; the ignore goes with the `mysql_async` release on `mysql_common` 0.38, whose dalek ≥ 5.1 is fixed), `sha1`, `sha2`; second versions of `digest`, `block-buffer`, `crypto-common`, `cpufeatures`, `miniz_oxide`, `hashbrown` and `getrandom` (duplicate warnings) |
-| `tempfile` | 3.27.0 | `glyph-db` | The file of an export (change [191](../plans/changes/191-database-export.md), [database.md](database.md#export)): created exclusively beside the target with mode 600, removed on every error, cancel and panic path, renamed over the target by `persist` or, when it must not replace a file, `persist_noclobber` (`renameat2` with `RENAME_NOREPLACE`). Own code would redo those paths. MIT or Apache-2.0; already in the tree through `insta`, so no new package |
-| `base64` | 0.22.1 | `glyph-db` | Binary cells in JSON exports (change [191](../plans/changes/191-database-export.md)); std has none. 0.22.1 over the planned 0.23.1: it is the version already in the tree, so no second copy. MIT or Apache-2.0 |
-| `csv` | 1.4.0 (dev) | `glyph-db` | Reads exported CSV back in the property tests of the export writer (change [191](../plans/changes/191-database-export.md)). Not the writer: it quotes per writer, not per field, so it cannot write NULL as empty and empty text as `""`. Unlicense or MIT. Pulls `csv-core`, `ryu`, `itoa` |
-| `futures-util` | 0.3.34, no default features, `std` | `glyph-db` | `StreamExt` to read the rows `tokio-postgres` streams; already in the tree through `tokio-postgres` |
-| `sqlparser` | 0.64.0 (dev), no default features, `std` | `glyph-sql` | An oracle in the lexer's tests: on valid SQL its token bounds agree with `glyph-sql`'s. Not the lexer itself: its tokenizer stops at the first unterminated quote and unwraps executable comments ([database.md](database.md#sql-text)). Apache-2.0 |
-| `zeroize` | 1.9.2 | `glyph-db-protocol`, `glyph-db`, `glyph-editor` | Wipes buffers that held a password (change [181](../plans/changes/181-database-credentials.md)) in a way the compiler may not drop; `unsafe_code = deny` rules out own volatile writes and `black_box` is a hint. MIT or Apache-2.0, no dependencies |
+| `proptest` | 1.12.0 (dev) | `glyph-core`, `glyph-editor`, `glyph-config`, `glyph-syntax`, `glyph-git`, `glyph-ui` (change [138](../plans/changes/138-inline-virtual-text.md): the inlay map round trip) | Property tests against a `String` model with shrinking; std has no generator |
+| `zeroize` | 1.9.2 | `glyph-editor` | Wipes the text of a secret prompt and an answer to git or ssh once dropped (change [181](../plans/changes/181-database-credentials.md)) in a way the compiler may not drop; `unsafe_code = deny` rules out own volatile writes and `black_box` is a hint. MIT or Apache-2.0, no dependencies |
 | `smol` | 2.0.2 | `glyph` | Executor and channel for the worker pool ([concurrency.md](concurrency.md)); std has no executor or async channel. Language server processes run through `smol::process` (`async-process`) since change 034. One crate for both: `smol::channel` instead of a separate `crossbeam-channel`. Pulls `async-executor`, `async-channel`, `async-io` (+ `polling`), `async-task`, `blocking`, `futures-lite`, `event-listener`, `async-fs`, `async-net`, `async-process`, `async-signal`, `piper`, `parking`; no new duplicate versions. `blocking`'s pool is not used for blocking jobs (idle wakeups, see concurrency.md) |
 | `serde` | 1.0.229, feature `derive` | `glyph-config`, `glyph-lsp`, `glyph-editor`, `glyph-laravel`, `glyph` | Maps `config.toml` onto structs with `deny_unknown_fields` ([config.md](config.md)); std has no derive. `glyph-editor` derives it on the saved session types only, never on `Editor` internals ([files.md](files.md#sessions), change [045](../plans/changes/045-sessions.md)) |
 | `winit` | 0.30.13, no default features, `wayland` + `wayland-dlopen` + `rwh_06` | `glyph` | Window and input on Wayland ([render.md](render.md#stack)); std cannot open windows. 0.31 is still beta. `wayland-dlopen` loads `libwayland-client` at run time as `winit` does by default; `rwh_06` is the handle version `wgpu` 30 takes. No `x11`, no client-side decorations (Locus draws borders). Pulls `smithay-client-toolkit`, `wayland-client`, `calloop`, `xkbcommon-dl`, `rustix` 0.38 next to `rustix` 1 (a `cargo deny` duplicate warning) |
@@ -147,8 +128,8 @@ registry and reports unknown ones with that file and line.
 | `tree-sitter-typescript` | 0.23.2 | `glyph-syntax` | TypeScript and TSX grammars (ABI 14), MIT. Its query after JavaScript's, then Glyph's |
 | `tree-sitter-vue-next` | 0.1.0 | `glyph-syntax` | Vue single-file component grammar (ABI 15), MIT (change [122](../plans/changes/122-vue.md)): `.vue` files, with template expressions, scripts and styles injected. A 2026 fork by one maintainer of tree-sitter-grammars' `tree-sitter-vue`, which publishes no crate; its C sources are the upstream parser with the scanner, read before use, and it parsed 1171 of 1173 files of a large Vue 2.6 project without an error. Vendoring the upstream sources as a workspace crate stays the fallback if the fork goes stale. Its queries (nvim-treesitter's, Lua predicates) are not used. Pulls nothing new (the tree's `tree-sitter-language`, build-time `cc`) |
 | `semver` | 1.0.28 | `glyph-config`, `glyph` | Version requirements of the `when-package` / `unless-package` keys of `languages.toml` and the installed versions they match (change [122](../plans/changes/122-vue.md)): Cargo's own requirement syntax and precedence rules, pre-releases included; a hand-written comparison would get ranges wrong. MIT OR Apache-2.0, dtolnay's; already in the tree as a build dependency, no new package |
-| `serde_json` | 1.0.154, feature `raw_value` | `glyph-lsp`, `glyph-config`, `glyph-laravel`, `glyph`, `glyph-db` (change [191](../plans/changes/191-database-export.md): JSON exports nest a JSON column's value after `RawValue` checked it); `glyph-editor` (dev) | JSON-RPC bodies of the language server protocol ([lsp.md](lsp.md)); std has no JSON. Since change [045](../plans/changes/045-sessions.md) also the session files ([files.md](files.md#sessions)): the workspace is a tree, which a line format like recovery's would need its own parser for. Already in the tree (build-time, through `tree-sitter`), so no new package. `RawValue` decodes the envelope once and each payload once, without a `Value` tree in between; `glyph-config` reads `initialization-options` from TOML straight into a `Value`. Pulls `itoa`, `memchr`, `zmij` (change [034](../plans/changes/034-lsp-foundation.md)) |
-| `rustix` | 1.1.6, no default features, `std` + `process` + `fs` + `net` | `glyph`, `glyph-db` | `glyph-db` sets the TCP keepalive times and the user timeout of PostgreSQL sockets with it (change [182](../plans/changes/182-database-postgres.md)), which std and `tokio` do not set. `kill_process_group` to `SIGKILL` a language server with its children ([lsp.md](lsp.md)); std kills one process only and `libc::kill` is `unsafe`. Already in the tree through `winit` / `wgpu`, so only the `process` feature is added; the alternative, running `kill -- -<pgid>`, costs a process per kill and fails silently (change 034). `fs` since change [074](../plans/changes/074-file-operations.md): `renameat_with(RENAME_NOREPLACE)` for moves that never replace an entry ([files.md](files.md#file-operations)); std has no no-replace rename, and checking first then renaming leaves a race. Since change [056](../plans/changes/056-git-backend.md) also `fs::inotify` for the git-dir watcher ([git.md](git.md#watcher)), read as `smol::Async` on the worker executor: no thread and no new crate, where `notify` 8 runs its own thread and adds `inotify`, `mio`, `notify-types` (and its debouncer a further crate) for platforms Glyph does not target. `net` since change [069](../plans/changes/069-git-sync.md): `sockopt::socket_peercred` (`SO_PEERCRED`) so the askpass socket answers only helpers of the same user ([git.md](git.md#push-pull-and-fetch)); std's `UnixStream::peer_cred` is unstable and `libc::getsockopt` is `unsafe` |
+| `serde_json` | 1.0.154, feature `raw_value` | `glyph-lsp`, `glyph-config`, `glyph-laravel`, `glyph`; `glyph-editor` (dev) | JSON-RPC bodies of the language server protocol ([lsp.md](lsp.md)); std has no JSON. Since change [045](../plans/changes/045-sessions.md) also the session files ([files.md](files.md#sessions)): the workspace is a tree, which a line format like recovery's would need its own parser for. Already in the tree (build-time, through `tree-sitter`), so no new package. `RawValue` decodes the envelope once and each payload once, without a `Value` tree in between; `glyph-config` reads `initialization-options` from TOML straight into a `Value`. Pulls `itoa`, `memchr`, `zmij` (change [034](../plans/changes/034-lsp-foundation.md)) |
+| `rustix` | 1.1.6, no default features, `std` + `process` + `fs` + `net` | `glyph` | `kill_process_group` to `SIGKILL` a language server with its children ([lsp.md](lsp.md)); std kills one process only and `libc::kill` is `unsafe`. Already in the tree through `winit` / `wgpu`, so only the `process` feature is added; the alternative, running `kill -- -<pgid>`, costs a process per kill and fails silently (change 034). `fs` since change [074](../plans/changes/074-file-operations.md): `renameat_with(RENAME_NOREPLACE)` for moves that never replace an entry ([files.md](files.md#file-operations)); std has no no-replace rename, and checking first then renaming leaves a race. Since change [056](../plans/changes/056-git-backend.md) also `fs::inotify` for the git-dir watcher ([git.md](git.md#watcher)), read as `smol::Async` on the worker executor: no thread and no new crate, where `notify` 8 runs its own thread and adds `inotify`, `mio`, `notify-types` (and its debouncer a further crate) for platforms Glyph does not target. `net` since change [069](../plans/changes/069-git-sync.md): `sockopt::socket_peercred` (`SO_PEERCRED`) so the askpass socket answers only helpers of the same user ([git.md](git.md#push-pull-and-fetch)); std's `UnixStream::peer_cred` is unstable and `libc::getsockopt` is `unsafe` |
 | `trash` | 5.4.0, no default features, `jiff` + `freedesktop` | `glyph` | Moves entries to the FreeDesktop trash ([files.md](files.md#trash), change [074](../plans/changes/074-file-operations.md)): std cannot write the spec's local-time `DeletionDate` (no time zone), and the `$topdir` rules need mount-point lookup a new implementation would get wrong in edge cases; widely used (yazi). MIT. Its source was read before use, and its delete path again at 5.3.0 (unchanged, change [107](../plans/changes/107-minor-dependency-updates.md)): it never deletes for good except after copying an entry into a trash on another file system (then removes the source), which `trash.rs` avoids for entries holding special files; a link is trashed as the link. Since 5.3.0 the Linux backend is the `freedesktop` feature; the new `portal` backend (`zbus`) stays off; no default features drops the Windows COM option. Since change [151](../plans/changes/151-trash-jiff.md) the `DeletionDate` comes from `jiff` 1.x (`std`, `tz-system`, `tzdb-zoneinfo`; zone from `TZ`, `/etc/localtime`, then `/etc/timezone`, else UTC with a log warning, as before): 5.3.0's `chrono` feature pulled `chrono`, unmaintained (RUSTSEC-2026-0543), with `iana-time-zone`; the 5.3.0 → 5.4.0 diff changes only the date code, the delete path is as read. Pulls `jiff` (with `jiff-core`; `jiff-static` sits in `Cargo.lock` through a never-true target pin of `jiff` and is not built) and `urlencoding`; `libc`, `log`, `once_cell`, `scopeguard` already in the tree; no new duplicate versions. Release binary with `jiff`: 30.4 MiB (31 884 672 bytes, thin LTO, not stripped); not compared against a `chrono` build |
 | `jiff` | 1.0.1, no default features, `std` + `tz-system` + `tzdb-zoneinfo` | `glyph-editor` | The local date and time of the `CURRENT_*` snippet variables (change [134](../plans/changes/134-snippet-tabstops.md)): std has no time zone; already built for `trash` with the same features, so declaring it adds no crate and no build. MIT or Unlicense |
 | `globset` | 0.4.21, no default features | `glyph-lsp`, `glyph` | The glob filters servers register for file operations ([lsp.md](lsp.md#file-operations)): `**`, `{a,b}`, `[!x]`, case folding; a hand-written matcher is a new risk for no gain. Already in the tree through `ignore`, so no new package (change [074](../plans/changes/074-file-operations.md)). Since change [177](../plans/changes/177-recent-remote-projects.md) `glyph` also matches the components of ssh `Include` patterns with it, glob(7) as ssh does ([remote.md](remote.md#host-completion)) |
@@ -186,15 +167,14 @@ left.
 
 Change [119](../plans/changes/119-install.md). One layout, written by
 the internal `make install-files` under `$(DESTDIR)$(PREFIX)`:
-`bin/glyph`, `bin/glyph-db`, `share/applications/glyph.desktop`, the icon in the
+`bin/glyph`, `share/applications/glyph.desktop`, the icon in the
 `hicolor` theme (`scalable/apps/glyph.svg`, `<N>x<N>/apps/glyph.png`
 for 16 to 512), `share/doc/glyph/README.md` and the licenses
 (`LICENSE`, the bundled font's `OFL.txt`) in `LICENSEDIR`
 (`share/licenses/glyph`, the package passes its own name).
 
-- `make release` builds `cargo build --release --locked -p glyph -p
-  glyph-db` in the dev container and copies both to `target/install/`.
-  `DB_BIN` is the `glyph-db` beside `BIN`. The dev
+- `make release` builds `cargo build --release --locked -p glyph` in
+  the dev container and copies it to `target/install/glyph`. The dev
   image's glibc (Debian trixie, 2.41) is older than Arch's, so the
   binary runs on the host.
 - `make install` = `release` + the layout under `LOCAL`
@@ -203,8 +183,8 @@ for 16 to 512), `share/doc/glyph/README.md` and the licenses
   a cache). `sudo make install-system` copies only, to `PREFIX`
   (`/usr/local`), and fails naming `make release` when the binary is
   missing: docker under sudo would build as root.
-- A binary is written as `bin/.glyph.new` (`.glyph-db.new`) and
-  renamed over the old one: copying onto a running executable fails with `ETXTBSY`,
+- The binary is written as `bin/.glyph.new` and renamed over
+  `bin/glyph`: copying onto a running executable fails with `ETXTBSY`,
   and running windows keep the old inode.
 - `make uninstall` and `make uninstall-system` remove the layout's
   files and Glyph's own `doc` and `licenses` directories; shared
@@ -228,15 +208,14 @@ for 16 to 512), `share/doc/glyph/README.md` and the licenses
   parsers into GCC LTO objects that Rust's linker cannot read.
   `wayland`, `libxkbcommon` and `vulkan-icd-loader` are opened at run
   time, so they are named by hand and namcap reports them as possibly
-  unneeded. `check()` runs the pure crates' tests and `glyph-db`'s but
-  those named `postgres::`, which start a server the build has not.
+  unneeded. `check()` runs the pure crates' tests.
 - `make pkg` runs `docker/arch/pkg.sh` in the `arch` service (image
   `glyph-arch`, `docker/arch/Dockerfile`, `archlinux:base-devel` by
   dated tag, a `builder` user with the host UID): refuses a dirty tree,
   builds the committed `HEAD` through `git+file:///workspace`, runs
   namcap, installs the package, validates the installed desktop entry
   and checks that `glyph --bogus` exits 2 with the usage line (no
-  display in the container) and that `glyph-db` ends with its stdin. Output in `target/pkg/`.
+  display in the container). Output in `target/pkg/`.
 
 ## CI tools
 
@@ -244,10 +223,7 @@ Change [213](../plans/changes/213-cloud-ci.md) (workflows:
 [testing.md](testing.md#cloud-runs)). Tools, none of them a crate
 dependency:
 
-- Dev image (`docker/dev/Dockerfile`, `dev` stage): `shellcheck`,
-  `docker-cli` and `netcat-openbsd` (the Docker tests of change
-  [195](../plans/changes/195-database-docker.md): the CLI for
-  `make test-docker`, `nc` for the relay's own test) and
+- Dev image (`docker/dev/Dockerfile`, `dev` stage): `shellcheck` and
   `linux-perf` from Debian (perf moved from the `gui` stage, which
   inherits it); `inferno` 0.12.8 (collapsed stacks, flamegraphs,
   differential flamegraphs) and `rustfilt` 0.2.1 (demangles Rust's
@@ -271,4 +247,4 @@ against their newest tags (`ci/pins.sh`).
 `make deps-check`: `cargo deny check advisories`, `cargo tree
 --duplicates` and `ci/pins.sh`.
 
-Last checked: 2026-11-29
+Last checked: 2026-12-09

@@ -3,7 +3,7 @@ use std::num::NonZeroUsize;
 
 use glyph_config::{Key, KeyCode, Modifiers};
 
-use crate::keymap::{KeyLayer, Keymap, Lookup};
+use crate::keymap::{Keymap, Lookup};
 use crate::mode::Mode;
 use crate::register::is_register;
 
@@ -203,13 +203,13 @@ impl Pending {
         Action::Wait
     }
 
-    /// A key in `mode`; with `layer` its keys are looked up before the
-    /// mode's.
+    /// A key in `mode`; with `git_log` the git log's own keys are looked
+    /// up before the mode's.
     pub(crate) fn feed<'p>(
         &mut self,
         keymap: &Keymap,
         mode: Mode,
-        layer: Option<KeyLayer>,
+        git_log: bool,
         press: &'p KeyPress,
     ) -> Action<'p> {
         if let Some(name) = self.waiting {
@@ -245,7 +245,7 @@ impl Pending {
             }
         }
         self.keys.push(press.key);
-        if let Some(action) = self.look_up(keymap, mode, layer) {
+        if let Some(action) = self.look_up(keymap, mode, git_log) {
             return action;
         }
         if mode == Mode::Insert
@@ -260,7 +260,7 @@ impl Pending {
             if let Some(last) = self.keys.last_mut() {
                 *last = fallback;
             }
-            if let Some(action) = self.look_up(keymap, mode, layer) {
+            if let Some(action) = self.look_up(keymap, mode, git_log) {
                 return action;
             }
         }
@@ -269,25 +269,20 @@ impl Pending {
     }
 
     /// A key while a panel has focus: no count or register prefix, the
-    /// panel's keys looked up after `layer`'s, nothing typed.
-    pub(crate) fn feed_panel(
-        &mut self,
-        keymap: &Keymap,
-        press: &KeyPress,
-        layer: Option<KeyLayer>,
-    ) -> Action<'static> {
+    /// panel's keys looked up, nothing typed.
+    pub(crate) fn feed_panel(&mut self, keymap: &Keymap, press: &KeyPress) -> Action<'static> {
         if let Some(name) = self.waiting {
             return self.supply(name, press);
         }
         self.keys.push(press.key);
-        if let Some(action) = self.take(keymap.lookup_panel_in(layer, &self.keys)) {
+        if let Some(action) = self.take(keymap.lookup_panel(&self.keys)) {
             return action;
         }
         if let Some(fallback) = press.fallback {
             if let Some(last) = self.keys.last_mut() {
                 *last = fallback;
             }
-            if let Some(action) = self.take(keymap.lookup_panel_in(layer, &self.keys)) {
+            if let Some(action) = self.take(keymap.lookup_panel(&self.keys)) {
                 return action;
             }
         }
@@ -295,15 +290,8 @@ impl Pending {
         Action::Drop
     }
 
-    fn look_up(
-        &mut self,
-        keymap: &Keymap,
-        mode: Mode,
-        layer: Option<KeyLayer>,
-    ) -> Option<Action<'static>> {
-        if let Some(layer) = layer
-            && let Some(action) = self.take(keymap.lookup_layer(layer, &self.keys))
-        {
+    fn look_up(&mut self, keymap: &Keymap, mode: Mode, git_log: bool) -> Option<Action<'static>> {
+        if git_log && let Some(action) = self.take(keymap.lookup_git_log(&self.keys)) {
             return Some(action);
         }
         self.take(keymap.lookup(mode, &self.keys))

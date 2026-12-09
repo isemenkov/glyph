@@ -35,14 +35,11 @@ pub enum HostState {
 /// or has an error not seen yet, error and warning counts (`E2 W1`), pending
 /// keys (with a prompt's `C-r` waiting for a register name), the search hit count (`3/12` on a hit, `12` off one, `100000+`
 /// when capped, `…` while stale), the primary range and the range count
-/// (`2/5`) when there is more than one range, a result grid's rows
-/// (`1 200+ rows` while more can be read), cursor position, the
+/// (`2/5`) when there is more than one range, cursor position, the
 /// language's name, encoding and line ending, after the host
 /// of a remote Glyph (`connecting to <host>…`, `<host> disconnected` in
 /// `diagnostic-error`, or `<host> is not answering  12s` in
-/// `diagnostic-warning`), dimmed, and before it, in a database result,
-/// its session (`<name> RO`, `connecting to <name>…`, or
-/// `<name> disconnected` in `diagnostic-error`). The commit
+/// `diagnostic-warning`), dimmed. The commit
 /// message document shows as `commit`, and a view waiting for the file
 /// of a restored session as that file. For another view only the file
 /// with its marks and the cursor position, dimmed.
@@ -124,9 +121,6 @@ impl StatusBar {
                 selection.len()
             ));
         }
-        if let Some(rows) = editor.grid_rows_label(view.document()) {
-            parts.push(rows);
-        }
         parts.push(format!("{line}:{column}"));
         if let Some(language) = document.language() {
             parts.push(language.to_owned());
@@ -168,16 +162,6 @@ impl StatusBar {
                 SERVER_MARK
             }
         })
-    }
-
-    /// The session segment of the focused view's database result or bound
-    /// document, and whether it shows as an error.
-    #[must_use]
-    pub fn database(editor: &Editor, id: ViewId) -> Option<(String, bool)> {
-        if editor.focused_on() != Focus::View(id) {
-            return None;
-        }
-        editor.database_status(editor.view(id).ok()?.document())
     }
 
     /// The host segment of a remote Glyph's focused view, and how the
@@ -251,11 +235,8 @@ impl Component for StatusBar {
         if let Some((remote, _)) = Self::remote(editor, self.view) {
             lines.push(3, &remote);
         }
-        if let Some((session, _)) = Self::database(editor, self.view) {
-            lines.push(4, &session);
-        }
         if let Some(mark) = Self::server_mark(editor, self.view, frame.options.icons) {
-            lines.push(5, mark);
+            lines.push(4, mark);
         }
     }
 
@@ -305,9 +286,7 @@ impl Component for StatusBar {
         }
         let at = 2 + usize::from(operation);
         let remote = Self::remote(editor, self.view);
-        let database = Self::database(editor, self.view);
-        let database_at = at + usize::from(remote.is_some());
-        let mark_at = database_at + usize::from(database.is_some());
+        let mark_at = at + usize::from(remote.is_some());
         let mut x = area.x + area.width - PADDING.0 - right.width();
         if Self::server_mark(editor, self.view, frame.options.icons).is_some()
             && let Some(mark) = shaped.get(mark_at)
@@ -318,19 +297,6 @@ impl Component for StatusBar {
                 origin: (x, y),
                 clip: area,
                 color: frame.theme.error,
-            });
-        }
-        if let (Some(session), Some((_, alert))) = (shaped.get(database_at), database) {
-            x -= gap + session.width();
-            layer.text.push(TextRun {
-                lines: first + database_at..first + database_at + 1,
-                origin: (x, y),
-                clip: area,
-                color: if alert {
-                    frame.theme.error
-                } else {
-                    frame.theme.status_inactive_foreground
-                },
             });
         }
         if let (Some(host), Some((_, host_state))) = (shaped.get(at), remote) {

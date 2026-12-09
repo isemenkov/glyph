@@ -1,7 +1,5 @@
 mod color;
 mod config;
-mod databases;
-pub mod docker;
 mod error;
 mod experimental;
 pub mod key;
@@ -17,11 +15,6 @@ pub use config::{
     LineHeight, LineNumbers, LogLevel, PanelDock, Panels, SCROLL_LINES_MAX, SCROLL_LINES_MIN,
     SIDE_DOCK_MAX, SIDE_DOCK_MIN, ScrollLines, SideDockSize, TRIGGER_LEN_MAX, TRIGGER_LEN_MIN,
     TabBar, Threshold, TriggerLen, UserColors, UserConfig, UserDiagnostics, UserPanels,
-};
-pub use databases::{
-    Belongs, ClientCertificate, CommitMode, Connection, DatabaseEdit, Databases, EditError, Engine,
-    EntryPlace, Fill, FillEngine, Here, KeyProblem, KeyValue, PROJECTS_MAX, Place, ProjectEntry,
-    SSH_HOST, Server, TlsMode, parse_env, parse_url, ssh_target,
 };
 pub use error::{ConfigError, Location};
 pub use experimental::{

@@ -36,8 +36,7 @@ dir has no users yet.
 ## Config files
 
 `crates/glyph/src/config_files.rs` reads `<config dir>/config.toml`,
-its theme, `keymap.toml`, `languages.toml` and `databases.toml` with
-`fs::read_to_string`
+its theme, `keymap.toml` and `languages.toml` with `fs::read_to_string`
 on start, after logging is up, and on each
 [reload](config.md#reload) on a worker:
 
@@ -63,17 +62,6 @@ on start, after logging is up, and on each
   [config.md](config.md#experimental-features)), with `file::save_over`
   so a crash leaves the old or the new file. This happens before any
   document opens. `keymap.toml` and `languages.toml` are only read.
-- `databases.toml` is made by `database_config` only when missing, on a
-  worker, with `create_new` and mode 600 and a commented example
-  (`make_databases`, change
-  [182](../plans/changes/182-database-postgres.md)); an existing file is
-  opened as it is. The connection form, `database_bind` and
-  `database_remove` write it on a worker as a document is saved, with
-  the stamp it was read with, and read it again once when it changed in
-  between; a new one is made `0600`; one with errors or unsaved changes
-  here is left alone (change
-  [196](../plans/changes/196-project-connections.md),
-  [database.md](database.md#changing-databasestoml)).
 
 ## Command line
 
@@ -549,12 +537,6 @@ restore and history merge, pure); the recent projects since change
   the count a number, `last` Unix seconds, at most 2 000); both may be
   missing, as in files written before. Registers land in the file as
   typed, so a yanked password does too, as with Vim's `viminfo`.
-- **Consoles**, one per connection of `databases.toml`:
-  `<state dir>/consoles/<name>.sql` (directory `0700`, file `0600`, as
-  statements may hold values), made empty by `database_console` when
-  missing (change [186](../plans/changes/186-sql-console.md),
-  [database.md](database.md#consoles)). An ordinary document otherwise:
-  saved, restored with the session and recovered as any.
 - **Recent projects**, one for every project: `<state dir>/projects.json`,
   `{"version": 1, "projects": [{"root": …, "last-used": …}]}`, newest
   first, each project once, at most 50, `last-used` in Unix seconds.
