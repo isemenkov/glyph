@@ -1048,7 +1048,11 @@ Change [051](../plans/changes/051-lsp-navigation.md).
 Change [050](../plans/changes/050-lsp-popups.md); the server side is
 in [lsp.md](lsp.md), the boxes in [ui.md](ui.md#popup). The editor
 keeps every popup's state (`Editor::popups()`), so keys, stale answers
-and wrapping are tested without a window.
+and wrapping are tested without a window. `popup.rs` holds the types
+and what works across the popups; `popup/` has `menu.rs` (the menu's
+own state), `complete.rs` (completion from asking to accepting),
+`hover.rs` and `signature.rs` (change
+[250](../plans/changes/250-split-popup-explorer.md)).
 
 - **Requests.** `Request::Hover`, `Completion`, `Resolve` and
   `SignatureHelp` carry the document, its version, a sequence number,
@@ -2782,7 +2786,12 @@ picker; at most one of the three is open (opening one closes the
 others), the recovery offer waits for it, and over the start dashboard
 it takes keys first. It reuses the picker's `Items`, cells,
 `picker::rank`, `LineInput`, the file walk and the preview, without
-being a picker kind.
+being a picker kind. `explorer.rs` holds the types, the rows'
+selection, marks and filter, and opening and closing; `explorer/` has
+`entry.rs` (directory entries and their order), `rows.rs` (entries to
+cells), `keys.rs`, `edit.rs` (file operations on rows) and
+`listing.rs` (listings, git state and rankings asked and taken; change
+[250](../plans/changes/250-split-popup-explorer.md)).
 
 - `file_explorer_in_current_buffer_directory` opens the focused document's directory with its row
   on the document (the working directory for a document without a

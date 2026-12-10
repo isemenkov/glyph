@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.7] - 2026-12-10 (untagged)
+
+### Changed
+
+- Internal: `popup.rs` and `explorer.rs` split by concern.
+
 ## [0.13.6] - 2026-12-10 (untagged)
 
 ### Changed

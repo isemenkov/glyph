@@ -98,4 +98,4 @@ done (0.13.6, untagged)
 
 | Deferred | Why | Where it would go |
 |---|---|---|
-| `popup.rs`, `explorer.rs`, `code_block.rs` under 2 000 lines | Outside this plan's scope | A follow-up change, if the maintainer wants the target kept |
+| `popup.rs`, `explorer.rs`, `code_block.rs` under 2 000 lines | Outside this plan's scope | Change [250](250-split-popup-explorer.md) |
