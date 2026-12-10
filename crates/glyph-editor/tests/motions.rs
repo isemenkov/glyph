@@ -1,27 +1,13 @@
-use std::path::Path;
 use std::time::Instant;
 
-use crate::common::{parse, setup, state};
-use glyph_config::keymap;
+use crate::common::{parse, setup_keys, state};
 use glyph_config::{Key, KeyCode, KeySequence};
 use glyph_core::grapheme::{SCAN_CAP, is_grapheme_boundary};
-use glyph_editor::{
-    DEFAULT_REGISTER, Editor, EditorError, KeyPress, Keymap, Mode, cursor_position,
-};
+use glyph_editor::{DEFAULT_REGISTER, Editor, EditorError, KeyPress, Mode, cursor_position};
 
 const N: Mode = Mode::Normal;
 const S: Mode = Mode::Select;
 const I: Mode = Mode::Insert;
-
-fn editor(mode: Mode, marked: &str) -> Editor {
-    let user = keymap::parse("", Path::new("keymap.toml")).unwrap_or_else(|err| panic!("{err:?}"));
-    let mut editor = setup(mode, marked);
-    let keymap = Keymap::resolve(&keymap::defaults(), &user, editor.registry())
-        .unwrap_or_else(|err| panic!("{err:?}"));
-    editor.set_keymap(keymap);
-    editor.set_primary_selection(false);
-    editor
-}
 
 fn press(key: Key) -> KeyPress {
     let text = match key.code {
@@ -49,7 +35,7 @@ fn keys(editor: &mut Editor, keys: &str) {
 }
 
 fn check_in(mode: Mode, before: &str, typed: &str, expected: &str, after: Mode) {
-    let mut editor = editor(mode, before);
+    let mut editor = setup_keys(mode, before);
     keys(&mut editor, typed);
     assert_eq!(
         (state(&editor), editor.mode()),
@@ -86,7 +72,7 @@ fn word_motions_select_in_normal_mode() {
 
 #[test]
 fn w_d_deletes_a_word() {
-    let mut editor = editor(N, "#[a|]#b cd");
+    let mut editor = setup_keys(N, "#[a|]#b cd");
     keys(&mut editor, "w d");
     assert_eq!(state(&editor), "#[c|]#d");
     let yanked = editor
@@ -129,7 +115,7 @@ fn find_extends_in_select_mode() {
 
 #[test]
 fn waiting_for_the_char_shows_and_cancels() {
-    let mut editor = editor(N, "#[a|]#bc");
+    let mut editor = setup_keys(N, "#[a|]#bc");
     keys(&mut editor, "f");
     assert_eq!(editor.pending().to_string(), "f");
     assert_eq!(editor.pending().waiting(), Some("find_next_char"));
@@ -147,7 +133,7 @@ fn waiting_for_the_char_shows_and_cancels() {
 
 #[test]
 fn the_wait_keeps_count_and_register() {
-    let mut editor = editor(N, "#[a|]#bxcxdx");
+    let mut editor = setup_keys(N, "#[a|]#bxcxdx");
     keys(&mut editor, "\" a 2 f");
     assert_eq!(editor.pending().to_string(), "2 \"a f");
     assert_eq!(editor.pending().register(), Some('a'));
@@ -164,7 +150,7 @@ fn digits_and_the_register_prefix_are_chars_while_waiting() {
 
 #[test]
 fn a_mode_change_drops_the_wait() {
-    let mut editor = editor(N, "#[a|]#bc");
+    let mut editor = setup_keys(N, "#[a|]#bc");
     keys(&mut editor, "f");
     editor.set_mode(I);
     assert!(editor.pending().is_empty());
@@ -174,7 +160,7 @@ fn a_mode_change_drops_the_wait() {
 
 #[test]
 fn a_command_run_by_name_waits_too() {
-    let mut editor = editor(N, "#[a|]#bxc");
+    let mut editor = setup_keys(N, "#[a|]#bxc");
     keys(&mut editor, ":");
     for c in "find_next_char".chars() {
         let key = Key::new(KeyCode::Char(c), glyph_config::Modifiers::NONE);
@@ -219,7 +205,7 @@ fn goto_lines() {
 #[test]
 fn goto_typed() {
     let text = "a\nb\n#[c|]#\nd\n";
-    let mut editor = editor(N, text);
+    let mut editor = setup_keys(N, text);
     assert_eq!(typed(&mut editor, "goto 2"), Ok(()));
     assert_eq!(state(&editor), "a\n#[b|]#\nc\nd\n");
     assert_eq!(typed(&mut editor, "g 4"), Ok(()));
@@ -255,7 +241,7 @@ fn match_brackets() {
     check("(#[(|]#a))", "m m", "((a#[)|]#)");
     check_in(N, "#[(|]#ab)", "v m m", "#[(ab)|]#", S);
     for marked in ["#[a|]#(b)", "#[(|]#ab", "(ab#[]|]#"] {
-        let mut editor = editor(N, marked);
+        let mut editor = setup_keys(N, marked);
         assert_eq!(
             try_keys(&mut editor, "m m"),
             Err(EditorError::NoMatchingBracket),
@@ -291,7 +277,7 @@ fn cursors_merged_on_a_short_line_lose_their_columns() {
 
 #[test]
 fn an_edit_drops_the_column() {
-    let mut editor = editor(N, "abc#[d|]#\nxy\nabcd");
+    let mut editor = setup_keys(N, "abc#[d|]#\nxy\nabcd");
     keys(&mut editor, "j d");
     assert_eq!(state(&editor), "abcd\n#[x|]#\nabcd");
     keys(&mut editor, "j");
@@ -300,7 +286,7 @@ fn an_edit_drops_the_column() {
 
 #[test]
 fn a_new_selection_drops_the_column() {
-    let mut editor = editor(N, "abc#[d|]#\nxy\nabcd");
+    let mut editor = setup_keys(N, "abc#[d|]#\nxy\nabcd");
     keys(&mut editor, "j");
     let (_, selection) = parse("abcd\n#[x|]#y\nabcd");
     let view = editor.focused();
@@ -322,7 +308,7 @@ fn each_range_keeps_its_column() {
 
 #[test]
 fn insert_mode_is_unchanged() {
-    let mut editor = editor(I, "#[|]#ab cd");
+    let mut editor = setup_keys(I, "#[|]#ab cd");
     keys(&mut editor, "w f x");
     assert_eq!(editor.focused_document().text().to_string(), "wfxab cd");
 }
@@ -350,7 +336,7 @@ fn press_until(editor: &mut Editor, key: &str, stop: usize) -> usize {
 #[test]
 fn keys_cross_a_huge_cluster_in_pieces() {
     let marks = "\u{301}".repeat(3 * SCAN_CAP / 2);
-    let mut editor = editor(N, &format!("#[a|]#{marks}x\n"));
+    let mut editor = setup_keys(N, &format!("#[a|]#{marks}x\n"));
     let last = editor.focused_document().text().len_chars() - 2;
     assert_eq!(press_until(&mut editor, "l", last), 3);
     assert_eq!(press_until(&mut editor, "h", 0), 3);

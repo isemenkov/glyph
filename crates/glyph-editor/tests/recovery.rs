@@ -1,25 +1,16 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use crate::common::{run, setup};
-use glyph_config::keymap::{self, KeymapFile};
+use crate::common::{EditorBuilder, run, setup};
 use glyph_config::{Key, KeyCode};
 use glyph_core::{ChangeSet, Edit, Rope};
 use glyph_editor::{
-    Editor, EditorError, Encoding, FileText, KeyPress, Keymap, Mode, Place, PromptKind, ReadOnly,
-    Request, SessionRequest,
+    Editor, EditorError, Encoding, FileText, KeyPress, Mode, Place, PromptKind, ReadOnly, Request,
+    SessionRequest,
 };
 
 fn editor() -> Editor {
-    let mut editor = Editor::with_builtin_commands();
-    let keymap = Keymap::resolve(
-        &keymap::defaults(),
-        &KeymapFile::default(),
-        editor.registry(),
-    )
-    .unwrap_or_else(|err| panic!("{err:?}"));
-    editor.set_keymap(keymap);
-    editor
+    EditorBuilder::new().default_keymap().build()
 }
 
 fn key(editor: &mut Editor, text: &str) {

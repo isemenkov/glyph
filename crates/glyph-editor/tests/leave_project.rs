@@ -1,26 +1,15 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
-use crate::common::keys;
-use glyph_config::keymap::{self, KeymapFile};
+use crate::common::{EditorBuilder, keys};
 use glyph_core::Rope;
 use glyph_editor::{
-    Axis, Editor, FileRequest, FileText, History, Keymap, Place, ProjectAt, RecentProjects,
-    Request, SESSION_VERSION, SavedLayout, SavedSelection, SavedView, SavedWindow, UiRequest,
-    Workspace,
+    Axis, Editor, FileRequest, FileText, History, Place, ProjectAt, RecentProjects, Request,
+    SESSION_VERSION, SavedLayout, SavedSelection, SavedView, SavedWindow, UiRequest, Workspace,
 };
 
 fn editor() -> Editor {
-    let mut editor = Editor::with_builtin_commands();
-    let keymap = Keymap::resolve(
-        &keymap::defaults(),
-        &KeymapFile::default(),
-        editor.registry(),
-    )
-    .unwrap_or_else(|err| panic!("{err:?}"));
-    editor.set_keymap(keymap);
-    editor.set_directories(PathBuf::from("/p"), PathBuf::from("/p"));
-    editor
+    EditorBuilder::new().default_keymap().dirs("/p").build()
 }
 
 fn open(editor: &mut Editor, path: &str) -> glyph_editor::DocumentId {

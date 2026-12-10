@@ -2,17 +2,16 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use glyph_config::keymap::{self, KeymapFile};
 use glyph_config::{KeyCode, KeySequence, Modifiers};
 use glyph_core::position::Encoding;
-use glyph_core::{ChangeSet, Edit, Rope, Selection, Transaction};
+use glyph_core::{ChangeSet, Edit, Selection, Transaction};
 use glyph_editor::lsp::symbols::{SymbolNode, SymbolSource, WORKSPACE_PAUSE, WorkspaceSymbolRow};
 use glyph_editor::{
-    DocumentId, Editor, EditorError, FileRequest, KeyPress, Keymap, Location, LspRequest, Mode,
-    PickerKind, PreviewBody, Request, ServerFeatures, SyntaxRequest, Where,
+    DocumentId, Editor, EditorError, FileRequest, KeyPress, Location, LspRequest, Mode, PickerKind,
+    PreviewBody, Request, ServerFeatures, SyntaxRequest, Where,
 };
 
-use crate::common::parse_trees;
+use crate::common::{EditorBuilder, parse_trees};
 
 /// Runs the parses asked for; the other requests asked meanwhile.
 fn parse_keeping(editor: &mut Editor) -> Vec<Request> {
@@ -63,22 +62,18 @@ fn source() -> String {
 /// An editor with `text` at `path`, its keys bound,
 /// the view 30 rows tall with the cursor at `cursor`, every parse done.
 fn editor_at(text: &str, path: &str, cursor: usize) -> (Editor, DocumentId) {
-    let mut editor = Editor::with_builtin_commands();
-    let user: KeymapFile =
-        keymap::parse(KEYS, Path::new("/c/keymap.toml")).unwrap_or_else(|err| panic!("{err:?}"));
-    let keys = Keymap::resolve(&keymap::defaults(), &user, editor.registry())
-        .unwrap_or_else(|errors| panic!("{errors:?}"));
-    editor.set_keymap(keys);
-    editor.set_directories(PathBuf::from("/w"), PathBuf::from("/w"));
-    let doc = editor.open_document(Rope::from_str(text), Some(PathBuf::from(path)));
-    editor
-        .show_document(doc)
-        .unwrap_or_else(|err| panic!("{err}"));
-    let view = editor.focused();
-    editor
-        .set_view_size(view, 30, 80)
-        .unwrap_or_else(|err| panic!("{err}"));
+    let (mut editor, doc) = EditorBuilder::new()
+        .keymap(KEYS)
+        .dirs("/w")
+        .path(path)
+        .text(text)
+        .in_place()
+        .size(30, 80)
+        .build_doc();
     parse_trees(&mut editor);
+    // After the parse: the tree adds code block edge rows, and only a
+    // selection set then scrolls by them.
+    let view = editor.focused();
     editor
         .set_selection(view, Selection::point(cursor))
         .unwrap_or_else(|err| panic!("{err}"));

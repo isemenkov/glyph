@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Instant;
 
+use crate::common::EditorBuilder;
 use glyph_config::{Key, KeyCode, Modifiers};
 use glyph_editor::remote::RemoteStatus;
 use glyph_editor::{
@@ -11,9 +12,7 @@ use glyph_editor::{
 use glyph_remote::Target;
 
 fn editor() -> Editor {
-    let mut editor = Editor::with_builtin_commands();
-    editor.take_requests();
-    editor
+    EditorBuilder::new().build()
 }
 
 fn box_target() -> Target {

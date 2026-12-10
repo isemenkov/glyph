@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use crate::common::keys;
-use glyph_config::keymap::{self, KeymapFile};
+use crate::common::{EditorBuilder, keys};
+use glyph_config::keymap;
 use glyph_core::{Rope, Selection};
 use glyph_editor::{
     Diagnostic, DockSide, DocumentId, Editor, FileRequest, FileText, Focus, Keymap, Mode,
@@ -21,15 +21,7 @@ fn open(editor: &mut Editor, path: &str, text: &str) -> DocumentId {
 
 /// `/t/a.txt` holding `TEXT` in the only view, with the built-in keymap.
 fn editor() -> (Editor, DocumentId) {
-    let mut editor = Editor::with_builtin_commands();
-    let keymap = Keymap::resolve(
-        &keymap::defaults(),
-        &KeymapFile::default(),
-        editor.registry(),
-    )
-    .unwrap_or_else(|err| panic!("{err:?}"));
-    editor.set_keymap(keymap);
-    editor.set_directories(PathBuf::from("/t"), PathBuf::from("/t"));
+    let mut editor = EditorBuilder::new().default_keymap().dirs("/t").build();
     let doc = open(&mut editor, "/t/a.txt", TEXT);
     let view = editor.focused();
     editor

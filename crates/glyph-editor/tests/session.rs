@@ -3,11 +3,10 @@ use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
 
-use crate::common::keys;
-use glyph_config::keymap::{self, KeymapFile};
+use crate::common::{EditorBuilder, keys};
 use glyph_core::{Range, Rope, Selection};
 use glyph_editor::{
-    Axis, DocumentId, Editor, FileRequest, FileText, History, Keymap, Place, ReadOnly, Request,
+    Axis, DocumentId, Editor, FileRequest, FileText, History, Place, ReadOnly, Request,
     SESSION_VERSION, SavedLayout, SavedSelection, SavedSpot, SavedView, SavedWindow, UiRequest,
     Where, Workspace, hex,
 };
@@ -29,16 +28,7 @@ fn file(text: &str) -> FileText {
 }
 
 fn editor() -> Editor {
-    let mut editor = Editor::with_builtin_commands();
-    let keymap = Keymap::resolve(
-        &keymap::defaults(),
-        &KeymapFile::default(),
-        editor.registry(),
-    )
-    .unwrap_or_else(|err| panic!("{err:?}"));
-    editor.set_keymap(keymap);
-    editor.set_directories(PathBuf::from("/p"), PathBuf::from("/p"));
-    editor
+    EditorBuilder::new().default_keymap().dirs("/p").build()
 }
 
 fn open(editor: &mut Editor, path: &str, text: &str) -> DocumentId {

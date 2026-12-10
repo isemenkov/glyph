@@ -1,12 +1,11 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use crate::common::{keys, taken, try_keys};
-use glyph_config::keymap::{self, KeymapFile};
+use crate::common::{EditorBuilder, keys, taken, try_keys};
 use glyph_core::{ChangeSet, Edit, Range, Rope, Selection, Transaction};
 use glyph_editor::{
-    Diagnostic, DocumentId, Editor, EditorError, Encoding, FileRequest, FileText, Keymap, Mode,
-    Place, Request, Severity, Where, cursor_position,
+    Diagnostic, DocumentId, Editor, EditorError, Encoding, FileRequest, FileText, Mode, Place,
+    Request, Severity, Where, cursor_position,
 };
 
 const TEXT: &str = "zero\none x\ntwo\nthree x x x\nfour\nfive\nsix x\nseven (y)\neight\nnine\n";
@@ -28,15 +27,7 @@ fn close(editor: &mut Editor, document: DocumentId) {
 
 /// `/t/a.txt` holding `TEXT` in the only view, nothing in its jump list.
 fn editor() -> (Editor, DocumentId) {
-    let mut editor = Editor::with_builtin_commands();
-    let keymap = Keymap::resolve(
-        &keymap::defaults(),
-        &KeymapFile::default(),
-        editor.registry(),
-    )
-    .unwrap_or_else(|err| panic!("{err:?}"));
-    editor.set_keymap(keymap);
-    editor.set_directories(PathBuf::from("/t"), PathBuf::from("/t"));
+    let mut editor = EditorBuilder::new().default_keymap().dirs("/t").build();
     let doc = open(&mut editor, "/t/a.txt", TEXT);
     let view = editor.focused();
     editor

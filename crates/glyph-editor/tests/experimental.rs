@@ -1,6 +1,7 @@
 use std::path::Path;
 use std::time::Instant;
 
+use crate::common::{EditorBuilder, bind};
 use glyph_config::keymap::{self, KeymapFile};
 use glyph_config::{Experiment, Experiments, KeyCode, KeySequence, Modifiers};
 use glyph_editor::{
@@ -26,7 +27,7 @@ fn experiments(on: bool) -> Experiments {
 }
 
 fn editor(on: bool) -> Editor {
-    let mut editor = Editor::with_builtin_commands();
+    let mut editor = EditorBuilder::new().build();
     let registered = editor.register(Command {
         name: "exp_demo",
         doc: "Enter insert mode, as an experiment.",
@@ -34,11 +35,7 @@ fn editor(on: bool) -> Editor {
         scope: Scope::Text,
     });
     assert_eq!(registered, Ok(()));
-    let user = keymap::parse("[normal]\nX = \"exp_demo\"\n", Path::new(USER))
-        .unwrap_or_else(|err| panic!("{err:?}"));
-    let keymap = Keymap::resolve(&keymap::defaults(), &user, editor.registry())
-        .unwrap_or_else(|err| panic!("{err:?}"));
-    editor.set_keymap(keymap);
+    bind(&mut editor, "[normal]\nX = \"exp_demo\"\n");
     editor.set_experiments(experiments(on));
     editor
 }

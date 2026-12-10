@@ -10,6 +10,7 @@ use glyph_editor::{
     ServerFeatures, SyntaxRequest,
 };
 
+use crate::common::EditorBuilder;
 use crate::explorer::{answer, explorer};
 
 const ROOT: &str = "/home/u/p";
@@ -24,22 +25,17 @@ fn at(needle: &str) -> usize {
 /// An editor with the breadcrumbs on showing `SOURCE` at `PATH`, its
 /// tree parsed, the cursor at `cursor`; the requests asked so far taken.
 fn editor(cursor: usize) -> (Editor, DocumentId) {
-    let mut editor = Editor::with_builtin_commands();
-    editor.set_directories(PathBuf::from(ROOT), PathBuf::from(ROOT));
-    editor.set_home(Some(PathBuf::from("/home/u")));
-    editor.set_picker_room(10, None);
+    let (mut editor, doc) = EditorBuilder::new()
+        .dirs(ROOT)
+        .home("/home/u")
+        .picker_room(10)
+        .path(PATH)
+        .text(SOURCE)
+        .in_place()
+        .size(30, 80)
+        .cursor(cursor)
+        .build_doc();
     editor.set_breadcrumbs(true);
-    let doc = editor.open_document(Rope::from_str(SOURCE), Some(PathBuf::from(PATH)));
-    editor
-        .show_document(doc)
-        .unwrap_or_else(|err| panic!("{err}"));
-    let view = editor.focused();
-    editor
-        .set_view_size(view, 30, 80)
-        .unwrap_or_else(|err| panic!("{err}"));
-    editor
-        .set_selection(view, Selection::point(cursor))
-        .unwrap_or_else(|err| panic!("{err}"));
     (editor, doc)
 }
 

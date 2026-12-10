@@ -32,6 +32,14 @@ Source: both research docs, "Testing" and "Risk" sections.
   [084](../plans/changes/084-one-editor-test-binary.md)): a new
   `tests/<name>.rs` needs a `mod <name>;` line there, or it is not
   built. Its tests run as `glyph-editor::editor <file>::<test>`.
+- Those tests set their editor up with `EditorBuilder` in
+  `tests/common` (change
+  [247](../plans/changes/247-shared-test-fixtures.md)): keymap,
+  directories, home, picker room, document, view size, selection and
+  mode, applied in that order whatever the order of the calls.
+  `setup`, `setup_keys` and `file_editor` are its usual
+  combinations, `bind` gives a keymap later. A switch a test turns on
+  stays in the test's file.
 
 ## By layer
 

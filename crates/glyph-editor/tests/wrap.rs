@@ -1,6 +1,7 @@
 use std::time::Instant;
 
-use glyph_core::{Rope, Selection};
+use crate::common::EditorBuilder;
+use glyph_core::Selection;
 use glyph_editor::{
     Block, BlockSource, Editor, Invocation, Measure, Top, ViewRow, VirtualRow, cursor_position,
 };
@@ -8,9 +9,8 @@ use glyph_editor::{
 const CELL: f32 = 10.0;
 
 fn editor_with(text: &str, height: usize, cells: usize) -> Editor {
-    let mut editor = Editor::with_builtin_commands();
-    let doc = editor.open_document(Rope::from_str(text), None);
-    let view = editor.open_view(doc).unwrap_or_else(|err| panic!("{err}"));
+    let mut editor = EditorBuilder::new().text(text).build();
+    let view = editor.focused();
     assert_eq!(editor.set_view_size(view, height, cells), Ok(()));
     #[allow(clippy::cast_precision_loss)]
     let width = cells as f32 * CELL + 1.0;

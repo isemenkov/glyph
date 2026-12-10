@@ -1,25 +1,18 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Instant;
 
-use crate::common::{setup, state};
-use glyph_config::keymap;
+use crate::common::{setup_keys, state};
 use glyph_config::{Key, KeyCode, KeySequence};
 use glyph_core::{Range, Rope};
 use glyph_editor::{
-    DocumentId, Editor, EditorError, FileText, KeyPress, Keymap, Mode, Place, PromptKind, ReadOnly,
+    DocumentId, Editor, EditorError, FileText, KeyPress, Mode, Place, PromptKind, ReadOnly,
     Request, SearchKind, SearchRequest,
 };
 
 const N: Mode = Mode::Normal;
 
 fn editor(marked: &str) -> Editor {
-    let user = keymap::parse("", Path::new("keymap.toml")).unwrap_or_else(|err| panic!("{err:?}"));
-    let mut editor = setup(N, marked);
-    let keymap = Keymap::resolve(&keymap::defaults(), &user, editor.registry())
-        .unwrap_or_else(|err| panic!("{err:?}"));
-    editor.set_keymap(keymap);
-    editor.set_primary_selection(false);
-    editor
+    setup_keys(N, marked)
 }
 
 fn press(key: Key) -> KeyPress {

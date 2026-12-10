@@ -1,24 +1,12 @@
-use std::path::Path;
 use std::time::Instant;
 
-use crate::common::{setup, state};
-use glyph_config::keymap;
+use crate::common::{setup_keys, state};
 use glyph_config::{Key, KeyCode, KeySequence};
-use glyph_editor::{Editor, EditorError, KeyPress, Keymap, Mode};
+use glyph_editor::{Editor, EditorError, KeyPress, Mode};
 
 const N: Mode = Mode::Normal;
 const S: Mode = Mode::Select;
 const I: Mode = Mode::Insert;
-
-fn editor(mode: Mode, marked: &str) -> Editor {
-    let user = keymap::parse("", Path::new("keymap.toml")).unwrap_or_else(|err| panic!("{err:?}"));
-    let mut editor = setup(mode, marked);
-    let keymap = Keymap::resolve(&keymap::defaults(), &user, editor.registry())
-        .unwrap_or_else(|err| panic!("{err:?}"));
-    editor.set_keymap(keymap);
-    editor.set_primary_selection(false);
-    editor
-}
 
 fn press(key: Key) -> KeyPress {
     let text = match key.code {
@@ -47,7 +35,7 @@ fn keys(editor: &mut Editor, keys: &str) {
 
 /// The state and mode after typing `typed` on `before`.
 fn after(before: &str, typed: &str) -> (String, Mode) {
-    let mut editor = editor(N, before);
+    let mut editor = setup_keys(N, before);
     keys(&mut editor, typed);
     (state(&editor), editor.mode())
 }
@@ -119,7 +107,7 @@ fn leaving_select_mode_keeps_the_ranges() {
 
 /// The state and mode after typing `typed` on `before` in select mode.
 fn check_select(before: &str, typed: &str, expected: &str, mode: Mode) {
-    let mut editor = editor(S, before);
+    let mut editor = setup_keys(S, before);
     keys(&mut editor, typed);
     assert_eq!(
         (state(&editor), editor.mode()),
@@ -153,7 +141,7 @@ fn leaving_select_mode_keeps_valid_ranges() {
 
 #[test]
 fn a_selected_line_break_is_acted_on() {
-    let mut yanked = editor(S, "ab#[\n|]#cd");
+    let mut yanked = setup_keys(S, "ab#[\n|]#cd");
     keys(&mut yanked, "y");
     assert_eq!(register(&yanked, '"').as_deref(), Some("\n"));
     check_select("ab#[\n|]#cd", "d", "ab#[c|]#d", N);
@@ -163,7 +151,7 @@ fn a_selected_line_break_is_acted_on() {
 
 #[test]
 fn leaving_select_mode_without_an_edit_fits() {
-    let mut pasted = editor(S, "ab#[\n|]#cd");
+    let mut pasted = setup_keys(S, "ab#[\n|]#cd");
     let result = try_keys(&mut pasted, "p");
     assert_eq!(result, Err(EditorError::EmptyRegister('"')));
     assert_eq!(
@@ -171,7 +159,7 @@ fn leaving_select_mode_without_an_edit_fits() {
         ("a#[b|]#\ncd".to_owned(), N)
     );
     check_select("ab#[\n|]#cd", ": s / z / y / ret", "a#[b|]#\ncd", N);
-    let mut deleted = editor(S, "ab#[\n|]#cd");
+    let mut deleted = setup_keys(S, "ab#[\n|]#cd");
     let result = try_keys(&mut deleted, "\" ? d");
     assert_eq!(result, Err(EditorError::UnknownRegister('?')));
     assert_eq!(
@@ -182,7 +170,7 @@ fn leaving_select_mode_without_an_edit_fits() {
 
 #[test]
 fn actions_return_to_normal_mode() {
-    let mut editor = editor(N, "#[a|]#bcd");
+    let mut editor = setup_keys(N, "#[a|]#bcd");
     keys(&mut editor, "v l d");
     assert_eq!((state(&editor), editor.mode()), ("#[c|]#d".to_owned(), N));
     assert_eq!(register(&editor, '"').as_deref(), Some("ab"));
@@ -198,7 +186,7 @@ fn actions_return_to_normal_mode() {
 }
 
 fn editor_in(before: &str, typed: &str) -> Editor {
-    let mut editor = editor(N, before);
+    let mut editor = setup_keys(N, before);
     keys(&mut editor, typed);
     editor
 }
@@ -250,7 +238,7 @@ fn keep_and_remove_primary() {
     check("#(a|)#b#[c|]#d", ",", "ab#[c|]#d", N);
     check("#(a|)#b#[c|]#d#(e|)#", "A-,", "#(a|)#bcd#[e|]#", N);
     check("#(a|)#b#[c|]#", "A-,", "#[a|]#bc", N);
-    let mut editor = editor(N, "a#[b|]#");
+    let mut editor = setup_keys(N, "a#[b|]#");
     assert_eq!(
         try_keys(&mut editor, "A-,"),
         Err(EditorError::OnlySelection)
@@ -333,7 +321,7 @@ fn edits_on_three_ranges_are_one_undo_step() {
         ("y p", "a#[a|]#bc#(c|)#de#(e|)#f"),
         ("R", "#[a|]#b#(c|)#d#(e|)#f"),
     ] {
-        let mut editor = editor(N, marked);
+        let mut editor = setup_keys(N, marked);
         if typed == "R" {
             keys(&mut editor, "y");
         }
@@ -343,7 +331,7 @@ fn edits_on_three_ranges_are_one_undo_step() {
         keys(&mut editor, "u");
         assert_eq!(state(&editor), marked, "{typed}");
     }
-    let mut editor = editor(N, marked);
+    let mut editor = setup_keys(N, marked);
     keys(&mut editor, "i");
     assert!(
         editor

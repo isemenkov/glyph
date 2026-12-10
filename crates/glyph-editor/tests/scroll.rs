@@ -1,16 +1,14 @@
 use std::time::Instant;
 
-use glyph_core::{Rope, Selection};
+use crate::common::EditorBuilder;
+use glyph_core::Selection;
 use glyph_editor::{Editor, Invocation, Mode, cursor_position};
 use proptest::prelude::*;
 
 const PIECES: [&str; 6] = ["a", " ", "\n", "\r\n", "é", "👩\u{200d}💻"];
 
 fn editor_with(text: &str) -> Editor {
-    let mut editor = Editor::with_builtin_commands();
-    let doc = editor.open_document(Rope::from_str(text), None);
-    editor.open_view(doc).unwrap_or_else(|err| panic!("{err}"));
-    editor
+    EditorBuilder::new().text(text).build()
 }
 
 fn cursor_line(editor: &Editor) -> usize {

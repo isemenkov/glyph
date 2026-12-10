@@ -3,8 +3,8 @@ use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::time::Instant;
 
-use crate::common::{keys, taken};
-use glyph_config::keymap::{self, KeymapFile};
+use crate::common::{EditorBuilder, keys, taken};
+use glyph_config::keymap;
 use glyph_config::{Key, KeyCode, Languages, Modifiers};
 use glyph_core::Rope;
 use glyph_editor::{
@@ -17,15 +17,7 @@ use glyph_editor::{
 pub(crate) const ROOT: &str = "/w";
 
 pub(crate) fn editor() -> Editor {
-    let mut editor = Editor::with_builtin_commands();
-    let keymap = Keymap::resolve(
-        &keymap::defaults(),
-        &KeymapFile::default(),
-        editor.registry(),
-    )
-    .unwrap_or_else(|err| panic!("{err:?}"));
-    editor.set_keymap(keymap);
-    editor.set_directories(PathBuf::from(ROOT), PathBuf::from(ROOT));
+    let mut editor = EditorBuilder::new().default_keymap().dirs(ROOT).build();
     editor.set_languages(Languages::default());
     editor
 }

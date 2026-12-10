@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use crate::common::{keys, taken};
+use crate::common::{EditorBuilder, keys, taken};
 use glyph_config::keymap::{self, KeymapFile};
 use glyph_config::{KeySequence, Languages};
 use glyph_core::Rope;
@@ -16,13 +16,11 @@ use glyph_editor::{
 const ROOT: &str = "/w";
 
 fn editor_with(user: &str) -> Editor {
-    let mut editor = Editor::with_builtin_commands();
-    let user =
-        keymap::parse(user, Path::new("keymap.toml")).unwrap_or_else(|err| panic!("{err:?}"));
-    let keymap = Keymap::resolve(&keymap::defaults(), &user, editor.registry())
-        .unwrap_or_else(|err| panic!("{err:?}"));
-    editor.set_keymap(keymap);
-    editor.set_directories(PathBuf::from(ROOT), PathBuf::from(ROOT));
+    let mut editor = EditorBuilder::new()
+        .keymap(user)
+        .dirs(ROOT)
+        .home("/home/u")
+        .build();
     editor.set_languages(Languages::default());
     let mut projects = RecentProjects::default();
     for (n, root) in ["/old", "/home/u/code/x", "/w", "/gone"]
@@ -35,7 +33,6 @@ fn editor_with(user: &str) -> Editor {
         &projects,
         BTreeSet::from([ProjectAt::local(PathBuf::from("/gone"))]),
     );
-    editor.set_home(Some(PathBuf::from("/home/u")));
     editor
 }
 

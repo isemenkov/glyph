@@ -80,10 +80,21 @@ lint`. Full check left to `CI`.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `.file(path, text)` | `.text(text)` and `.path(path)` | `.marked` gives a text too, and `file_editor` needs it with a path; `scroll` and `wrap` have a text without one |
+| No `.in_place()` or `.size(rows, columns)` | Added | `breadcrumbs` and `symbols` show the document in the scratch's view (`show_document`), `setup` in one next to it (`open_view`); `breadcrumbs` sizes the view before it sets the cursor |
+| 23 files | 20 of them and `picker` | `picker` has a `pub(crate) fn editor`, which the search for the copies missed, and `windows` and `explorer` build on it; `labels`, `surround` and `windows` had no setup of their own and stay as they are |
+| `setup` and `file_editor` wrap the builder | Also `setup_keys` (default keymap, primary selection off) | `motions`, `registers` and `select` had the same `editor`, removed; `search` wraps it |
+| Local helpers that only repeat setup are removed | `hex`, `remote`, `recovery`, `tabs`, `leave_project`, `session`, `keys` and `scroll` keep theirs as one builder chain | Their tests call it many times; the name says it once per file |
+| Every fixture through the builder alone | `experimental` registers its command, then calls `bind` | A keymap resolves only against commands already registered |
+| Same | `symbols` parses, then sets the cursor itself | The tree adds code block edge rows; a cursor set before it leaves the scroll stale and failed `cancelling_the_outline_leaves_the_selection_as_it_was` |
+| Same | `jumps`, `panels` and `splits` open their document themselves | They use `open_file`, or close the scratch after |
+| A few files per commit | One pass, no commits | Commits wait for an explicit request |
 
 ## Status
 
-planned
+done (0.13.11, untagged)
+
+Actuals: 1 815 tests before and after, the same list, all passing.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

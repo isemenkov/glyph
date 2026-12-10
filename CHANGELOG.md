@@ -4,6 +4,12 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.11] - 2026-12-10 (untagged)
+
+### Changed
+
+- Internal: editor tests share one setup builder.
+
 ## [0.13.10] - 2026-12-10 (untagged)
 
 ### Changed

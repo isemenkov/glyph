@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use crate::common::EditorBuilder;
 use glyph_core::{Rope, Selection};
 use glyph_editor::{
     Editor, EditorError, Encoding, FileRequest, FileText, GitRequest, Invocation, LspRequest, Mode,
@@ -20,9 +21,7 @@ fn text(text: &str) -> FileText {
 }
 
 fn editor() -> Editor {
-    let mut editor = Editor::with_builtin_commands();
-    editor.take_requests();
-    editor
+    EditorBuilder::new().build()
 }
 
 fn toggle(editor: &mut Editor) -> Result<(), EditorError> {

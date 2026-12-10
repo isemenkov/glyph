@@ -1,27 +1,18 @@
-use std::path::Path;
 use std::time::Instant;
 
-use crate::common::{setup, state};
-use glyph_config::keymap;
+use crate::common::{EditorBuilder, bind, state};
 use glyph_config::{Key, KeyCode, KeySequence, Modifiers};
-use glyph_editor::{Editor, KeyPress, Keymap, Lookup, MAX_COUNT, Mode};
+use glyph_editor::{Editor, KeyPress, Lookup, MAX_COUNT, Mode};
 use proptest::prelude::*;
 
 const N: Mode = Mode::Normal;
 const I: Mode = Mode::Insert;
 
-fn keymap_with(source: &str) -> Keymap {
-    let user =
-        keymap::parse(source, Path::new("keymap.toml")).unwrap_or_else(|err| panic!("{err:?}"));
-    let editor = Editor::with_builtin_commands();
-    Keymap::resolve(&keymap::defaults(), &user, editor.registry())
-        .unwrap_or_else(|err| panic!("{err:?}"))
-}
-
 fn editor(mode: Mode, marked: &str) -> Editor {
-    let mut editor = setup(mode, marked);
-    editor.set_keymap(keymap_with(""));
-    editor
+    EditorBuilder::new()
+        .default_keymap()
+        .marked(mode, marked)
+        .build()
 }
 
 fn key(text: &str) -> Key {
@@ -239,7 +230,7 @@ fn the_fallback_is_not_used_for_typed_text() {
 #[test]
 fn the_fallback_is_used_for_ctrl_keys_in_insert_mode() {
     let mut editor = editor(I, "#[|]#a\n");
-    editor.set_keymap(keymap_with("[insert]\nC-x = \"normal_mode\"\n"));
+    bind(&mut editor, "[insert]\nC-x = \"normal_mode\"\n");
     send(
         &mut editor,
         &KeyPress {
@@ -280,7 +271,7 @@ fn a_focus_change_or_a_new_keymap_clears_the_pending_keys() {
     assert_eq!(editor.focused(), heir);
     assert!(editor.pending().is_empty());
     keys(&mut editor, "3");
-    editor.set_keymap(keymap_with(""));
+    bind(&mut editor, "");
     assert!(editor.pending().is_empty());
 }
 

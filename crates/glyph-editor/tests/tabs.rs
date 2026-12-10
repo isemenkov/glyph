@@ -1,27 +1,17 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use crate::common::{keys, try_keys};
-use glyph_config::keymap::{self, KeymapFile};
+use crate::common::{EditorBuilder, keys, try_keys};
 use glyph_core::{Rope, Selection};
 use glyph_editor::{
-    Axis, DocumentId, Editor, EditorError, FileText, Invocation, Keymap, Place, Where,
-    cursor_position,
+    Axis, DocumentId, Editor, EditorError, FileText, Invocation, Place, Where, cursor_position,
 };
 
 const TEXT: &str = "zero\none\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\n";
 
 /// The built-in keymap and the start-up scratch in the only view.
 fn editor() -> Editor {
-    let mut editor = Editor::with_builtin_commands();
-    let keymap = Keymap::resolve(
-        &keymap::defaults(),
-        &KeymapFile::default(),
-        editor.registry(),
-    )
-    .unwrap_or_else(|err| panic!("{err:?}"));
-    editor.set_keymap(keymap);
-    editor
+    EditorBuilder::new().default_keymap().build()
 }
 
 fn open(editor: &mut Editor, path: &str) -> DocumentId {

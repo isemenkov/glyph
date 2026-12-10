@@ -2,13 +2,12 @@ use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use crate::common::{file_editor, setup, state};
-use glyph_config::keymap;
+use crate::common::{file_editor, setup_keys, state};
 use glyph_config::{Key, KeyCode, KeySequence};
 use glyph_core::Rope;
 use glyph_editor::{
-    Editor, EditorError, Invocation, KeyPress, Keymap, MAX_HELD, Mode, PasteError, Place,
-    PromptKind, Request, SelectionTarget, UiRequest,
+    Editor, EditorError, Invocation, KeyPress, MAX_HELD, Mode, PasteError, Place, PromptKind,
+    Request, SelectionTarget, UiRequest,
 };
 
 const N: Mode = Mode::Normal;
@@ -16,19 +15,9 @@ const I: Mode = Mode::Insert;
 const CLIPBOARD: SelectionTarget = SelectionTarget::Clipboard;
 const PRIMARY: SelectionTarget = SelectionTarget::Primary;
 
-fn editor(mode: Mode, marked: &str) -> Editor {
-    let user = keymap::parse("", Path::new("keymap.toml")).unwrap_or_else(|err| panic!("{err:?}"));
-    let mut editor = setup(mode, marked);
-    let keymap = Keymap::resolve(&keymap::defaults(), &user, editor.registry())
-        .unwrap_or_else(|err| panic!("{err:?}"));
-    editor.set_keymap(keymap);
-    editor.set_primary_selection(false);
-    editor
-}
-
 /// An editor that reaches the system clipboard, its requests taken.
 fn system(mode: Mode, marked: &str) -> Editor {
-    let mut editor = editor(mode, marked);
+    let mut editor = setup_keys(mode, marked);
     editor.set_clipboard_available(true);
     editor.take_requests();
     editor
@@ -60,7 +49,7 @@ fn keys(editor: &mut Editor, keys: &str) {
 }
 
 fn after(mode: Mode, before: &str, typed: &str) -> String {
-    let mut editor = editor(mode, before);
+    let mut editor = setup_keys(mode, before);
     keys(&mut editor, typed);
     state(&editor)
 }
@@ -141,7 +130,7 @@ fn select_all_takes_the_whole_text() {
 
 #[test]
 fn selection_commands_do_nothing_in_insert_mode() {
-    let mut editor = editor(I, "a#[|]#b\nc");
+    let mut editor = setup_keys(I, "a#[|]#b\nc");
     for command in ["extend_line_below", "select_all"] {
         editor
             .run(command, glyph_editor::Invocation::new(Instant::now()))
@@ -152,7 +141,7 @@ fn selection_commands_do_nothing_in_insert_mode() {
 
 #[test]
 fn insert_and_append_on_a_line_selection() {
-    let mut editor = editor(N, "x\n#[a|]#b\ncd");
+    let mut editor = setup_keys(N, "x\n#[a|]#b\ncd");
     keys(&mut editor, "x i");
     assert_eq!(
         (state(&editor), editor.mode()),
@@ -168,7 +157,7 @@ fn insert_and_append_on_a_line_selection() {
 }
 
 fn editor_after_x(typed: &str) -> Editor {
-    let mut editor = editor(N, "x\n#[a|]#b\ncd");
+    let mut editor = setup_keys(N, "x\n#[a|]#b\ncd");
     keys(&mut editor, typed);
     editor
 }
@@ -214,7 +203,7 @@ fn a_count_repeats_the_value() {
 
 #[test]
 fn one_undo_step_takes_the_paste_back() {
-    let mut editor = editor(N, "#[a|]#b");
+    let mut editor = setup_keys(N, "#[a|]#b");
     keys(&mut editor, "y 3 p");
     keys(&mut editor, "u");
     assert_eq!(state(&editor), "#[a|]#b");
@@ -224,7 +213,7 @@ fn one_undo_step_takes_the_paste_back() {
 
 #[test]
 fn delete_yanks_into_the_default_register() {
-    let mut editor = editor(N, "a#[b|]#c");
+    let mut editor = setup_keys(N, "a#[b|]#c");
     keys(&mut editor, "d");
     assert_eq!(register(&editor, '"').as_deref(), Some("b"));
     keys(&mut editor, "P");
@@ -233,7 +222,7 @@ fn delete_yanks_into_the_default_register() {
 
 #[test]
 fn alt_d_and_the_black_hole_leave_the_register() {
-    let mut editor = editor(N, "#[a|]#bcd");
+    let mut editor = setup_keys(N, "#[a|]#bcd");
     keys(&mut editor, "y l A-d");
     assert_eq!(state(&editor), "a#[c|]#d");
     keys(&mut editor, "\" _ d");
@@ -246,7 +235,7 @@ fn alt_d_and_the_black_hole_leave_the_register() {
 
 #[test]
 fn named_registers_are_independent() {
-    let mut editor = editor(N, "#[a|]#b");
+    let mut editor = setup_keys(N, "#[a|]#b");
     keys(&mut editor, "\" a y l \" b y");
     assert_eq!(register(&editor, 'a').as_deref(), Some("a"));
     assert_eq!(register(&editor, 'b').as_deref(), Some("b"));
@@ -259,7 +248,7 @@ fn named_registers_are_independent() {
 
 #[test]
 fn an_empty_register_is_an_error_and_changes_nothing() {
-    let mut editor = editor(N, "#[a|]#b");
+    let mut editor = setup_keys(N, "#[a|]#b");
     assert_eq!(
         try_keys(&mut editor, "p"),
         Err(EditorError::EmptyRegister('"'))
@@ -278,7 +267,7 @@ fn an_empty_register_is_an_error_and_changes_nothing() {
 
 #[test]
 fn the_register_prefix_with_a_count_on_either_side() {
-    let mut editor = editor(N, "#[a|]#b");
+    let mut editor = setup_keys(N, "#[a|]#b");
     keys(&mut editor, "\"");
     assert_eq!(editor.pending().to_string(), "\"");
     keys(&mut editor, "a");
@@ -295,7 +284,7 @@ fn the_register_prefix_with_a_count_on_either_side() {
 
 #[test]
 fn an_unknown_register_name_is_an_error() {
-    let mut editor = editor(N, "#[a|]#b");
+    let mut editor = setup_keys(N, "#[a|]#b");
     assert_eq!(
         try_keys(&mut editor, "\" Q"),
         Err(EditorError::UnknownRegister('Q'))
@@ -307,7 +296,7 @@ fn an_unknown_register_name_is_an_error() {
 
 #[test]
 fn esc_after_the_prefix_drops_it() {
-    let mut editor = editor(N, "#[a|]#b");
+    let mut editor = setup_keys(N, "#[a|]#b");
     keys(&mut editor, "3 \" esc");
     assert!(editor.pending().is_empty());
     keys(&mut editor, "l");
@@ -316,7 +305,7 @@ fn esc_after_the_prefix_drops_it() {
 
 #[test]
 fn a_shifted_layout_prefix_and_fallback_name() {
-    let mut editor = editor(N, "#[a|]#b");
+    let mut editor = setup_keys(N, "#[a|]#b");
     keys(&mut editor, "\"");
     let cyrillic = KeyPress {
         key: Key::new(KeyCode::Char('ф'), glyph_config::Modifiers::NONE),
@@ -331,7 +320,7 @@ fn a_shifted_layout_prefix_and_fallback_name() {
 
 #[test]
 fn ctrl_r_inserts_a_register_in_the_typing_step() {
-    let mut editor = editor(N, "#[a|]#b");
+    let mut editor = setup_keys(N, "#[a|]#b");
     keys(&mut editor, "\" a y i");
     let now = Instant::now();
     editor
@@ -347,7 +336,7 @@ fn ctrl_r_inserts_a_register_in_the_typing_step() {
 
 #[test]
 fn ctrl_r_esc_inserts_nothing() {
-    let mut editor = editor(N, "#[a|]#b");
+    let mut editor = setup_keys(N, "#[a|]#b");
     keys(&mut editor, "y i C-r esc");
     assert_eq!(state(&editor), "#[|]#ab");
     assert_eq!(editor.mode(), I);
@@ -506,7 +495,7 @@ fn an_owned_selection_pastes_at_once() {
 
 #[test]
 fn without_the_system_clipboard_plus_is_a_register() {
-    let mut editor = editor(N, "#[a|]#b");
+    let mut editor = setup_keys(N, "#[a|]#b");
     keys(&mut editor, "space y");
     assert_eq!(editor.message(), Some("system clipboard not available"));
     assert_eq!(selections(&mut editor), []);
@@ -543,7 +532,7 @@ fn held_input_is_capped() {
 
 #[test]
 fn a_read_only_document_refuses_a_paste() {
-    let mut editor = editor(N, "#[a|]#b");
+    let mut editor = setup_keys(N, "#[a|]#b");
     keys(&mut editor, "y");
     let file = glyph_editor::FileText {
         text: Rope::from_str("ro"),
@@ -608,7 +597,7 @@ fn the_primary_selection_waits_for_a_paste() {
 }
 
 fn typed(mode: Mode, marked: &str, typed: &str) -> Editor {
-    let mut editor = editor(mode, marked);
+    let mut editor = setup_keys(mode, marked);
     keys(&mut editor, typed);
     editor
 }
@@ -713,7 +702,7 @@ fn ctrl_r_with_as_many_values_as_cursors() {
 
 #[test]
 fn a_paste_at_the_cursor_ends_after_the_cluster_it_completes() {
-    let mut editor = editor(N, "#[e|]#\n\u{301}");
+    let mut editor = setup_keys(N, "#[e|]#\n\u{301}");
     keys(&mut editor, "y j i C-r \"");
     assert_eq!(state(&editor), "e\ne\u{301}#[|]#");
 }
@@ -867,7 +856,7 @@ fn a_held_or_unreachable_clipboard_goes_into_the_prompt_at_once() {
     keys(&mut owned, ": C-v");
     assert_eq!(owned.take_requests(), []);
     assert_eq!(prompt_line(&owned), Some(line("ab", 2)));
-    let mut unreachable = editor(N, "#[ab|]#");
+    let mut unreachable = setup_keys(N, "#[ab|]#");
     keys(&mut unreachable, "space y : C-V");
     assert_eq!(unreachable.take_requests(), []);
     assert_eq!(prompt_line(&unreachable), Some(line("ab", 2)));
@@ -895,7 +884,7 @@ fn shifted_and_other_layout_paste_keys_paste_too() {
 
 #[test]
 fn ctrl_r_inserts_a_register_into_the_prompt() {
-    let mut editor = editor(N, "#[a|]#b#(c|)#d");
+    let mut editor = setup_keys(N, "#[a|]#b#(c|)#d");
     keys(&mut editor, "y : C-r");
     assert!(
         editor
@@ -928,7 +917,7 @@ fn ctrl_r_inserts_a_register_into_the_prompt() {
 
 #[test]
 fn ctrl_r_slash_inserts_the_last_pattern() {
-    let mut editor = editor(N, "#[a|]#bcb");
+    let mut editor = setup_keys(N, "#[a|]#bcb");
     keys(&mut editor, "/ c b ret : C-r /");
     assert_eq!(prompt_line(&editor), Some(line("cb", 2)));
 }

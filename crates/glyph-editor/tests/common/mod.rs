@@ -9,7 +9,8 @@ use std::time::Instant;
 use glyph_config::{Key, KeyCode, KeySequence, keymap};
 use glyph_core::{Range, Rope, Selection};
 use glyph_editor::{
-    Editor, EditorError, GitRequest, Invocation, KeyPress, Keymap, Mode, Request, SyntaxRequest,
+    DocumentId, Editor, EditorError, GitRequest, Invocation, KeyPress, Keymap, Mode, Request,
+    SyntaxRequest,
 };
 
 /// The requests the editor holds without the git repository ones that
@@ -109,17 +110,169 @@ pub(crate) fn print(text: &str, selection: &Selection) -> String {
     out
 }
 
+/// An editor with the built-in commands, set up in one fixed order
+/// whatever the order of the calls: the first requests taken, keymap,
+/// directories, home, picker room, document, view size, selection,
+/// mode. What opening the document asks for is left for the test.
+#[derive(Default)]
+pub(crate) struct EditorBuilder {
+    keymap: Option<String>,
+    dirs: Option<PathBuf>,
+    home: Option<PathBuf>,
+    picker_room: Option<usize>,
+    path: Option<PathBuf>,
+    text: Option<String>,
+    in_place: bool,
+    size: Option<(usize, usize)>,
+    selection: Option<Selection>,
+    mode: Option<Mode>,
+}
+
+impl EditorBuilder {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    pub(crate) fn default_keymap(self) -> Self {
+        self.keymap("")
+    }
+
+    /// The default keymap under `user`, the text of a `keymap.toml`.
+    pub(crate) fn keymap(mut self, user: &str) -> Self {
+        self.keymap = Some(user.to_owned());
+        self
+    }
+
+    /// `root` as the working directory and the project root.
+    pub(crate) fn dirs(mut self, root: &str) -> Self {
+        self.dirs = Some(PathBuf::from(root));
+        self
+    }
+
+    pub(crate) fn home(mut self, path: &str) -> Self {
+        self.home = Some(PathBuf::from(path));
+        self
+    }
+
+    pub(crate) fn picker_room(mut self, rows: usize) -> Self {
+        self.picker_room = Some(rows);
+        self
+    }
+
+    /// A document holding `text`, focused in a view next to the scratch.
+    pub(crate) fn text(mut self, text: &str) -> Self {
+        self.text = Some(text.to_owned());
+        self
+    }
+
+    /// The path of the document `text` or `marked` gives.
+    pub(crate) fn path(mut self, path: &str) -> Self {
+        self.path = Some(PathBuf::from(path));
+        self
+    }
+
+    /// The text and selection of `marked`, in `mode`.
+    pub(crate) fn marked(mut self, mode: Mode, marked: &str) -> Self {
+        let (text, selection) = parse(marked);
+        self.selection = Some(selection);
+        self.mode = Some(mode);
+        self.text(&text)
+    }
+
+    /// The document takes the scratch's view instead of one next to it.
+    pub(crate) fn in_place(mut self) -> Self {
+        self.in_place = true;
+        self
+    }
+
+    /// The size of the focused view.
+    pub(crate) fn size(mut self, rows: usize, columns: usize) -> Self {
+        self.size = Some((rows, columns));
+        self
+    }
+
+    pub(crate) fn cursor(mut self, at: usize) -> Self {
+        self.selection = Some(Selection::point(at));
+        self
+    }
+
+    pub(crate) fn build(self) -> Editor {
+        assert!(
+            self.text.is_some() || self.path.is_none() && !self.in_place,
+            "a path or place without a text"
+        );
+        let mut editor = Editor::with_builtin_commands();
+        editor.take_requests();
+        if let Some(user) = &self.keymap {
+            bind(&mut editor, user);
+        }
+        if let Some(root) = self.dirs {
+            editor.set_directories(root.clone(), root);
+        }
+        if self.home.is_some() {
+            editor.set_home(self.home);
+        }
+        if let Some(rows) = self.picker_room {
+            editor.set_picker_room(rows, None);
+        }
+        if let Some(text) = &self.text {
+            let doc = editor.open_document(Rope::from_str(text), self.path);
+            let shown = if self.in_place {
+                editor.show_document(doc)
+            } else {
+                editor.open_view(doc).map(|_| ())
+            };
+            shown.unwrap_or_else(|err| panic!("{err}"));
+        }
+        if let Some((rows, columns)) = self.size {
+            let view = editor.focused();
+            editor
+                .set_view_size(view, rows, columns)
+                .unwrap_or_else(|err| panic!("{err}"));
+        }
+        if let Some(selection) = self.selection {
+            let view = editor.focused();
+            editor
+                .set_selection(view, selection)
+                .unwrap_or_else(|err| panic!("{err}"));
+        }
+        if let Some(mode) = self.mode {
+            editor.set_mode(mode);
+        }
+        editor
+    }
+
+    /// `build` and the document in the focused view.
+    pub(crate) fn build_doc(self) -> (Editor, DocumentId) {
+        let editor = self.build();
+        let doc = editor.focused_view().document();
+        (editor, doc)
+    }
+}
+
+/// Gives `editor` the default keymap under `user`, the text of a
+/// `keymap.toml`, resolved against the commands registered so far.
+pub(crate) fn bind(editor: &mut Editor, user: &str) {
+    let user =
+        keymap::parse(user, Path::new("keymap.toml")).unwrap_or_else(|err| panic!("{err:?}"));
+    let keymap = Keymap::resolve(&keymap::defaults(), &user, editor.registry())
+        .unwrap_or_else(|err| panic!("{err:?}"));
+    editor.set_keymap(keymap);
+}
+
 /// An editor with the built-in commands, focused on a view of `marked`,
 /// in `mode`.
 pub(crate) fn setup(mode: Mode, marked: &str) -> Editor {
-    let (text, selection) = parse(marked);
-    let mut editor = Editor::with_builtin_commands();
-    let doc = editor.open_document(Rope::from_str(&text), None);
-    let view = editor.open_view(doc).unwrap_or_else(|err| panic!("{err}"));
-    editor
-        .set_selection(view, selection)
-        .unwrap_or_else(|err| panic!("{err}"));
-    editor.set_mode(mode);
+    EditorBuilder::new().marked(mode, marked).build()
+}
+
+/// `setup` with the default keymap, the primary selection off.
+pub(crate) fn setup_keys(mode: Mode, marked: &str) -> Editor {
+    let mut editor = EditorBuilder::new()
+        .default_keymap()
+        .marked(mode, marked)
+        .build();
+    editor.set_primary_selection(false);
     editor
 }
 
@@ -158,19 +311,12 @@ pub(crate) fn case(mode: Mode, before: &str, command: &str, after: &str) -> Edit
 /// `marked` as the file at `path`, in `mode`, with every parse asked for
 /// done.
 pub(crate) fn file_editor(mode: Mode, marked: &str, path: &str) -> Editor {
-    let (text, selection) = parse(marked);
-    let mut editor = Editor::with_builtin_commands();
-    let doc = editor.open_document(Rope::from_str(&text), Some(PathBuf::from(path)));
-    let view = editor.open_view(doc).unwrap_or_else(|err| panic!("{err}"));
-    editor
-        .set_selection(view, selection)
-        .unwrap_or_else(|err| panic!("{err}"));
-    let user = keymap::parse("", Path::new("keymap.toml")).unwrap_or_else(|err| panic!("{err:?}"));
-    let keymap = Keymap::resolve(&keymap::defaults(), &user, editor.registry())
-        .unwrap_or_else(|err| panic!("{err:?}"));
-    editor.set_keymap(keymap);
+    let mut editor = EditorBuilder::new()
+        .default_keymap()
+        .path(path)
+        .marked(mode, marked)
+        .build();
     editor.set_primary_selection(false);
-    editor.set_mode(mode);
     parse_trees(&mut editor);
     editor
 }
