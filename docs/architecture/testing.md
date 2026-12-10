@@ -356,7 +356,9 @@ the server's name `glyph-ci-<run>-<attempt>`, creates the server from
 the `docker-ce` image with label `glyph-ci`, labels `run` and
 `deadline` (hours + 15 min), firewall `glyph-ci` (no inbound rules, so
 all inbound is dropped) and SSH key `glyph-ci` (only the public half
-exists; without a key Hetzner mails a root password), and waits up to
+exists; without a key Hetzner mails a root password; Hetzner takes each
+public key once per Hetzner project, whatever its name, so every
+repository sharing the project needs its own), and waits up to
 10 min for the runner; cloud-init starts the runner as user `runner`,
 and with `--perf` sets `kernel.perf_event_paranoid=1`. The type is
 picked from live `hcloud server-type list` prices at each `up`, every

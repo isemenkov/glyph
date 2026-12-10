@@ -11,8 +11,9 @@ LABEL=glyph-ci
 RUNNER_UID=1001
 # Hetzner mails a root password for a server created without an SSH key.
 # Nobody holds the private half of this one, and the firewall drops all
-# inbound traffic anyway.
-SSH_PUBLIC_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKW8YGqIO6o1bUShBiOWKMn52N9tQztyt4Yow5uN0we9 glyph-ci-no-private-key"
+# inbound traffic anyway. Hetzner takes each public key once per project,
+# whatever its name: a copy of this script needs a new one.
+SSH_PUBLIC_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHkbxDegv/OGDKVEOzISkUS6++gy36xw0YX/JV0eDvX4 glyph-ci-no-private-key"
 
 usage() {
     cat <<'EOF'

@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.12] - 2026-12-10 (untagged)
+
+### Fixed
+
+- Internal: `ci/hetzner.sh` uses an SSH key of its own, so the `Profile`
+  and `Mutants` workflows can create their server again.
+
 ## [0.13.11] - 2026-12-10 (untagged)
 
 ### Changed
