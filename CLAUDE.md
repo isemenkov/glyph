@@ -1,7 +1,8 @@
 # Glyph
 
 Docs index: [docs/README.md](docs/README.md). Architecture:
-[docs/architecture/](docs/architecture/README.md); status:
+[docs/architecture/](docs/architecture/README.md); feature to files:
+[docs/architecture/code-map.md](docs/architecture/code-map.md); status:
 [docs/roadmap.md](docs/roadmap.md). The rules below are a short copy of
 [docs/process.md](docs/process.md), which has the full version and wins
 where they differ.
@@ -151,6 +152,8 @@ fact itself. Code comments may cite docs.
 - `docs/research/` is frozen; never edit it. Current truth lives in
   `docs/architecture/`, `docs/roadmap.md`, `docs/process.md`; update
   them in the same change that affects them.
+- A change that adds, moves or removes a feature's files updates
+  `docs/architecture/code-map.md` in the same change.
 - After moving or renaming a doc, check every relative link resolves.
 
 ## Commit messages are short and plain

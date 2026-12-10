@@ -227,12 +227,18 @@ changelog line (`### Changed` — "Internal: …").
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `Editor` under 30 fields | 30 | One short; grouping the state language servers feed was deferred in [242](242-editor-state-substructs.md) |
+| `make bench` `typing` in phases C–F | Not run | Maintainer decision (2026-12-09): benches run once the program is done |
 
 ## Status
 
-planned. Phase plans: A [240](240-editor-module-folders.md),
+done; phases A–H landed as 240–248 and 250. `App` has 37 fields,
+`editor.rs` 500 lines, 13 `too_many_lines` allows are left (17 before).
+The `typing` bench comparison is still to run.
+
+Phase plans: A [240](240-editor-module-folders.md),
 B [241](241-app-module-folders.md), C [242](242-editor-state-substructs.md),
-D [243](243-split-editor-rs.md), E [244](244-split-lsp-rs.md),
+D [243](243-split-editor-rs.md) and [250](250-split-popup-explorer.md), E [244](244-split-lsp-rs.md),
 F [245](245-requests-by-domain.md) and [246](246-app-domain-controllers.md),
 G [247](247-shared-test-fixtures.md), H [248](248-code-map.md).
 

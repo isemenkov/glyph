@@ -62,10 +62,17 @@ the map checked to exist (`ls`).
 
 | Planned | Implemented | Why |
 |---|---|---|
+| One table per family with the domain in its rows | The domain and topic links above each table; one table of domains to `request/`, `app/` and `outcome/` files first | The domain is the same for every crate of a family |
+| Family "search"; no config family | "Search and pickers", "Session and config" | Pickers and config had no family and are large |
 
 ## Status
 
-planned
+done (docs-only, no version)
+
+Actuals: 12 sections; every path in the map exists and every
+non-test `.rs` file under `crates/*/src` is in it, checked by a script;
+the links of the touched docs resolve. 239 is done with this change; its
+targets and leftovers are in its status.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

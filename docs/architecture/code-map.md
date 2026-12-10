@@ -1,0 +1,189 @@
+# Code map
+
+Where a feature lives: one section per feature family, one row per
+crate. Crate roles and layering are in [workspace.md](workspace.md#crates),
+the design of each family in the topic files its section links.
+
+Paths are relative to `crates/<crate>/src/`; a `../` path is next to
+that `src/`. A path ending in `/` covers every file below it. A file two
+families share is listed in both. Tests are not listed: those of
+`glyph-editor` are in its `../tests/`, one file per feature, the rest
+and `glyph-bench` are in [testing.md](testing.md).
+
+A change that adds, moves or removes a feature's files updates this map
+in the same change ([process.md](../process.md#where-docs-go)).
+
+| Looking for | Section |
+|---|---|
+| How a request reaches a worker and comes back | [Requests and outcomes](#requests-and-outcomes) |
+| Status, hunks, log, commit, sync, branches, conflicts | [Git](#git) |
+| Servers, completion, hover, diagnostics, rename, formatting | [LSP](#lsp) |
+| Open, save, explorer, file operations, previews | [Files](#files) |
+| Search in a file, grep, pickers | [Search and pickers](#search-and-pickers) |
+| Grammars, highlights, code blocks, symbols | [Syntax](#syntax) |
+| `ssh://` projects | [Remote](#remote) |
+| Sessions, recovery, projects, config, logs | [Session and config](#session-and-config) |
+| Windows, prompt, status bar, dashboard, clipboard, theme | [UI](#ui) |
+| Text, motions, selections, registers, keys | [Editing](#editing) |
+| Docks, Problems, Locations | [Panels](#panels) |
+| GPU, text shaping, frames | [Rendering](#rendering) |
+
+## Requests and outcomes
+
+`Editor` does no I/O: it queues a `Request`, `App` hands it to its
+domain's module, a worker answers with an `Outcome`, and the same module
+gives the result back to `Editor` ([concurrency.md](concurrency.md)).
+
+| Domain | Request (`glyph-editor`) | Handler (`glyph`) | Outcome (`glyph`) |
+|---|---|---|---|
+| `Git` | `request/git.rs` | `app/git.rs` | `outcome/git.rs` |
+| `Lsp` | `request/lsp.rs` | `app/lsp.rs` | `LspDone` in `lsp.rs` |
+| `File` | `request/file.rs` | `app/file.rs` | `outcome/file.rs` |
+| `Search` | `request/search.rs` | `app/search.rs` | `outcome/search.rs` |
+| `Syntax` | `request/syntax.rs` | `app/syntax.rs` | `outcome/syntax.rs` |
+| `Remote` | `request/remote.rs` | `app/remote.rs` | `outcome/remote.rs` |
+| `Session` | `request/session.rs` | `app/session.rs` | `outcome/session.rs` |
+| `Ui` | `request/ui.rs` | `app/ui.rs` | `outcome/ui.rs` |
+
+Shared by every domain:
+
+| Crate | Files |
+|---|---|
+| `glyph-editor` | `editor.rs` (the `Editor` struct), `editor/serials.rs` (counters that tell stale answers), `request.rs`, `route.rs` (answers to the window that asked), `activity.rs` (what the loader says), `error.rs`, `lib.rs` |
+| `glyph` | `main.rs`, `app.rs` (event loop, dispatch), `outcome.rs`, `workers.rs`, `activity.rs` (loader guards), `app/ssh.rs` (what a remote Glyph carries out) |
+
+## Git
+
+Domain `Git`; previews of diffs and commits are `File`. Topic:
+[git.md](git.md).
+
+| Crate | Files |
+|---|---|
+| `glyph-git` | All of it: one file per `git` command family, `graph.rs` lays out the log |
+| `glyph-editor` | `git.rs` (repository and base texts per document), `git/diff.rs` (hunks, inline changes, staging), `git/status.rs` and `git/tree.rs` (status picker), `git/explorer.rs` (marks in the explorer), `git/log.rs`, `git/commit_files.rs`, `git/commit.rs`, `git/reword.rs`, `git/sync.rs` (push, pull, fetch), `git/branch.rs`, `git/conflict.rs` |
+| `glyph` | `git.rs` (repositories, base texts, git-dir watch), `git/` (jobs, files named as in `glyph-editor`), `askpass.rs` (git's and ssh's questions) |
+| `glyph-ui` | `gutter.rs` (diff signs), `graph.rs` (log graph and ref badges), `status_bar.rs` (branch, stopped merge or rebase) |
+| `glyph-core` | `diff.rs` |
+
+## LSP
+
+Domain `Lsp`; word completion is `Search`, path completion `File`, the
+outline of a document without a server `Syntax`. Topics:
+[lsp.md](lsp.md), [editing-model.md](editing-model.md#language-servers).
+
+| Crate | Files |
+|---|---|
+| `glyph-lsp` | All of it: `client.rs` (state machine), `protocol.rs` (messages), `framer.rs`, `file_ops.rs`, `uri.rs` |
+| `glyph-editor` | `lsp.rs` and `lsp/` (completion, signature, diagnostics, inline diagnostics, inlays, colors, symbols, formatting, workspace edits, server messages), `popup.rs` and `popup/` (completion menu, hover, signature), `navigate.rs` (definition, references), `sync.rs` (text changes for a server), `markup.rs` (markdown of popups), `edit/snippet.rs`, `edit/words.rs`, `path_complete.rs` |
+| `glyph` | `lsp.rs` (the `Lsp` struct), `lsp/servers.rs` (processes), `lsp/task.rs` (one server's async task), `lsp/documents.rs` (sync), `lsp/requests.rs`, `lsp/gather.rs` (several servers per document), `lsp/answer.rs`, `lsp/convert.rs`, `lsp/roots.rs`, `lsp/progress.rs`, `lsp/fault.rs`, `lsp/component.rs` and `module_path.rs` (Vue components), `package.rs` (package conditions), `format.rs` (external formatters), `laravel.rs` |
+| `glyph-laravel` | All of it: the `laravel` experiment |
+| `glyph-config` | `languages.rs` (servers, formatters), `default_languages.toml` |
+| `glyph-ui` | `popup.rs`, `inlay_map.rs`, `pane.rs` (diagnostics in the text), `status_bar.rs` (server mark, error counts) |
+
+## Files
+
+Domain `File`; the listing of every file is `Search`, the explorer's git
+marks `Git`, renames a server hears of `Lsp`. Topics:
+[files.md](files.md), [editing-model.md](editing-model.md#explorer).
+
+| Crate | Files |
+|---|---|
+| `glyph-editor` | `document.rs`, `editor/documents.rs` (open, save, close), `hex.rs`, `explorer.rs` and `explorer/`, `file_ops.rs` (create, rename, copy, move, trash), `file_icon.rs`, `path_text.rs`, `path_complete.rs`, `picker/preview.rs` |
+| `glyph` | `files.rs`, `files/file.rs` (reading, writing), `files/disk.rs` (saves, changes on disk), `files/list_dir.rs`, `files/file_op.rs`, `files/trash.rs`, `files/preview.rs`, `files/walk.rs` (file picker's listing), `files/watch.rs` |
+| `glyph-ui` | `picker.rs` (draws the explorer and previews), `icons.rs` |
+
+## Search and pickers
+
+Domain `Search`; a picker's preview is `File`, its source's own requests
+are in that feature's domain. Topics:
+[editing-model.md](editing-model.md#pickers) and its
+[Search](editing-model.md#search), [core.md](core.md#search).
+
+| Crate | Files |
+|---|---|
+| `glyph-core` | `search.rs` (regex over the rope) |
+| `glyph-editor` | `search.rs` and `editor/search.rs` (search, replace, hits), `grep.rs` (project grep, go to line), `pickers.rs` (the pickers and their actions), `picker/` (the picker itself: rows, columns, ranking, filters, tree, keys), `frecency.rs`, `edit/words.rs` |
+| `glyph` | `find.rs` (matches of the last search, one-at-a-time jobs), `grep.rs`, `files/walk.rs` (file listing, ranking), `words.rs` |
+| `glyph-ui` | `picker.rs`, `guides.rs` (tree guides), `scrollbar.rs` (hit ticks) |
+
+## Syntax
+
+Domain `Syntax`. Topic: [syntax.md](syntax.md).
+
+| Crate | Files |
+|---|---|
+| `glyph-syntax` | All of it: `grammar.rs` (grammars), `parse.rs`, `edit.rs`, `inject.rs` and `layers.rs` (injections), `highlight.rs`, `indent.rs`, `object.rs` (text objects), `block.rs`, `symbol.rs`, `imports.rs`; queries in `../queries/` |
+| `glyph-editor` | `editor/highlight.rs` (languages, parses, highlights), `line_spans.rs` (spans per line), `code_block.rs`, `breadcrumbs.rs`, `lsp/symbols.rs` (outline), `edit/indent.rs`, `edit/object.rs` |
+| `glyph` | `parse.rs` |
+| `glyph-config` | `languages.rs` |
+| `glyph-ui` | `code_block.rs`, `breadcrumbs.rs` |
+
+## Remote
+
+Domain `Remote`; files on the host go through the `File` and `Search`
+domains. Topic: [remote.md](remote.md).
+
+| Crate | Files |
+|---|---|
+| `glyph-remote` | All of it: `target.rs` (`ssh://`), `sftp.rs`, `framer.rs`, `ssh_config.rs` |
+| `glyph-editor` | `remote.rs` |
+| `glyph` | `remote.rs` (local or remote backend), `remote/client.rs` (SFTP session), `remote/files.rs`, `remote/walk.rs`, `remote/ssh_config.rs`, `app/ssh.rs`, `askpass.rs` |
+| `glyph-ui` | `status_bar.rs` (host and connection) |
+
+## Session and config
+
+Domain `Session`; `:theme` and `:log` are `Ui`. Topics:
+[config.md](config.md), [files.md](files.md#sessions),
+[editing-model.md](editing-model.md#sessions).
+
+| Crate | Files |
+|---|---|
+| `glyph-config` | `config.rs` (`config.toml`), `experimental.rs`, `languages.rs` with `default_languages.toml`, `keymap.rs` and `key.rs` with `default_keymap.toml`, `theme.rs` and `color.rs`, `error.rs`, `lib.rs`; built-in themes in `../themes/` |
+| `glyph-editor` | `session.rs` (workspace and shared history), `project.rs` (leaving a project), `projects.rs` (recent projects), `editor/settings.rs`, `editor/history.rs` |
+| `glyph` | `session.rs` (session files), `recovery.rs`, `project.rs`, `switch.rs` (another project in this run), `instance.rs` (one Glyph per project), `config_files.rs`, `config_watch.rs`, `paths.rs`, `log_file.rs` |
+
+## UI
+
+Domain `Ui`. Topics: [ui.md](ui.md),
+[editing-model.md](editing-model.md#windows) and its
+[Prompt](editing-model.md#prompt), [Dashboard](editing-model.md#dashboard)
+and [Mouse](editing-model.md#mouse).
+
+| Crate | Files |
+|---|---|
+| `glyph-editor` | `window.rs`, `layout.rs` (splits), `view.rs` and `editor/views.rs`, `rows.rs`, `wrap.rs`, `editor/rows.rs` and `editor/caches.rs` (what a view shows per row), `prompt.rs`, `editor/prompt.rs`, `line.rs` (one-line input) and `typed.rs` (`:` commands), `dashboard.rs`, `breadcrumbs.rs`, `activity.rs`, `mouse.rs` |
+| `glyph-ui` | `compositor.rs`, `component.rs` (trait, options), `hit.rs`, `lines.rs`, `theme.rs`, `panes.rs`, `pane.rs`, `gutter.rs`, `scrollbar.rs`, `tab_bar.rs`, `breadcrumbs.rs`, `status_bar.rs`, `minibuffer.rs`, `spinner.rs`, `dashboard.rs`, `popup.rs`, `picker.rs`, `dock_pane.rs`, `icons.rs`, `guides.rs`, `rounded.rs`, `lib.rs` |
+| `glyph` | `clipboard.rs`, `keys.rs` and `mouse.rs` (`winit` events), `blink.rs`, `logo.rs`, `link.rs` (web links) |
+
+## Editing
+
+Mostly no domain: commands change `Editor` in place. Parses and edits a
+server hears of go out as `Syntax` and `Lsp`, the system clipboard as
+`Ui`. Topics: [editing-model.md](editing-model.md), [core.md](core.md).
+
+| Crate | Files |
+|---|---|
+| `glyph-core` | All of it: `text.rs` (the rope), `change.rs`, `transaction.rs`, `selection.rs`, `history.rs`, `position.rs`, `line_table.rs`, `grapheme.rs`, `diff.rs`, `search.rs` |
+| `glyph-editor` | `command.rs` (registry, `Context`), `commands.rs` (built-in commands), `keymap.rs`, `input.rs` and `editor/input.rs` (keys, counts, pending keys), `mode.rs`, `cursor.rs`, `register.rs`, `edit.rs`, `edit/` (motions, objects, surround, pairs, indentation, moving text, snippets, labels, jumps, selections), `tag.rs` (HTML and XML elements), `editor/spots.rs` (jump lists, marks) |
+| `glyph-config` | `keymap.rs` and `key.rs`, `default_keymap.toml` |
+
+## Panels
+
+No domain of their own: panels show what the editor already holds. Topics:
+[editing-model.md](editing-model.md#panels), [config.md](config.md#panels).
+
+| Crate | Files |
+|---|---|
+| `glyph-editor` | `panels.rs` (focus, keys, commands), `panels/dock.rs`, `panels/panel.rs` (list, filter), `panels/problems.rs`, `panels/locations.rs` |
+| `glyph-ui` | `dock_pane.rs` |
+
+## Rendering
+
+No domain; fonts and the logo load as `Ui` outcomes. Topic:
+[render.md](render.md).
+
+| Crate | Files |
+|---|---|
+| `glyph-render` | All of it: `gpu.rs`, `surface.rs`, `renderer.rs`, `scene.rs`, `quad.rs`, `shape.rs`, `image.rs`, `resize.rs`, `text.rs` and `text/` (shaping, line cache), `text_draw.rs`, `glyph_atlas.rs`, `block_on.rs`, shaders beside them; fonts in `../fonts/` |
+| `glyph-ui` | `compositor.rs`, `panes.rs` and `pane.rs` (what is redrawn) |
+| `glyph` | `app.rs` (frames), `profile.rs` (frame and job times), `logo.rs` |

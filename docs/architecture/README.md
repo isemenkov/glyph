@@ -21,6 +21,7 @@ not a terminal editor.
 | Threads, runtime, message passing | [concurrency.md](concurrency.md) |
 | Databases: moved to Querion | [database.md](database.md) |
 | Remote projects over SSH and SFTP | [remote.md](remote.md) |
+| Which files hold a feature, per crate | [code-map.md](code-map.md) |
 | Crates, layering, dependencies | [workspace.md](workspace.md) |
 | Tests, benchmarks, mutation testing | [testing.md](testing.md) |
 | Risks | [risks.md](risks.md) |

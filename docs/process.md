@@ -318,6 +318,9 @@ A new architecture topic gets its own file and a row in
 [architecture/README.md](architecture/README.md); file names are topics,
 not numbers. Links between docs are relative.
 
+A change that adds, moves or removes a feature's files updates
+[architecture/code-map.md](architecture/code-map.md) in the same change.
+
 - [research/](research/) is a frozen input: new research is added as
   a new file, existing files are never edited.
 - After moving or renaming a doc, check that every relative link to and
