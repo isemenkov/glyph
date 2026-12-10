@@ -177,7 +177,21 @@ owns no sockets and depends on no Glyph crate; `serde` and
 
 ## Servers in the binary
 
-`crates/glyph/src/lsp.rs`.
+`crates/glyph/src/lsp.rs` holds `Lsp`, the methods `App` calls and
+`LspDone`; `lsp/` has, by concern (change
+[244](../plans/changes/244-split-lsp-rs.md)):
+
+| File | Holds |
+|---|---|
+| `servers.rs` | `ServerKey`, a server's state, start, restart, crash and stop, what it says, `Groups` (process groups to kill) |
+| `task.rs` | The worker's side: the process, its pipes, the client, one function per group of commands |
+| `documents.rs` | A document's servers, `didOpen` / `didChange` / `didClose`, diagnostics, edits to follow up |
+| `requests.rs` | `Command`, one entry per editor request |
+| `gather.rs` | Which servers get a request, how answers merge, Volar's forwards |
+| `answer.rs` | `Asked` (server replies to `Answer`s) and answers handed to the editor |
+| `roots.rs` | Project roots, options from them, a document's merged features |
+| `convert.rs` | Positions, ranges, changes and items between LSP and editor types |
+| `component.rs`, `fault.rs`, `progress.rs` | Vue component tags, failures, `$/progress` |
 
 - One server per (server settings, root): `ServerKey { command, args,
   options, root }`, the options as JSON with object keys sorted. Since
@@ -446,7 +460,7 @@ owns no sockets and depends on no Glyph crate; `serde` and
 Change [194](../plans/changes/194-lsp-messages.md). What fails is shown
 where the user looks, and kept.
 
-- **Every ask is answered.** The answers of `lsp.rs` carry
+- **Every ask is answered.** The answers (`lsp/answer.rs`) carry
   `Result<_, Fault>` (`lsp/fault.rs`): what was asked and `Why`
   (`Failed` with the server's error, `Modified`, `Cancelled`, `Ended`,
   `Own` for Glyph's reason). As a server ends, is restarted or stopped,

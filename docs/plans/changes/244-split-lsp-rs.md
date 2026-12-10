@@ -84,10 +84,19 @@ Full check left to `CI`.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `Groups` in `gather.rs` | In `servers.rs`, with `kill_group` | It is the set of process groups killed on quit, not a group of requests |
+| `Hook` in `documents.rs` | In `roots.rs` | It wraps `RootOptions`, the options servers take from their root |
+| `init`, `take_event` in `servers.rs` | In `task.rs` | Both are methods of `Task`, whose `impl` stays whole |
+| Items the groups do not name | `Ended`, `crash_reason`, `server_features`, `current` in `servers.rs`; the functions that run a `Command` on the client (`apply`, `ask_goto`, `forward`, …) in `task.rs`; `limited`, `merge_features`, `find_servers`, `package_versions` in `roots.rs`; `part_of`, `route_of`, `is_empty`, `SLOTS` in `gather.rs`; `read_locations`, `read_places`, `empty_answer` in `answer.rs`; completion, signature, symbol and diagnostic conversion in `convert.rs`; `origin`, `shown` in `requests.rs`; `LspDone`, `RawThen`, `RawWaits` in `lsp.rs` | By their callers |
+| Private items become `pub(super)` where a sibling needs them | Also struct fields, and `BACKOFF` for its test only | A private field is not visible to a sibling module |
+| `lsp/tests.rs`: `super::` paths change | Only `use` lines added | It took its names from `lsp.rs` through `use super::*` |
+| No file in `glyph/src/lsp*` over 1 500 lines | `lsp/tests.rs` (2 996) still is | Test files are outside the scope |
+| `make bench` `typing` | Not run | Maintainer decision (2026-12-09): benches run once the 239 program is done |
+| One commit per phase | No commits | Commits wait for an explicit request |
 
 ## Status
 
-planned
+done (0.13.8, untagged)
 
 | Deferred | Why | Where it would go |
 |---|---|---|
