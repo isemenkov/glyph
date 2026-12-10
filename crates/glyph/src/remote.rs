@@ -68,6 +68,11 @@ impl Backend {
         matches!(self, Self::Remote(_))
     }
 
+    /// The host of a remote Glyph.
+    pub(crate) fn host(&self) -> Option<&str> {
+        self.remote().map(Remote::host)
+    }
+
     /// As `file::read`.
     pub(crate) fn read(&self, path: &Path, read_as: ReadAs) -> io::Result<Loaded> {
         match self {

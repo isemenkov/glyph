@@ -134,7 +134,8 @@ to the remote working directory.
 
 ## Routing
 
-`app/ssh.rs` `route` classifies every `Request` with no wildcard arm,
+`app/ssh.rs` `route` hands every `Request` to its domain's `route`
+(`app/git.rs`, `app/file.rs`, …), none with a wildcard arm,
 so a new variant needs a decision before it can reach the local file
 system with a remote path:
 
@@ -204,7 +205,7 @@ needs a connection and the port is not completed.
 The candidates (`Editor::ssh_host_candidates`) are the config's hosts,
 the hosts of the recent remote projects shown and those of the
 prompt's history, IPv6 addresses left out. Opening the prompt pushes
-`RemoteRequest::SshHosts { seq }`; a blocking job (`app/ssh.rs`
+`RemoteRequest::SshHosts { seq }`; a blocking job (`app/remote.rs`
 `read_ssh_hosts`) reads `~/.ssh/config`, then `/etc/ssh/ssh_config`
 (`crates/glyph/src/remote/ssh_config.rs`), and answers
 `Editor::set_ssh_hosts`, which keeps only the newest answer while its

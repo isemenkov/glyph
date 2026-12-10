@@ -96,10 +96,27 @@ left to `CI`.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `App` (103 fields, `app.rs` 5 381 lines) | It had 65 fields and 4 700 lines when this started | Changes 241 and 245 landed since; the field count was an estimate |
+| `Ctx { editor, workers, proxy, remote }` | `Ctx { editor, workers, loader, backend, then }` | `App` keeps no proxy (`Workers` wakes the loop); jobs need the loader, and the backend says whether Glyph is remote |
+| Cross-domain calls through `App`-level helpers | A method leaves them in `Ctx` as `Then` values, which `App::then` does in order after it returns | The controller cannot call `App` while it is borrowed from it; the order of the old calls stays |
+| `App` passes `Ctx` | The macro `domain!` builds it, calls the method and does what it left | A method building `Ctx` would borrow all of `App`, the domain with it |
+| Each controller has `request` and `finished` | `git`, `lsp`, `search`, `syntax` do; in `file`, `remote`, `session`, `ui` the match is an `App` method in the domain's file, calling the controller where an arm is the domain's alone | Opening a file, switching project, applying a config, entering a remote place and pasting work on the windows and several domains |
+| Functions `job`, `route`, `shown`, `job_kind` per domain | No `job`; `lsp` and `remote` have no `job_kind` | `App::job` went in 245; none of their outcomes is timed |
+| Previews run git with the status jobs' `Runner` | `FileDomain` has a `Runner` of its own on the same process groups; `StatusJobs::runner` removed | The file domain then does not reach into git's |
+| `app/ssh.rs` modified only | The connection, its questions and `RemoteApp` (now `RemoteDomain`) moved to `app/remote.rs`; `ssh.rs` keeps the routing and the title | They are the remote domain's state and arms |
+| `app/tests.rs` (paths only) | Not touched; `lsp/requests.rs` (path) and `remote.rs` (`Backend::host`) are | The tests name nothing that moved |
+| `too_many_lines` only on test and render functions | Also on `app::theme` | One line per color, the render theme's fields; `run` lost its allow |
+| `cargo nextest run` and a commit per domain | One pass over all domains, no commits | Commits wait for an explicit request |
+| `make bench` `typing` | Not run | Maintainer decision (2026-12-09): benches run once the 239 program is done |
 
 ## Status
 
-planned
+done (0.13.10, untagged)
+
+Actuals: `App` 65 → 37 fields, `app.rs` 4 700 → 2 094 lines; the
+largest domain file is `app/session.rs` (929). Dry run: a new
+`GitRequest` variant fails to compile in `app/git.rs` alone (`request`,
+`shown`, `route`).
 
 | Deferred | Why | Where it would go |
 |---|---|---|

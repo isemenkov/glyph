@@ -79,10 +79,6 @@ impl StatusJobs {
         self.loader = loader;
     }
 
-    pub(crate) const fn runner(&self) -> &Runner {
-        &self.runner
-    }
-
     /// `Status`, `ExplorerStatus` and `StageFiles`; others are
     /// ignored.
     pub(crate) fn request<T>(&mut self, workers: &Workers<T>, request: GitRequest)

@@ -32,12 +32,30 @@ The terminal blueprint's `tokio` is not used.
     one variant per domain, `Git(GitRequest)`, `Lsp`, `File`,
     `Search`, `Syntax`, `Remote`, `Session` and `Ui`; `Outcome` in
     `glyph` (`outcome.rs`, `outcome/`) has the same ones, `Lsp`
-    holding `LspDone` itself. `App::requests` and `App::finished` hand
-    each domain to a function of its own (`git_request`,
-    `git_finished`, …), and `job_kind`, `activity::shown` and `route`
-    are split the same way. No wildcard arm at either level: a new
-    request or outcome does not compile until each of them decides.
-    A worker takes its domain's enum, not `Request`.
+    holding `LspDone` itself. No wildcard arm at either level: a new
+    request or outcome does not compile until each match over them
+    decides. A worker takes its domain's enum, not `Request`.
+  - Each domain has one module in `glyph/src/app/` (change
+    [246](../plans/changes/246-app-domain-controllers.md)): `git`,
+    `lsp`, `file`, `search`, `syntax`, `remote`, `session`, `ui`. It
+    holds the domain's state (`GitDomain`, …, a field of `App` each),
+    what carries out its requests and takes its outcomes, and its
+    parts of `job_kind`, `activity::shown` and `ssh::route`, whose
+    top-level matches have one arm per domain. `App` keeps the event
+    loop, the windows and the editor.
+  - A domain's method takes a `Ctx` (editor, workers, loader, backend)
+    and never `App`. What other domains or the windows take part in it
+    leaves in `Ctx` as `Then` values (carry out requests, redraw,
+    check the open files, …), which `App::then` does in order once the
+    method returned. `domain!(self.git.request(request))` builds the
+    `Ctx`, calls and does the rest; a job keeping no state is a
+    function called as `domain!(self, open_link(url))`.
+  - `git`, `lsp`, `search` and `syntax` take requests and outcomes on
+    the domain itself. In `file`, `remote`, `session` and `ui` the
+    match is an `App` method in the domain's file (`file_request`,
+    `file_finished`, …), since some of their arms work on the windows
+    and several domains at once (opening a file, switching project,
+    applying a config).
   - Channel: `smol::channel` (the `async-channel` re-export): async
     jobs can `send().await`, the UI thread drains with `try_recv`.
   - Wake: the proxy carries only a unit `Wake`, results stay on the
@@ -143,7 +161,7 @@ The terminal blueprint's `tokio` is not used.
   twice (change [089](../plans/changes/089-preview-plain-first-cancel.md)):
   the plain text at once through `Spawner::deliver`, then the tree of
   `parse_until`, `None` when stopped. The stop is an `AtomicU64` in
-  `App` holding the newest preview generation asked, stored before
+  `FileDomain` holding the newest preview generation asked, stored before
   `Latest::request`, and 0 once that request's picker is gone
   (`check_walk`); a job stops when the value is not its generation.
   `FileRequest::PreviewColors` parses kept plain text without a read. At
@@ -173,7 +191,7 @@ The terminal blueprint's `tokio` is not used.
   one batch, the rest as the job's result with `capped`; the walk
   stops once `GREP_CAP` (10 000) matches are kept. A pattern that does
   not parse answers `GrepAnswer::Failed` with the error's last line.
-  The job's stop flag (`App::listings.grep`, with picker and search)
+  The job's stop flag (`SearchDomain::greps`, with picker and search)
   is set by a newer `SearchRequest::Grep`, by `SearchRequest::CancelGrep { picker
   }` (an empty query, freezing, closing the picker) and by
   `check_walk` once the open overlay is not the search's picker.
@@ -393,7 +411,8 @@ The terminal blueprint's `tokio` is not used.
   `activity::shown` says for every `Request` where its work shows, with
   no wildcard arm as `route`. Followed instead of guarded by a job, as
   they span several: a paste, a file operation batch and a jump in the
-  git log, each held by `App::follow` while the editor waits for it.
+  git log, each held by its domain's `follow` while the editor waits
+  for it.
   The loader moves by a deadline in `about_to_wait` (`App::animate`,
   every 100 ms while a spinner shows, none otherwise), so an idle Glyph
   has no wakeups.

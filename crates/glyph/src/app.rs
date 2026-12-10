@@ -1,27 +1,20 @@
 use std::collections::BTreeMap;
-use std::env;
 use std::ffi::OsStr;
-use std::fs;
-use std::io;
-use std::ops::RangeInclusive;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::thread;
 use std::time::{Duration, Instant};
 
 use glyph_config::{
     Breadcrumbs, Color, Colors, Config, Languages, LineNumbers, PanelDock, TabBar, Threshold,
 };
+use glyph_editor::edit::words::WordSet;
 use glyph_editor::{
     ChangesBase, CompletionSettings, DockSide, DocumentId, Editor, EditorError, ExplorerMode,
-    FileRequest, Focus, GitRequest, InlineDiagnostics, Keymap, LspRequest, Measure, Mode,
-    OperationOutcome, PanelSettings, PasteError, PickerId, Place, PreviewFile, ProjectAt,
-    ProjectOpen, PromptKind, RemoteRequest, Request, SearchRequest, SelectionTarget,
-    SessionRequest, Severity, SyntaxRequest, UiRequest, Unit, Workspace, grapheme_column, hex,
+    FileRequest, Focus, InlineDiagnostics, Keymap, Measure, Mode, PanelSettings, Place,
+    ProjectOpen, PromptKind, Request, Severity, Unit, Workspace, grapheme_column,
 };
 use glyph_render::{
-    Drawn, Gpu, Image, Rect, Renderer, Rgba, TextSettings, TextSystem, Viewport, WindowSurface,
+    Drawn, Gpu, Rect, Renderer, Rgba, TextSettings, TextSystem, Viewport, WindowSurface,
 };
 use glyph_ui::{
     Bar, BreadcrumbsMode, Compositor, DashboardBox, DockPane, FrameInput, HBar, Hit,
@@ -29,7 +22,6 @@ use glyph_ui::{
     TabBar as TabBarBox, TabBarMode, Theme, Viewport as PaneViewport,
 };
 use log::{LevelFilter, debug, info, warn};
-use wayland_client::Connection;
 use wgpu::PresentMode;
 use winit::application::ApplicationHandler;
 use winit::dpi::{LogicalPosition, LogicalSize};
@@ -40,62 +32,71 @@ use winit::platform::startup_notify::{WindowAttributesExtStartupNotify, WindowEx
 use winit::platform::wayland::WindowAttributesExtWayland;
 use winit::window::{ActivationToken, CursorIcon, Window, WindowId};
 
-use crate::activity::{self, Group, Guard, Handle, Loader};
+use crate::activity::{Guard, Loader};
 use crate::blink::Blink;
-use crate::clipboard::{Clipboard, ClipboardEvent, PASTE_TIMEOUT};
-use crate::config_files::{self, Changes, Loaded as ConfigLoaded, Read, Settings};
-use crate::config_watch::{self, ConfigKey, Reloads};
-use crate::files::disk::{self, Disk, QuitStep, SaveDone, SaveJob};
-use crate::files::file::{self as file_io, Loaded, ReadAs, SaveError};
-use crate::files::file_op::{self, FileOpDone, FileOpJob};
-use crate::files::list_dir::{self, DirListed, ListDir};
-use crate::files::preview::{PreviewAnswer, PreviewDone, PreviewJob, PreviewWork};
-use crate::files::walk;
-use crate::files::walk::{FILE_CAP, Listed, RankDone, RankJob, Walk};
-use crate::files::watch::{self, Changed, Watcher};
-use crate::find::{FindDone, FindJob, Latest};
-use crate::git::branch::{BranchDone, BranchJobs};
-use crate::git::commit::{CommitDone, CommitJobs};
-use crate::git::conflict::OperationJobs;
-use crate::git::log::{GitLogJobs, LogDone};
-use crate::git::reword::{RewordDone, RewordJobs};
-use crate::git::status::{StatusDone, StatusJobs};
-use crate::git::sync::{SyncDone, SyncJobs};
-use crate::git::{Git, GitDone, Runner};
-use crate::grep::{GrepJob, Grepped};
-use crate::laravel::{self, Laravel};
-use crate::link;
+use crate::config_files::Settings;
+use crate::files::disk::QuitStep;
 use crate::logo::{self, Logo};
-use crate::lsp::{Groups, Lsp};
+use crate::lsp::Groups;
 use crate::mouse::{self, Held, Pointer, Shape};
-use crate::outcome::{
-    FileOutcome, GitOutcome, Outcome, RemoteOutcome, RereadDone, SearchOutcome, SessionOutcome,
-    SyntaxOutcome, UiOutcome,
-};
-use crate::parse::{ParseDone, ParseJob, Parses};
-use crate::profile::{FrameSample, JobKind, Profile};
-use crate::recovery::{self, OpenDoc, Recovered, Recovery, Restored, Shared};
+use crate::outcome::{Outcome, RemoteOutcome, SessionOutcome, UiOutcome};
+use crate::profile::{FrameSample, JobKind};
+use crate::recovery::Shared;
 use crate::remote::{Backend, Remote};
-use crate::session::{self, Saver, SessionWrite};
-use crate::switch::{Claimed, Next, Switch};
-use crate::words::{Indexes, WordsDone, WordsJob};
-use crate::workers::{self, WakeFn, Workers};
-use crate::{instance, keys, log_file, paths, project};
+use crate::workers::{WakeFn, Workers};
+use crate::{keys, project};
 
+/// Calls a domain's method, or with `app, job(..)` a function keeping no
+/// state, with the parts of `App` every domain works with, then does
+/// what it asked for. A macro, since a method would borrow all of `App`,
+/// the domain with it.
+macro_rules! domain {
+    ($app:ident.$domain:ident.$method:ident($($arg:expr),* $(,)?)) => {
+        domain!(@$app, ctx => $app.$domain.$method(&mut ctx, $($arg),*))
+    };
+    ($app:ident, $job:ident($($arg:expr),* $(,)?)) => {
+        domain!(@$app, ctx => $job(&mut ctx, $($arg),*))
+    };
+    (@$app:ident, $ctx:ident => $call:expr) => {{
+        let mut $ctx = $crate::app::Ctx {
+            editor: &mut $app.editor,
+            workers: &$app.workers,
+            loader: &$app.loader,
+            backend: &$app.backend,
+            then: Vec::new(),
+        };
+        let answer = $call;
+        let then = $ctx.then;
+        $app.then(then);
+        answer
+    }};
+}
+
+pub(crate) mod file;
+pub(crate) mod git;
+pub(crate) mod lsp;
+pub(crate) mod remote;
+pub(crate) mod search;
+pub(crate) mod session;
 mod ssh;
+pub(crate) mod syntax;
+pub(crate) mod ui;
 
-use self::ssh::RemoteApp;
-pub(crate) use self::ssh::RemoteEvent;
+use self::file::{FileDomain, SaveWait};
+use self::git::GitDomain;
+use self::lsp::LspDomain;
+use self::remote::RemoteDomain;
+pub(crate) use self::remote::RemoteEvent;
+use self::search::SearchDomain;
+use self::session::{ConfigState, SessionDomain};
+use self::syntax::SyntaxDomain;
+use self::ui::{UiDomain, connect_clipboard, load_fonts};
 
 const TAB_WIDTH: u16 = 4;
 const WORKER_THREADS: usize = 2;
 /// How long one step of a spinner shows.
 const SPIN_STEP: Duration = Duration::from_millis(100);
-/// How long quitting waits for the language servers to exit before
-/// their process groups are killed.
-const SERVER_EXIT_WAIT: Duration = Duration::from_secs(1);
 
-#[allow(clippy::too_many_lines)]
 pub(crate) fn run(
     started: Instant,
     forced: Option<PresentMode>,
@@ -145,24 +146,15 @@ pub(crate) fn run(
     let ui_options = options(config);
     compositor.set_options(ui_options);
     let first = editor.active_window();
-    let (git_sync, git_branch, git_conflict, git_reword) = sync_jobs(&groups);
-    let loader = {
-        let spawner = workers.spawner();
-        Loader::new(Arc::new(move |event| {
-            spawner.deliver(Outcome::Ui(UiOutcome::Activity(event)));
-        }))
-    };
+    let loader = activity_loader(&workers);
     let backend = match remote {
         Some(target) => Backend::Remote(Remote {
-            client: ssh::client(&target, groups.clone(), &workers.spawner(), loader.clone()),
+            client: remote::client(&target, groups.clone(), &workers.spawner(), loader.clone()),
             target,
         }),
         None => Backend::Local,
     };
-    let host = backend.remote().map(|remote| remote.host().to_owned());
-    let laravel = Laravel::new(groups.clone());
-    let mut lsp = Lsp::new(groups.clone());
-    laravel.configure(&mut lsp, &config.experimental);
+    let host = backend.host().map(str::to_owned);
     let mut app = App {
         started,
         forced,
@@ -177,7 +169,6 @@ pub(crate) fn run(
         window_tokens: Vec::new(),
         ui_options,
         blink: Blink::new(Instant::now()),
-        editor,
         compositor,
         modifiers: ModifiersState::empty(),
         pointer: Pointer::default(),
@@ -185,73 +176,40 @@ pub(crate) fn run(
         scroll_lines: config.scroll_lines,
         ime: ImeState::default(),
         key_at: None,
-        profile: Profile::new(),
         fatal: None,
-        disk: Disk::default(),
-        log,
         quitting: None,
-        clipboard,
-        paste_deadline: None,
-        recovery: Recovery::new(shared.clone()),
-        found: Vec::new(),
-        held_offer: None,
-        opening,
-        finder: Latest::default(),
-        indexes: Indexes::default(),
-        ranker: Latest::default(),
-        previewer: Latest::default(),
-        preview_stop: (None, Arc::new(AtomicU64::new(0))),
-        listings: Listings::default(),
-        parses: Parses::default(),
-        git: Git::new(groups.clone()),
-        git_log: GitLogJobs::new(Runner::new(groups.clone())),
-        git_status: StatusJobs::new(Runner::new(groups.clone())),
-        git_commit: CommitJobs::new(Runner::new(groups.clone())),
-        git_branch,
-        git_conflict,
-        git_reword,
-        git_sync,
-        lsp,
-        laravel,
-        saver: Saver::new(session),
-        quit_write: None,
         activation,
-        instance,
         joined_tokens: BTreeMap::new(),
-        launch: None,
-        switch: Switch::default(),
         logo: Logo::default(),
-        config: config_state,
         backend,
-        remote: RemoteApp::default(),
-        restoring: loader.group(activity::restored(host)),
-        loader,
-        followed: Followed::default(),
-        saves: Saves::default(),
         spin: None,
+        git: GitDomain::new(&groups, &loader),
+        lsp: LspDomain::new(&groups, &editor, &config.experimental, &loader),
+        file: FileDomain::new(&groups, &loader, host),
+        search: SearchDomain::default(),
+        syntax: SyntaxDomain::default(),
+        remote: RemoteDomain::default(),
+        session: SessionDomain::new(config_state, shared.clone(), session, instance, opening),
+        ui: UiDomain::new(clipboard, log),
+        editor,
+        loader,
     };
-    app.share_loader();
     app.start_remote();
-    app.lsp.set_snippets(
-        app.editor
-            .experiment(glyph_editor::edit::snippet::EXPERIMENT),
-    );
-    app.watch_config();
+    domain!(app.session.watch_config());
     app.requests();
-    app.scan_recovery(false);
+    domain!(app.session.scan_recovery(false));
     let ran = event_loop
         .run_app(&mut app)
         .map_err(|e| format!("the event loop failed: {e}"));
     finish(app, ran, shared)
 }
 
-/// Loads the fonts on a thread of their own.
-fn load_fonts(workers: &Workers<Outcome>, config: &Config) -> Result<(), String> {
-    let text = text_settings(config);
-    workers.blocking(
-        move || Outcome::Ui(UiOutcome::Fonts(Ok(Box::new(TextSystem::new(text))))),
-        |message| Outcome::Ui(UiOutcome::Fonts(Err(message))),
-    )
+/// What starts the activities the loader shows.
+fn activity_loader(workers: &Workers<Outcome>) -> Loader {
+    let spawner = workers.spawner();
+    Loader::new(Arc::new(move |event| {
+        spawner.deliver(Outcome::Ui(UiOutcome::Activity(event)));
+    }))
 }
 
 /// Stops the servers once the event loop is gone, writes the session
@@ -261,10 +219,10 @@ fn finish(
     ran: Result<(), String>,
     shared: Option<Arc<Shared>>,
 ) -> Result<(), String> {
-    app.stop_servers();
-    let saving = app.disk.busy();
+    domain!(app.lsp.stop());
+    let saving = app.file.disk.busy();
     let fatal = app.fatal.take();
-    let quit_write = app.quit_write.take();
+    let quit_write = app.session.quit_write.take();
     drop(app);
     ran?;
     if let Some(message) = fatal {
@@ -302,7 +260,7 @@ pub(crate) struct StateFiles {
     pub(crate) log: Option<PathBuf>,
     pub(crate) recovery: Option<Arc<Shared>>,
     pub(crate) groups: Groups,
-    pub(crate) session: Option<session::Files>,
+    pub(crate) session: Option<crate::session::Files>,
     pub(crate) workspace: Option<Workspace>,
     pub(crate) activation: Option<ActivationToken>,
     /// The socket other starts in the project hand their files to.
@@ -321,45 +279,6 @@ fn end_session(shared: &Shared, saving: bool) {
     match shared.keep() {
         Ok(kept) => info!("a save was still running, {kept} documents kept for recovery"),
         Err(err) => warn!("cannot write recovery files: {err}"),
-    }
-}
-
-/// The system clipboard on a Wayland connection of its own; without one
-/// `+` and `*` stay inside Glyph.
-/// The push, pull and fetch jobs, with this program as their askpass
-/// and its sockets in the runtime dir; when that cannot be made, nothing
-/// can be asked. Then the branch jobs and the continue and abort jobs,
-/// refused while a sync runs.
-fn sync_jobs(groups: &Groups) -> (SyncJobs, BranchJobs, OperationJobs, RewordJobs) {
-    let runtime = std::env::var_os("XDG_RUNTIME_DIR");
-    let sockets = match crate::askpass::socket_dir(runtime.as_deref(), rustix::process::getuid()) {
-        Ok(dir) => Some(dir),
-        Err(err) => {
-            warn!("no directory for askpass sockets: {err}");
-            None
-        }
-    };
-    let sync = SyncJobs::new(
-        Runner::new(groups.clone()).untimed(),
-        std::env::current_exe().ok(),
-        sockets,
-    );
-    let branch = BranchJobs::new(Runner::new(groups.clone()).untimed(), sync.busy());
-    let operation = OperationJobs::new(Runner::new(groups.clone()).untimed(), sync.busy());
-    let reword = RewordJobs::new(Runner::new(groups.clone()).untimed(), sync.busy());
-    (sync, branch, operation, reword)
-}
-
-fn connect_clipboard(workers: &Workers<Outcome>) -> Clipboard {
-    let connected = Connection::connect_to_env()
-        .map_err(|e| format!("cannot connect to the Wayland display: {e}"))
-        .and_then(|conn| Clipboard::connect(conn, Arc::new(workers.spawner())));
-    match connected {
-        Ok(clipboard) => clipboard,
-        Err(message) => {
-            warn!("{message}, the system clipboard is not available");
-            Clipboard::unavailable()
-        }
     }
 }
 
@@ -663,10 +582,6 @@ fn new_compositor(theme: Theme) -> Compositor {
     compositor
 }
 
-fn failure(message: String) -> Result<file_io::Stamp, SaveError> {
-    Err(SaveError::Io(io::Error::other(message)))
-}
-
 /// Whether the input method may take a prompt's text. A secret never
 /// reaches it, since it sees and may store what is typed; one-key answers
 /// would sit in its preedit.
@@ -698,84 +613,65 @@ struct Wake;
 /// clipboard's own events).
 const fn job_kind(outcome: &Outcome) -> Option<JobKind> {
     match outcome {
-        Outcome::Git(outcome) => git_job(outcome),
-        Outcome::File(outcome) => Some(file_job(outcome)),
-        Outcome::Search(outcome) => Some(search_job(outcome)),
-        Outcome::Syntax(outcome) => Some(syntax_job(outcome)),
-        Outcome::Session(outcome) => session_job(outcome),
-        Outcome::Ui(outcome) => ui_job(outcome),
+        Outcome::Git(outcome) => git::job_kind(outcome),
+        Outcome::File(outcome) => Some(file::job_kind(outcome)),
+        Outcome::Search(outcome) => Some(search::job_kind(outcome)),
+        Outcome::Syntax(outcome) => Some(syntax::job_kind(outcome)),
+        Outcome::Session(outcome) => session::job_kind(outcome),
+        Outcome::Ui(outcome) => ui::job_kind(outcome),
         Outcome::Lsp(_)
         | Outcome::Remote(RemoteOutcome::Event(_) | RemoteOutcome::SshHosts { .. }) => None,
     }
 }
 
-const fn git_job(outcome: &GitOutcome) -> Option<JobKind> {
-    Some(match outcome {
-        GitOutcome::Base(_) => JobKind::Git,
-        GitOutcome::Status(_) => JobKind::GitStatus,
-        GitOutcome::Log(_) => JobKind::GitLog,
-        GitOutcome::Commit(_) => JobKind::GitCommit,
-        GitOutcome::Reword(_) => JobKind::GitReword,
-        GitOutcome::Branch(_) => JobKind::GitBranch,
-        GitOutcome::Sync(_) => JobKind::GitSync,
-        GitOutcome::Operation(_) => JobKind::GitOperation,
-        GitOutcome::Watched(_) => return None,
-    })
+/// What a domain works with besides its own state.
+#[derive(Debug)]
+struct Ctx<'a> {
+    editor: &'a mut Editor,
+    workers: &'a Workers<Outcome>,
+    loader: &'a Loader,
+    /// Where the files are.
+    backend: &'a Backend,
+    then: Vec<Then>,
 }
 
-const fn file_job(outcome: &FileOutcome) -> JobKind {
-    match outcome {
-        FileOutcome::Opened { .. } | FileOutcome::Reread(_) => JobKind::Open,
-        FileOutcome::Saved(_) => JobKind::Save,
-        FileOutcome::Checked(_) => JobKind::Check,
-        FileOutcome::DirListed(_) | FileOutcome::PathListed { .. } => JobKind::ListDir,
-        FileOutcome::Previewed(_) => JobKind::Preview,
-        FileOutcome::FileOpsResolved { .. } | FileOutcome::FileOps(_) => JobKind::FileOps,
+impl Ctx<'_> {
+    /// Asks for `next` once the method called returns.
+    fn then(&mut self, next: Then) {
+        self.then.push(next);
     }
 }
 
-const fn search_job(outcome: &SearchOutcome) -> JobKind {
-    match outcome {
-        SearchOutcome::Found(_) => JobKind::Find,
-        SearchOutcome::Words(_) => JobKind::Words,
-        SearchOutcome::Listed(_) => JobKind::ListFiles,
-        SearchOutcome::Grepped(_) => JobKind::Grep,
-        SearchOutcome::Ranked(_) => JobKind::Rank,
+/// What a domain leaves to the event loop, which other domains and the
+/// windows take part in.
+#[derive(Debug)]
+enum Then {
+    /// Carry out the requests the editor queued.
+    Requests,
+    Redraw,
+    /// Compare the open files with the disk.
+    CheckFiles,
+    /// Stop the jobs whose picker is gone.
+    StopClosed,
+    /// Cancel a pending quit for this reason, so its message is seen.
+    CancelQuit(&'static str),
+    /// Start the parse waiting for the document's text, or that base text.
+    NextParse(DocumentId, Option<ChangesBase>),
+    /// Free a document's words, which may be many, off the event loop.
+    FreeWords(Result<WordSet, WordSet>),
+}
+
+/// Starts or ends what shows while `on`.
+fn follow(slot: &mut Option<Guard>, on: bool, loader: &Loader, label: &str) {
+    if !on {
+        *slot = None;
+    } else if slot.is_none() {
+        *slot = Some(loader.start(label));
     }
 }
 
-const fn syntax_job(outcome: &SyntaxOutcome) -> JobKind {
-    match outcome {
-        SyntaxOutcome::Parsed(_) => JobKind::Parse,
-        SyntaxOutcome::Symbols { .. } => JobKind::Symbols,
-    }
-}
-
-const fn session_job(outcome: &SessionOutcome) -> Option<JobKind> {
-    Some(match outcome {
-        SessionOutcome::RecoveryWritten(_) => JobKind::RecoveryWrite,
-        SessionOutcome::Scanned { .. } => JobKind::RecoveryScan,
-        SessionOutcome::Restored(_) => JobKind::RecoveryRestore,
-        SessionOutcome::SessionWritten(_) => JobKind::SessionWrite,
-        SessionOutcome::ConfigRead { .. } => JobKind::Config,
-        SessionOutcome::ConfigWatched(_)
-        | SessionOutcome::Joined(_)
-        | SessionOutcome::Claimed { .. } => return None,
-    })
-}
-
-const fn ui_job(outcome: &UiOutcome) -> Option<JobKind> {
-    Some(match outcome {
-        UiOutcome::Fonts(_) => JobKind::Fonts,
-        UiOutcome::Logo(..) | UiOutcome::LogoResized(..) => JobKind::Logo,
-        UiOutcome::ThemeRead { .. } => JobKind::Config,
-        UiOutcome::Clipboard(_)
-        | UiOutcome::Located { .. }
-        | UiOutcome::LinkOpened(_)
-        | UiOutcome::Activity(_) => return None,
-    })
-}
-
+/// The event loop and the windows; what one domain of requests alone
+/// uses is in its `app/` module.
 #[derive(Debug)]
 struct App {
     started: Instant,
@@ -810,163 +706,27 @@ struct App {
     scroll_lines: u8,
     ime: ImeState,
     key_at: Option<Instant>,
-    profile: Profile,
     fatal: Option<String>,
-    disk: Disk,
-    log: Option<PathBuf>,
     /// A quit asked for and waiting for saves; true when forced.
     quitting: Option<bool>,
-    clipboard: Clipboard,
-    /// The system paste input waits for, and when it gives up.
-    paste_deadline: Option<(u64, Instant)>,
-    recovery: Recovery,
-    /// What the last scan found, for the answer to the offer.
-    found: Vec<Recovered>,
-    /// A scan result waiting for the start-up file's open result.
-    held_offer: Option<Vec<Recovered>>,
-    /// The file named on the command line is still being read.
-    opening: bool,
-    finder: Latest<FindJob>,
-    indexes: Indexes,
-    ranker: Latest<RankJob>,
-    previewer: Latest<PreviewJob>,
-    /// The picker of the newest preview asked for, and its generation,
-    /// 0 once that picker is gone; a running parse for another one stops.
-    preview_stop: (Option<PickerId>, Arc<AtomicU64>),
-    /// The running file listing's picker and its stop flag.
-    listings: Listings,
-    parses: Parses,
-    lsp: Lsp,
-    laravel: Laravel,
-    git: Git,
-    git_log: GitLogJobs,
-    git_status: StatusJobs,
-    git_commit: CommitJobs,
-    git_reword: RewordJobs,
-    git_sync: SyncJobs,
-    git_branch: BranchJobs,
-    git_conflict: OperationJobs,
-    saver: Saver,
-    /// The session write taken at quit, run once the event loop is gone.
-    quit_write: Option<SessionWrite>,
     /// Given to the window when it opens.
     activation: Option<ActivationToken>,
-    /// Answers the starts that join this Glyph; dropped, its socket goes.
-    #[allow(dead_code)]
-    instance: Option<crate::instance::Listening>,
     /// The token of each window a joining start asked for.
     joined_tokens: BTreeMap<glyph_editor::WindowId, String>,
-    /// A Glyph to start, or a switch to claim, once the compositor's
-    /// token arrives.
-    launch: Option<Launch>,
-    /// A switch to another project waiting to happen.
-    switch: Switch,
     logo: Logo,
-    config: ConfigState,
     /// Where the files are: local, or the host of a remote Glyph.
     backend: Backend,
-    remote: RemoteApp,
     loader: Loader,
-    /// The files of a restored session, shown as one activity.
-    restoring: Group,
-    followed: Followed,
-    saves: Saves,
     /// When the shown spinners move on.
     spin: Option<Instant>,
-}
-
-/// What shows while the editor waits for it, whatever jobs it takes: a
-/// paste, a batch of file operations and a jump in the git log.
-#[derive(Debug, Default)]
-struct Followed {
-    paste: Option<Guard>,
-    file_ops: Option<(u64, Guard)>,
-    log_jump: Option<Guard>,
-}
-
-impl Followed {
-    fn follow(slot: &mut Option<Guard>, on: bool, loader: &Loader, label: &str) {
-        if !on {
-            *slot = None;
-        } else if slot.is_none() {
-            *slot = Some(loader.start(label));
-        }
-    }
-}
-
-/// What waits for the saves running.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-enum SaveWait {
-    #[default]
-    Nothing,
-    Quit,
-    Switch,
-}
-
-impl SaveWait {
-    fn label(self, name: &str) -> String {
-        match self {
-            Self::Nothing => format!("saving {name}"),
-            Self::Quit => format!("quitting once {name} is saved"),
-            Self::Switch => format!("switching once {name} is saved"),
-        }
-    }
-}
-
-/// The saves running by document, with the file's name and what says so.
-#[derive(Debug, Default)]
-struct Saves {
-    wait: SaveWait,
-    running: BTreeMap<DocumentId, (String, Handle)>,
-}
-
-/// The settings in use and what reloads them.
-#[derive(Debug)]
-struct ConfigState {
-    settings: Settings,
-    /// The languages as the files give them, which a reload reads over;
-    /// the editor has them with what experiments add.
-    languages: Languages,
-    dir: Option<PathBuf>,
-    env_level: Option<LevelFilter>,
-    reloads: Reloads,
-    watcher: Option<Watcher<ConfigKey>>,
-    /// Raised by each `:theme` and config reload; an older theme read is
-    /// dropped.
-    theme_seq: u64,
-}
-
-impl ConfigState {
-    fn new(files: ConfigFiles) -> Self {
-        Self {
-            settings: files.settings,
-            languages: files.languages,
-            dir: files.dir,
-            env_level: files.env_level,
-            reloads: Reloads::default(),
-            watcher: None,
-            theme_seq: 0,
-        }
-    }
-}
-
-/// The file listings and the grep searches running, by picker, with
-/// what stops each.
-#[derive(Debug, Default)]
-struct Listings {
-    walk: BTreeMap<PickerId, Arc<AtomicBool>>,
-    grep: BTreeMap<PickerId, (u64, Arc<AtomicBool>)>,
-}
-
-/// A project waiting for the activation token asked for it, until
-/// `deadline`, to open `how` it was picked.
-#[derive(Debug)]
-struct Launch {
-    root: PathBuf,
-    how: ProjectOpen,
-    serial: AsyncRequestSerial,
-    deadline: Instant,
-    shown: Guard,
+    git: GitDomain,
+    lsp: LspDomain,
+    file: FileDomain,
+    search: SearchDomain,
+    syntax: SyntaxDomain,
+    remote: RemoteDomain,
+    session: SessionDomain,
+    ui: UiDomain,
 }
 
 /// What the window was last told about the input method.
@@ -1216,928 +976,21 @@ impl App {
 
     fn finished(&mut self, event_loop: &ActiveEventLoop, outcome: Outcome) {
         match outcome {
-            Outcome::Git(outcome) => self.git_finished(outcome),
-            Outcome::Lsp(done) => {
-                self.lsp.finished(&mut self.editor, &self.workers, done);
-                self.redraw_soon();
-            }
+            Outcome::Git(outcome) => domain!(self.git.finished(outcome)),
+            Outcome::Lsp(done) => domain!(self.lsp.finished(done)),
             Outcome::File(outcome) => self.file_finished(outcome),
-            Outcome::Search(outcome) => self.search_finished(outcome),
-            Outcome::Syntax(outcome) => self.syntax_finished(outcome),
+            Outcome::Search(outcome) => domain!(self.search.finished(outcome)),
+            Outcome::Syntax(outcome) => domain!(self.syntax.finished(outcome)),
             Outcome::Remote(outcome) => self.remote_finished(outcome),
             Outcome::Session(outcome) => self.session_finished(outcome),
             Outcome::Ui(outcome) => self.ui_finished(event_loop, outcome),
         }
     }
 
-    fn git_finished(&mut self, outcome: GitOutcome) {
-        match outcome {
-            GitOutcome::Base(done) => self.git_done(done),
-            GitOutcome::Log(done) => self.git_log_done(done),
-            GitOutcome::Status(done) => self.git_status_done(done),
-            GitOutcome::Commit(done) => self.git_commit_done(done),
-            GitOutcome::Reword(done) => self.git_reword_done(done),
-            GitOutcome::Sync(done) => self.git_sync_done(done),
-            GitOutcome::Branch(done) => self.git_branch_done(done),
-            GitOutcome::Operation(outcome) => self.git_operation_done(outcome),
-            GitOutcome::Watched(changed) => self.watched(changed),
-        }
-    }
-
-    fn file_finished(&mut self, outcome: FileOutcome) {
-        match outcome {
-            FileOutcome::Opened {
-                window,
-                epoch,
-                path,
-                place,
-                result,
-                project,
-            } => {
-                if epoch == self.switch.epoch() {
-                    self.opened(window, path, place, result, project);
-                } else {
-                    debug!("dropped {}, opened for a project left", path.display());
-                }
-            }
-            FileOutcome::Reread(done) => self.reread_done(done),
-            FileOutcome::Saved(done) => self.saved(done),
-            FileOutcome::Checked(results) => {
-                self.disk.checked(&mut self.editor, results);
-                self.redraw_soon();
-            }
-            FileOutcome::DirListed(listed) => self.dir_listed(listed),
-            FileOutcome::PathListed { seq, entries } => self.path_listed(seq, entries),
-            FileOutcome::Previewed(done) => self.previewed(done),
-            FileOutcome::FileOpsResolved { op, ops } => {
-                self.editor.file_ops_resolved(op, ops);
-                self.requests();
-                self.redraw_soon();
-            }
-            FileOutcome::FileOps(done) => self.file_ops_done(done),
-        }
-    }
-
-    fn search_finished(&mut self, outcome: SearchOutcome) {
-        match outcome {
-            SearchOutcome::Found(done) => self.found(done),
-            SearchOutcome::Words(done) => self.words_indexed(done),
-            SearchOutcome::Listed(listed) => self.listed(listed),
-            SearchOutcome::Grepped(done) => self.grepped(done),
-            SearchOutcome::Ranked(done) => self.ranked(done),
-        }
-    }
-
-    fn syntax_finished(&mut self, outcome: SyntaxOutcome) {
-        match outcome {
-            SyntaxOutcome::Parsed(done) => self.parsed(done),
-            SyntaxOutcome::Symbols { seq, symbols } => {
-                if self.editor.syntax_symbols_result(seq, symbols) {
-                    self.redraw_soon();
-                }
-            }
-        }
-    }
-
-    fn remote_finished(&mut self, outcome: RemoteOutcome) {
-        match outcome {
-            RemoteOutcome::Event(event) => self.remote_event(event),
-            RemoteOutcome::SshHosts { seq, hosts } => self.editor.set_ssh_hosts(seq, hosts),
-        }
-    }
-
-    fn session_finished(&mut self, outcome: SessionOutcome) {
-        match outcome {
-            SessionOutcome::RecoveryWritten(done) => {
-                if let Some(message) = self.recovery.finish(done) {
-                    self.editor.set_message(message);
-                    self.redraw_soon();
-                }
-            }
-            SessionOutcome::Scanned { manual, found } => {
-                if !manual && self.waiting_opens() {
-                    self.held_offer = Some(found).filter(|found| !found.is_empty());
-                } else if manual || !found.is_empty() {
-                    self.offer(found);
-                }
-                self.redraw_soon();
-            }
-            SessionOutcome::Restored(restored) => {
-                self.restored(restored);
-                self.redraw_soon();
-            }
-            SessionOutcome::SessionWritten(result) => {
-                if let Some(message) = self.saver.finish(result) {
-                    self.editor.set_message(message);
-                    self.redraw_soon();
-                }
-            }
-            SessionOutcome::ConfigRead { asked, read } => self.config_read(asked, read),
-            SessionOutcome::ConfigWatched(changed) => self.config_watched(changed),
-            SessionOutcome::Joined(joined) => self.joined(joined),
-            SessionOutcome::Claimed { root, claim } => self.claimed(&root, claim),
-        }
-    }
-
-    fn ui_finished(&mut self, event_loop: &ActiveEventLoop, outcome: UiOutcome) {
-        match outcome {
-            UiOutcome::Fonts(Ok(text)) => {
-                debug!(
-                    "fonts ready {} µs after start",
-                    self.started.elapsed().as_micros()
-                );
-                let mut text = *text;
-                text.set_settings(text_settings(&self.config.settings.config));
-                self.editor.set_measure(measure(&text));
-                self.text = Some(text);
-                self.redraw_soon();
-            }
-            UiOutcome::Fonts(Err(message)) => {
-                self.fail(event_loop, format!("cannot load fonts: {message}"));
-            }
-            UiOutcome::Clipboard(event) => self.clipboard(event),
-            UiOutcome::Logo(window, result) => self.logo_decoded(window, result),
-            UiOutcome::LogoResized(window, size, result) => self.logo_resized(window, size, result),
-            UiOutcome::ThemeRead { seq, name, result } => self.theme_read(seq, &name, result),
-            UiOutcome::Located { path, lines } => self.located(path, &lines),
-            UiOutcome::LinkOpened(result) => self.link_opened(result),
-            UiOutcome::Activity(event) => event.apply(&mut self.editor),
-        }
-    }
-
-    fn opened(
-        &mut self,
-        window: glyph_editor::WindowId,
-        path: PathBuf,
-        place: Place,
-        result: io::Result<Loaded>,
-        project: Option<PathBuf>,
-    ) {
-        let window = Some(window)
-            .filter(|&id| self.editor.window_number(id).is_some())
-            .unwrap_or(self.focused);
-        self.in_window(window, false, |app| {
-            if app.disk.opened(&mut app.editor, path, place, result)
-                && let Some(root) = project
-            {
-                let at = ProjectAt {
-                    target: app.editor.current_project_at().target,
-                    root,
-                };
-                app.editor.touch_project(at, project::now());
-            }
-            app.requests();
-        });
-        self.opening = false;
-        self.release_offer();
-        self.redraw_soon();
-    }
-
-    fn reread_done(&mut self, done: RereadDone) {
-        let RereadDone {
-            window,
-            document,
-            version,
-            path,
-            result,
-        } = done;
-        let window = Some(window)
-            .filter(|&id| self.editor.window_number(id).is_some())
-            .unwrap_or(self.focused);
-        self.in_window(window, false, |app| {
-            app.disk
-                .reread(&mut app.editor, document, version, &path, result);
-            app.requests();
-        });
-        self.redraw_soon();
-    }
-
-    /// Reads a document's file again on a worker, as its hex dump with
-    /// `hex`; a file over the dump's limit is not read.
-    fn reread(&mut self, document: DocumentId, version: u64, path: PathBuf, hex: bool) {
-        let window = self.editor.active_window();
-        let failed = path.clone();
-        let backend = self.backend.clone();
-        let shown = self.loader.start(activity::opening(&path, self.host()));
-        let started = self.workers.blocking_held(
-            shown,
-            move || {
-                let over = hex
-                    && !backend.is_remote()
-                    && fs::metadata(&path).is_ok_and(|meta| meta.len() > hex::HEX_LIMIT);
-                let read_as = if hex { ReadAs::Hex } else { ReadAs::Text };
-                let result = if over {
-                    Ok(None)
-                } else {
-                    backend.read(&path, read_as).map(Some)
-                };
-                Outcome::File(FileOutcome::Reread(RereadDone {
-                    window,
-                    document,
-                    version,
-                    path,
-                    result,
-                }))
-            },
-            move |message| {
-                Outcome::File(FileOutcome::Reread(RereadDone {
-                    window,
-                    document,
-                    version,
-                    path: failed,
-                    result: Err(io::Error::other(message)),
-                }))
-            },
-        );
-        if let Err(message) = started {
-            warn!("{message}");
-            self.editor.set_message(message);
-        }
-    }
-
-    fn logo_decoded(&mut self, window: glyph_editor::WindowId, result: Result<Image, String>) {
-        if window == self.shown {
-            self.logo.decoded(result);
-        } else if let Some(parts) = self.parked.get_mut(&window) {
-            parts.logo.decoded(result);
-        }
-        self.redraw_soon();
-    }
-
-    fn logo_resized(
-        &mut self,
-        window: glyph_editor::WindowId,
-        size: (u32, u32),
-        result: Result<Image, String>,
-    ) {
-        if window == self.shown {
-            self.logo.resized(size, result);
-        } else if let Some(parts) = self.parked.get_mut(&window) {
-            parts.logo.resized(size, result);
-        }
-        self.redraw_soon();
-    }
-
-    fn clipboard(&mut self, event: ClipboardEvent) {
-        match event {
-            ClipboardEvent::Pasted {
-                seq,
-                target,
-                result,
-            } => self.pasted(seq, target, result),
-            ClipboardEvent::Lost(target) => {
-                debug!("another app took the {target:?} selection");
-                self.editor.set_selection_owned(target, false);
-            }
-            ClipboardEvent::Disconnected => self.editor.set_clipboard_available(false),
-        }
-    }
-
-    /// Outlines a document's tree on a worker.
-    fn start_outline(
-        &self,
-        seq: u64,
-        grammar: glyph_syntax::Grammar,
-        tree: glyph_syntax::Tree,
-        text: glyph_core::Rope,
-    ) {
-        let started = self.workers.blocking(
-            move || {
-                Outcome::Syntax(SyntaxOutcome::Symbols {
-                    seq,
-                    symbols: glyph_syntax::symbols(grammar, &tree, &text),
-                })
-            },
-            move |message| {
-                warn!("cannot outline the document: {message}");
-                Outcome::Syntax(SyntaxOutcome::Symbols {
-                    seq,
-                    symbols: Vec::new(),
-                })
-            },
-        );
-        if let Err(message) = started {
-            warn!("{message}");
-        }
-    }
-
-    /// A status read or a write finished; a write moved the index the
-    /// open documents' bases are read from.
-    fn git_status_done(&mut self, done: StatusDone) {
-        if self
-            .git_status
-            .finished(&mut self.editor, &self.workers, done)
-        {
-            self.git.refresh_all(&mut self.editor, &self.workers);
-        }
-        self.requests();
-        self.redraw_soon();
-    }
-
-    /// A commit message was written or a commit ran; a commit moves
-    /// `HEAD` and the index, and git rewrites the message file. A commit
-    /// that failed cancels a pending quit, so its message is seen.
-    fn git_commit_done(&mut self, done: CommitDone) {
-        if let Some(committed) = self
-            .git_commit
-            .finished(&mut self.editor, &self.workers, done)
-        {
-            if !committed && self.quitting.take().is_some() {
-                info!("quit cancelled: the commit failed");
-            }
-            self.git.refresh_all(&mut self.editor, &self.workers);
-            self.editor.refresh_git_log();
-            self.check_files();
-        }
-        self.requests();
-        self.redraw_soon();
-    }
-
-    /// A reword's message was written or a reword ran; it moves `HEAD`,
-    /// and hooks may change files. One that failed cancels a pending
-    /// quit, so its message is seen.
-    fn git_reword_done(&mut self, done: RewordDone) {
-        if let Some(reworded) = self
-            .git_reword
-            .finished(&mut self.editor, &self.workers, done)
-        {
-            if !reworded && self.quitting.take().is_some() {
-                info!("quit cancelled: the reword failed");
-            }
-            self.git.refresh_all(&mut self.editor, &self.workers);
-            self.editor.refresh_git_log();
-            self.check_files();
-        }
-        self.requests();
-        self.redraw_soon();
-    }
-
-    /// Whether a commit or a reword runs.
-    const fn committing(&self) -> bool {
-        self.git_commit.busy() || self.git_reword.busy()
-    }
-
-    fn git_done(&mut self, done: GitDone) {
-        self.git.finished(&mut self.editor, &self.workers, done);
-        self.redraw_soon();
-    }
-
-    /// A sync told its progress, asked or ended; a push, pull or fetch
-    /// that ended may have moved refs, `HEAD` and the files.
-    fn git_sync_done(&mut self, done: SyncDone) {
-        if self.git_sync.finished(&mut self.editor, done) {
-            self.git.refresh_all(&mut self.editor, &self.workers);
-            self.editor.refresh_git_log();
-            self.check_files();
-        }
-        self.requests();
-        self.redraw_soon();
-    }
-
-    /// A branch job answered; a switch or create moved `HEAD` and may
-    /// have changed the files.
-    fn git_branch_done(&mut self, done: BranchDone) {
-        if BranchJobs::finished(&mut self.editor, done) {
-            self.git.refresh_all(&mut self.editor, &self.workers);
-            self.editor.refresh_git_log();
-            self.check_files();
-        }
-        self.requests();
-        self.redraw_soon();
-    }
-
-    /// A continue or abort finished; git may have moved `HEAD`, the
-    /// index and files.
-    fn git_operation_done(&mut self, outcome: OperationOutcome) {
-        if OperationJobs::finished(&mut self.editor, outcome) {
-            self.git.refresh_all(&mut self.editor, &self.workers);
-            self.editor.refresh_git_log();
-            self.check_files();
-        }
-        self.requests();
-        self.redraw_soon();
-    }
-
-    fn git_log_done(&mut self, done: LogDone) {
-        self.git_log.finished(&mut self.editor, done);
-        self.git
-            .watch_log(&self.workers, self.editor.git_log_repo());
-        self.requests();
-        self.redraw_soon();
-    }
-
-    /// A git dir changed; the git log reads its refs again when it is its
-    /// repository's, the explorer its marks and the dashboard the branch.
-    fn watched(&mut self, changed: Changed<PathBuf>) {
-        let touched = self.git.watched(&mut self.editor, &self.workers, changed);
-        if touched.log {
-            self.editor.refresh_git_log();
-        }
-        if touched.explorer {
-            self.editor.refresh_explorer_git();
-        }
-        if touched.project {
-            self.editor.refresh_project_head();
-        }
-        if touched.log || touched.explorer || touched.project || touched.commit {
-            self.requests();
-        }
-    }
-
-    /// Watches the config dir, unless there is none.
-    fn watch_config(&mut self) {
-        let Some(dir) = self.config.dir.clone() else {
-            return;
-        };
-        let spawner = self.workers.spawner();
-        let sink: watch::Sink<ConfigKey> = Arc::new(move |changed| {
-            spawner.deliver(Outcome::Session(SessionOutcome::ConfigWatched(changed)));
-        });
-        match Watcher::start(sink) {
-            Ok((watcher, task)) => {
-                self.workers.spawn(
-                    async move {
-                        task.await;
-                        Outcome::Session(SessionOutcome::ConfigWatched(Changed::Stopped))
-                    },
-                    |_| Outcome::Session(SessionOutcome::ConfigWatched(Changed::Stopped)),
-                );
-                watcher.watch(ConfigKey(dir.clone()), config_watch::spec(&dir));
-                self.config.watcher = Some(watcher);
-            }
-            Err(err) => warn!("cannot watch the config dir, use :config-reload: {err}"),
-        }
-    }
-
-    /// A config file changed; a new `themes` dir is watched too.
-    fn config_watched(&mut self, changed: Changed<ConfigKey>) {
-        match changed {
-            Changed::Paths(key, paths) => {
-                if paths.contains(&key.0.join(config_files::THEMES_DIR))
-                    && let Some(watcher) = &self.config.watcher
-                {
-                    let spec = config_watch::spec(&key.0);
-                    watcher.watch(key, spec);
-                }
-                self.reload_config(false);
-            }
-            Changed::Overflow => self.reload_config(false),
-            Changed::Stopped => {
-                if self.config.watcher.take().is_some() {
-                    warn!("config files are no longer watched, use :config-reload");
-                }
-            }
-        }
-    }
-
-    /// Reads the config files again on a worker; `asked` by a command.
-    fn reload_config(&mut self, asked: bool) {
-        if self.config.dir.is_none() {
-            if asked {
-                self.editor.set_message("no config dir, nothing to reload");
-            }
-            return;
-        }
-        if let Some(asked) = self.config.reloads.request(asked) {
-            self.start_reload(asked);
-        }
-    }
-
-    fn start_reload(&mut self, asked: bool) {
-        let mut next = Some(asked);
-        while let Some(asked) = next.take() {
-            self.config.theme_seq += 1;
-            let dir = self.config.dir.clone();
-            let previous = self.config.settings.clone();
-            let languages = self.config.languages.clone();
-            let started = self.workers.blocking(
-                move || {
-                    let read = config_files::read_all(dir.as_deref(), &previous, &languages);
-                    Outcome::Session(SessionOutcome::ConfigRead {
-                        asked,
-                        read: Ok(Box::new(read)),
-                    })
-                },
-                move |message| {
-                    Outcome::Session(SessionOutcome::ConfigRead {
-                        asked,
-                        read: Err(message),
-                    })
-                },
-            );
-            match started {
-                Ok(()) => return,
-                Err(message) => {
-                    warn!("{message}");
-                    next = self.config.reloads.finished();
-                }
-            }
-        }
-    }
-
-    /// Applies a config read, then starts the one waiting, which reads
-    /// over what this one applied.
-    fn config_read(&mut self, asked: bool, read: Result<Box<Read>, String>) {
-        match read {
-            Ok(read) => self.apply_read(*read, asked),
-            Err(message) => {
-                warn!("cannot read the config files: {message}");
-                self.editor
-                    .set_message(format!("cannot read the config files: {message}"));
-            }
-        }
-        if let Some(next) = self.config.reloads.finished() {
-            self.start_reload(next);
-        }
-        self.requests();
-        self.redraw_soon();
-    }
-
-    fn apply_read(&mut self, read: Read, asked: bool) {
-        let loaded = config_files::resolve(read, self.editor.registry(), self.editor.keymap());
-        for problem in &loaded.problems {
-            warn!("{problem}");
-        }
-        let changes = Changes::between(
-            &loaded,
-            &self.config.settings,
-            self.editor.keymap(),
-            &self.config.languages,
-        );
-        let ConfigLoaded {
-            settings,
-            keymap,
-            languages,
-            theme_names,
-            problems,
-            ..
-        } = loaded;
-        let theme = settings.config.theme.clone();
-        let experiments = settings.config.experimental.clone();
-        self.apply_config(settings);
-        if changes.keymap {
-            self.editor.set_keymap(keymap);
-        }
-        let effective = laravel::languages(&languages, &experiments);
-        self.config.languages = languages;
-        self.laravel.configure(&mut self.lsp, &experiments);
-        let mut restarted = Vec::new();
-        let snippets = self
-            .editor
-            .experiment(glyph_editor::edit::snippet::EXPERIMENT);
-        let languages_changed = effective != *self.editor.languages();
-        if languages_changed || snippets != self.lsp.snippets() {
-            self.lsp.set_snippets(snippets);
-            restarted = self
-                .lsp
-                .reconfigure(&mut self.editor, &self.workers, &effective);
-        }
-        if languages_changed {
-            self.editor.set_languages(effective);
-        }
-        self.editor.set_theme_names(theme_names);
-        let mut message = config_files::reload_message(&problems, changes, &theme, asked);
-        if changes != Changes::default()
-            && let Some(message) = &message
-        {
-            info!("{message}");
-        }
-        if !restarted.is_empty() {
-            let restarting = format!("restarting {}", restarted.join(", "));
-            message = Some(match message {
-                Some(message) => format!("{message}; {restarting}"),
-                None => restarting,
-            });
-        }
-        if let Some(message) = message {
-            self.editor.set_message(message);
-        }
-    }
-
-    /// Takes `settings` in place of the ones in use, handing on what
-    /// changed.
-    fn apply_config(&mut self, settings: Settings) {
-        let old = std::mem::replace(&mut self.config.settings, settings);
-        let config = self.config.settings.config.clone();
-        if old.config != config {
-            apply_settings(&mut self.editor, &config);
-            log::set_max_level(log_file::effective_level(
-                self.config.env_level,
-                config.log_level,
-            ));
-            self.pointer_on = config.mouse;
-            self.scroll_lines = config.scroll_lines;
-            self.saver.set_restore(config.restore_session);
-            if let Some(text) = &mut self.text
-                && text_settings(&old.config) != text_settings(&config)
-            {
-                text.set_settings(text_settings(&config));
-                self.editor.set_measure(measure(text));
-            }
-            let ui_options = options(&config);
-            if ui_options != self.ui_options {
-                self.ui_options = ui_options;
-                for compositor in self.compositors_mut() {
-                    compositor.set_options(ui_options);
-                }
-            }
-        }
-        if old.config.colors != config.colors || old.syntax != self.config.settings.syntax {
-            let theme = theme(&config.colors, &self.config.settings.syntax);
-            for compositor in self.compositors_mut() {
-                compositor.set_theme(theme.clone());
-            }
-        }
-        self.editor.set_theme_name(config.theme);
-    }
-
     /// The compositor of every window, shown or not.
     fn compositors_mut(&mut self) -> impl Iterator<Item = &mut Compositor> {
         std::iter::once(&mut self.compositor)
             .chain(self.parked.values_mut().map(|parts| &mut parts.compositor))
-    }
-
-    /// Reads the theme `name` on a worker for `:theme`.
-    fn switch_theme(&mut self, name: String) {
-        self.config.theme_seq += 1;
-        let seq = self.config.theme_seq;
-        let dir = self.config.dir.clone();
-        let job_name = name.clone();
-        let started = self.workers.blocking(
-            move || {
-                let result = config_files::switch_theme(dir.as_deref(), &job_name).map(Box::new);
-                Outcome::Ui(UiOutcome::ThemeRead {
-                    seq,
-                    name: job_name,
-                    result,
-                })
-            },
-            move |message| {
-                Outcome::Ui(UiOutcome::ThemeRead {
-                    seq,
-                    name,
-                    result: Err(vec![message]),
-                })
-            },
-        );
-        if let Err(message) = started {
-            warn!("{message}");
-            self.editor.set_message(message);
-        }
-    }
-
-    /// The theme of the newest `:theme` goes under the `[colors]` of
-    /// `config.toml` until the next config reload.
-    fn theme_read(
-        &mut self,
-        seq: u64,
-        name: &str,
-        result: Result<Box<glyph_config::Theme>, Vec<String>>,
-    ) {
-        if seq != self.config.theme_seq {
-            return;
-        }
-        match result {
-            Ok(theme) => {
-                let settings = self.config.settings.with_theme(name, *theme);
-                self.apply_config(settings);
-                self.editor.set_message(format!("theme {name}"));
-            }
-            Err(problems) => {
-                for problem in &problems {
-                    warn!("{problem}");
-                }
-                if let Some(message) = config_files::startup_message(&problems) {
-                    self.editor.set_message(message);
-                }
-            }
-        }
-        self.redraw_soon();
-    }
-
-    /// A save finished; git hooks may have moved the index or `HEAD`.
-    fn saved(&mut self, done: SaveDone) {
-        self.saves.running.remove(&done.document);
-        let committed = done.result.is_ok().then_some(done.document);
-        if committed.is_some() {
-            self.git
-                .saved(&mut self.editor, &self.workers, done.document);
-        }
-        if let Some(next) = self.disk.saved(&mut self.editor, done) {
-            self.start_save(next);
-        }
-        if let Some(document) = committed {
-            self.editor.commit_saved(document);
-            self.editor.conflict_saved(document);
-            self.requests();
-        }
-        self.redraw_soon();
-    }
-
-    /// Looks up the directory targets of a batch on a worker.
-    fn located(&mut self, path: Result<String, String>, lines: &[RangeInclusive<usize>]) {
-        match path {
-            Ok(path) => self.editor.location_result(&path, lines),
-            Err(message) => self
-                .editor
-                .set_message(format!("cannot copy the location: {message}")),
-        }
-        self.requests();
-        self.redraw_soon();
-    }
-
-    /// Resolves the path a location reference shows on a worker, since it
-    /// looks for the repository on disk.
-    fn copy_location(&mut self, path: PathBuf, lines: Vec<RangeInclusive<usize>>) {
-        let working = self.editor.working_dir().to_path_buf();
-        let failed = lines.clone();
-        let started = self.workers.blocking(
-            move || {
-                Outcome::Ui(UiOutcome::Located {
-                    path: Ok(project::location_path(&path, &working)),
-                    lines,
-                })
-            },
-            move |message| {
-                Outcome::Ui(UiOutcome::Located {
-                    path: Err(message),
-                    lines: failed,
-                })
-            },
-        );
-        if let Err(message) = started {
-            warn!("{message}");
-            self.editor
-                .set_message(format!("cannot copy the location: {message}"));
-        }
-    }
-
-    /// Starts the browser opener on a worker, since a spawn can block.
-    fn open_link(&mut self, url: String) {
-        let started = self.workers.blocking(
-            move || {
-                Outcome::Ui(UiOutcome::LinkOpened(link::open(
-                    Path::new(link::OPENER),
-                    &url,
-                )))
-            },
-            |message| {
-                Outcome::Ui(UiOutcome::LinkOpened(Err(format!(
-                    "{} failed: {message}",
-                    link::OPENER
-                ))))
-            },
-        );
-        if let Err(message) = started {
-            self.link_opened(Err(format!("{} failed: {message}", link::OPENER)));
-        }
-    }
-
-    fn link_opened(&mut self, result: Result<(), String>) {
-        if let Err(message) = result {
-            warn!("{message}");
-            self.editor.set_message(message);
-            self.redraw_soon();
-        }
-    }
-
-    fn resolve_file_ops(&mut self, op: u64, ops: Vec<glyph_editor::FileOp>) {
-        let unresolved = ops.clone();
-        let started = self.workers.blocking(
-            move || {
-                Outcome::File(FileOutcome::FileOpsResolved {
-                    op,
-                    ops: file_op::resolve(ops),
-                })
-            },
-            move |_| {
-                Outcome::File(FileOutcome::FileOpsResolved {
-                    op,
-                    ops: unresolved,
-                })
-            },
-        );
-        if let Err(message) = started {
-            warn!("{message}");
-            let failed = glyph_editor::FileOpsOutcome {
-                failed: Some(glyph_editor::FileOpFailure::new(message)),
-                ..glyph_editor::FileOpsOutcome::default()
-            };
-            self.editor.file_ops_done(op, failed);
-        }
-    }
-
-    /// Carries out a batch on a worker, unless a save of a document under
-    /// one of its sources runs.
-    fn start_file_ops(&mut self, op: u64, ops: Vec<glyph_editor::FileOp>) {
-        let docs: Vec<(glyph_editor::DocumentId, PathBuf)> = self
-            .editor
-            .documents()
-            .filter_map(|(id, doc)| Some((id, doc.path()?.to_path_buf())))
-            .collect();
-        let saving = docs
-            .iter()
-            .find(|(id, path)| {
-                self.disk.saving(*id)
-                    && ops
-                        .iter()
-                        .filter_map(glyph_editor::FileOp::source)
-                        .any(|source| path.starts_with(source))
-            })
-            .map(|(_, path)| path.clone());
-        let job = FileOpJob { op, ops, docs };
-        if let Some(path) = saving {
-            let name = path
-                .file_name()
-                .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-            self.file_ops_done(job.failed(format!("{name} is being saved")));
-            return;
-        }
-        info!("file operations: {:?}", job.ops);
-        let failed = job.clone();
-        let refused = job.clone();
-        self.follow();
-        let says = self
-            .followed
-            .file_ops
-            .as_ref()
-            .map(|(_, shown)| shown.handle());
-        let started = self.workers.blocking(
-            move || {
-                Outcome::File(FileOutcome::FileOps(job.run(|ops, done| {
-                    if let Some(says) = &says {
-                        says.progress(glyph_editor::file_ops::progress(ops, done));
-                    }
-                })))
-            },
-            move |message| Outcome::File(FileOutcome::FileOps(failed.failed(message))),
-        );
-        if let Err(message) = started {
-            warn!("{message}");
-            self.file_ops_done(refused.failed(message));
-        }
-    }
-
-    /// The documents follow a finished batch, with their stamps and
-    /// recovery files, and the language servers hear of it.
-    fn file_ops_done(&mut self, done: FileOpDone) {
-        if let Some(failure) = &done.outcome.failed {
-            warn!("file operation failed: {}", failure.message);
-        }
-        let followed = self.editor.file_ops_done(done.op, done.outcome.clone());
-        for (id, path, stamp) in done.stamps {
-            let there = self
-                .editor
-                .document(id)
-                .is_ok_and(|doc| doc.path() == Some(path.as_path()));
-            if there {
-                self.disk.set_stamp(id, Some(stamp));
-            }
-        }
-        for &id in &followed.removed {
-            self.disk.set_stamp(id, None);
-        }
-        self.recovery
-            .moved(followed.moved.iter().map(|(id, _)| *id));
-        self.recovery.sync(&self.editor, Instant::now(), false);
-        self.lsp.did_file_ops(&done.outcome.done);
-        self.requests();
-        self.redraw_soon();
-    }
-
-    /// Hands a tree to the editor and starts the waiting parse of the
-    /// same document text.
-    fn parsed(&mut self, done: ParseDone) {
-        let (document, version, changed) = (done.document, done.version, done.changed);
-        match (done.tree, done.side) {
-            (Ok(tree), Some(side)) => {
-                if self
-                    .editor
-                    .base_parse_result(document, side, version, done.grammar, tree)
-                {
-                    self.requests();
-                    self.redraw_soon();
-                }
-            }
-            (Ok(tree), None) => match self.editor.parse_result(document, version, tree, changed) {
-                Ok(replaced) => {
-                    self.parses.free(replaced);
-                    self.redraw_soon();
-                }
-                Err(tree) => self.parses.free(tree),
-            },
-            (Err(message), Some(side)) => {
-                let text = match side {
-                    ChangesBase::Head => "HEAD",
-                    ChangesBase::Index => "staged",
-                };
-                warn!("cannot parse the {text} text of document {document}: {message}");
-            }
-            (Err(message), None) => warn!("cannot parse document {document}: {message}"),
-        }
-        if let Some(next) = self.parses.finished(document, done.side) {
-            self.start_parse(next);
-        }
     }
 
     /// Starts decoding the logo when the dashboard shows, resizes it to
@@ -2207,627 +1060,11 @@ impl App {
         })
     }
 
-    /// Whether the start-up file or restored files are still being read.
-    fn waiting_opens(&self) -> bool {
-        self.opening || self.editor.is_restoring()
-    }
-
-    /// Makes the recovery offer held for the start-up opens once they are
-    /// answered.
-    fn release_offer(&mut self) {
-        if !self.waiting_opens()
-            && let Some(found) = self.held_offer.take()
-        {
-            self.offer(found);
-        }
-    }
-
-    /// Writes the session on a worker when its time has come.
-    fn write_session(&mut self, now: Instant) {
-        let Some(job) = self.saver.start(&self.editor, now) else {
-            return;
-        };
-        let started = self.workers.blocking(
-            move || {
-                Outcome::Session(SessionOutcome::SessionWritten(
-                    job.run().map_err(|err| err.to_string()),
-                ))
-            },
-            |message| Outcome::Session(SessionOutcome::SessionWritten(Err(message))),
-        );
-        if let Err(message) = started
-            && let Some(message) = self.saver.finish(Err(message))
-        {
-            self.editor.set_message(message);
-        }
-    }
-
-    /// Hands search hits to the editor and starts the waiting search.
-    fn found(&mut self, done: FindDone) {
-        match done.result {
-            Ok((ranges, capped)) => {
-                let taken = self.editor.search_result(
-                    done.document,
-                    done.version,
-                    done.generation,
-                    ranges,
-                    capped,
-                );
-                if taken {
-                    self.redraw_soon();
-                }
-            }
-            Err(message) => debug!("search hits: {message}"),
-        }
-        if let Some(next) = self.finder.finished() {
-            self.start_find(next);
-        }
-    }
-
-    /// Hands listed files to the picker, then stops the walk if its
+    /// Stops the file listings, the searches and the preview parse whose
     /// picker is gone.
-    fn listed(&mut self, listed: Listed) {
-        let taken = match listed {
-            Listed::Batch { picker, labels } => self.editor.picker_items(picker, labels, false),
-            Listed::Done {
-                picker,
-                labels,
-                capped,
-            } => {
-                self.listings.walk.remove(&picker);
-                let taken = self.editor.picker_items(picker, labels, true);
-                if taken && capped {
-                    self.editor
-                        .set_message(format!("listed the first {FILE_CAP} files"));
-                }
-                taken
-            }
-            Listed::Failed { picker, message } => {
-                warn!("cannot list files: {message}");
-                self.listings.walk.remove(&picker);
-                self.editor.picker_error(picker, &message)
-            }
-        };
-        if taken {
-            self.requests();
-            self.redraw_soon();
-        }
-        self.check_walk();
-    }
-
-    /// Hands a directory's entries to the explorer.
-    fn dir_listed(&mut self, listed: DirListed) {
-        let taken = match listed {
-            DirListed::Chunk {
-                explorer,
-                generation,
-                entries,
-                done,
-            } => self
-                .editor
-                .explorer_listed(explorer, generation, entries, done),
-            DirListed::Failed {
-                explorer,
-                generation,
-                message,
-            } => self
-                .editor
-                .explorer_list_failed(explorer, generation, &message),
-        };
-        if taken {
-            self.requests();
-            self.redraw_soon();
-        }
-    }
-
-    /// Lists a directory for the explorer on a worker.
-    fn start_list_dir(&mut self, job: ListDir) {
-        let failed = job.clone();
-        let refused = job.clone();
-        let spawner = self.workers.spawner();
-        let started = self.workers.blocking(
-            move || {
-                let last =
-                    job.run(|chunk| spawner.deliver(Outcome::File(FileOutcome::DirListed(chunk))));
-                Outcome::File(FileOutcome::DirListed(last))
-            },
-            move |message| Outcome::File(FileOutcome::DirListed(failed.failed(message))),
-        );
-        if let Err(message) = started {
-            warn!("{message}");
-            self.dir_listed(refused.failed(message));
-        }
-    }
-
-    /// Reads a directory path completion lists on a worker; one that
-    /// cannot start or fails answers with no entries.
-    fn start_path_dir(&mut self, seq: u64, dir: PathBuf) {
-        let backend = self.backend.clone();
-        let started = self.workers.blocking(
-            move || {
-                Outcome::File(FileOutcome::PathListed {
-                    seq,
-                    entries: list_dir::path_entries(&backend, &dir),
-                })
-            },
-            move |message| {
-                debug!("path completion: {message}");
-                Outcome::File(FileOutcome::PathListed {
-                    seq,
-                    entries: Vec::new(),
-                })
-            },
-        );
-        if let Err(message) = started {
-            warn!("{message}");
-            self.path_listed(seq, Vec::new());
-        }
-    }
-
-    fn path_listed(&mut self, seq: u64, entries: Vec<glyph_editor::DirEntry>) {
-        if self.editor.path_dir_result(seq, entries, Instant::now()) {
-            self.redraw_soon();
-        }
-    }
-
-    /// Hands a ranking to the picker and starts the waiting one.
-    fn ranked(&mut self, done: RankDone) {
-        if let Some(ranked) = done.ranked
-            && self
-                .editor
-                .picker_ranked(done.picker, done.generation, ranked)
-        {
-            self.redraw_soon();
-        }
-        if let Some(next) = self.ranker.finished() {
-            self.start_rank(next);
-        }
-    }
-
-    /// Hands a closed file's preview to the picker and, after the job's
-    /// last answer, starts the waiting one.
-    fn previewed(&mut self, done: PreviewDone) {
-        let taken = match done.answer {
-            PreviewAnswer::File(file) => {
-                self.editor
-                    .preview_result(done.picker, done.generation, done.path, file)
-            }
-            PreviewAnswer::Colors(syntax) => {
-                self.editor
-                    .preview_colors(done.picker, done.generation, &done.path, syntax)
-            }
-        };
-        if taken {
-            self.redraw_soon();
-        }
-        if done.last
-            && let Some(next) = self.previewer.finished()
-        {
-            self.start_preview(next);
-        }
-    }
-
-    /// Asks for a preview, stopping the parse of an older one.
-    fn request_preview(&mut self, mut job: PreviewJob) {
-        job.names = self.editor.language_names().clone();
-        self.preview_stop.0 = Some(job.picker);
-        self.preview_stop.1.store(job.generation, Ordering::Relaxed);
-        if let Some(job) = self.previewer.request(job) {
-            self.start_preview(job);
-        }
-    }
-
-    /// Reads and parses a preview on a worker; one that cannot start lets
-    /// the waiting one try. A panic after the text was sent leaves it
-    /// plain.
-    fn start_preview(&mut self, job: PreviewJob) {
-        let mut next = Some(job);
-        while let Some(job) = next.take() {
-            let failed = job.clone();
-            let sent = Arc::new(AtomicBool::new(!job.reads()));
-            let was_sent = Arc::clone(&sent);
-            let stop = Arc::clone(&self.preview_stop.1);
-            let spawner = self.workers.spawner();
-            let started = self.workers.blocking(
-                move || {
-                    let generation = job.generation;
-                    let done = job.run(
-                        |text| {
-                            sent.store(true, Ordering::Relaxed);
-                            spawner.deliver(Outcome::File(FileOutcome::Previewed(text)));
-                        },
-                        || stop.load(Ordering::Relaxed) != generation,
-                    );
-                    Outcome::File(FileOutcome::Previewed(done))
-                },
-                move |message| {
-                    let answer = if was_sent.load(Ordering::Relaxed) {
-                        PreviewAnswer::Colors(None)
-                    } else {
-                        PreviewAnswer::File(PreviewFile::Message(format!(
-                            "cannot read the file: {message}"
-                        )))
-                    };
-                    Outcome::File(FileOutcome::Previewed(failed.answer(answer, true)))
-                },
-            );
-            match started {
-                Ok(()) => return,
-                Err(message) => {
-                    warn!("{message}");
-                    next = self.previewer.finished();
-                }
-            }
-        }
-    }
-
-    /// Stops the file listing and the preview parse once the open picker
-    /// is no longer their own.
     fn check_walk(&mut self) {
-        let listing = self.editor.listing_ids();
-        self.listings.walk.retain(|picker, stop| {
-            let wanted = listing.contains(picker);
-            if !wanted {
-                stop.store(true, Ordering::Relaxed);
-            }
-            wanted
-        });
-        let open = self.editor.overlay_ids();
-        self.listings.grep.retain(|picker, (_, stop)| {
-            let wanted = open.contains(picker);
-            if !wanted {
-                stop.store(true, Ordering::Relaxed);
-            }
-            wanted
-        });
-        if self
-            .preview_stop
-            .0
-            .is_some_and(|picker| !open.contains(&picker))
-        {
-            self.preview_stop.0 = None;
-            self.preview_stop.1.store(0, Ordering::Relaxed);
-        }
-    }
-
-    /// Lists the files under `root` on a worker, stopping the listing
-    /// that runs for the same picker.
-    fn start_walk(&mut self, picker: PickerId, root: PathBuf) {
-        let stop = Arc::new(AtomicBool::new(false));
-        if let Some(old) = self.listings.walk.insert(picker, Arc::clone(&stop)) {
-            old.store(true, Ordering::Relaxed);
-        }
-        let walk = Walk::new(picker, root);
-        let failed = walk.clone();
-        let spawner = self.workers.spawner();
-        let backend = self.backend.clone();
-        let started = self.workers.blocking(
-            move || {
-                let last = backend.walk(&walk, &stop, |batch| {
-                    spawner.deliver(Outcome::Search(SearchOutcome::Listed(batch)));
-                });
-                Outcome::Search(SearchOutcome::Listed(last))
-            },
-            move |message| Outcome::Search(SearchOutcome::Listed(failed.failed(message))),
-        );
-        if let Err(message) = started {
-            warn!("{message}");
-            self.listings.walk.remove(&picker);
-            self.editor.picker_error(picker, &message);
-        }
-    }
-
-    /// Searches on a thread of its own, stopping the search that runs for
-    /// the same picker.
-    fn start_grep(&mut self, job: GrepJob) {
-        let stop = Arc::new(AtomicBool::new(false));
-        let running = (job.search, Arc::clone(&stop));
-        if let Some((_, old)) = self.listings.grep.insert(job.picker, running) {
-            old.store(true, Ordering::Relaxed);
-        }
-        let picker = job.picker;
-        let failed = job.clone();
-        let refused = job.clone();
-        let spawner = self.workers.spawner();
-        let started = self.workers.blocking(
-            move || {
-                let last = job.run(&stop, |batch| {
-                    spawner.deliver(Outcome::Search(SearchOutcome::Grepped(batch)));
-                });
-                Outcome::Search(SearchOutcome::Grepped(last))
-            },
-            move |message| Outcome::Search(SearchOutcome::Grepped(failed.failed(message))),
-        );
-        if let Err(message) = started {
-            warn!("{message}");
-            self.listings.grep.remove(&picker);
-            self.grepped(refused.failed(message));
-        }
-    }
-
-    /// Hands grep matches to the picker.
-    fn grepped(&mut self, done: Grepped) {
-        if let glyph_editor::GrepAnswer::Matches { done: true, .. }
-        | glyph_editor::GrepAnswer::Failed(_) = &done.answer
-            && self
-                .listings
-                .grep
-                .get(&done.picker)
-                .is_some_and(|(search, _)| *search == done.search)
-        {
-            self.listings.grep.remove(&done.picker);
-        }
-        if self
-            .editor
-            .grep_result(done.picker, done.search, done.answer)
-        {
-            self.requests();
-            self.redraw_soon();
-        }
-    }
-
-    /// Ranks on a worker; one that cannot start lets the waiting one try.
-    fn start_rank(&mut self, job: RankJob) {
-        let mut next = Some(job);
-        while let Some(job) = next.take() {
-            let panicked = job.clone();
-            let started = self.workers.blocking(
-                move || Outcome::Search(SearchOutcome::Ranked(job.run())),
-                move |_| Outcome::Search(SearchOutcome::Ranked(panicked.done(None))),
-            );
-            match started {
-                Ok(()) => return,
-                Err(message) => {
-                    warn!("{message}");
-                    next = self.ranker.finished();
-                }
-            }
-        }
-    }
-
-    /// Asks every language server to exit, waits for them at most
-    /// `SERVER_EXIT_WAIT`, then kills their process groups.
-    fn stop_servers(&mut self) {
-        self.lsp.shutdown();
-        let deadline = Instant::now() + SERVER_EXIT_WAIT;
-        while self.lsp.running() && Instant::now() < deadline {
-            for outcome in self.workers.take() {
-                if let Outcome::Lsp(done) = outcome {
-                    self.lsp.finished(&mut self.editor, &self.workers, done);
-                }
-            }
-            thread::sleep(Duration::from_millis(5));
-        }
-        self.lsp.kill_all();
-    }
-
-    /// Looks for crashed sessions' documents on a worker.
-    fn scan_recovery(&mut self, manual: bool) {
-        let Some(shared) = self.recovery.shared() else {
-            if manual {
-                self.editor.offer_recovery(&[]);
-            }
-            return;
-        };
-        let root = shared.root().to_path_buf();
-        let own = shared.name().to_owned();
-        let target = shared.target().map(str::to_owned);
-        let started = self.workers.blocking(
-            move || {
-                Outcome::Session(SessionOutcome::Scanned {
-                    manual,
-                    found: recovery::scan_on(&root, &own, target.as_deref()),
-                })
-            },
-            move |_| {
-                Outcome::Session(SessionOutcome::Scanned {
-                    manual,
-                    found: Vec::new(),
-                })
-            },
-        );
-        if let Err(message) = started {
-            warn!("{message}");
-        }
-    }
-
-    fn offer(&mut self, found: Vec<Recovered>) {
-        let names: Vec<String> = found.iter().map(Recovered::name).collect();
-        if !found.is_empty() {
-            info!("{} unsaved documents from a crash", found.len());
-        }
-        self.found = found;
-        self.editor.offer_recovery(&names);
-    }
-
-    /// The answer to the offer: restore on a worker, or remove the files.
-    fn recover(&mut self, restore: bool) {
-        let found = std::mem::take(&mut self.found);
-        if found.is_empty() {
-            return;
-        }
-        if !restore {
-            info!("discarding {} recovered documents", found.len());
-            let files: Vec<PathBuf> = found.into_iter().map(|r| r.file).collect();
-            let started = workers::detached(move || {
-                if let Err(err) = recovery::retire(&files) {
-                    warn!("cannot remove recovery files: {err}");
-                }
-            });
-            if let Err(message) = started {
-                warn!("{message}");
-            }
-            return;
-        }
-        let open: BTreeMap<PathBuf, OpenDoc> = found
-            .iter()
-            .filter_map(|recovered| {
-                let path = recovered.header.path.clone()?;
-                let id = self.editor.document_at(&path)?;
-                let doc = self.editor.document(id).ok()?;
-                let open = OpenDoc {
-                    id,
-                    version: doc.version(),
-                    text: doc.text().clone(),
-                };
-                Some((path, open))
-            })
-            .collect();
-        let backend = self.backend.clone();
-        let started = self.workers.blocking_held(
-            self.loader.start("restoring documents"),
-            move || {
-                Outcome::Session(SessionOutcome::Restored(recovery::restore_in(
-                    &backend, found, &open,
-                )))
-            },
-            |message| {
-                Outcome::Session(SessionOutcome::Restored(Restored {
-                    failures: vec![format!("cannot restore: {message}")],
-                    ..Restored::default()
-                }))
-            },
-        );
-        if let Err(message) = started {
-            warn!("{message}");
-            self.editor.set_message(message);
-        }
-    }
-
-    /// Opens the restored documents; their files go once this session
-    /// wrote them.
-    fn restored(&mut self, restored: Restored) {
-        let mut notes = restored.failures;
-        let mut retire = restored.saved_files;
-        let mut count = 0;
-        for item in restored.items {
-            let name = item.path.as_deref().map_or_else(
-                || "[scratch]".to_owned(),
-                |path| {
-                    path.file_name()
-                        .unwrap_or(path.as_os_str())
-                        .to_string_lossy()
-                        .into_owned()
-                },
-            );
-            let mut document = None;
-            let mut failed = None;
-            for (n, step) in item.steps.iter().enumerate() {
-                let rebased = match item.open {
-                    Some((id, version)) if n == 0 && !self.editor.is_current(id, version) => self
-                        .editor
-                        .document(id)
-                        .ok()
-                        .map(|doc| file_io::diff(doc.text(), &step.text)),
-                    _ => None,
-                };
-                let changes = rebased.as_ref().unwrap_or(&step.changes);
-                match self.editor.restore(
-                    item.path.clone(),
-                    item.base.clone(),
-                    changes,
-                    item.encoding,
-                ) {
-                    Ok(id) => document = Some(id),
-                    Err(err) => {
-                        failed = Some(err);
-                        break;
-                    }
-                }
-            }
-            if let Some(err) = failed {
-                warn!("cannot restore {name}: {err}");
-                notes.push(format!("cannot restore {name}: {err}"));
-                continue;
-            }
-            if let Some(id) = document {
-                self.disk.restored(id, item.stamp);
-                count += 1;
-            }
-            notes.extend(item.notes);
-            retire.extend(item.files);
-        }
-        info!(
-            "restored {count} documents, {} already saved",
-            restored.saved
-        );
-        let mut parts = Vec::new();
-        match count {
-            0 => {}
-            1 => parts.push("restored 1 document".to_owned()),
-            n => parts.push(format!("restored {n} documents")),
-        }
-        if restored.saved > 0 {
-            parts.push(format!("{} were already saved", restored.saved));
-        }
-        parts.extend(notes);
-        if parts.is_empty() {
-            parts.push("nothing to recover".to_owned());
-        }
-        self.editor.set_message(parts.join("; "));
-        self.recovery.restored(retire, Instant::now());
-        self.recovery.sync(&self.editor, Instant::now(), false);
-    }
-
-    /// Starts the writer when its time has come.
-    fn write_recovery(&mut self, now: Instant) {
-        if self.recovery.deadline().is_none_or(|at| at > now) {
-            return;
-        }
-        let Some(job) = self.recovery.start() else {
-            return;
-        };
-        let unstarted = job.clone();
-        let panicked = job.clone();
-        let started = self.workers.blocking(
-            move || Outcome::Session(SessionOutcome::RecoveryWritten(job.run())),
-            move |message| {
-                Outcome::Session(SessionOutcome::RecoveryWritten(panicked.failed(&message)))
-            },
-        );
-        if let Err(message) = started
-            && let Some(message) = self.recovery.finish(unstarted.failed(&message))
-        {
-            self.editor.set_message(message);
-        }
-    }
-
-    /// Hands a system paste to the editor, which then runs the input held
-    /// while it waited.
-    fn pasted(&mut self, seq: u64, target: SelectionTarget, result: Result<String, PasteError>) {
-        if let Some((waited, deadline)) = self.paste_deadline
-            && waited == seq
-        {
-            self.paste_deadline = None;
-            if let Some(asked) = deadline.checked_sub(PASTE_TIMEOUT) {
-                self.profile.job(JobKind::Paste, asked.elapsed());
-            }
-        }
-        if result == Err(PasteError::Unavailable) {
-            self.editor.set_clipboard_available(false);
-        }
-        let now = Instant::now();
-        if let Err(error) = self.editor.paste_result(seq, target, result, now) {
-            warn!("paste: {error}");
-            self.editor.set_message(error.to_string());
-        }
-        self.after_input(now);
-    }
-
-    /// Gives up a paste past its deadline.
-    fn paste_timed_out(&mut self, now: Instant) {
-        let Some((seq, at)) = self.paste_deadline else {
-            return;
-        };
-        if now < at {
-            return;
-        }
-        self.paste_deadline = None;
-        if let Err(error) = self.editor.paste_timeout(seq) {
-            warn!("paste: {error}");
-            self.editor.set_message(error.to_string());
-        }
-        self.after_input(now);
+        self.search.stop_closed(&self.editor);
+        self.file.stop_closed(&self.editor);
     }
 
     /// Records a presented frame whose layout, `prepare` and draw started
@@ -2841,32 +1078,18 @@ impl App {
                 now.duration_since(key_at).as_micros()
             );
         }
-        self.profile.frame(FrameSample {
+        self.ui.profile.frame(FrameSample {
             key_wait: key_at.map(|at| start.saturating_duration_since(at)),
             layout: laid_out.duration_since(start),
             prepare: prepared.duration_since(laid_out),
             draw: now.duration_since(prepared),
             key_to_present: key_at.map(|at| now.duration_since(at)),
         });
-        if !self.profile.first_frame_shown() {
+        if !self.ui.profile.first_frame_shown() {
             let took = now.duration_since(self.started);
-            self.profile.first_frame(took);
+            self.ui.profile.first_frame(took);
             debug!("startup to first frame {} µs", took.as_micros());
         }
-    }
-
-    /// Shows the timings since the last report in the status bar and the
-    /// whole table in the log, then starts over.
-    fn profile_report(&mut self) {
-        let build = if cfg!(debug_assertions) {
-            "debug"
-        } else {
-            "release"
-        };
-        let report = self.profile.report(build);
-        info!("{}", report.table);
-        self.editor.set_message(report.status);
-        self.redraw_soon();
     }
 
     /// Titles every OS window after the project, which they share.
@@ -2894,539 +1117,17 @@ impl App {
                 continue;
             };
             match request {
-                Request::Git(request) => self.git_request(request),
-                Request::Lsp(request) => self.lsp_request(request),
+                Request::Git(request) => domain!(self.git.request(request)),
+                Request::Lsp(request) => domain!(self.lsp.request(request)),
                 Request::File(request) => self.file_request(request),
-                Request::Search(request) => self.search_request(request),
-                Request::Syntax(request) => self.syntax_request(request),
+                Request::Search(request) => domain!(self.search.request(request)),
+                Request::Syntax(request) => domain!(self.syntax.request(request)),
                 Request::Remote(request) => self.remote_request(request),
                 Request::Session(request) => self.session_request(request),
                 Request::Ui(request) => self.ui_request(request),
             }
         }
-        self.git
-            .watch_explorer(&self.workers, self.editor.explorer_repo());
-        self.git
-            .watch_project(&self.workers, self.editor.project_repo());
-        self.git
-            .watch_commit(&self.workers, self.editor.commit_repo());
-    }
-
-    fn git_request(&mut self, request: GitRequest) {
-        match request {
-            request @ (GitRequest::Repo { .. }
-            | GitRequest::Forget { .. }
-            | GitRequest::Diff { .. }
-            | GitRequest::WriteIndex { .. }
-            | GitRequest::ProjectHead { .. }) => {
-                self.git.request(&self.workers, request);
-            }
-            request @ (GitRequest::Status { .. }
-            | GitRequest::ExplorerStatus { .. }
-            | GitRequest::StageFiles { .. }) => {
-                self.git_status.request(&self.workers, request);
-            }
-            request @ (GitRequest::CommitMessage { .. }
-            | GitRequest::CommitComments { .. }
-            | GitRequest::Commit { .. }) => {
-                self.git_commit.request(&self.workers, request);
-            }
-            request @ (GitRequest::RewordMessage { .. } | GitRequest::Reword(_)) => {
-                self.git_reword.request(&self.workers, request);
-            }
-            request @ (GitRequest::SwitchRefs { .. }
-            | GitRequest::Switch { .. }
-            | GitRequest::BranchCreate { .. }) => {
-                self.git_branch.request(&self.workers, request);
-            }
-            request @ GitRequest::Operation { .. } => {
-                self.git_conflict.request(&self.workers, request);
-            }
-            request @ (GitRequest::Sync { .. }
-            | GitRequest::SyncAnswer { .. }
-            | GitRequest::SyncCancel { .. }) => {
-                self.git_sync.request(&self.workers, request);
-            }
-            request @ (GitRequest::LogLoad { .. }
-            | GitRequest::LogMore { .. }
-            | GitRequest::LogStop { .. }
-            | GitRequest::LogRefs { .. }
-            | GitRequest::LogShow { .. }
-            | GitRequest::CommitFiles { .. }
-            | GitRequest::CommitFile { .. }) => {
-                if matches!(request, GitRequest::LogStop { .. }) {
-                    self.git.watch_log(&self.workers, None);
-                }
-                self.git_log.request(&self.workers, request);
-            }
-        }
-    }
-
-    fn lsp_request(&mut self, request: LspRequest) {
-        match request {
-            LspRequest::Run { command, document } => {
-                self.laravel
-                    .run(&mut self.lsp, &mut self.editor, command, document);
-            }
-            LspRequest::WillRenameFiles { op, files } => {
-                self.lsp
-                    .will_rename(&mut self.editor, op, &files, Instant::now());
-            }
-            request @ (LspRequest::LanguageServer { .. }
-            | LspRequest::DidChange { .. }
-            | LspRequest::DidSave { .. }
-            | LspRequest::DidClose { .. }
-            | LspRequest::Hover { .. }
-            | LspRequest::Completion { .. }
-            | LspRequest::Resolve { .. }
-            | LspRequest::SignatureHelp { .. }
-            | LspRequest::RestartLanguageServer { .. }
-            | LspRequest::DocumentSymbols { .. }
-            | LspRequest::WorkspaceSymbols { .. }
-            | LspRequest::Goto { .. }
-            | LspRequest::PrepareRename { .. }
-            | LspRequest::Rename { .. }
-            | LspRequest::CodeActions { .. }
-            | LspRequest::ChooseAction { .. }
-            | LspRequest::Format { .. }
-            | LspRequest::EditDone { .. }
-            | LspRequest::DocumentColors { .. }) => {
-                self.lsp.request(&mut self.editor, &self.workers, request);
-            }
-        }
-    }
-
-    fn file_request(&mut self, request: FileRequest) {
-        match request {
-            FileRequest::Open { path, place } => self.open_file(&path, place),
-            FileRequest::Reread {
-                document,
-                version,
-                path,
-                hex,
-            } => self.reread(document, version, path, hex),
-            request @ FileRequest::Save { .. } => {
-                let home = env::var_os("HOME");
-                if let Some(job) = self.disk.save(&mut self.editor, request, home.as_deref()) {
-                    self.start_save(job);
-                }
-            }
-            FileRequest::ResolveFileOps { op, ops } => self.resolve_file_ops(op, ops),
-            FileRequest::FileOp { op, ops } => self.start_file_ops(op, ops),
-            FileRequest::ListDir {
-                explorer,
-                generation,
-                dir,
-                hidden,
-            } => {
-                let job = ListDir::new(explorer, generation, dir, hidden).within(
-                    self.backend.clone(),
-                    self.editor.project_root().to_path_buf(),
-                );
-                self.start_list_dir(job);
-            }
-            FileRequest::ListPathDir { seq, dir } => self.start_path_dir(seq, dir),
-            FileRequest::PreviewDir {
-                picker,
-                generation,
-                path,
-                hidden,
-            } => self.request_preview(
-                PreviewJob::new(picker, generation, path, PreviewWork::List { hidden }).within(
-                    self.backend.clone(),
-                    self.editor.project_root().to_path_buf(),
-                ),
-            ),
-            FileRequest::Preview {
-                picker,
-                generation,
-                path,
-                grammar,
-            } => self.request_preview(
-                PreviewJob::new(picker, generation, path, PreviewWork::Read(grammar)).within(
-                    self.backend.clone(),
-                    self.editor.project_root().to_path_buf(),
-                ),
-            ),
-            FileRequest::PreviewCommit {
-                picker,
-                generation,
-                root,
-                path,
-                blob,
-                grammar,
-            } => {
-                let work = PreviewWork::Commit {
-                    runner: self.git_status.runner().clone(),
-                    root,
-                    blob,
-                    grammar,
-                };
-                self.request_preview(PreviewJob::new(picker, generation, path, work));
-            }
-            FileRequest::PreviewColors {
-                picker,
-                generation,
-                path,
-                grammar,
-                text,
-            } => self.request_preview(PreviewJob::new(
-                picker,
-                generation,
-                path,
-                PreviewWork::Colors(grammar, text),
-            )),
-            FileRequest::PreviewDiff {
-                picker,
-                generation,
-                root,
-                path,
-                old,
-                staged,
-            } => {
-                let work = PreviewWork::Diff {
-                    runner: self.git_status.runner().clone(),
-                    root,
-                    old,
-                    staged,
-                };
-                self.request_preview(PreviewJob::new(picker, generation, path, work));
-            }
-        }
-    }
-
-    fn search_request(&mut self, request: SearchRequest) {
-        match request {
-            SearchRequest::FindAll {
-                document,
-                version,
-                generation,
-                pattern,
-                text,
-            } => {
-                let job = FindJob {
-                    document,
-                    version,
-                    generation,
-                    pattern,
-                    text,
-                };
-                if let Some(job) = self.finder.request(job) {
-                    self.start_find(job);
-                }
-            }
-            SearchRequest::IndexWords {
-                document,
-                version,
-                text,
-            } => {
-                let job = WordsJob {
-                    document,
-                    version,
-                    text,
-                };
-                if let Some(job) = self.indexes.request(job) {
-                    self.start_words(job);
-                }
-            }
-            SearchRequest::ListFiles { picker, root } => self.start_walk(picker, root),
-            SearchRequest::CancelGrep { picker } => {
-                if let Some((_, stop)) = self.listings.grep.remove(&picker) {
-                    stop.store(true, Ordering::Relaxed);
-                }
-            }
-            SearchRequest::Grep {
-                picker,
-                search,
-                root,
-                pattern,
-                options,
-                documents,
-            } => self.start_grep(GrepJob::new(
-                picker, search, root, pattern, options, documents,
-            )),
-            SearchRequest::RankPicker {
-                picker,
-                generation,
-                query,
-                kind,
-                items,
-                narrow,
-            } => {
-                let job = RankJob {
-                    picker,
-                    generation,
-                    query,
-                    kind,
-                    items,
-                    narrow,
-                };
-                if let Some(job) = self.ranker.request(job) {
-                    self.start_rank(job);
-                }
-            }
-        }
-    }
-
-    fn syntax_request(&mut self, request: SyntaxRequest) {
-        match request {
-            request @ (SyntaxRequest::Parse { .. } | SyntaxRequest::ParseBase { .. }) => {
-                if let Some(job) = ParseJob::of(request).and_then(|job| self.parses.request(job)) {
-                    self.start_parse(job);
-                }
-            }
-            SyntaxRequest::SyntaxSymbols {
-                seq,
-                grammar,
-                tree,
-                text,
-                ..
-            } => self.start_outline(seq, grammar, tree, text),
-        }
-    }
-
-    fn remote_request(&mut self, request: RemoteRequest) {
-        match request {
-            RemoteRequest::SshConnect { target } => self.ssh_connect(target),
-            RemoteRequest::SshHosts { seq } => self.read_ssh_hosts(seq),
-            RemoteRequest::SshReconnect => self.ssh_reconnect(),
-            RemoteRequest::RemoteAnswer { ask, answer } => self.remote_answer(ask, answer),
-        }
-    }
-
-    fn session_request(&mut self, request: SessionRequest) {
-        match request {
-            SessionRequest::OpenProject { project, how } => {
-                let how = if self.backend.is_remote() && !project.is_remote() {
-                    ProjectOpen::NewWindow
-                } else {
-                    how
-                };
-                self.open_project(project, how);
-            }
-            SessionRequest::ScanRecovery => self.scan_recovery(true),
-            SessionRequest::ReloadConfig => self.reload_config(true),
-            SessionRequest::Recover { restore } => self.recover(restore),
-        }
-    }
-
-    fn ui_request(&mut self, request: UiRequest) {
-        match request {
-            UiRequest::Quit { force } => {
-                self.quitting = Some(force || self.quitting.unwrap_or(false));
-            }
-            UiRequest::NewWindow { window } => self.ask_window_token(window),
-            UiRequest::CloseWindow { window } => self.close_window(window),
-            UiRequest::ProfileReport => self.profile_report(),
-            UiRequest::OpenLog => match self.log.clone() {
-                Some(path) => self.open_file(&path, Place::Focused),
-                None => self.editor.set_message("no log file, logging to stderr"),
-            },
-            UiRequest::SetSelection { target, text } => match self.clipboard.set(target, text) {
-                Ok(()) => self.editor.set_selection_owned(target, true),
-                Err(error) => {
-                    debug!("{target:?} selection: {error}");
-                    self.editor.set_clipboard_available(false);
-                }
-            },
-            UiRequest::Paste { target, seq } => match self.clipboard.paste(target, seq) {
-                Ok(()) => self.paste_deadline = Some((seq, Instant::now() + PASTE_TIMEOUT)),
-                Err(error) => self.pasted(seq, target, Err(error)),
-            },
-            UiRequest::CopyLocation { path, lines } => self.copy_location(path, lines),
-            UiRequest::OpenUrl { url } => self.open_link(url),
-            UiRequest::SetTheme { name } => self.switch_theme(name),
-        }
-    }
-
-    /// Shows the document open at the resolved path at `place`, or reads
-    /// the file on a worker.
-    fn open_file(&mut self, typed: &std::path::Path, place: Place) {
-        let resolved = if self.backend.is_remote() {
-            self.remote_typed(typed)
-        } else {
-            paths::typed(typed, env::var_os("HOME").as_deref())
-        };
-        let path = match resolved {
-            Ok(path) => path,
-            Err(err) => {
-                warn!("cannot open {}: {err}", typed.display());
-                if place == Place::Restored {
-                    self.editor.restore_failed(typed);
-                    self.release_offer();
-                } else if place == Place::Hidden {
-                    self.editor.hidden_open_failed(typed, &err.to_string());
-                } else {
-                    self.editor
-                        .set_message(format!("cannot open {}: {err}", typed.display()));
-                }
-                return;
-            }
-        };
-        if let Some(document) = self.editor.document_at(&path) {
-            if let Err(err) = self.editor.show_document_at(document, place) {
-                self.editor.set_message(err.to_string());
-            }
-            return;
-        }
-        let failed = path.clone();
-        let restored = path.clone();
-        let session_root = self.editor.project_root().to_path_buf();
-        let home = if self.backend.is_remote() {
-            self.remote.home.clone()
-        } else {
-            env::var_os("HOME").map(PathBuf::from)
-        };
-        let window = self.editor.active_window();
-        let epoch = self.switch.epoch();
-        let backend = self.backend.clone();
-        let label = activity::opening(&path, self.host());
-        let shown = if place == Place::Restored {
-            (None, Some(self.restoring.part(label)))
-        } else {
-            (Some(self.loader.start(label)), None)
-        };
-        let started = self.workers.blocking_held(
-            shown,
-            move || {
-                let result = backend.read(&path, ReadAs::BinaryAsHex);
-                let project = (place != Place::Hidden)
-                    .then(|| {
-                        if backend.is_remote() {
-                            project::under_root(&path, &session_root, home.as_deref())
-                        } else {
-                            project::recorded_root(&path, &session_root, home.as_deref())
-                        }
-                    })
-                    .flatten();
-                Outcome::File(FileOutcome::Opened {
-                    window,
-                    epoch,
-                    path,
-                    place,
-                    result,
-                    project,
-                })
-            },
-            move |message| {
-                Outcome::File(FileOutcome::Opened {
-                    window,
-                    epoch,
-                    path: failed,
-                    place,
-                    result: Err(io::Error::other(message)),
-                    project: None,
-                })
-            },
-        );
-        if let Err(message) = started {
-            warn!("{message}");
-            if place == Place::Restored {
-                self.editor.restore_failed(&restored);
-                self.release_offer();
-            } else if place == Place::Hidden {
-                self.editor.hidden_open_failed(&restored, &message);
-            } else {
-                self.editor.set_message(message);
-            }
-        }
-    }
-
-    /// Goes to the project `at`: this Glyph switches to it, or it opens
-    /// in a new window. Its own project only closes the dashboard on a
-    /// switch, and opens a linked window otherwise. A project on another
-    /// ssh target, or any in a remote Glyph, starts a new Glyph there.
-    fn open_project(&mut self, at: ProjectAt, how: ProjectOpen) {
-        if at.is_remote() {
-            match project::remote_opening(&at, &self.editor.current_project_at()) {
-                project::RemoteOpening::Own => self.stay_in_own_project(how),
-                project::RemoteOpening::Launch(target) => self.ssh_connect(target),
-                project::RemoteOpening::Bad(err) => {
-                    let label = self.editor.project_label(&at);
-                    self.editor.set_message(format!("{label}: {err}"));
-                }
-            }
-            return;
-        }
-        let root = at.root;
-        if !root.is_dir() {
-            info!("{} no longer exists", root.display());
-            self.editor.project_gone(&ProjectAt::local(root));
-            return;
-        }
-        let own = !self.backend.is_remote() && project::is_own(&root, self.editor.project_root());
-        match how {
-            _ if own => self.stay_in_own_project(how),
-            ProjectOpen::Switch => {
-                info!("switching to {} once saves are done", root.display());
-                self.switch.pick(root);
-            }
-            ProjectOpen::NewWindow => {
-                if self.launch.is_none() {
-                    let label = self.editor.root_label(&root);
-                    let shown = self.loader.start(format!("starting Glyph in {label}"));
-                    self.ask_launch_token(root, how, shown);
-                }
-            }
-        }
-    }
-
-    /// This Glyph's own project picked: a switch only closes the
-    /// dashboard, a new window is a linked one.
-    fn stay_in_own_project(&mut self, how: ProjectOpen) {
-        match how {
-            ProjectOpen::Switch => {
-                self.switch.stay();
-                self.launch
-                    .take_if(|launch| launch.how == ProjectOpen::Switch);
-                self.editor.close_dashboard();
-            }
-            ProjectOpen::NewWindow => {
-                self.editor.new_window();
-                self.requests();
-            }
-        }
-        self.redraw_soon();
-    }
-
-    /// Asks the shown window for a token the project's window takes the
-    /// focus with, or goes on at once without a window or token support.
-    fn ask_launch_token(&mut self, root: PathBuf, how: ProjectOpen, shown: Guard) {
-        let asked = self.running.as_ref().map(|running| {
-            running
-                .window
-                .request_activation_token()
-                .inspect_err(|err| debug!("no activation token: {err}"))
-        });
-        match asked {
-            Some(Ok(serial)) => {
-                self.launch = Some(Launch {
-                    root,
-                    how,
-                    serial,
-                    deadline: Instant::now() + project::TOKEN_WAIT,
-                    shown,
-                });
-            }
-            Some(Err(_)) | None => self.launched(&root, how, None, shown),
-        }
-    }
-
-    fn launched(
-        &mut self,
-        root: &std::path::Path,
-        how: ProjectOpen,
-        token: Option<String>,
-        shown: Guard,
-    ) {
-        if let Some(target) = self.remote.launch.take() {
-            self.launch_ssh(root, &target, token.as_deref());
-            return;
-        }
-        match how {
-            ProjectOpen::NewWindow => self.launch(root, token.as_deref()),
-            ProjectOpen::Switch => self.claim(root.to_path_buf(), token, shown),
-        }
+        domain!(self.git.watch());
     }
 
     fn token_done(&mut self, serial: AsyncRequestSerial, token: ActivationToken) {
@@ -3439,7 +1140,11 @@ impl App {
             self.unopened.push((window, Some(token)));
             return;
         }
-        if let Some(launch) = self.launch.take_if(|launch| launch.serial == serial) {
+        if let Some(launch) = self
+            .session
+            .launch
+            .take_if(|launch| launch.serial == serial)
+        {
             let token = Some(token.into_raw());
             self.launched(&launch.root, launch.how, token, launch.shown);
         }
@@ -3454,183 +1159,10 @@ impl App {
             debug!("no activation token in time for window {window}");
             self.unopened.push((window, None));
         }
-        if let Some(launch) = self.launch.take_if(|launch| launch.deadline <= now) {
+        if let Some(launch) = self.session.launch.take_if(|launch| launch.deadline <= now) {
             debug!("no activation token in time");
             self.launched(&launch.root, launch.how, None, launch.shown);
         }
-    }
-
-    /// Starts a Glyph in `root`, or hands a window to the one running
-    /// there; this one stays.
-    fn launch(&mut self, root: &std::path::Path, token: Option<&str>) {
-        let started =
-            env::current_exe().and_then(|exe| project::start(project::command(&exe, root, token)));
-        let label = self.editor.root_label(root);
-        match started {
-            Ok(()) => {
-                info!("started Glyph in {}", root.display());
-                self.editor.set_message(format!("started Glyph in {label}"));
-            }
-            Err(err) => {
-                warn!("cannot start Glyph in {}: {err}", root.display());
-                self.editor
-                    .set_message(format!("cannot start Glyph in {label}: {err}"));
-            }
-        }
-        self.redraw_soon();
-    }
-
-    /// Goes on with a waiting switch once no save, commit or other start
-    /// runs: modified documents cancel it, else the token is asked for.
-    /// A quit asked meanwhile drops it.
-    fn settle_switch(&mut self) {
-        if self.quitting.is_some() {
-            self.switch.stay();
-            return;
-        }
-        let busy = self.launch.is_some() || self.committing();
-        match self
-            .switch
-            .settle(self.disk.quit_step(&self.editor, false), busy)
-        {
-            Next::Wait => {}
-            Next::Claim(root) => {
-                let label = self.editor.root_label(&root);
-                let shown = self.loader.start(format!("switching to {label}"));
-                self.ask_launch_token(root, ProjectOpen::Switch, shown);
-            }
-            Next::Cancel(message) => {
-                info!("{message}");
-                self.editor.set_message(message);
-                self.redraw_soon();
-            }
-        }
-    }
-
-    /// Asks the socket of `root`'s project on a worker whether a Glyph
-    /// runs there, handing it `token` if so.
-    fn claim(&mut self, root: PathBuf, token: Option<String>, shown: Guard) {
-        let runtime = env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
-        let project = walk::project_root(&root);
-        let wanted = root.clone();
-        let failed = root.clone();
-        self.switch.claiming(root.clone());
-        let started = self.workers.blocking_held(
-            shown,
-            move || {
-                let claim = instance::claim(runtime.as_deref(), &project, &[], token.as_deref());
-                Outcome::Session(SessionOutcome::Claimed {
-                    root,
-                    claim: Some(claim),
-                })
-            },
-            move |message| {
-                warn!("cannot claim {}: {message}", failed.display());
-                Outcome::Session(SessionOutcome::Claimed {
-                    root: failed,
-                    claim: None,
-                })
-            },
-        );
-        if let Err(message) = started {
-            warn!("{message}");
-            self.switch.failed(&wanted);
-            self.editor.set_message(message);
-            self.redraw_soon();
-        }
-    }
-
-    /// The claim for a switch answered: a Glyph running there took the
-    /// window, so this one quits; else this one switches, unless another
-    /// project was picked meanwhile or documents were modified.
-    fn claimed(&mut self, root: &std::path::Path, claim: Option<instance::Claim>) {
-        let (joined, listening) = match claim {
-            None => {
-                if self.switch.failed(root) {
-                    let label = self.editor.root_label(root);
-                    self.editor.set_message(format!("cannot switch to {label}"));
-                    self.redraw_soon();
-                }
-                return;
-            }
-            Some(instance::Claim::Joined) => (true, None),
-            Some(instance::Claim::Own(listening)) => (false, Some(listening)),
-            Some(instance::Claim::Alone) => (false, None),
-        };
-        let step = self.disk.quit_step(&self.editor, false);
-        let busy = self.committing() || self.quitting.is_some();
-        match self.switch.claimed(root, joined, step, busy) {
-            Claimed::Drop => {}
-            Claimed::Quit => {
-                info!("{} runs in another Glyph, quitting", root.display());
-                self.quitting = Some(false);
-            }
-            Claimed::Switch => self.switch_to(root, listening),
-            Claimed::Cancel(message) => {
-                info!("{message}");
-                self.editor.set_message(message);
-                self.redraw_soon();
-            }
-        }
-    }
-
-    /// Makes this Glyph the one of `root`, in the focused window: the
-    /// session left is written, the language servers stop, everything of
-    /// it closes, and the new project's session is restored, or the
-    /// dashboard shown.
-    fn switch_to(&mut self, root: &std::path::Path, listening: Option<instance::Listening>) {
-        info!("switching to {}", root.display());
-        self.editor.show_window(self.focused).ok();
-        self.sync_window();
-        let project = walk::project_root(root);
-        let restore = self.config.settings.config.restore_session;
-        let files = self.saver.files_for(&project, restore);
-        if let Some(job) = self.saver.switch(&self.editor, files.clone())
-            && let Err(err) = job.run()
-        {
-            warn!("cannot save the session: {err}");
-        }
-        self.editor.leave_project();
-        self.switch.switched();
-        self.opening = false;
-        self.requests();
-        self.lsp.stop_all(&mut self.editor);
-        if let Some(listening) = &listening {
-            let spawner = self.workers.spawner();
-            listening.deliver(move |joined| {
-                spawner.deliver(Outcome::Session(SessionOutcome::Joined(joined)));
-            });
-        }
-        self.instance = listening;
-        if let Err(err) = env::set_current_dir(root) {
-            warn!("cannot change to {}: {err}", root.display());
-        }
-        self.editor.set_directories(root.to_path_buf(), project);
-        self.retitle();
-        self.editor
-            .touch_project(ProjectAt::local(root.to_path_buf()), project::now());
-        let (workspace, problem) = match files.as_ref().map(session::load_workspace) {
-            Some(Ok(workspace)) => (workspace, None),
-            Some(Err(problem)) => (None, Some(problem)),
-            None => (None, None),
-        };
-        let restoring = workspace.is_some_and(|workspace| {
-            self.editor.restore_session(workspace.active_first());
-            self.editor.is_restoring()
-        });
-        if !restoring {
-            self.editor.show_dashboard();
-        }
-        let label = self.editor.root_label(root);
-        let message = match problem {
-            Some(problem) => format!("switched to {label}; {problem}"),
-            None => format!("switched to {label}"),
-        };
-        self.editor.set_message(message);
-        self.requests();
-        self.check_walk();
-        self.recovery.sync(&self.editor, Instant::now(), false);
-        self.redraw_soon();
     }
 
     /// Goes on with a waiting switch, then a waiting quit.
@@ -3644,60 +1176,39 @@ impl App {
     fn say_saves(&mut self) {
         let wait = if self.quitting.is_some() {
             SaveWait::Quit
-        } else if self.switch.waits() {
+        } else if self.session.switch.waits() {
             SaveWait::Switch
         } else {
             SaveWait::Nothing
         };
-        if std::mem::replace(&mut self.saves.wait, wait) != wait {
-            for (name, says) in self.saves.running.values() {
-                says.progress(wait.label(name));
-            }
-        }
-    }
-
-    /// The host of a remote Glyph.
-    fn host(&self) -> Option<&str> {
-        self.backend.remote().map(Remote::host)
-    }
-
-    /// Gives the job runners what shows their work.
-    fn share_loader(&mut self) {
-        let loader = &self.loader;
-        self.lsp.set_loader(loader.clone());
-        self.git.set_loader(loader.clone());
-        self.git_log.set_loader(loader.clone());
-        self.git_status.set_loader(loader.clone());
-        self.git_commit.set_loader(loader.clone());
-        self.git_reword.set_loader(loader.clone());
-        self.git_sync.set_loader(loader.clone());
-        self.git_branch.set_loader(loader.clone());
-        self.git_conflict.set_loader(loader.clone());
+        self.file.say_saves(wait);
     }
 
     /// Starts and ends what shows while the editor waits for it.
     fn follow(&mut self) {
-        let Followed {
-            paste,
-            file_ops,
-            log_jump,
-        } = &mut self.followed;
-        Followed::follow(
-            paste,
-            self.paste_deadline.is_some(),
-            &self.loader,
-            "pasting",
-        );
-        Followed::follow(
-            log_jump,
-            self.editor.git_log_jumping(),
-            &self.loader,
-            "loading history",
-        );
-        let batch = self.editor.file_ops_label();
-        file_ops.take_if(|(op, _)| batch.as_ref().is_none_or(|(now, _)| now != op));
-        if file_ops.is_none() {
-            *file_ops = batch.map(|(op, label)| (op, self.loader.start(label)));
+        domain!(self.ui.follow());
+        domain!(self.git.follow());
+        domain!(self.file.follow());
+    }
+
+    /// Does what a domain's method asked for, in its order.
+    fn then(&mut self, then: Vec<Then>) {
+        for next in then {
+            match next {
+                Then::Requests => self.requests(),
+                Then::Redraw => self.redraw_soon(),
+                Then::CheckFiles => domain!(self.file.check_files()),
+                Then::StopClosed => self.check_walk(),
+                Then::CancelQuit(why) => {
+                    if self.quitting.take().is_some() {
+                        info!("quit cancelled: {why}");
+                    }
+                }
+                Then::NextParse(document, side) => {
+                    domain!(self.syntax.next_parse(document, side));
+                }
+                Then::FreeWords(words) => self.syntax.free(words),
+            }
         }
     }
 
@@ -3743,10 +1254,10 @@ impl App {
         let Some(force) = self.quitting else {
             return;
         };
-        if self.committing() {
+        if self.git.committing() {
             return;
         }
-        match self.disk.quit_step(&self.editor, force) {
+        match self.file.disk.quit_step(&self.editor, force) {
             QuitStep::Wait => {}
             QuitStep::Exit => self.exit(event_loop),
             QuitStep::Cancel(names) => {
@@ -3761,7 +1272,7 @@ impl App {
 
     fn exit(&mut self, event_loop: &ActiveEventLoop) {
         info!("quit");
-        self.quit_write = self.saver.quit(&self.editor);
+        self.session.quit_write = self.session.saver.quit(&self.editor);
         self.quitting = None;
         self.running = None;
         self.parked.clear();
@@ -3794,122 +1305,6 @@ impl App {
             self.editor.set_message(error.to_string());
         }
         self.after_input(now);
-    }
-
-    /// Finds the hits of a search on a worker; one that cannot start lets
-    /// the waiting one try.
-    fn start_find(&mut self, job: FindJob) {
-        let mut next = Some(job);
-        while let Some(job) = next.take() {
-            let panicked = job.clone();
-            let started = self.workers.blocking(
-                move || Outcome::Search(SearchOutcome::Found(job.run())),
-                move |message| Outcome::Search(SearchOutcome::Found(panicked.done(Err(message)))),
-            );
-            match started {
-                Ok(()) => return,
-                Err(message) => {
-                    warn!("{message}");
-                    next = self.finder.finished();
-                }
-            }
-        }
-    }
-
-    /// Indexes a document's words on a worker; one that cannot start
-    /// lets the next waiting one try.
-    fn start_words(&mut self, job: WordsJob) {
-        let mut next = Some(job);
-        while let Some(job) = next.take() {
-            let panicked = job.clone();
-            let started = self.workers.blocking(
-                move || Outcome::Search(SearchOutcome::Words(job.run())),
-                move |message| Outcome::Search(SearchOutcome::Words(panicked.done(Err(message)))),
-            );
-            match started {
-                Ok(()) => return,
-                Err(message) => {
-                    warn!("{message}");
-                    next = self.indexes.finished();
-                }
-            }
-        }
-    }
-
-    /// Hands a document's words to the editor and starts the next index.
-    fn words_indexed(&mut self, done: WordsDone) {
-        match done.result {
-            Ok(set) => {
-                let freed = self.editor.words_result(done.document, done.version, set);
-                self.parses.free(freed);
-            }
-            Err(message) => debug!("word index: {message}"),
-        }
-        if let Some(next) = self.indexes.finished() {
-            self.start_words(next);
-        }
-    }
-
-    /// Parses on a worker; one that cannot start lets the waiting one
-    /// of the same document text try.
-    fn start_parse(&mut self, job: ParseJob) {
-        let mut next = Some(job);
-        while let Some(mut job) = next.take() {
-            job.names = self.editor.language_names().clone();
-            let (document, side) = (job.document, job.side);
-            let panicked = job.clone();
-            let started = self.workers.blocking(
-                move || Outcome::Syntax(SyntaxOutcome::Parsed(job.run())),
-                move |message| Outcome::Syntax(SyntaxOutcome::Parsed(panicked.done(Err(message)))),
-            );
-            match started {
-                Ok(()) => return,
-                Err(message) => {
-                    warn!("{message}");
-                    next = self.parses.finished(document, side);
-                }
-            }
-        }
-    }
-
-    fn start_save(&mut self, job: SaveJob) {
-        let unstarted = job.clone();
-        let panicked = job.clone();
-        let backend = self.backend.clone();
-        let name = activity::name(&job.path);
-        let shown = self.loader.start(self.saves.wait.label(&name));
-        self.saves
-            .running
-            .insert(job.document, (name, shown.handle()));
-        let started = self.workers.blocking_held(
-            shown,
-            move || Outcome::File(FileOutcome::Saved(job.run_in(&backend))),
-            move |message| Outcome::File(FileOutcome::Saved(panicked.done(failure(message)))),
-        );
-        if let Err(message) = started {
-            let done = unstarted.done(failure(message));
-            self.saves.running.remove(&done.document);
-            if let Some(next) = self.disk.saved(&mut self.editor, done) {
-                self.start_save(next);
-            }
-        }
-    }
-
-    /// Compares the open files with the disk on a worker.
-    fn check_files(&self) {
-        let checks = self.disk.checks(&self.editor);
-        if checks.is_empty() {
-            return;
-        }
-        let backend = self.backend.clone();
-        let started = self.workers.blocking_held(
-            self.loader.start("checking open files"),
-            move || Outcome::File(FileOutcome::Checked(disk::check_in(&backend, checks))),
-            |_| Outcome::File(FileOutcome::Checked(Vec::new())),
-        );
-        if let Err(message) = started {
-            warn!("{message}");
-        }
     }
 
     fn key(&mut self, event: &KeyEvent, now: Instant) {
@@ -4374,8 +1769,8 @@ impl App {
         self.editor.settle_dashboard();
         self.requests();
         self.check_walk();
-        self.recovery.sync(&self.editor, now, true);
-        self.saver.input(now);
+        self.session.recovery.sync(&self.editor, now, true);
+        self.session.saver.input(now);
         self.key_at.get_or_insert(now);
         self.blink.on_input(now);
         let Some(running) = &self.running else {
@@ -4528,7 +1923,7 @@ impl ApplicationHandler<Wake> for App {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, Wake: Wake) {
         for (outcome, took) in self.workers.take_timed() {
             if let (Some(kind), Some(took)) = (job_kind(&outcome), took) {
-                self.profile.job(kind, took);
+                self.ui.profile.job(kind, took);
             }
             self.finished(event_loop, outcome);
         }
@@ -4539,7 +1934,9 @@ impl ApplicationHandler<Wake> for App {
                 self.redraw_soon();
             }
         }
-        self.recovery.sync(&self.editor, Instant::now(), false);
+        self.session
+            .recovery
+            .sync(&self.editor, Instant::now(), false);
         self.settle(event_loop);
     }
 
@@ -4627,8 +2024,8 @@ impl ApplicationHandler<Wake> for App {
                 if focused {
                     self.focused = window;
                     self.in_window(window, true, |app| {
-                        app.check_files();
-                        app.git.refresh_all(&mut app.editor, &app.workers);
+                        domain!(app.file.check_files());
+                        domain!(app.git.refresh());
                         app.editor.refresh_git_log();
                         app.editor.refresh_explorer();
                         app.editor.refresh_explorer_git();
@@ -4656,12 +2053,9 @@ impl ApplicationHandler<Wake> for App {
             running.window.request_redraw();
         }
         self.settle(event_loop);
-        self.write_recovery(now);
-        self.write_session(now);
-        if self.lsp.tick(&mut self.editor, &self.workers, now) {
-            self.requests();
-            self.redraw_soon();
-        }
+        domain!(self.session.write_recovery(now));
+        domain!(self.session.write_session(now));
+        domain!(self.lsp.tick(now));
         if self.editor.deadline().is_some_and(|due| due <= now) {
             self.editor.tick(now);
             self.requests();
@@ -4669,18 +2063,18 @@ impl ApplicationHandler<Wake> for App {
         }
         self.follow();
         self.animate(now);
-        let paste = self.paste_deadline.map(|(_, at)| at);
+        let paste = self.ui.paste_deadline.map(|(_, at)| at);
         let deadline = [
             self.blink.next_deadline(),
             paste,
-            self.recovery.deadline(),
-            self.saver.deadline(),
-            self.lsp.deadline(),
+            self.session.recovery.deadline(),
+            self.session.saver.deadline(),
+            self.lsp.servers.deadline(),
             self.editor.deadline(),
             self.spin,
             self.editor.activity_deadline(now),
             self.pointer.autoscroll,
-            self.launch.as_ref().map(|launch| launch.deadline),
+            self.session.launch.as_ref().map(|launch| launch.deadline),
             self.window_tokens
                 .iter()
                 .map(|(.., deadline)| *deadline)

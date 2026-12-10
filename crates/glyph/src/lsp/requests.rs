@@ -203,7 +203,7 @@ impl Lsp {
     ) where
         T: From<LspDone> + Send + 'static,
     {
-        self.what = match activity::lsp_shown(&request) {
+        self.what = match crate::app::lsp::shown(&request) {
             Shown::Asked(what) => Some(what),
             _ => None,
         };

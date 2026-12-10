@@ -8,10 +8,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use glyph_editor::{
-    ActivityId, DocumentId, Editor, FileRequest, GitRequest, LspRequest, OperationStep, Origin,
-    RemoteRequest, Request, SearchRequest, SessionRequest, SyntaxRequest, UiRequest,
-};
+use glyph_editor::{ActivityId, DocumentId, Editor, GitRequest, Origin, Request};
+
+use crate::app::{file, git, lsp, remote, search, session, syntax, ui};
 
 /// What happened to an activity, for the editor on the UI thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,7 +111,7 @@ impl Loader {
     /// The activity of a git request whose label the table gives; none for
     /// the others.
     pub(crate) fn of(&self, request: &GitRequest) -> Option<Guard> {
-        match git_shown(request) {
+        match git::shown(request) {
             Shown::Label(label) => Some(self.start(label)),
             _ => None,
         }
@@ -361,150 +360,19 @@ pub(crate) fn opening(path: &Path, host: Option<&str>) -> String {
 )]
 pub(crate) fn shown(request: &Request, host: Option<&str>) -> Shown {
     match request {
-        Request::Git(request) => git_shown(request),
-        Request::Lsp(request) => lsp_shown(request),
-        Request::File(request) => file_shown(request, host),
-        Request::Search(request) => search_shown(request),
-        Request::Syntax(request) => syntax_shown(request),
-        Request::Remote(request) => remote_shown(request, host),
-        Request::Session(request) => session_shown(request),
-        Request::Ui(request) => ui_shown(request),
+        Request::Git(request) => git::shown(request),
+        Request::Lsp(request) => lsp::shown(request),
+        Request::File(request) => file::shown(request, host),
+        Request::Search(request) => search::shown(request),
+        Request::Syntax(request) => syntax::shown(request),
+        Request::Remote(request) => remote::shown(request, host),
+        Request::Session(request) => session::shown(request),
+        Request::Ui(request) => ui::shown(request),
     }
 }
 
-fn label(label: &str) -> Shown {
+pub(crate) fn label(label: &str) -> Shown {
     Shown::Label(label.to_owned())
-}
-
-fn git_shown(request: &GitRequest) -> Shown {
-    match request {
-        GitRequest::LogMore { .. } => Shown::Followed,
-        GitRequest::Sync { command, .. } => Shown::Label(format!("git {}", command.name())),
-        GitRequest::CommitMessage { .. } | GitRequest::RewordMessage { .. } => {
-            label("opening the commit message")
-        }
-        GitRequest::Commit { .. } => label("committing"),
-        GitRequest::Reword(_) => label("rewording"),
-        GitRequest::SwitchRefs { .. } => label("reading branches"),
-        GitRequest::Switch { to, .. } => Shown::Label(format!("switching to {}", to.label())),
-        GitRequest::BranchCreate { name, .. } => Shown::Label(format!("creating {name}")),
-        GitRequest::Operation { step, .. } => label(match step {
-            OperationStep::Continue => "continuing",
-            OperationStep::CheckAbort | OperationStep::Abort => "aborting",
-        }),
-        GitRequest::StageFiles { unstage, .. } | GitRequest::WriteIndex { unstage, .. } => {
-            label(if *unstage { "unstaging" } else { "staging" })
-        }
-        GitRequest::LogLoad { .. } => label("loading the log"),
-        GitRequest::LogRefs { .. } => label("reading refs"),
-        GitRequest::LogShow { .. } => label("reading the commit"),
-        GitRequest::CommitFiles { .. } => label("reading the commit's files"),
-        GitRequest::CommitFile { file, .. } => {
-            Shown::Label(format!("reading {}", name(file.shown_path())))
-        }
-        GitRequest::Status { .. } => Shown::Rows,
-        GitRequest::Repo { .. }
-        | GitRequest::Forget { .. }
-        | GitRequest::Diff { .. }
-        | GitRequest::ProjectHead { .. }
-        | GitRequest::ExplorerStatus { .. }
-        | GitRequest::SyncAnswer { .. }
-        | GitRequest::SyncCancel { .. }
-        | GitRequest::LogStop { .. }
-        | GitRequest::CommitComments { .. } => Shown::Nothing,
-    }
-}
-
-pub(crate) fn lsp_shown(request: &LspRequest) -> Shown {
-    match request {
-        LspRequest::Format { document, .. } => Shown::Formatting(*document),
-        LspRequest::WillRenameFiles { .. } => Shown::Followed,
-        LspRequest::Hover { .. } => Shown::Asked("hover"),
-        LspRequest::Goto { kind, .. } => Shown::Asked(kind.feature()),
-        LspRequest::PrepareRename { .. } | LspRequest::Rename { .. } => Shown::Asked("rename"),
-        LspRequest::CodeActions { .. } => Shown::Asked("code actions"),
-        LspRequest::ChooseAction { .. } => Shown::Asked("code action"),
-        LspRequest::DocumentSymbols { .. } | LspRequest::WorkspaceSymbols { .. } => Shown::Rows,
-        LspRequest::LanguageServer { .. }
-        | LspRequest::DidChange { .. }
-        | LspRequest::DidSave { .. }
-        | LspRequest::DidClose { .. }
-        | LspRequest::RestartLanguageServer { .. }
-        | LspRequest::Run { .. }
-        | LspRequest::Completion { .. }
-        | LspRequest::Resolve { .. }
-        | LspRequest::SignatureHelp { .. }
-        | LspRequest::DocumentColors { .. }
-        | LspRequest::EditDone { .. } => Shown::Nothing,
-    }
-}
-
-fn file_shown(request: &FileRequest, host: Option<&str>) -> Shown {
-    match request {
-        FileRequest::Open { path, .. } | FileRequest::Reread { path, .. } => {
-            Shown::Label(opening(path, host))
-        }
-        FileRequest::Save { path, .. } => Shown::Label(format!("saving {}", name(path))),
-        FileRequest::ResolveFileOps { .. } | FileRequest::FileOp { .. } => Shown::Followed,
-        FileRequest::ListDir { .. }
-        | FileRequest::Preview { .. }
-        | FileRequest::PreviewDir { .. }
-        | FileRequest::PreviewDiff { .. }
-        | FileRequest::PreviewCommit { .. } => Shown::Rows,
-        FileRequest::ListPathDir { .. } | FileRequest::PreviewColors { .. } => Shown::Nothing,
-    }
-}
-
-fn search_shown(request: &SearchRequest) -> Shown {
-    match request {
-        SearchRequest::ListFiles { .. } | SearchRequest::Grep { .. } => Shown::Rows,
-        SearchRequest::FindAll { .. }
-        | SearchRequest::IndexWords { .. }
-        | SearchRequest::CancelGrep { .. }
-        | SearchRequest::RankPicker { .. } => Shown::Nothing,
-    }
-}
-
-fn syntax_shown(request: &SyntaxRequest) -> Shown {
-    match request {
-        SyntaxRequest::SyntaxSymbols { .. } => Shown::Rows,
-        SyntaxRequest::Parse { .. } | SyntaxRequest::ParseBase { .. } => Shown::Nothing,
-    }
-}
-
-fn remote_shown(request: &RemoteRequest, host: Option<&str>) -> Shown {
-    match request {
-        RemoteRequest::SshConnect { target } => Shown::Label(format!("starting Glyph on {target}")),
-        RemoteRequest::SshReconnect => {
-            Shown::Label(format!("connecting to {}", host.unwrap_or_default()))
-        }
-        RemoteRequest::SshHosts { .. } | RemoteRequest::RemoteAnswer { .. } => Shown::Nothing,
-    }
-}
-
-fn session_shown(request: &SessionRequest) -> Shown {
-    match request {
-        SessionRequest::Recover { restore: true } => label("restoring documents"),
-        SessionRequest::OpenProject { .. } => Shown::Project,
-        SessionRequest::Recover { restore: false }
-        | SessionRequest::ScanRecovery
-        | SessionRequest::ReloadConfig => Shown::Nothing,
-    }
-}
-
-fn ui_shown(request: &UiRequest) -> Shown {
-    match request {
-        UiRequest::Paste { .. } => Shown::Followed,
-        UiRequest::Quit { .. }
-        | UiRequest::NewWindow { .. }
-        | UiRequest::CloseWindow { .. }
-        | UiRequest::OpenLog
-        | UiRequest::ProfileReport
-        | UiRequest::SetSelection { .. }
-        | UiRequest::CopyLocation { .. }
-        | UiRequest::OpenUrl { .. }
-        | UiRequest::SetTheme { .. } => Shown::Nothing,
-    }
 }
 
 #[cfg(test)]
@@ -513,8 +381,9 @@ pub(crate) mod tests {
     use std::time::Duration;
 
     use glyph_editor::{
-        FileOp, GotoKind, ObjectId, PickerId, Place, ProjectAt, ProjectOpen, RefKind, RefsFor,
-        Repo, Reword, RewordHead, StatusAt, SwitchRef, SyncCommand,
+        FileOp, FileRequest, GotoKind, LspRequest, ObjectId, OperationStep, PickerId, Place,
+        ProjectAt, ProjectOpen, RefKind, RefsFor, RemoteRequest, Repo, Reword, RewordHead,
+        SearchRequest, SessionRequest, StatusAt, SwitchRef, SyncCommand, UiRequest,
     };
 
     use super::*;
