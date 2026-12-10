@@ -21,7 +21,7 @@ use crate::panels::panel::{Panel, PanelId, PanelKind};
 use crate::picker::{Picker, PickerId};
 use crate::popup::Popups;
 use crate::prompt::Prompt;
-use crate::request::Request;
+use crate::request::{Request, UiRequest};
 use crate::search::Hits;
 use crate::view::{View, ViewId};
 
@@ -192,7 +192,8 @@ impl Editor {
             editor.place_panels();
             editor.stamp_focus();
         });
-        self.requests.push(Request::NewWindow { window: id });
+        self.requests
+            .push(Request::Ui(UiRequest::NewWindow { window: id }));
         id
     }
 
@@ -239,7 +240,7 @@ impl Editor {
         Ok(())
     }
 
-    /// The ids whose `Request::ListFiles` some window still wants.
+    /// The ids whose `SearchRequest::ListFiles` some window still wants.
     #[must_use]
     pub fn listing_ids(&self) -> Vec<PickerId> {
         self.all_windows()
@@ -321,7 +322,8 @@ impl Editor {
         {
             self.close_buffer_of(preview, false).ok();
         }
-        self.requests.push(Request::CloseWindow { window: id });
+        self.requests
+            .push(Request::Ui(UiRequest::CloseWindow { window: id }));
         Ok(())
     }
 

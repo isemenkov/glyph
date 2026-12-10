@@ -9,8 +9,9 @@ use std::time::{Duration, Instant};
 use glyph_config::Color;
 use glyph_core::{Range, Rope, Selection};
 use glyph_editor::{
-    ActivityId, Affinity, Block, Diagnostic, Encoding, FileText, Hunk, HunkKind, Inlay,
-    InlayContent, Mode, RANK_CAP, ReadOnly, Request, Role, RoleSpan, Severity, Stage, VirtualRow,
+    ActivityId, Affinity, Block, Diagnostic, Encoding, FileRequest, FileText, GitRequest, Hunk,
+    HunkKind, Inlay, InlayContent, Mode, RANK_CAP, ReadOnly, Request, Role, RoleSpan,
+    SearchRequest, Severity, Stage, VirtualRow,
 };
 use glyph_render::Rgba;
 use glyph_ui::{
@@ -313,7 +314,7 @@ fn the_commit_message_shows_as_commit_in_the_status_bar() {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::GitCommitMessage { seq, .. } => Some(seq),
+            Request::Git(GitRequest::CommitMessage { seq, .. }) => Some(seq),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no message asked for"));
@@ -555,7 +556,7 @@ fn a_secret_prompt_shows_a_lock_and_nothing_typed() {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::GitSync { job, .. } => Some(job),
+            Request::Git(GitRequest::Sync { job, .. }) => Some(job),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no sync"));
@@ -881,7 +882,7 @@ fn file_picker(case: Case, labels: &[&str], done: bool, query: &str) -> Case {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::ListFiles { picker, .. } => Some(picker),
+            Request::Search(SearchRequest::ListFiles { picker, .. }) => Some(picker),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no ListFiles"));
@@ -898,14 +899,14 @@ fn rank_query(mut case: Case, query: &str) -> Case {
             .unwrap_or_else(|err| panic!("{err}"));
     }
     for request in case.editor.take_requests() {
-        if let Request::RankPicker {
+        if let Request::Search(SearchRequest::RankPicker {
             picker,
             generation,
             query,
             kind,
             items,
             narrow,
-        } = request
+        }) = request
         {
             let ranked =
                 glyph_editor::picker::rank_after(&items, &query, &kind, RANK_CAP, narrow.as_ref());
@@ -1793,11 +1794,11 @@ fn list_dir(mut case: Case, names: &[&str]) -> Case {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::ListDir {
+            Request::File(FileRequest::ListDir {
                 explorer,
                 generation,
                 ..
-            } => Some((explorer, generation)),
+            }) => Some((explorer, generation)),
             _ => None,
         })
         .next_back();
@@ -1854,7 +1855,7 @@ fn the_explorer_deep_search_counts_every_file_below() {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::ListFiles { picker, .. } => Some(picker),
+            Request::Search(SearchRequest::ListFiles { picker, .. }) => Some(picker),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no ListFiles"));
@@ -1878,12 +1879,12 @@ fn the_explorer_previews_the_selected_directory() {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::PreviewDir {
+            Request::File(FileRequest::PreviewDir {
                 picker,
                 generation,
                 path,
                 ..
-            } => Some((picker, generation, path)),
+            }) => Some((picker, generation, path)),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no PreviewDir"));
@@ -1906,11 +1907,11 @@ fn the_explorer_says_when_a_directory_is_empty_or_unreadable() {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::ListDir {
+            Request::File(FileRequest::ListDir {
                 explorer,
                 generation,
                 ..
-            } => Some((explorer, generation)),
+            }) => Some((explorer, generation)),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no ListDir"));
@@ -2362,7 +2363,7 @@ fn grep_picker(case: Case, query: &str, capped: bool) -> Case {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::Grep { picker, search, .. } => Some((picker, search)),
+            Request::Search(SearchRequest::Grep { picker, search, .. }) => Some((picker, search)),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no Grep"));
@@ -2960,7 +2961,9 @@ fn colors_show_swatches_before_them() {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            glyph_editor::Request::DocumentColors { seq, .. } => Some(seq),
+            glyph_editor::Request::Lsp(glyph_editor::LspRequest::DocumentColors {
+                seq, ..
+            }) => Some(seq),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no color request"));
@@ -3281,7 +3284,7 @@ fn a_secret_prompt_shows_the_loader_as_any_other() {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::GitSync { job, .. } => Some(job),
+            Request::Git(GitRequest::Sync { job, .. }) => Some(job),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no sync"));
@@ -3557,7 +3560,7 @@ fn git_status_picker(case: Case) -> Case {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::GitStatus { seq, .. } => Some(seq),
+            Request::Git(GitRequest::Status { seq, .. }) => Some(seq),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no status asked for"));

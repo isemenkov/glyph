@@ -19,7 +19,7 @@ pub use glyph_git::{ObjectId, Repo};
 use crate::document::{Document, DocumentId, ReadOnly};
 use crate::editor::Editor;
 use crate::git::diff::{Changes, OldSide};
-use crate::request::Request;
+use crate::request::{GitRequest, Request};
 
 /// The state of each git feature, owned by its module under `git`.
 #[derive(Debug, Default)]
@@ -188,8 +188,12 @@ impl Editor {
             .filter(|_| doc.whole_file_features() && doc.read_only != Some(ReadOnly::Hex));
         let asked = std::mem::replace(&mut doc.git.asked, path.is_some());
         match path {
-            Some(path) => self.requests.push(Request::GitRepo { document: id, path }),
-            None if asked => self.requests.push(Request::GitForget { document: id }),
+            Some(path) => self
+                .requests
+                .push(Request::Git(GitRequest::Repo { document: id, path })),
+            None if asked => self
+                .requests
+                .push(Request::Git(GitRequest::Forget { document: id })),
             None => {}
         }
     }
@@ -197,7 +201,8 @@ impl Editor {
     /// Tells the git side a document is going.
     pub(crate) fn forget_git(&mut self, id: DocumentId) {
         if self.documents.get(&id).is_some_and(|doc| doc.git.asked) {
-            self.requests.push(Request::GitForget { document: id });
+            self.requests
+                .push(Request::Git(GitRequest::Forget { document: id }));
         }
     }
 

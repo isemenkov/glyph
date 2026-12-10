@@ -81,7 +81,7 @@ or, without one, the scratch stays empty and the
 [053](../plans/changes/053-start-dashboard.md),
 [054](../plans/changes/054-dashboard-core.md)).
 With
-a path the scratch stays empty and `Request::Open` is queued before the
+a path the scratch stays empty and `FileRequest::Open` is queued before the
 event loop; the read runs on a worker, so the first frame does not wait
 for it.
 
@@ -164,7 +164,7 @@ alone, as before.
   0.42–0.67 s with a peak RSS of about 219 MiB (bench profile, dev
   container).
 - `hex_toggle` (`space t h`) on the focused document with a path and no
-  changes queues `Request::Reread { document, version, path, hex }`; the
+  changes queues `FileRequest::Reread { document, version, path, hex }`; the
   binary reads the file on a worker (as `Hex` with `hex`, else `Text`;
   over `HEX_LIMIT` it only stats it) and `Disk::reread` hands it to
   `Editor::replace_file`, which swaps the document as a close and open
@@ -185,7 +185,7 @@ alone, as before.
 
 ## Saving
 
-`write` (`C-s` in normal and insert mode) queues `Request::Save` with
+`write` (`C-s` in normal and insert mode) queues `FileRequest::Save` with
 a rope clone, the version and the history revision; it seals the
 history so typing after it starts a new revision. `file::save(path,
 text, encoding, expected stamp)` on a worker:
@@ -306,12 +306,12 @@ of `glyph_editor::FileOp`s: `Create { path, dir }`, `Rename`, `Copy`,
 `Move { from, to }`, `Trash { path }`, `Remove { path }`. One batch
 runs at a time (`another file operation is running`).
 
-- Its way: `Request::ResolveFileOps` (only for `:` commands: a target
+- Its way: `FileRequest::ResolveFileOps` (only for `:` commands: a target
   that is an existing directory, other than the source, takes the
   source's name inside it; looked up on a worker), then
-  `Request::WillRenameFiles` when it renames or moves (the servers'
+  `LspRequest::WillRenameFiles` when it renames or moves (the servers'
   edits are applied one after another before anything moves,
-  [lsp.md](lsp.md#file-operations)), then `Request::FileOp`, carried
+  [lsp.md](lsp.md#file-operations)), then `FileRequest::FileOp`, carried
   out by `file_op::FileOpJob` on a blocking job and answered with
   `Editor::file_ops_done(op, FileOpsOutcome)`: the operations done in
   order, special files a copy left out, and the error that stopped the
@@ -581,7 +581,7 @@ goes on failure. `Saver` starts one when idle, at recovery's deadline
 (4 s after the last input, at most 60 s under steady input), only when
 the snapshot differs from the last one written (closing a window drops
 it from the next write); no input, no deadline,
-so an idle Glyph never wakes for it. At quit (`Request::Quit`, the
+so an idle Glyph never wakes for it. At quit (`UiRequest::Quit`, the
 window close) `exit()` takes the snapshot and `run` writes it after the
 event loop is gone, ordered after any idle job by a shared sequence
 number ([concurrency.md](concurrency.md)). A fatal error or a crash
@@ -632,7 +632,7 @@ only when Glyph starts without a file and `restore-session` is on
 written, so `glyph notes.txt` never replaces the project's layout.
 `Editor::restore_session` opens every saved window and rebuilds each layout with every view on one
 empty scratch, the saved view focused, jump entries and marks as
-closed spots, then queues one `Request::Open { place: Place::Restored }`
+closed spots, then queues one `FileRequest::Open { place: Place::Restored }`
 per path. Until its file is there a view's status line names it and,
 after 300 ms, its pane says `opening <name>…`; the loader counts them
 as `opening 3/12 files` (change

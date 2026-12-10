@@ -13,7 +13,7 @@ use crate::git::log::ref_items;
 use crate::git::status::StatusAt;
 use crate::picker::{Items, PickerId, PickerKind, RefsMode, Target};
 use crate::prompt::{Prompt, PromptKind};
-use crate::request::Request;
+use crate::request::{GitRequest, Request};
 
 pub(crate) const BUILTIN: [Command; 2] = [
     Command {
@@ -125,7 +125,7 @@ impl Editor {
         self.git.branch.asked = Some((seq, picker));
         let modified = self.modified_paths();
         self.requests
-            .push(Request::GitSwitchRefs { seq, at, modified });
+            .push(Request::Git(GitRequest::SwitchRefs { seq, at, modified }));
     }
 
     /// `git_switch`: reads the refs of the focused document's
@@ -169,7 +169,7 @@ impl Editor {
     fn request_switch(&mut self, root: PathBuf, to: SwitchRef) {
         let modified = self.modified_paths();
         self.requests
-            .push(Request::GitSwitch { root, to, modified });
+            .push(Request::Git(GitRequest::Switch { root, to, modified }));
     }
 
     /// Switches the repository at `root` from a git log row: to its one
@@ -246,13 +246,13 @@ impl Editor {
             return;
         }
         let at = self.status_at();
-        self.requests.push(Request::GitBranchCreate {
+        self.requests.push(Request::Git(GitRequest::BranchCreate {
             at,
             name: name.to_owned(),
-        });
+        }));
     }
 
-    /// The answer to `Request::GitSwitchRefs` `seq`; dropped unless it is
+    /// The answer to `GitRequest::SwitchRefs` `seq`; dropped unless it is
     /// the newest. True when taken.
     pub fn git_switch_refs(&mut self, seq: u64, outcome: BranchOutcome) -> bool {
         let picker = match self.git.branch.asked {

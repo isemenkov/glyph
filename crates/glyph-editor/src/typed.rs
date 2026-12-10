@@ -5,7 +5,7 @@ use crate::edit::jump;
 use crate::edit::motion;
 use crate::error::EditorError;
 use crate::layout::Axis;
-use crate::request::{Place, Request};
+use crate::request::{LspRequest, Place, Request, SessionRequest, UiRequest};
 use crate::search;
 
 /// What a `:` command takes after its name; the name says what the
@@ -533,7 +533,7 @@ fn quit(ctx: &mut Context<'_>, line: Line<'_>) -> Result<(), EditorError> {
 #[allow(clippy::unnecessary_wraps)]
 fn quit_all(ctx: &mut Context<'_>, line: Line<'_>) -> Result<(), EditorError> {
     if line.bang {
-        ctx.request(Request::Quit { force: true });
+        ctx.request(Request::Ui(UiRequest::Quit { force: true }));
     } else {
         ctx.editor_mut().ask_quit();
     }
@@ -551,13 +551,13 @@ fn write_quit(ctx: &mut Context<'_>, line: Line<'_>) -> Result<(), EditorError> 
 
 #[allow(clippy::unnecessary_wraps)]
 fn log(ctx: &mut Context<'_>, _: Line<'_>) -> Result<(), EditorError> {
-    ctx.request(Request::OpenLog);
+    ctx.request(Request::Ui(UiRequest::OpenLog));
     Ok(())
 }
 
 #[allow(clippy::unnecessary_wraps)]
 fn profile(ctx: &mut Context<'_>, _: Line<'_>) -> Result<(), EditorError> {
-    ctx.request(Request::ProfileReport);
+    ctx.request(Request::Ui(UiRequest::ProfileReport));
     Ok(())
 }
 
@@ -571,7 +571,7 @@ fn locations(ctx: &mut Context<'_>, _: Line<'_>) -> Result<(), EditorError> {
 
 #[allow(clippy::unnecessary_wraps)]
 fn recover(ctx: &mut Context<'_>, _: Line<'_>) -> Result<(), EditorError> {
-    ctx.request(Request::ScanRecovery);
+    ctx.request(Request::Session(SessionRequest::ScanRecovery));
     Ok(())
 }
 
@@ -603,7 +603,7 @@ fn lsp_restart(ctx: &mut Context<'_>, _: Line<'_>) -> Result<(), EditorError> {
     if !ctx.document().has_language_server() {
         return Err(EditorError::NoLanguageServer);
     }
-    ctx.request(Request::RestartLanguageServer { document });
+    ctx.request(Request::Lsp(LspRequest::RestartLanguageServer { document }));
     Ok(())
 }
 
@@ -615,16 +615,16 @@ fn lsp_messages(ctx: &mut Context<'_>, _: Line<'_>) -> Result<(), EditorError> {
 
 #[allow(clippy::unnecessary_wraps)]
 fn config_reload(ctx: &mut Context<'_>, _: Line<'_>) -> Result<(), EditorError> {
-    ctx.request(Request::ReloadConfig);
+    ctx.request(Request::Session(SessionRequest::ReloadConfig));
     Ok(())
 }
 
 #[allow(clippy::unnecessary_wraps)]
 fn theme(ctx: &mut Context<'_>, line: Line<'_>) -> Result<(), EditorError> {
     if let Some(name) = line.argument {
-        ctx.request(Request::SetTheme {
+        ctx.request(Request::Ui(UiRequest::SetTheme {
             name: name.to_owned(),
-        });
+        }));
     } else {
         let editor = ctx.editor_mut();
         let message = format!("theme {}", editor.theme_name());

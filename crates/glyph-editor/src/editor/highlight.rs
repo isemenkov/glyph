@@ -11,7 +11,7 @@ use crate::cursor;
 use crate::document::{DocumentId, ReadOnly};
 use crate::error::EditorError;
 use crate::lsp::diagnostic::{self, Diagnostic};
-use crate::request::Request;
+use crate::request::{LspRequest, Request, SyntaxRequest};
 use crate::view::ViewId;
 
 impl Editor {
@@ -82,11 +82,11 @@ impl Editor {
         doc.language = name;
         if changed && let Some((language, path)) = server {
             doc.server = wanted;
-            self.requests.push(Request::LanguageServer {
+            self.requests.push(Request::Lsp(LspRequest::LanguageServer {
                 document: id,
                 path,
                 language: Box::new(language),
-            });
+            }));
         }
     }
 
@@ -149,7 +149,7 @@ impl Editor {
             .min_by_key(|item| item.severity)
     }
 
-    /// The answer to `Request::Parse`; dropped unless the document is
+    /// The answer to `SyntaxRequest::Parse`; dropped unless the document is
     /// still at `version` with the grammar it was asked for. `changed`
     /// holds the byte ranges whose syntax differs from the request's old
     /// tree, whose kept highlights are dropped; `None` drops all. `Ok`
@@ -264,13 +264,13 @@ impl Editor {
                 continue;
             }
             doc.parse_asked = Some(doc.version);
-            self.requests.push(Request::Parse {
+            self.requests.push(Request::Syntax(SyntaxRequest::Parse {
                 document,
                 version: doc.version,
                 grammar: syntax.grammar(),
                 text: doc.rope.clone(),
                 old: syntax.tree().cloned(),
-            });
+            }));
         }
     }
 }

@@ -11,19 +11,23 @@ use std::sync::mpsc;
 use std::time::Instant;
 
 use glyph_editor::remote::RemoteStatus;
-use glyph_editor::{Answer, FileOpFailure, FileOpsOutcome, Place, ProjectOpen, Request};
+use glyph_editor::{
+    Answer, FileOpFailure, FileOpsOutcome, FileRequest, GitRequest, LspRequest, Place, ProjectOpen,
+    RemoteRequest, Request, SearchRequest, SessionRequest, SyntaxRequest, UiRequest,
+};
 use glyph_remote::{Target, TargetPath};
 use log::{debug, info, warn};
 
-use super::{App, Outcome};
+use super::App;
 use crate::activity::{Guard, Loader};
 use crate::instance;
+use crate::outcome::{Outcome, RemoteOutcome, SessionOutcome};
 use crate::remote::{self, Asker, Backend, Client, Remote, Spawn, State, ssh_config};
 use crate::workers::Spawner;
 
 /// What a remote Glyph's connection tells the event loop.
 #[derive(Debug)]
-pub(super) enum RemoteEvent {
+pub(crate) enum RemoteEvent {
     State(State),
     /// Ssh asks `prompt`; the answer goes to `reply`, `None` refusing.
     Ask {
@@ -77,98 +81,143 @@ enum Route {
 /// The route of every request in a remote Glyph. No wildcard: a new
 /// request needs a decision here, so none reads a local file by a remote
 /// path.
-#[allow(clippy::match_same_arms)]
-#[allow(clippy::too_many_lines)]
-fn route(request: &Request) -> Route {
+const fn route(request: &Request) -> Route {
     match request {
-        Request::Open { .. }
-        | Request::Reread { .. }
-        | Request::Save { .. }
-        | Request::Recover { .. }
-        | Request::ScanRecovery
-        | Request::Preview { .. }
-        | Request::SshReconnect
-        | Request::SshConnect { .. }
-        | Request::RemoteAnswer { .. } => Route::Here,
-        Request::ListFiles { .. }
-        | Request::ListDir { .. }
-        | Request::PreviewDir { .. }
-        | Request::ListPathDir { .. } => Route::Placed,
-        Request::Quit { .. }
-        | Request::NewWindow { .. }
-        | Request::CloseWindow { .. }
-        | Request::OpenProject { .. }
-        | Request::SshHosts { .. }
-        | Request::ProfileReport
-        | Request::SetSelection { .. }
-        | Request::Paste { .. }
-        | Request::CopyLocation { .. }
-        | Request::OpenUrl { .. }
-        | Request::ReloadConfig
-        | Request::SetTheme { .. }
-        | Request::FindAll { .. }
-        | Request::IndexWords { .. }
-        | Request::Parse { .. }
-        | Request::ParseBase { .. }
-        | Request::RankPicker { .. }
-        | Request::PreviewColors { .. }
-        | Request::SyntaxSymbols { .. }
-        | Request::CancelGrep { .. }
-        | Request::DidChange { .. }
-        | Request::DidSave { .. }
-        | Request::DidClose { .. }
-        | Request::RestartLanguageServer { .. }
-        | Request::Run { .. }
-        | Request::Hover { .. }
-        | Request::Completion { .. }
-        | Request::Resolve { .. }
-        | Request::SignatureHelp { .. }
-        | Request::DocumentSymbols { .. }
-        | Request::DocumentColors { .. }
-        | Request::WorkspaceSymbols { .. }
-        | Request::Goto { .. }
-        | Request::PrepareRename { .. }
-        | Request::Rename { .. }
-        | Request::CodeActions { .. }
-        | Request::ChooseAction { .. }
-        | Request::EditDone { .. }
-        | Request::WillRenameFiles { .. } => Route::Here,
-        Request::OpenLog => Route::Refused("log"),
-        Request::Grep { .. } => Route::Refused("project search is not available over ssh"),
-        Request::ResolveFileOps { .. } | Request::FileOp { .. } => {
+        Request::Git(request) => git_route(request),
+        Request::Lsp(request) => lsp_route(request),
+        Request::File(request) => file_route(request),
+        Request::Search(request) => search_route(request),
+        Request::Syntax(request) => syntax_route(request),
+        Request::Remote(request) => remote_route(request),
+        Request::Session(request) => session_route(request),
+        Request::Ui(request) => ui_route(request),
+    }
+}
+
+const fn git_route(request: &GitRequest) -> Route {
+    match request {
+        GitRequest::Repo { .. }
+        | GitRequest::Forget { .. }
+        | GitRequest::Diff { .. }
+        | GitRequest::WriteIndex { .. }
+        | GitRequest::Status { .. }
+        | GitRequest::ProjectHead { .. }
+        | GitRequest::ExplorerStatus { .. }
+        | GitRequest::StageFiles { .. }
+        | GitRequest::Operation { .. }
+        | GitRequest::CommitMessage { .. }
+        | GitRequest::CommitComments { .. }
+        | GitRequest::Commit { .. }
+        | GitRequest::RewordMessage { .. }
+        | GitRequest::Reword(_)
+        | GitRequest::SwitchRefs { .. }
+        | GitRequest::Switch { .. }
+        | GitRequest::BranchCreate { .. }
+        | GitRequest::Sync { .. }
+        | GitRequest::SyncAnswer { .. }
+        | GitRequest::SyncCancel { .. }
+        | GitRequest::LogLoad { .. }
+        | GitRequest::LogMore { .. }
+        | GitRequest::LogStop { .. }
+        | GitRequest::LogRefs { .. }
+        | GitRequest::LogShow { .. }
+        | GitRequest::CommitFiles { .. }
+        | GitRequest::CommitFile { .. } => Route::Idle,
+    }
+}
+
+const fn lsp_route(request: &LspRequest) -> Route {
+    match request {
+        LspRequest::DidChange { .. }
+        | LspRequest::DidSave { .. }
+        | LspRequest::DidClose { .. }
+        | LspRequest::RestartLanguageServer { .. }
+        | LspRequest::Run { .. }
+        | LspRequest::Hover { .. }
+        | LspRequest::Completion { .. }
+        | LspRequest::Resolve { .. }
+        | LspRequest::SignatureHelp { .. }
+        | LspRequest::DocumentSymbols { .. }
+        | LspRequest::DocumentColors { .. }
+        | LspRequest::WorkspaceSymbols { .. }
+        | LspRequest::Goto { .. }
+        | LspRequest::PrepareRename { .. }
+        | LspRequest::Rename { .. }
+        | LspRequest::CodeActions { .. }
+        | LspRequest::ChooseAction { .. }
+        | LspRequest::EditDone { .. }
+        | LspRequest::WillRenameFiles { .. } => Route::Here,
+        LspRequest::Format { .. } => Route::Refused("formatting is not available over ssh"),
+        LspRequest::LanguageServer { .. } => Route::Idle,
+    }
+}
+
+const fn file_route(request: &FileRequest) -> Route {
+    match request {
+        FileRequest::Open { .. }
+        | FileRequest::Reread { .. }
+        | FileRequest::Save { .. }
+        | FileRequest::Preview { .. }
+        | FileRequest::PreviewColors { .. } => Route::Here,
+        FileRequest::ListDir { .. }
+        | FileRequest::PreviewDir { .. }
+        | FileRequest::ListPathDir { .. } => Route::Placed,
+        FileRequest::ResolveFileOps { .. } | FileRequest::FileOp { .. } => {
             Route::Refused("file operations are not available over ssh")
         }
-        Request::Format { .. } => Route::Refused("formatting is not available over ssh"),
-        Request::LanguageServer { .. }
-        | Request::GitRepo { .. }
-        | Request::GitForget { .. }
-        | Request::GitDiff { .. }
-        | Request::GitWriteIndex { .. }
-        | Request::GitStatus { .. }
-        | Request::ProjectHead { .. }
-        | Request::ExplorerGitStatus { .. }
-        | Request::GitStageFiles { .. }
-        | Request::GitOperation { .. }
-        | Request::GitCommitMessage { .. }
-        | Request::GitCommitComments { .. }
-        | Request::GitCommit { .. }
-        | Request::GitRewordMessage { .. }
-        | Request::GitReword(_)
-        | Request::GitSwitchRefs { .. }
-        | Request::GitSwitch { .. }
-        | Request::GitBranchCreate { .. }
-        | Request::GitSync { .. }
-        | Request::GitSyncAnswer { .. }
-        | Request::GitSyncCancel { .. }
-        | Request::GitLogLoad { .. }
-        | Request::GitLogMore { .. }
-        | Request::GitLogStop { .. }
-        | Request::GitLogRefs { .. }
-        | Request::GitLogShow { .. }
-        | Request::GitCommitFiles { .. }
-        | Request::GitCommitFile { .. }
-        | Request::PreviewDiff { .. }
-        | Request::PreviewCommit { .. } => Route::Idle,
+        FileRequest::PreviewDiff { .. } | FileRequest::PreviewCommit { .. } => Route::Idle,
+    }
+}
+
+const fn search_route(request: &SearchRequest) -> Route {
+    match request {
+        SearchRequest::ListFiles { .. } => Route::Placed,
+        SearchRequest::FindAll { .. }
+        | SearchRequest::IndexWords { .. }
+        | SearchRequest::RankPicker { .. }
+        | SearchRequest::CancelGrep { .. } => Route::Here,
+        SearchRequest::Grep { .. } => Route::Refused("project search is not available over ssh"),
+    }
+}
+
+const fn syntax_route(request: &SyntaxRequest) -> Route {
+    match request {
+        SyntaxRequest::Parse { .. }
+        | SyntaxRequest::ParseBase { .. }
+        | SyntaxRequest::SyntaxSymbols { .. } => Route::Here,
+    }
+}
+
+const fn remote_route(request: &RemoteRequest) -> Route {
+    match request {
+        RemoteRequest::SshReconnect
+        | RemoteRequest::SshConnect { .. }
+        | RemoteRequest::RemoteAnswer { .. }
+        | RemoteRequest::SshHosts { .. } => Route::Here,
+    }
+}
+
+const fn session_route(request: &SessionRequest) -> Route {
+    match request {
+        SessionRequest::Recover { .. }
+        | SessionRequest::ScanRecovery
+        | SessionRequest::OpenProject { .. }
+        | SessionRequest::ReloadConfig => Route::Here,
+    }
+}
+
+const fn ui_route(request: &UiRequest) -> Route {
+    match request {
+        UiRequest::Quit { .. }
+        | UiRequest::NewWindow { .. }
+        | UiRequest::CloseWindow { .. }
+        | UiRequest::ProfileReport
+        | UiRequest::SetSelection { .. }
+        | UiRequest::Paste { .. }
+        | UiRequest::CopyLocation { .. }
+        | UiRequest::OpenUrl { .. }
+        | UiRequest::SetTheme { .. } => Route::Here,
+        UiRequest::OpenLog => Route::Refused("log"),
     }
 }
 
@@ -182,7 +231,11 @@ pub(super) fn client(
 ) -> Arc<Client> {
     let events = {
         let spawner = spawner.clone();
-        Arc::new(move |state| spawner.deliver(Outcome::Remote(RemoteEvent::State(state))))
+        Arc::new(move |state| {
+            spawner.deliver(Outcome::Remote(RemoteOutcome::Event(RemoteEvent::State(
+                state,
+            ))));
+        })
     };
     let runtime = env::var_os("XDG_RUNTIME_DIR");
     let uid = rustix::process::getuid();
@@ -198,7 +251,10 @@ pub(super) fn client(
                 uid,
                 ask: Arc::new(move |prompt| {
                     let (reply, answer) = mpsc::channel();
-                    spawner.deliver(Outcome::Remote(RemoteEvent::Ask { prompt, reply }));
+                    spawner.deliver(Outcome::Remote(RemoteOutcome::Event(RemoteEvent::Ask {
+                        prompt,
+                        reply,
+                    })));
                     answer
                 }),
             })
@@ -257,13 +313,13 @@ impl App {
                 let shown =
                     connected.then(|| loader.start(format!("opening {path} on {}", remote.host())));
                 let result = Backend::place(&remote);
-                Outcome::Remote(RemoteEvent::Placed { result, shown })
+                Outcome::Remote(RemoteOutcome::Event(RemoteEvent::Placed { result, shown }))
             },
             |message| {
-                Outcome::Remote(RemoteEvent::Placed {
+                Outcome::Remote(RemoteOutcome::Event(RemoteEvent::Placed {
                     result: Err(io::Error::other(message)),
                     shown: None,
-                })
+                }))
             },
         );
         if let Err(message) = started {
@@ -374,18 +430,18 @@ impl App {
                     &files,
                     token.as_deref(),
                 );
-                Outcome::Remote(RemoteEvent::Claimed {
+                Outcome::Remote(RemoteOutcome::Event(RemoteEvent::Claimed {
                     place,
                     claim,
                     shown,
-                })
+                }))
             },
             move |_| {
-                Outcome::Remote(RemoteEvent::Claimed {
+                Outcome::Remote(RemoteOutcome::Event(RemoteEvent::Claimed {
                     place: fallback,
                     claim: instance::Claim::Alone,
                     shown: None,
-                })
+                }))
             },
         );
         if let Err(message) = started {
@@ -409,7 +465,9 @@ impl App {
         };
         if let Some(listening) = &listening {
             let spawner = self.workers.spawner();
-            listening.deliver(move |joined| spawner.deliver(Outcome::Joined(joined)));
+            listening.deliver(move |joined| {
+                spawner.deliver(Outcome::Session(SessionOutcome::Joined(joined)));
+            });
         }
         self.instance = listening;
         info!(
@@ -506,7 +564,7 @@ impl App {
                 None
             }
             Route::Idle => {
-                if let Request::LanguageServer { .. } = request
+                if let Request::Lsp(LspRequest::LanguageServer { .. }) = request
                     && !self.remote.logged_lsp()
                 {
                     info!("no language servers start over ssh");
@@ -527,14 +585,14 @@ impl App {
             .clone()
             .unwrap_or_else(|| format!("not connected to {}", remote.host));
         match request {
-            Request::ListFiles { picker, .. } => {
+            Request::Search(SearchRequest::ListFiles { picker, .. }) => {
                 self.editor.picker_error(*picker, &message);
             }
-            Request::ListDir {
+            Request::File(FileRequest::ListDir {
                 explorer,
                 generation,
                 ..
-            } => {
+            }) => {
                 self.editor
                     .explorer_list_failed(*explorer, *generation, &message);
             }
@@ -544,33 +602,35 @@ impl App {
 
     fn refuse(&mut self, request: Request, message: &str) {
         match request {
-            Request::OpenLog => {
+            Request::Ui(UiRequest::OpenLog) => {
                 let message = match &self.log {
                     Some(path) => format!("the log is at {}", path.display()),
                     None => "no log file, logging to stderr".to_owned(),
                 };
                 self.editor.set_message(message);
             }
-            Request::Grep {
+            Request::Search(SearchRequest::Grep {
                 picker,
                 search,
                 root,
                 pattern,
                 options,
                 documents,
-            } => {
+            }) => {
                 let job =
                     crate::grep::GrepJob::new(picker, search, root, pattern, options, documents);
                 self.grepped(job.failed(message.to_owned()));
             }
-            Request::ResolveFileOps { op, .. } | Request::FileOp { op, .. } => {
+            Request::File(
+                FileRequest::ResolveFileOps { op, .. } | FileRequest::FileOp { op, .. },
+            ) => {
                 let failed = FileOpsOutcome {
                     failed: Some(FileOpFailure::new(message.to_owned())),
                     ..FileOpsOutcome::default()
                 };
                 self.editor.file_ops_done(op, failed);
             }
-            Request::Format { document, seq, .. } => {
+            Request::Lsp(LspRequest::Format { document, seq, .. }) => {
                 self.editor
                     .format_result(document, seq, Err(message.into()), Instant::now());
             }
@@ -604,9 +664,13 @@ impl App {
                     Ok(_) => State::Connected,
                     Err(err) => State::Failed(err.to_string()),
                 };
-                Outcome::Remote(RemoteEvent::State(state))
+                Outcome::Remote(RemoteOutcome::Event(RemoteEvent::State(state)))
             },
-            |message| Outcome::Remote(RemoteEvent::State(State::Failed(message))),
+            |message| {
+                Outcome::Remote(RemoteOutcome::Event(RemoteEvent::State(State::Failed(
+                    message,
+                ))))
+            },
         );
         if let Err(message) = started {
             warn!("{message}");
@@ -633,16 +697,18 @@ impl App {
     pub(super) fn read_ssh_hosts(&self, seq: u64) {
         let home = env::var_os("HOME").map(PathBuf::from);
         let started = self.workers.blocking(
-            move || Outcome::SshHosts {
-                seq,
-                hosts: ssh_config::hosts(home.as_deref(), Path::new(ssh_config::SYSTEM)),
+            move || {
+                Outcome::Remote(RemoteOutcome::SshHosts {
+                    seq,
+                    hosts: ssh_config::hosts(home.as_deref(), Path::new(ssh_config::SYSTEM)),
+                })
             },
             move |message| {
                 debug!("cannot read the ssh hosts: {message}");
-                Outcome::SshHosts {
+                Outcome::Remote(RemoteOutcome::SshHosts {
                     seq,
                     hosts: Vec::new(),
-                }
+                })
             },
         );
         if let Err(message) = started {
@@ -695,7 +761,7 @@ fn title(name: Option<&str>, host: Option<&str>) -> String {
 mod tests {
     use std::path::PathBuf;
 
-    use glyph_editor::Request;
+    use glyph_editor::{FileRequest, GitRequest, Request, SessionRequest, UiRequest};
 
     use super::{Route, route, title};
 
@@ -710,19 +776,31 @@ mod tests {
     #[test]
     fn git_and_servers_are_idle_and_writes_refused() {
         let path = PathBuf::from("/x");
-        assert_eq!(route(&Request::OpenLog), Route::Refused("log"));
-        assert_eq!(route(&Request::GitLogStop { load: 1 }), Route::Idle);
         assert_eq!(
-            route(&Request::ProjectHead {
-                seq: 1,
-                root: path.clone(),
-            }),
+            route(&Request::Ui(UiRequest::OpenLog)),
+            Route::Refused("log")
+        );
+        assert_eq!(
+            route(&Request::Git(GitRequest::LogStop { load: 1 })),
             Route::Idle
         );
         assert_eq!(
-            route(&Request::ListPathDir { seq: 1, dir: path }),
+            route(&Request::Git(GitRequest::ProjectHead {
+                seq: 1,
+                root: path.clone(),
+            })),
+            Route::Idle
+        );
+        assert_eq!(
+            route(&Request::File(FileRequest::ListPathDir {
+                seq: 1,
+                dir: path
+            })),
             Route::Placed
         );
-        assert_eq!(route(&Request::ScanRecovery), Route::Here);
+        assert_eq!(
+            route(&Request::Session(SessionRequest::ScanRecovery)),
+            Route::Here
+        );
     }
 }

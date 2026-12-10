@@ -6,7 +6,7 @@ use glyph_config::{Key, KeyCode, Modifiers};
 use glyph_editor::remote::RemoteStatus;
 use glyph_editor::{
     Answer, DashboardAction, Editor, EditorError, Invocation, KeyPress, ProjectAt, ProjectOpen,
-    PromptKind, RecentProjects, Request,
+    PromptKind, RecentProjects, RemoteRequest, Request, SessionRequest,
 };
 use glyph_remote::Target;
 
@@ -61,10 +61,10 @@ fn connect_asks_for_a_target_and_keeps_it_in_its_history() {
     assert_eq!(
         editor.take_requests(),
         [
-            Request::SshHosts { seq: 1 },
-            Request::SshConnect {
+            Request::Remote(RemoteRequest::SshHosts { seq: 1 }),
+            Request::Remote(RemoteRequest::SshConnect {
                 target: "ssh://me@box/srv".to_owned()
-            }
+            })
         ]
     );
     assert_eq!(run(&mut editor, "ssh_connect"), Ok(()));
@@ -88,7 +88,10 @@ fn reconnect_is_for_a_remote_glyph_that_is_down() {
     assert_eq!(editor.take_requests(), Vec::<Request>::new());
     editor.set_remote_status(RemoteStatus::Down);
     assert_eq!(run(&mut editor, "ssh_reconnect"), Ok(()));
-    assert_eq!(editor.take_requests(), [Request::SshReconnect]);
+    assert_eq!(
+        editor.take_requests(),
+        [Request::Remote(RemoteRequest::SshReconnect)]
+    );
 }
 
 #[test]
@@ -106,10 +109,10 @@ fn ssh_questions_are_answered_as_remote_answers_and_end_with_the_attempt() {
     key(&mut editor, "ret");
     assert_eq!(
         editor.take_requests(),
-        [Request::RemoteAnswer {
+        [Request::Remote(RemoteRequest::RemoteAnswer {
             ask: 3,
             answer: Some(Answer::new("pw".to_owned())),
-        }]
+        })]
     );
     editor.ssh_ask(
         4,
@@ -249,14 +252,19 @@ fn picking_a_remote_project_asks_to_open_it() {
         let opened: Vec<Request> = editor
             .take_requests()
             .into_iter()
-            .filter(|request| matches!(request, Request::OpenProject { .. }))
+            .filter(|request| {
+                matches!(
+                    request,
+                    Request::Session(SessionRequest::OpenProject { .. })
+                )
+            })
             .collect();
         assert_eq!(
             opened,
-            [Request::OpenProject {
+            [Request::Session(SessionRequest::OpenProject {
                 project: remote("ssh://box", "/srv/app"),
                 how,
-            }]
+            })]
         );
     }
 }
@@ -283,7 +291,7 @@ fn input(editor: &Editor) -> Option<&str> {
 fn prompt_with(editor: &mut Editor, hosts: &[&str]) {
     assert_eq!(run(editor, "ssh_connect"), Ok(()));
     let requests = editor.take_requests();
-    let [Request::SshHosts { seq }] = requests.as_slice() else {
+    let [Request::Remote(RemoteRequest::SshHosts { seq })] = requests.as_slice() else {
         panic!("{requests:?}");
     };
     editor.set_ssh_hosts(*seq, hosts.iter().map(|&host| host.to_owned()).collect());
@@ -359,7 +367,10 @@ fn a_late_or_stale_answer_is_dropped() {
     let requests = editor.take_requests();
     assert_eq!(
         requests,
-        [Request::SshHosts { seq: 1 }, Request::SshHosts { seq: 2 }]
+        [
+            Request::Remote(RemoteRequest::SshHosts { seq: 1 }),
+            Request::Remote(RemoteRequest::SshHosts { seq: 2 })
+        ]
     );
     editor.set_ssh_hosts(1, vec!["old".to_owned()]);
     key(&mut editor, "tab");

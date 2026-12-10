@@ -21,7 +21,7 @@ use crate::layout::Axis;
 use crate::line::LineInput;
 use crate::mode::Mode;
 use crate::picker::{Align, CellChar, Column, Cut, Item, Items, PickerId, Ranked, Target};
-use crate::request::{Place, Request};
+use crate::request::{FileRequest, GitRequest, Place, Request};
 pub use entry::{DirEntry, EntryKind, natural_cmp, sort_entries};
 use rows::{git_cell, name_style, widen};
 
@@ -236,12 +236,12 @@ pub struct Explorer {
     dirs: Vec<bool>,
     widths: Vec<usize>,
     listing: Listing,
-    /// The generation of the newest `Request::ListDir` for the rows.
+    /// The generation of the newest `FileRequest::ListDir` for the rows.
     listed: u64,
     error: Option<String>,
     filter: Option<LineInput>,
     mode: ExplorerMode,
-    /// The id of the deep search's `Request::ListFiles` while it shows.
+    /// The id of the deep search's `SearchRequest::ListFiles` while it shows.
     pub(crate) deep: Option<PickerId>,
     ranked: Option<(u64, Ranked)>,
     generation: u64,
@@ -266,7 +266,7 @@ pub struct Explorer {
     question: Option<String>,
     /// The git state of the repository holding the directory.
     git: Option<GitMarks>,
-    /// The generation of the newest `Request::ExplorerGitStatus`.
+    /// The generation of the newest `GitRequest::ExplorerStatus`.
     git_read: u64,
     opened: Opened,
 }
@@ -316,11 +316,11 @@ impl Explorer {
     /// The request reading the git state for the rows.
     pub(crate) fn read_git(&mut self) -> Request {
         self.git_read += 1;
-        Request::ExplorerGitStatus {
+        Request::Git(GitRequest::ExplorerStatus {
             explorer: self.id,
             generation: self.git_read,
             dir: self.dir.clone(),
-        }
+        })
     }
 
     /// Whether the git state read covers the directory listed.
@@ -763,12 +763,12 @@ impl Explorer {
     fn list(&mut self) -> Request {
         self.listed += 1;
         self.listing = Listing::Coming;
-        Request::ListDir {
+        Request::File(FileRequest::ListDir {
             explorer: self.id,
             generation: self.listed,
             dir: self.dir.clone(),
             hidden: self.hidden,
-        }
+        })
     }
 
     /// Lists the directory again; the rows stay until the answer and the
@@ -948,7 +948,7 @@ impl Editor {
             .or_else(|| self.window.explorer.as_ref().map(Explorer::id))
     }
 
-    /// The id whose `Request::ListFiles` is still wanted: the open
+    /// The id whose `SearchRequest::ListFiles` is still wanted: the open
     /// picker's or the explorer's deep search.
     #[must_use]
     pub fn listing_id(&self) -> Option<PickerId> {

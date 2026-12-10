@@ -18,7 +18,9 @@ use std::time::Instant;
 
 use divan::{Bencher, black_box};
 use glyph_core::{ChangeSet, Edit, Range, Rope, Selection, Transaction};
-use glyph_editor::{ActivityId, Axis, Editor, Invocation, LOADER_SECONDS, Measure, Mode, Request};
+use glyph_editor::{
+    ActivityId, Axis, Editor, Invocation, LOADER_SECONDS, Measure, Mode, Request, SyntaxRequest,
+};
 use glyph_render::{TextSettings, TextSystem};
 use glyph_syntax::Tree;
 use glyph_ui::{Compositor, FrameInput, Minibuffer, Panes, TabBar, Theme, Viewport};
@@ -67,13 +69,13 @@ fn editor_at(text: &str, path: &str) -> Editor {
     editor.open_view(document).expect("a view");
     editor.close_document(empty).expect("closed scratch");
     for request in editor.take_requests() {
-        if let Request::Parse {
+        if let Request::Syntax(SyntaxRequest::Parse {
             document,
             version,
             grammar,
             text,
             old,
-        } = request
+        }) = request
         {
             let tree = glyph_syntax::parse(grammar, &text, old.as_ref()).expect("a tree");
             let changed = old
@@ -571,13 +573,13 @@ fn parsed_after(editor: &mut Editor, edit: &Edit) -> (Tree, Vec<std::ops::Range<
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::Parse {
+            Request::Syntax(SyntaxRequest::Parse {
                 document,
                 version,
                 grammar,
                 text,
                 old,
-            } => Some((document, version, grammar, text, old)),
+            }) => Some((document, version, grammar, text, old)),
             _ => None,
         })
         .expect("a parse");

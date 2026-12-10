@@ -10,7 +10,8 @@ use std::time::Duration;
 
 use glyph_config::{Experiments, LanguageServer, Languages};
 use glyph_editor::{
-    Cell, CellStyle, Command, Context, DocumentId, Editor, EditorError, Location, Request, Scope,
+    Cell, CellStyle, Command, Context, DocumentId, Editor, EditorError, Location, LspRequest,
+    Request, Scope,
 };
 use glyph_laravel::compose::{self, NoService, Service};
 use glyph_laravel::{EXPERIMENT, routes};
@@ -43,10 +44,10 @@ pub(crate) fn register(editor: &mut Editor) -> Result<(), EditorError> {
 #[allow(clippy::unnecessary_wraps)]
 fn ask_routes(ctx: &mut Context<'_>) -> Result<(), EditorError> {
     let document = ctx.editor().focused_view().document();
-    ctx.request(Request::Run {
+    ctx.request(Request::Lsp(LspRequest::Run {
         command: ROUTES,
         document,
-    });
+    }));
     Ok(())
 }
 
@@ -342,10 +343,10 @@ mod tests {
         );
         assert_eq!(
             editor.take_requests(),
-            [Request::Run {
+            [Request::Lsp(LspRequest::Run {
                 command: ROUTES,
                 document
-            }]
+            })]
         );
     }
 }

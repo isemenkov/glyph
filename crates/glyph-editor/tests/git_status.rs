@@ -3,9 +3,9 @@ use std::time::Instant;
 
 use glyph_core::Rope;
 use glyph_editor::{
-    Base, ChangeGroup, Changes, ChangesBase, Editor, EditorError, FileText, Invocation, ObjectId,
-    Place, PreviewBody, PreviewFile, Repo, Request, Side, StageFile, StageOutcome, StatusAt,
-    Target,
+    Base, ChangeGroup, Changes, ChangesBase, Editor, EditorError, FileRequest, FileText,
+    GitRequest, Invocation, ObjectId, Place, PreviewBody, PreviewFile, Repo, Request, Side,
+    StageFile, StageOutcome, StatusAt, Target,
 };
 use glyph_git::{EntryKind, Status, StatusEntry};
 
@@ -55,7 +55,7 @@ fn reads(editor: &mut Editor) -> Vec<(u64, StatusAt, Option<String>)> {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::GitStatus { seq, at, glob } => Some((seq, at, glob)),
+            Request::Git(GitRequest::Status { seq, at, glob }) => Some((seq, at, glob)),
             _ => None,
         })
         .collect()
@@ -72,13 +72,13 @@ fn writes(editor: &mut Editor) -> Vec<(bool, bool, Vec<StageFile>)> {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::GitStageFiles {
+            Request::Git(GitRequest::StageFiles {
                 repo: written,
                 head,
                 unstage,
                 files,
                 resolve,
-            } => {
+            }) => {
                 assert_eq!(written, repo());
                 assert_eq!(resolve, None);
                 Some((head, unstage, files))
@@ -159,7 +159,7 @@ fn opens(editor: &mut Editor) -> Vec<(PathBuf, Place)> {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::Open { path, place } => Some((path, place)),
+            Request::File(FileRequest::Open { path, place }) => Some((path, place)),
             _ => None,
         })
         .collect()
@@ -478,14 +478,14 @@ fn diff_asked(editor: &mut Editor) -> Option<(u64, PathBuf, Option<PathBuf>, boo
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::PreviewDiff {
+            Request::File(FileRequest::PreviewDiff {
                 generation,
                 root,
                 path,
                 old,
                 staged,
                 ..
-            } => {
+            }) => {
                 assert_eq!(root, PathBuf::from(ROOT));
                 Some((generation, path, old, staged))
             }
@@ -670,7 +670,7 @@ fn the_preview_is_the_staged_or_work_tree_diff_or_the_untracked_file() {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::Preview { path, .. } => Some(path),
+            Request::File(FileRequest::Preview { path, .. }) => Some(path),
             _ => None,
         });
     assert_eq!(read, Some(PathBuf::from("/w/notes.md")));

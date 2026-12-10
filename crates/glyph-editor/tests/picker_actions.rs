@@ -5,14 +5,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::common::{keys, taken};
 use crate::picker::{answer, editor, listed, open, rows, selected, type_text};
 use glyph_editor::{
-    Editor, History, PickerKind, Place, ProjectAt, RecentProjects, Request, SESSION_VERSION, Visit,
+    Editor, FileRequest, History, PickerKind, Place, ProjectAt, RecentProjects, Request,
+    SESSION_VERSION, SearchRequest, Visit,
 };
 
 fn opens(editor: &mut Editor) -> Vec<(PathBuf, Place)> {
     taken(editor)
         .into_iter()
         .filter_map(|request| match request {
-            Request::Open { path, place } => Some((path, place)),
+            Request::File(FileRequest::Open { path, place }) => Some((path, place)),
             _ => None,
         })
         .collect()
@@ -135,7 +136,7 @@ fn a_d_closes_unmodified_buffers_and_keeps_the_modified() {
     let saves: Vec<PathBuf> = taken(&mut editor)
         .into_iter()
         .filter_map(|request| match request {
-            Request::Save { path, .. } => Some(path),
+            Request::File(FileRequest::Save { path, .. }) => Some(path),
             _ => None,
         })
         .collect();
@@ -232,7 +233,7 @@ fn a_resumed_file_picker_lists_the_files_again() {
     keys(&mut editor, "tab esc space .");
     let requests = taken(&mut editor);
     let Some(picker) = requests.iter().find_map(|request| match request {
-        Request::ListFiles { picker, .. } => Some(*picker),
+        Request::Search(SearchRequest::ListFiles { picker, .. }) => Some(*picker),
         _ => None,
     }) else {
         panic!("{requests:?}");

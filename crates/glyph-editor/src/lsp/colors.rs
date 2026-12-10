@@ -14,7 +14,7 @@ use crate::editor::Editor;
 use crate::error::EditorError;
 use crate::lsp::inlays::{Affinity, Inlay, InlayContent, InlaySource, Inlays};
 use crate::mode::Mode;
-use crate::request::Request;
+use crate::request::{LspRequest, Request};
 
 pub(crate) const BUILTIN: [Command; 1] = [Command {
     name: "toggle_color_preview",
@@ -571,11 +571,11 @@ impl Editor {
         doc.colors.due = None;
         doc.colors.asked = Some(doc.version);
         doc.colors.asking = Some((seq, ChangeSet::identity(len)));
-        self.requests.push(Request::DocumentColors {
+        self.requests.push(Request::Lsp(LspRequest::DocumentColors {
             document,
             seq,
             text: doc.rope.clone(),
-        });
+        }));
     }
 
     /// When an edited document's colors are due.
@@ -599,7 +599,7 @@ impl Editor {
         }
     }
 
-    /// The answer to `Request::DocumentColors` `seq`: each color's start
+    /// The answer to `LspRequest::DocumentColors` `seq`: each color's start
     /// in chars of the text asked on. Moved through the edits made since,
     /// it replaces the document's server colors; an answer to an older
     /// request is dropped.

@@ -11,7 +11,7 @@ use crate::editor::Editor;
 use crate::panels::dock::DockSide;
 use crate::projects::{ProjectAt, RunProjects};
 use crate::remote::{Remote, SshHosts};
-use crate::request::Request;
+use crate::request::{Request, UiRequest};
 use crate::view::View;
 use crate::window::WindowState;
 
@@ -123,7 +123,8 @@ impl Editor {
             self.remove_document(id);
         }
         for window in std::mem::take(&mut self.parked).into_keys() {
-            self.requests.push(Request::CloseWindow { window });
+            self.requests
+                .push(Request::Ui(UiRequest::CloseWindow { window }));
         }
         self.views.clear();
         *self.histories.marks_mut() = crate::edit::jump::Marks::default();

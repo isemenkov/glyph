@@ -8,7 +8,7 @@ use divan::{Bencher, black_box};
 use glyph_core::diff::diff;
 use glyph_core::position::{Encoding, LineCol};
 use glyph_core::{Rope, Selection};
-use glyph_editor::{Editor, Invocation, Location, Request, ServerFeatures};
+use glyph_editor::{Editor, Invocation, Location, LspRequest, Request, ServerFeatures};
 
 fn main() {
     divan::main();
@@ -74,7 +74,7 @@ fn asking(text: &Rope) -> (Editor, u64) {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::Goto { seq, .. } => Some(seq),
+            Request::Lsp(LspRequest::Goto { seq, .. }) => Some(seq),
             _ => None,
         })
         .unwrap_or_default();

@@ -8,8 +8,8 @@ use common::{Case, png};
 use glyph_core::Rope;
 use glyph_core::Selection;
 use glyph_editor::{
-    Base, ChangedFile, Changes, Commit, CommitText, FileChange, FileSide, Invocation, LogBatch,
-    LogRow, ObjectId, Ref, RefKind, RefsState, Repo, Request, SharedGraph, Side,
+    Base, ChangedFile, Changes, Commit, CommitText, FileChange, FileSide, GitRequest, Invocation,
+    LogBatch, LogRow, ObjectId, Ref, RefKind, RefsState, Repo, Request, SharedGraph, Side,
 };
 use insta::assert_snapshot;
 
@@ -46,7 +46,7 @@ fn log_case(commits: &[Commit]) -> Case {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::GitLogLoad { load, graph, .. } => Some((load, graph)),
+            Request::Git(GitRequest::LogLoad { load, graph, .. }) => Some((load, graph)),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no load"));
@@ -119,7 +119,7 @@ fn a_commit_file_opens_read_only_with_its_signs() {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::GitCommitFiles { seq, .. } => Some(seq),
+            Request::Git(GitRequest::CommitFiles { seq, .. }) => Some(seq),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no files asked"));
@@ -139,7 +139,7 @@ fn a_commit_file_opens_read_only_with_its_signs() {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::GitCommitFile { seq, file } => Some((seq, file)),
+            Request::Git(GitRequest::CommitFile { seq, file }) => Some((seq, file)),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no file asked"));
@@ -162,13 +162,13 @@ fn a_commit_file_opens_read_only_with_its_signs() {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::GitDiff {
+            Request::Git(GitRequest::Diff {
                 document,
                 version,
                 generation,
                 base,
                 text,
-            } => Some((document, version, generation, base, text)),
+            }) => Some((document, version, generation, base, text)),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no diff asked"));

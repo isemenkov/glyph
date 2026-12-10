@@ -13,7 +13,7 @@ use crate::error::EditorError;
 use crate::git::Repo;
 use crate::git::log::NOT_IN_LOG;
 use crate::prompt::{Prompt, PromptKind};
-use crate::request::{Place, Request};
+use crate::request::{FileRequest, GitRequest, Place, Request};
 use crate::window::WindowId;
 
 pub(crate) const BUILTIN: [Command; 1] = [Command {
@@ -173,12 +173,12 @@ impl Editor {
             repo: repo.clone(),
             id: id.clone(),
         });
-        self.requests.push(Request::GitRewordMessage {
+        self.requests.push(Request::Git(GitRequest::RewordMessage {
             seq,
             repo,
             id,
             confirmed,
-        });
+        }));
     }
 
     /// The answer to the question of a pushed commit: `y` opens its
@@ -189,7 +189,7 @@ impl Editor {
         }
     }
 
-    /// The answer to `Request::GitRewordMessage` `seq`; dropped unless it
+    /// The answer to `GitRequest::RewordMessage` `seq`; dropped unless it
     /// is the newest. True when taken.
     pub fn git_reword_message(&mut self, seq: u64, result: Result<RewordMessage, String>) -> bool {
         let Some(asked) = self.git.reword.asked.take_if(|asked| asked.seq == seq) else {
@@ -212,10 +212,10 @@ impl Editor {
                 if let Some(id) = document {
                     self.pick_language(id);
                 }
-                self.requests.push(Request::Open {
+                self.requests.push(Request::File(FileRequest::Open {
                     path,
                     place: Place::Focused,
-                });
+                }));
             }
             Ok(RewordMessage::Pushed) => {
                 let question = format!("{} is already pushed; rewrite it? (y/n)", short(&asked.id));
@@ -272,11 +272,12 @@ impl Editor {
     pub(crate) fn reword_saved(&mut self, document: DocumentId) {
         if let Some(message) = self.reword_message(document) {
             let reword = message.reword.clone();
-            self.requests.push(Request::GitReword(Box::new(reword)));
+            self.requests
+                .push(Request::Git(GitRequest::Reword(Box::new(reword))));
         }
     }
 
-    /// The outcome of `Request::GitReword` with the message in `file`:
+    /// The outcome of `GitRequest::Reword` with the message in `file`:
     /// reworded, the log's cursors go to the new commits and the message
     /// document closes, unless edited since, when it goes on rewording
     /// the new commit; otherwise it stays.

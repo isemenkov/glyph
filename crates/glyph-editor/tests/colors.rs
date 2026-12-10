@@ -5,7 +5,7 @@ use glyph_config::{Color, KeymapFile, keymap};
 use glyph_core::position::Encoding;
 use glyph_core::{Rope, Selection};
 use glyph_editor::{
-    DocumentId, Editor, InlayContent, Invocation, Keymap, Mode, Request, ServerFeatures,
+    DocumentId, Editor, InlayContent, Invocation, Keymap, LspRequest, Mode, Request, ServerFeatures,
 };
 
 use crate::common::{file_editor, keys};
@@ -145,7 +145,7 @@ fn asked(editor: &mut Editor) -> Vec<u64> {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::DocumentColors { seq, .. } => Some(seq),
+            Request::Lsp(LspRequest::DocumentColors { seq, .. }) => Some(seq),
             _ => None,
         })
         .collect()

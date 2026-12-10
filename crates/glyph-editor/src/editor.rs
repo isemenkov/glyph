@@ -457,7 +457,7 @@ impl Editor {
     /// Then a parse for every document whose tree is behind its text, a
     /// find-all for the hits of the focused document when they are stale,
     /// a ranking for the open picker when its newest query or items are
-    /// not ranked yet, a `GitDiff` for every document whose git base
+    /// not ranked yet, a `GitRequest::Diff` for every document whose git base
     /// changed, an `IndexWords` for every document never indexed, a
     /// `DocumentColors` for every served document never asked, and a
     /// `DidChange` for every synced document edited since the last one.

@@ -74,7 +74,7 @@ impl Diffs {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use glyph_editor::{Editor, HunkKind, ObjectId, Repo, Request, Side};
+    use glyph_editor::{Editor, GitRequest, HunkKind, ObjectId, Repo, Request, Side};
 
     use super::*;
 
@@ -131,13 +131,13 @@ mod tests {
             .take_requests()
             .into_iter()
             .filter_map(|request| match request {
-                Request::GitDiff {
+                Request::Git(GitRequest::Diff {
                     document,
                     version,
                     generation,
                     base,
                     text,
-                } => Some(DiffJob {
+                }) => Some(DiffJob {
                     document,
                     version,
                     generation,

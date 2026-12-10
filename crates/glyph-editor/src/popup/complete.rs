@@ -19,7 +19,7 @@ use crate::lsp::server_messages::ServerFailure;
 use crate::markup::{Markup, Role};
 use crate::mode::Mode;
 use crate::path_complete::{self, PathToken};
-use crate::request::Request;
+use crate::request::{FileRequest, LspRequest, Request};
 use crate::view::ViewId;
 use crate::{commands, cursor, sync};
 
@@ -103,20 +103,20 @@ impl Editor {
             path: token.as_ref().map(|token| token.dir.clone()),
             commanded: false,
         });
-        self.requests.push(Request::Completion {
+        self.requests.push(Request::Lsp(LspRequest::Completion {
             document,
             version,
             seq,
             position: sync::position(text.slice(..), pos, encoding),
             text,
             trigger,
-        });
+        }));
         if let Some(token) = &token {
             self.list_path(token);
         }
     }
 
-    /// The answer to `Request::Completion`; dropped unless it is the
+    /// The answer to `LspRequest::Completion`; dropped unless it is the
     /// latest asked and the cursor is still in the word. True when taken.
     pub(crate) fn completion_result_here(
         &mut self,
@@ -331,13 +331,13 @@ impl Editor {
             document,
             dir: token.dir.clone(),
         });
-        self.requests.push(Request::ListPathDir {
+        self.requests.push(Request::File(FileRequest::ListPathDir {
             seq,
             dir: token.dir.clone(),
-        });
+        }));
     }
 
-    /// The answer to `Request::ListPathDir`; dropped unless it is the
+    /// The answer to `FileRequest::ListPathDir`; dropped unless it is the
     /// latest asked and the cursor is still on a path in that directory.
     /// True when taken.
     pub(crate) fn path_dir_result_here(
@@ -629,15 +629,15 @@ impl Editor {
         let (document, list) = (menu.document, menu.seq);
         let seq = self.next_popup_seq();
         self.window.popups.resolving = Some((seq, list, item));
-        self.requests.push(Request::Resolve {
+        self.requests.push(Request::Lsp(LspRequest::Resolve {
             document,
             seq,
             list,
             item,
-        });
+        }));
     }
 
-    /// The answer to `Request::Resolve`: the item's detail and
+    /// The answer to `LspRequest::Resolve`: the item's detail and
     /// documentation, where given. True when taken.
     pub(crate) fn resolve_result_here(
         &mut self,

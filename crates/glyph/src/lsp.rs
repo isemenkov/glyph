@@ -31,7 +31,7 @@ use glyph_core::ChangeSet;
 use glyph_core::position::LineCol;
 use glyph_editor::lsp::symbols::WorkspaceSymbolRow;
 use glyph_editor::{
-    DocumentId, Editor, FileOp, GotoKind, Location as NavLocation, Request, ServerFailure,
+    DocumentId, Editor, FileOp, GotoKind, Location as NavLocation, LspRequest, ServerFailure,
 };
 use glyph_lsp::Event;
 use glyph_lsp::protocol::RawJson;
@@ -222,10 +222,14 @@ impl Lsp {
         self.snippets = on;
     }
 
-    /// Carries out a language server request of the editor; the others
-    /// are ignored.
-    pub(crate) fn request<T>(&mut self, editor: &mut Editor, workers: &Workers<T>, request: Request)
-    where
+    /// Carries out a language server request of the editor. `Run` and
+    /// `WillRenameFiles` have their own ways in and are ignored.
+    pub(crate) fn request<T>(
+        &mut self,
+        editor: &mut Editor,
+        workers: &Workers<T>,
+        request: LspRequest,
+    ) where
         T: From<LspDone> + Send + 'static,
     {
         self.carry_out(editor, workers, request);

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use glyph_core::{ChangeSet, Revision, Rope};
 use glyph_editor::hex::HEX_LIMIT;
-use glyph_editor::{DocumentId, Editor, Encoding, FileText, Place, ReadOnly, Request};
+use glyph_editor::{DocumentId, Editor, Encoding, FileRequest, FileText, Place, ReadOnly};
 use log::{info, warn};
 
 use crate::files::file::{self, Loaded, ReadAs, SaveError, Stamp};
@@ -197,10 +197,10 @@ impl Disk {
     pub(crate) fn save(
         &mut self,
         editor: &mut Editor,
-        request: Request,
+        request: FileRequest,
         home: Option<&OsStr>,
     ) -> Option<SaveJob> {
-        let Request::Save {
+        let FileRequest::Save {
             document,
             version,
             revision,
@@ -532,7 +532,7 @@ mod tests {
     use std::fs;
     use std::time::Instant;
 
-    use glyph_editor::{Invocation, Mode};
+    use glyph_editor::{GitRequest, Invocation, Mode, Request};
 
     use super::*;
     use crate::test_dir::TestDir;
@@ -575,7 +575,9 @@ mod tests {
             assert_eq!(ran, Ok(()));
             let mut requests = self.requests();
             assert_eq!(requests.len(), 1);
-            let request = requests.pop()?;
+            let Request::File(request) = requests.pop()? else {
+                return None;
+            };
             self.disk.save(&mut self.editor, request, None)
         }
 
@@ -583,7 +585,10 @@ mod tests {
         fn requests(&mut self) -> Vec<Request> {
             let mut requests = self.editor.take_requests();
             requests.retain(|request| {
-                !matches!(request, Request::GitRepo { .. } | Request::GitForget { .. })
+                !matches!(
+                    request,
+                    Request::Git(GitRequest::Repo { .. } | GitRequest::Forget { .. })
+                )
             });
             requests
         }
@@ -593,7 +598,9 @@ mod tests {
             assert_eq!(ran, Ok(()));
             let mut requests = self.requests();
             assert_eq!(requests.len(), 1);
-            let request = requests.pop()?;
+            let Request::File(request) = requests.pop()? else {
+                return None;
+            };
             self.disk.save(&mut self.editor, request, None)
         }
 
@@ -772,9 +779,11 @@ mod tests {
         assert_eq!(checks.pop().map(|c| c.stamp), Some(None));
         let ran = editor.run("write", Invocation::new(Instant::now()));
         assert_eq!(ran, Ok(()));
-        let request = editor.take_requests().pop();
-        let job = request
-            .and_then(|request| disk.save(&mut editor, request, None))
+        let Some(Request::File(request)) = editor.take_requests().pop() else {
+            panic!("no file request");
+        };
+        let job = disk
+            .save(&mut editor, request, None)
             .unwrap_or_else(|| panic!("no save"));
         assert!(disk.saved(&mut editor, job.run()).is_none());
         assert_eq!(fs::read_to_string(&path).ok().as_deref(), Some(""));
@@ -971,12 +980,12 @@ mod tests {
         assert_eq!(ran, Ok(()));
         let mut requests = s.requests();
         assert_eq!(requests.len(), 1);
-        let Some(Request::Reread {
+        let Some(Request::File(FileRequest::Reread {
             document,
             version,
             path,
             hex,
-        }) = requests.pop()
+        })) = requests.pop()
         else {
             panic!("no reread");
         };

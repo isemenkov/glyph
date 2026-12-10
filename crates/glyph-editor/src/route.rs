@@ -81,14 +81,14 @@ impl Editor {
             .unwrap_or(false)
     }
 
-    /// The server failed `Request::Hover`; true when it was the latest.
+    /// The server failed `LspRequest::Hover`; true when it was the latest.
     pub fn hover_failed(&mut self, document: DocumentId, seq: u64, failure: ServerFailure) -> bool {
         self.popup_window(seq)
             .and_then(|id| self.in_window(id, |e| e.hover_failed_here(document, seq, failure)))
             .unwrap_or(false)
     }
 
-    /// The server failed `Request::Completion`: the menu goes on without
+    /// The server failed `LspRequest::Completion`: the menu goes on without
     /// its items. True when it was the latest.
     pub fn completion_failed(
         &mut self,
@@ -106,7 +106,7 @@ impl Editor {
             .unwrap_or(false)
     }
 
-    /// The server failed `Request::SignatureHelp`; true when it was the
+    /// The server failed `LspRequest::SignatureHelp`; true when it was the
     /// latest.
     pub fn signature_failed(
         &mut self,
@@ -119,7 +119,7 @@ impl Editor {
             .unwrap_or(false)
     }
 
-    /// The answer to `Request::ListPathDir`; true when taken.
+    /// The answer to `FileRequest::ListPathDir`; true when taken.
     pub fn path_dir_result(&mut self, seq: u64, entries: Vec<DirEntry>, now: Instant) -> bool {
         self.popup_window(seq)
             .and_then(|id| self.in_window(id, |e| e.path_dir_result_here(seq, entries, now)))
@@ -153,7 +153,7 @@ impl Editor {
             .unwrap_or(false)
     }
 
-    /// The answer to `Request::DocumentSymbols` `seq`, for a document's
+    /// The answer to `LspRequest::DocumentSymbols` `seq`, for a document's
     /// breadcrumbs or the outline that asked; true when taken.
     pub fn document_symbols_result(
         &mut self,
@@ -166,7 +166,7 @@ impl Editor {
         self.in_ask_window(seq, |e| e.document_symbols_result_here(seq, result))
     }
 
-    /// The answer to `Request::SyntaxSymbols` `seq`, as
+    /// The answer to `SyntaxRequest::SyntaxSymbols` `seq`, as
     /// `document_symbols_result`.
     pub fn syntax_symbols_result(&mut self, seq: u64, symbols: Vec<SyntaxSymbol>) -> bool {
         if let Some(document) = self.breadcrumbs_asker(seq) {

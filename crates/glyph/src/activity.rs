@@ -8,7 +8,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
-use glyph_editor::{ActivityId, DocumentId, Editor, OperationStep, Origin, Request};
+use glyph_editor::{
+    ActivityId, DocumentId, Editor, FileRequest, GitRequest, LspRequest, OperationStep, Origin,
+    RemoteRequest, Request, SearchRequest, SessionRequest, SyntaxRequest, UiRequest,
+};
 
 /// What happened to an activity, for the editor on the UI thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -106,10 +109,10 @@ impl Loader {
         ));
     }
 
-    /// The activity of a request whose label the table gives; none for
+    /// The activity of a git request whose label the table gives; none for
     /// the others.
-    pub(crate) fn of(&self, request: &Request) -> Option<Guard> {
-        match shown(request, None) {
+    pub(crate) fn of(&self, request: &GitRequest) -> Option<Guard> {
+        match git_shown(request) {
             Shown::Label(label) => Some(self.start(label)),
             _ => None,
         }
@@ -349,107 +352,158 @@ pub(crate) fn opening(path: &Path, host: Option<&str>) -> String {
 /// No wildcard: a new request needs a decision here. `Nothing` is work
 /// nobody waits for, that starts by itself while typing or that ends at
 /// once.
-#[allow(clippy::too_many_lines)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the jobs ask for their own domain; the whole table is for the tests"
+    )
+)]
 pub(crate) fn shown(request: &Request, host: Option<&str>) -> Shown {
-    let label = |label: &str| Shown::Label(label.to_owned());
     match request {
-        Request::Open { path, .. } | Request::Reread { path, .. } => {
-            Shown::Label(opening(path, host))
-        }
-        Request::Save { path, .. } => Shown::Label(format!("saving {}", name(path))),
-        Request::Recover { restore: true } => label("restoring documents"),
-        Request::SshConnect { target } => Shown::Label(format!("starting Glyph on {target}")),
-        Request::SshReconnect => {
-            Shown::Label(format!("connecting to {}", host.unwrap_or_default()))
-        }
-        Request::OpenProject { .. } => Shown::Project,
-        Request::Format { document, .. } => Shown::Formatting(*document),
-        Request::Paste { .. }
-        | Request::ResolveFileOps { .. }
-        | Request::WillRenameFiles { .. }
-        | Request::FileOp { .. }
-        | Request::GitLogMore { .. } => Shown::Followed,
-        Request::GitSync { command, .. } => Shown::Label(format!("git {}", command.name())),
-        Request::GitCommitMessage { .. } | Request::GitRewordMessage { .. } => {
+        Request::Git(request) => git_shown(request),
+        Request::Lsp(request) => lsp_shown(request),
+        Request::File(request) => file_shown(request, host),
+        Request::Search(request) => search_shown(request),
+        Request::Syntax(request) => syntax_shown(request),
+        Request::Remote(request) => remote_shown(request, host),
+        Request::Session(request) => session_shown(request),
+        Request::Ui(request) => ui_shown(request),
+    }
+}
+
+fn label(label: &str) -> Shown {
+    Shown::Label(label.to_owned())
+}
+
+fn git_shown(request: &GitRequest) -> Shown {
+    match request {
+        GitRequest::LogMore { .. } => Shown::Followed,
+        GitRequest::Sync { command, .. } => Shown::Label(format!("git {}", command.name())),
+        GitRequest::CommitMessage { .. } | GitRequest::RewordMessage { .. } => {
             label("opening the commit message")
         }
-        Request::GitCommit { .. } => label("committing"),
-        Request::GitReword(_) => label("rewording"),
-        Request::GitSwitchRefs { .. } => label("reading branches"),
-        Request::GitSwitch { to, .. } => Shown::Label(format!("switching to {}", to.label())),
-        Request::GitBranchCreate { name, .. } => Shown::Label(format!("creating {name}")),
-        Request::GitOperation { step, .. } => label(match step {
+        GitRequest::Commit { .. } => label("committing"),
+        GitRequest::Reword(_) => label("rewording"),
+        GitRequest::SwitchRefs { .. } => label("reading branches"),
+        GitRequest::Switch { to, .. } => Shown::Label(format!("switching to {}", to.label())),
+        GitRequest::BranchCreate { name, .. } => Shown::Label(format!("creating {name}")),
+        GitRequest::Operation { step, .. } => label(match step {
             OperationStep::Continue => "continuing",
             OperationStep::CheckAbort | OperationStep::Abort => "aborting",
         }),
-        Request::GitStageFiles { unstage, .. } | Request::GitWriteIndex { unstage, .. } => {
+        GitRequest::StageFiles { unstage, .. } | GitRequest::WriteIndex { unstage, .. } => {
             label(if *unstage { "unstaging" } else { "staging" })
         }
-        Request::GitLogLoad { .. } => label("loading the log"),
-        Request::GitLogRefs { .. } => label("reading refs"),
-        Request::GitLogShow { .. } => label("reading the commit"),
-        Request::GitCommitFiles { .. } => label("reading the commit's files"),
-        Request::GitCommitFile { file, .. } => {
+        GitRequest::LogLoad { .. } => label("loading the log"),
+        GitRequest::LogRefs { .. } => label("reading refs"),
+        GitRequest::LogShow { .. } => label("reading the commit"),
+        GitRequest::CommitFiles { .. } => label("reading the commit's files"),
+        GitRequest::CommitFile { file, .. } => {
             Shown::Label(format!("reading {}", name(file.shown_path())))
         }
-        Request::Hover { .. } => Shown::Asked("hover"),
-        Request::Goto { kind, .. } => Shown::Asked(kind.feature()),
-        Request::PrepareRename { .. } | Request::Rename { .. } => Shown::Asked("rename"),
-        Request::CodeActions { .. } => Shown::Asked("code actions"),
-        Request::ChooseAction { .. } => Shown::Asked("code action"),
-        Request::ListFiles { .. }
-        | Request::Grep { .. }
-        | Request::GitStatus { .. }
-        | Request::DocumentSymbols { .. }
-        | Request::SyntaxSymbols { .. }
-        | Request::WorkspaceSymbols { .. }
-        | Request::ListDir { .. }
-        | Request::Preview { .. }
-        | Request::PreviewDir { .. }
-        | Request::PreviewDiff { .. }
-        | Request::PreviewCommit { .. } => Shown::Rows,
-        Request::Recover { restore: false }
-        | Request::Quit { .. }
-        | Request::NewWindow { .. }
-        | Request::CloseWindow { .. }
-        | Request::OpenLog
-        | Request::ProfileReport
-        | Request::SshHosts { .. }
-        | Request::SetSelection { .. }
-        | Request::CopyLocation { .. }
-        | Request::OpenUrl { .. }
-        | Request::ScanRecovery
-        | Request::ReloadConfig
-        | Request::SetTheme { .. }
-        | Request::FindAll { .. }
-        | Request::IndexWords { .. }
-        | Request::ListPathDir { .. }
-        | Request::Parse { .. }
-        | Request::ParseBase { .. }
-        | Request::LanguageServer { .. }
-        | Request::DidChange { .. }
-        | Request::DidSave { .. }
-        | Request::DidClose { .. }
-        | Request::GitRepo { .. }
-        | Request::GitForget { .. }
-        | Request::GitDiff { .. }
-        | Request::ProjectHead { .. }
-        | Request::ExplorerGitStatus { .. }
-        | Request::RemoteAnswer { .. }
-        | Request::GitSyncAnswer { .. }
-        | Request::GitSyncCancel { .. }
-        | Request::GitLogStop { .. }
-        | Request::GitCommitComments { .. }
-        | Request::RestartLanguageServer { .. }
-        | Request::Run { .. }
-        | Request::Completion { .. }
-        | Request::Resolve { .. }
-        | Request::SignatureHelp { .. }
-        | Request::DocumentColors { .. }
-        | Request::EditDone { .. }
-        | Request::CancelGrep { .. }
-        | Request::RankPicker { .. }
-        | Request::PreviewColors { .. } => Shown::Nothing,
+        GitRequest::Status { .. } => Shown::Rows,
+        GitRequest::Repo { .. }
+        | GitRequest::Forget { .. }
+        | GitRequest::Diff { .. }
+        | GitRequest::ProjectHead { .. }
+        | GitRequest::ExplorerStatus { .. }
+        | GitRequest::SyncAnswer { .. }
+        | GitRequest::SyncCancel { .. }
+        | GitRequest::LogStop { .. }
+        | GitRequest::CommitComments { .. } => Shown::Nothing,
+    }
+}
+
+pub(crate) fn lsp_shown(request: &LspRequest) -> Shown {
+    match request {
+        LspRequest::Format { document, .. } => Shown::Formatting(*document),
+        LspRequest::WillRenameFiles { .. } => Shown::Followed,
+        LspRequest::Hover { .. } => Shown::Asked("hover"),
+        LspRequest::Goto { kind, .. } => Shown::Asked(kind.feature()),
+        LspRequest::PrepareRename { .. } | LspRequest::Rename { .. } => Shown::Asked("rename"),
+        LspRequest::CodeActions { .. } => Shown::Asked("code actions"),
+        LspRequest::ChooseAction { .. } => Shown::Asked("code action"),
+        LspRequest::DocumentSymbols { .. } | LspRequest::WorkspaceSymbols { .. } => Shown::Rows,
+        LspRequest::LanguageServer { .. }
+        | LspRequest::DidChange { .. }
+        | LspRequest::DidSave { .. }
+        | LspRequest::DidClose { .. }
+        | LspRequest::RestartLanguageServer { .. }
+        | LspRequest::Run { .. }
+        | LspRequest::Completion { .. }
+        | LspRequest::Resolve { .. }
+        | LspRequest::SignatureHelp { .. }
+        | LspRequest::DocumentColors { .. }
+        | LspRequest::EditDone { .. } => Shown::Nothing,
+    }
+}
+
+fn file_shown(request: &FileRequest, host: Option<&str>) -> Shown {
+    match request {
+        FileRequest::Open { path, .. } | FileRequest::Reread { path, .. } => {
+            Shown::Label(opening(path, host))
+        }
+        FileRequest::Save { path, .. } => Shown::Label(format!("saving {}", name(path))),
+        FileRequest::ResolveFileOps { .. } | FileRequest::FileOp { .. } => Shown::Followed,
+        FileRequest::ListDir { .. }
+        | FileRequest::Preview { .. }
+        | FileRequest::PreviewDir { .. }
+        | FileRequest::PreviewDiff { .. }
+        | FileRequest::PreviewCommit { .. } => Shown::Rows,
+        FileRequest::ListPathDir { .. } | FileRequest::PreviewColors { .. } => Shown::Nothing,
+    }
+}
+
+fn search_shown(request: &SearchRequest) -> Shown {
+    match request {
+        SearchRequest::ListFiles { .. } | SearchRequest::Grep { .. } => Shown::Rows,
+        SearchRequest::FindAll { .. }
+        | SearchRequest::IndexWords { .. }
+        | SearchRequest::CancelGrep { .. }
+        | SearchRequest::RankPicker { .. } => Shown::Nothing,
+    }
+}
+
+fn syntax_shown(request: &SyntaxRequest) -> Shown {
+    match request {
+        SyntaxRequest::SyntaxSymbols { .. } => Shown::Rows,
+        SyntaxRequest::Parse { .. } | SyntaxRequest::ParseBase { .. } => Shown::Nothing,
+    }
+}
+
+fn remote_shown(request: &RemoteRequest, host: Option<&str>) -> Shown {
+    match request {
+        RemoteRequest::SshConnect { target } => Shown::Label(format!("starting Glyph on {target}")),
+        RemoteRequest::SshReconnect => {
+            Shown::Label(format!("connecting to {}", host.unwrap_or_default()))
+        }
+        RemoteRequest::SshHosts { .. } | RemoteRequest::RemoteAnswer { .. } => Shown::Nothing,
+    }
+}
+
+fn session_shown(request: &SessionRequest) -> Shown {
+    match request {
+        SessionRequest::Recover { restore: true } => label("restoring documents"),
+        SessionRequest::OpenProject { .. } => Shown::Project,
+        SessionRequest::Recover { restore: false }
+        | SessionRequest::ScanRecovery
+        | SessionRequest::ReloadConfig => Shown::Nothing,
+    }
+}
+
+fn ui_shown(request: &UiRequest) -> Shown {
+    match request {
+        UiRequest::Paste { .. } => Shown::Followed,
+        UiRequest::Quit { .. }
+        | UiRequest::NewWindow { .. }
+        | UiRequest::CloseWindow { .. }
+        | UiRequest::OpenLog
+        | UiRequest::ProfileReport
+        | UiRequest::SetSelection { .. }
+        | UiRequest::CopyLocation { .. }
+        | UiRequest::OpenUrl { .. }
+        | UiRequest::SetTheme { .. } => Shown::Nothing,
     }
 }
 
@@ -726,10 +780,10 @@ pub(crate) mod tests {
     }
 
     fn open(place: Place) -> Request {
-        Request::Open {
+        Request::File(FileRequest::Open {
             path: PathBuf::from("/w/src/main.rs"),
             place,
-        }
+        })
     }
 
     fn picker() -> PickerId {
@@ -759,95 +813,102 @@ pub(crate) mod tests {
             label(&open(Place::Hidden), Some("box")),
             "opening main.rs on box"
         );
-        let reread = Request::Reread {
+        let reread = Request::File(FileRequest::Reread {
             document: document(),
             version: 1,
             path: PathBuf::from("/w/a.bin"),
             hex: true,
-        };
+        });
         assert_eq!(label(&reread, None), "opening a.bin");
         assert_eq!(
-            label(&Request::Recover { restore: true }, None),
+            label(
+                &Request::Session(SessionRequest::Recover { restore: true }),
+                None
+            ),
             "restoring documents"
         );
         assert_eq!(
             label(
-                &Request::SshConnect {
+                &Request::Remote(RemoteRequest::SshConnect {
                     target: "ssh://box/x".to_owned()
-                },
+                }),
                 None
             ),
             "starting Glyph on ssh://box/x"
         );
         assert_eq!(
-            label(&Request::SshReconnect, Some("box")),
+            label(&Request::Remote(RemoteRequest::SshReconnect), Some("box")),
             "connecting to box"
         );
     }
 
     #[test]
     fn git_work_is_named() {
-        let sync = Request::GitSync {
+        let sync = Request::Git(GitRequest::Sync {
             job: 1,
             command: SyncCommand::Pull,
             at: at(),
             remote: None,
             modified: Vec::new(),
-        };
-        let switch = Request::GitSwitch {
+        });
+        let switch = Request::Git(GitRequest::Switch {
             root: PathBuf::from("/w"),
             to: SwitchRef::Ref {
                 kind: RefKind::Local,
                 name: "dev".to_owned(),
             },
             modified: Vec::new(),
+        });
+        let operation = |step| {
+            Request::Git(GitRequest::Operation {
+                step,
+                at: at(),
+                modified: Vec::new(),
+            })
         };
-        let operation = |step| Request::GitOperation {
-            step,
-            at: at(),
-            modified: Vec::new(),
-        };
-        let stage = |unstage| Request::GitStageFiles {
-            repo: repo(),
-            head: true,
-            unstage,
-            files: Vec::new(),
-            resolve: None,
+        let stage = |unstage| {
+            Request::Git(GitRequest::StageFiles {
+                repo: repo(),
+                head: true,
+                unstage,
+                files: Vec::new(),
+                resolve: None,
+            })
         };
         let cases = [
             (sync, "git pull"),
             (switch, "switching to dev"),
             (
-                Request::GitBranchCreate {
+                Request::Git(GitRequest::BranchCreate {
                     at: at(),
                     name: "dev".to_owned(),
-                },
+                }),
                 "creating dev",
             ),
             (
-                Request::GitSwitchRefs {
+                Request::Git(GitRequest::SwitchRefs {
                     seq: 1,
                     at: at(),
                     modified: Vec::new(),
-                },
+                }),
                 "reading branches",
             ),
             (
-                Request::GitCommitMessage {
+                Request::Git(GitRequest::CommitMessage {
                     seq: 1,
                     at: at(),
                     amend: false,
                     open: Vec::new(),
-                },
+                }),
                 "opening the commit message",
             ),
             (
-                Request::GitCommit {
+                Request::Git(GitRequest::Commit {
                     repo: repo(),
                     file: PathBuf::new(),
                     comment: "#".to_owned(),
                     amend: false,
-                },
+                }),
                 "committing",
             ),
             (operation(OperationStep::Continue), "continuing"),
@@ -855,11 +916,11 @@ pub(crate) mod tests {
             (stage(false), "staging"),
             (stage(true), "unstaging"),
             (
-                Request::GitLogRefs {
+                Request::Git(GitRequest::LogRefs {
                     load: 1,
                     repo: repo(),
                     purpose: RefsFor::Refresh,
-                },
+                }),
                 "reading refs",
             ),
         ];
@@ -872,16 +933,16 @@ pub(crate) mod tests {
     fn rewording_is_named() {
         let cases = [
             (
-                Request::GitRewordMessage {
+                Request::Git(GitRequest::RewordMessage {
                     seq: 1,
                     repo: repo(),
                     id: commit(),
                     confirmed: false,
-                },
+                }),
                 "opening the commit message",
             ),
             (
-                Request::GitReword(Box::new(Reword {
+                Request::Git(GitRequest::Reword(Box::new(Reword {
                     repo: repo(),
                     id: commit(),
                     file: PathBuf::new(),
@@ -890,7 +951,7 @@ pub(crate) mod tests {
                         id: commit(),
                         branch: None,
                     },
-                })),
+                }))),
                 "rewording",
             ),
         ];
@@ -903,60 +964,60 @@ pub(crate) mod tests {
     fn server_requests_listings_and_followed_work_show_elsewhere() {
         let doc = document();
         let position = glyph_core::position::LineCol { line: 0, col: 0 };
-        let goto = Request::Goto {
+        let goto = Request::Lsp(LspRequest::Goto {
             document: doc,
             version: 1,
             seq: 1,
             kind: GotoKind::TypeDefinition,
             position,
-        };
+        });
         assert_eq!(shown(&goto, None), Shown::Asked("type definition"));
-        let rename = Request::Rename {
+        let rename = Request::Lsp(LspRequest::Rename {
             document: doc,
             version: 1,
             seq: 1,
             position,
             new_name: String::new(),
-        };
+        });
         assert_eq!(shown(&rename, None), Shown::Asked("rename"));
-        let project = Request::OpenProject {
+        let project = Request::Session(SessionRequest::OpenProject {
             project: ProjectAt::local(PathBuf::from("/w")),
             how: ProjectOpen::Switch,
-        };
+        });
         assert_eq!(shown(&project, None), Shown::Project);
         for request in [
-            Request::ResolveFileOps {
+            Request::File(FileRequest::ResolveFileOps {
                 op: 1,
                 ops: Vec::<FileOp>::new(),
-            },
-            Request::WillRenameFiles {
+            }),
+            Request::Lsp(LspRequest::WillRenameFiles {
                 op: 1,
                 files: Vec::new(),
-            },
-            Request::FileOp {
+            }),
+            Request::File(FileRequest::FileOp {
                 op: 1,
                 ops: Vec::new(),
-            },
-            Request::GitLogMore { load: 1 },
+            }),
+            Request::Git(GitRequest::LogMore { load: 1 }),
         ] {
             assert_eq!(shown(&request, None), Shown::Followed, "{request:?}");
         }
         for request in [
-            Request::ListFiles {
+            Request::Search(SearchRequest::ListFiles {
                 picker: picker(),
                 root: PathBuf::new(),
-            },
-            Request::GitStatus {
+            }),
+            Request::Git(GitRequest::Status {
                 seq: 1,
                 at: at(),
                 glob: None,
-            },
-            Request::ListDir {
+            }),
+            Request::File(FileRequest::ListDir {
                 explorer: picker(),
                 generation: 1,
                 dir: PathBuf::new(),
                 hidden: false,
-            },
+            }),
         ] {
             assert_eq!(shown(&request, None), Shown::Rows, "{request:?}");
         }
@@ -966,33 +1027,33 @@ pub(crate) mod tests {
     fn background_work_shows_nothing() {
         let doc = document();
         for request in [
-            Request::Quit { force: false },
-            Request::ScanRecovery,
-            Request::Recover { restore: false },
-            Request::ReloadConfig,
-            Request::SshHosts { seq: 1 },
-            Request::ListPathDir {
+            Request::Ui(UiRequest::Quit { force: false }),
+            Request::Session(SessionRequest::ScanRecovery),
+            Request::Session(SessionRequest::Recover { restore: false }),
+            Request::Session(SessionRequest::ReloadConfig),
+            Request::Remote(RemoteRequest::SshHosts { seq: 1 }),
+            Request::File(FileRequest::ListPathDir {
                 seq: 1,
                 dir: PathBuf::new(),
-            },
-            Request::IndexWords {
+            }),
+            Request::Search(SearchRequest::IndexWords {
                 document: doc,
                 version: 1,
                 text: glyph_core::Rope::new(),
-            },
-            Request::DidSave { document: doc },
-            Request::GitForget { document: doc },
-            Request::ProjectHead {
+            }),
+            Request::Lsp(LspRequest::DidSave { document: doc }),
+            Request::Git(GitRequest::Forget { document: doc }),
+            Request::Git(GitRequest::ProjectHead {
                 seq: 1,
                 root: PathBuf::new(),
-            },
-            Request::ExplorerGitStatus {
+            }),
+            Request::Git(GitRequest::ExplorerStatus {
                 explorer: picker(),
                 generation: 1,
                 dir: PathBuf::new(),
-            },
-            Request::GitSyncCancel { jobs: Vec::new() },
-            Request::CancelGrep { picker: picker() },
+            }),
+            Request::Git(GitRequest::SyncCancel { jobs: Vec::new() }),
+            Request::Search(SearchRequest::CancelGrep { picker: picker() }),
         ] {
             assert_eq!(shown(&request, None), Shown::Nothing, "{request:?}");
         }

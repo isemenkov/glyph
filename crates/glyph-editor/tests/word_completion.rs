@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use glyph_core::{Range, Rope, Selection};
 use glyph_editor::edit::words::{self, WordSet};
 use glyph_editor::{
-    CompletionItem, CompletionSettings, DocumentId, Editor, Request, ServerFeatures,
+    CompletionItem, CompletionSettings, DocumentId, Editor, Request, SearchRequest, ServerFeatures,
 };
 
 use crate::popups::{asked, features, item, keys, labels, served, text, typed};
@@ -26,11 +26,11 @@ fn set(text: &str) -> WordSet {
 fn index(editor: &mut Editor) -> Vec<(DocumentId, u64)> {
     let mut asked = Vec::new();
     for request in editor.take_requests() {
-        if let Request::IndexWords {
+        if let Request::Search(SearchRequest::IndexWords {
             document,
             version,
             text,
-        } = request
+        }) = request
         {
             asked.push((document, version));
             assert!(

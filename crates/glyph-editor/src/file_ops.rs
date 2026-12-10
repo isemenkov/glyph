@@ -1,6 +1,6 @@
 //! File operations of the explorer: create, rename, copy,
 //! move and trash files and directories. The binary carries out a batch
-//! with `Request::FileOp`; here are the name rules, the batch's way
+//! with `FileRequest::FileOp`; here are the name rules, the batch's way
 //! through language server edits and the question before a delete, and
 //! the open documents following their files.
 
@@ -12,7 +12,7 @@ use crate::document::DocumentId;
 use crate::editor::Editor;
 use crate::lsp::workspace_edit::WorkspaceEdit;
 use crate::prompt::{Prompt, PromptKind};
-use crate::request::{Place, Request};
+use crate::request::{FileRequest, LspRequest, Place, Request};
 use crate::window::WindowId;
 
 /// The most bytes one name may have.
@@ -416,9 +416,11 @@ impl Editor {
             into_dirs: plan.into_dirs,
             updated: 0,
         };
-        let resolve = batch.into_dirs.then(|| Request::ResolveFileOps {
-            op: batch.id,
-            ops: batch.ops.clone(),
+        let resolve = batch.into_dirs.then(|| {
+            Request::File(FileRequest::ResolveFileOps {
+                op: batch.id,
+                ops: batch.ops.clone(),
+            })
         });
         self.file_ops.running = Some(batch);
         match resolve {
@@ -468,7 +470,8 @@ impl Editor {
         }
         batch.stage = Stage::Servers;
         let op = batch.id;
-        self.requests.push(Request::WillRenameFiles { op, files });
+        self.requests
+            .push(Request::Lsp(LspRequest::WillRenameFiles { op, files }));
     }
 
     /// The servers' edits for the renames of batch `op`, applied before
@@ -518,10 +521,10 @@ impl Editor {
             return;
         };
         batch.stage = Stage::Running;
-        let request = Request::FileOp {
+        let request = Request::File(FileRequest::FileOp {
             op: batch.id,
             ops: batch.ops.clone(),
-        };
+        });
         self.requests.push(request);
     }
 

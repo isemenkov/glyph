@@ -7,7 +7,7 @@ use crate::lsp::server_messages::ServerFailure;
 use crate::lsp::signature::SignatureHelp;
 use crate::markup::Markup;
 use crate::mode::Mode;
-use crate::request::Request;
+use crate::request::{LspRequest, Request};
 use crate::sync;
 use crate::view::ViewId;
 
@@ -62,7 +62,7 @@ impl Editor {
             view,
             commanded: false,
         });
-        self.requests.push(Request::SignatureHelp {
+        self.requests.push(Request::Lsp(LspRequest::SignatureHelp {
             document,
             version,
             seq,
@@ -70,10 +70,10 @@ impl Editor {
             text,
             trigger,
             retrigger,
-        });
+        }));
     }
 
-    /// The answer to `Request::SignatureHelp`; dropped unless it is the
+    /// The answer to `LspRequest::SignatureHelp`; dropped unless it is the
     /// latest asked and the text is unchanged; `None` closes the box.
     /// True when taken.
     pub(crate) fn signature_result_here(

@@ -3,9 +3,9 @@ use std::time::{Duration, Instant};
 
 use glyph_core::Selection;
 use glyph_editor::{
-    DocumentId, Editor, Location, MESSAGE_BYTES, MESSAGES_KEPT, MessageLevel, Mode, PickerKind,
-    PreviewBody, Request, ServerFailure, ServerFeatures, ServerMessages, ServerState, ServerStatus,
-    cleaned, first_line,
+    DocumentId, Editor, Location, LspRequest, MESSAGE_BYTES, MESSAGES_KEPT, MessageLevel, Mode,
+    PickerKind, PreviewBody, Request, ServerFailure, ServerFeatures, ServerMessages, ServerState,
+    ServerStatus, cleaned, first_line,
 };
 
 use crate::popups::{features, keys, served, typed};
@@ -262,7 +262,7 @@ fn an_outline_without_a_tree_says_what_the_server_does() {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::DocumentSymbols { seq, .. } => Some(seq),
+            Request::Lsp(LspRequest::DocumentSymbols { seq, .. }) => Some(seq),
             _ => None,
         })
         .unwrap_or_default();
@@ -315,10 +315,12 @@ fn last_seq(editor: &mut Editor) -> u64 {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::Hover { seq, .. }
-            | Request::Completion { seq, .. }
-            | Request::SignatureHelp { seq, .. }
-            | Request::Goto { seq, .. } => Some(seq),
+            Request::Lsp(
+                LspRequest::Hover { seq, .. }
+                | LspRequest::Completion { seq, .. }
+                | LspRequest::SignatureHelp { seq, .. }
+                | LspRequest::Goto { seq, .. },
+            ) => Some(seq),
             _ => None,
         })
         .next_back()

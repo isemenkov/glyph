@@ -22,7 +22,7 @@ use crate::input::KeyPress;
 use crate::markup::{Markup, Role};
 use crate::picker::{Cell, CellStyle, Item, Items, PickerKind, RefsMode, Target};
 use crate::register::CLIPBOARD;
-use crate::request::Request;
+use crate::request::{GitRequest, Request};
 use crate::rows::Top;
 use crate::view::ViewId;
 
@@ -457,7 +457,7 @@ impl Editor {
         self.git.log_loads += 1;
         let graph = SharedGraph::new();
         let path = self.focused_document().path().map(PathBuf::from);
-        self.requests.push(Request::GitLogLoad {
+        self.requests.push(Request::Git(GitRequest::LogLoad {
             load: self.git.log_loads,
             start: LogStart::Discover {
                 path,
@@ -466,7 +466,7 @@ impl Editor {
             order: Order::Topo,
             scope: None,
             graph: graph.clone(),
-        });
+        }));
         self.window.git_log = Some(GitLog {
             document: None,
             repo: None,
@@ -525,13 +525,13 @@ impl Editor {
         self.git.log_loads += 1;
         let load = self.git.log_loads;
         let graph = SharedGraph::new();
-        self.requests.push(Request::GitLogLoad {
+        self.requests.push(Request::Git(GitRequest::LogLoad {
             load,
             start: LogStart::Repo(repo),
             order,
             scope: scope.clone(),
             graph: graph.clone(),
-        });
+        }));
         let Some(log) = &mut self.window.git_log else {
             return;
         };
@@ -874,7 +874,8 @@ impl Editor {
             }
         }
         for load in stopped {
-            self.requests.push(Request::GitLogStop { load });
+            self.requests
+                .push(Request::Git(GitRequest::LogStop { load }));
         }
     }
 
@@ -908,7 +909,8 @@ impl Editor {
             if let Some(log) = &mut self.window.git_log {
                 log.asked = true;
             }
-            self.requests.push(Request::GitLogMore { load });
+            self.requests
+                .push(Request::Git(GitRequest::LogMore { load }));
         }
     }
 
@@ -937,11 +939,11 @@ impl Editor {
             }
             log.refreshing = true;
         }
-        self.requests.push(Request::GitLogRefs {
+        self.requests.push(Request::Git(GitRequest::LogRefs {
             load: log.load,
             repo,
             purpose,
-        });
+        }));
     }
 
     /// The refs read for `purpose`: a refresh reloads the log when they
@@ -1129,14 +1131,14 @@ impl Editor {
         let (Some(row), Some(repo)) = (log.line(line), log.repo.clone()) else {
             return;
         };
-        self.requests.push(Request::GitLogShow {
+        self.requests.push(Request::Git(GitRequest::LogShow {
             load: log.load,
             repo,
             id: row.row.commit.id.clone(),
-        });
+        }));
     }
 
-    /// The answer to `Request::GitLogShow`: a popup at the subject of the
+    /// The answer to `GitRequest::LogShow`: a popup at the subject of the
     /// row still under the cursor.
     pub(crate) fn git_log_details_here(
         &mut self,

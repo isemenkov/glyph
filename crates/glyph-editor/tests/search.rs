@@ -7,7 +7,7 @@ use glyph_config::{Key, KeyCode, KeySequence};
 use glyph_core::{Range, Rope};
 use glyph_editor::{
     DocumentId, Editor, EditorError, FileText, KeyPress, Keymap, Mode, Place, PromptKind, ReadOnly,
-    Request, SearchKind,
+    Request, SearchKind, SearchRequest,
 };
 
 const N: Mode = Mode::Normal;
@@ -521,13 +521,13 @@ fn find_alls(editor: &mut Editor) -> Vec<(DocumentId, u64, u64, String)> {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::FindAll {
+            Request::Search(SearchRequest::FindAll {
                 document,
                 version,
                 generation,
                 pattern,
                 text,
-            } => {
+            }) => {
                 assert_eq!(
                     text,
                     *editor

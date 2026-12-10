@@ -4,8 +4,8 @@ use std::time::Instant;
 use glyph_core::position::{Encoding, LineCol};
 use glyph_editor::lsp::workspace_edit::{FileEdit, LspEdit, WorkspaceEdit};
 use glyph_editor::{
-    Document, Editor, ExplorerMode, FileOp, FileOpFailure, FileOpsOutcome, Prompt, PromptKind,
-    Request,
+    Document, Editor, ExplorerMode, FileOp, FileOpFailure, FileOpsOutcome, FileRequest, GitRequest,
+    LspRequest, Prompt, PromptKind, Request,
 };
 
 use crate::common::keys;
@@ -24,9 +24,8 @@ fn asked(editor: &mut Editor) -> Vec<Request> {
         .filter(|request| {
             matches!(
                 request,
-                Request::FileOp { .. }
-                    | Request::ResolveFileOps { .. }
-                    | Request::WillRenameFiles { .. }
+                Request::File(FileRequest::FileOp { .. } | FileRequest::ResolveFileOps { .. })
+                    | Request::Lsp(LspRequest::WillRenameFiles { .. })
             )
         })
         .collect()
@@ -35,7 +34,7 @@ fn asked(editor: &mut Editor) -> Vec<Request> {
 /// The one batch asked for, with its id.
 fn batch(editor: &mut Editor) -> (u64, Vec<FileOp>) {
     let requests = asked(editor);
-    let [Request::FileOp { op, ops }] = requests.as_slice() else {
+    let [Request::File(FileRequest::FileOp { op, ops })] = requests.as_slice() else {
         panic!("{requests:?}");
     };
     (*op, ops.clone())
@@ -44,7 +43,7 @@ fn batch(editor: &mut Editor) -> (u64, Vec<FileOp>) {
 /// The renames asked about, answered with `edits`, then the batch.
 fn renamed(editor: &mut Editor, edits: Vec<WorkspaceEdit>) -> (u64, Vec<FileOp>) {
     let requests = asked(editor);
-    let [Request::WillRenameFiles { op, .. }] = requests.as_slice() else {
+    let [Request::Lsp(LspRequest::WillRenameFiles { op, .. })] = requests.as_slice() else {
         panic!("{requests:?}");
     };
     editor.will_rename_result(*op, edits);
@@ -91,15 +90,15 @@ fn a_makes_a_new_file_under_the_selection() {
     assert!(
         requests
             .iter()
-            .any(|request| matches!(request, Request::ExplorerGitStatus { .. })),
+            .any(|request| matches!(request, Request::Git(GitRequest::ExplorerStatus { .. }))),
         "{requests:?}"
     );
     let listed = requests.iter().find_map(|request| match request {
-        Request::ListDir {
+        Request::File(FileRequest::ListDir {
             explorer,
             generation,
             ..
-        } => Some((*explorer, *generation)),
+        }) => Some((*explorer, *generation)),
         _ => None,
     });
     let (id, generation) = listed.unwrap_or_else(|| panic!("{requests:?}"));
@@ -238,7 +237,7 @@ fn a_moved_directory_takes_every_document_below_and_closed_spots() {
         on.run_typed("explorer-move /w/x", Instant::now())
             .unwrap_or_else(|err| panic!("{err}"));
         let requests = asked(&mut on);
-        let [Request::ResolveFileOps { op, .. }] = requests.as_slice() else {
+        let [Request::File(FileRequest::ResolveFileOps { op, .. })] = requests.as_slice() else {
             panic!("{requests:?}");
         };
         let op = *op;
@@ -510,7 +509,7 @@ fn move_and_copy_resolve_relative_paths_and_directories() {
         .run_typed("explorer-move ../lib/", Instant::now())
         .unwrap_or_else(|err| panic!("{err}"));
     let requests = asked(&mut editor);
-    let [Request::ResolveFileOps { op, ops }] = requests.as_slice() else {
+    let [Request::File(FileRequest::ResolveFileOps { op, ops })] = requests.as_slice() else {
         panic!("{requests:?}");
     };
     assert_eq!(
@@ -525,7 +524,7 @@ fn move_and_copy_resolve_relative_paths_and_directories() {
         .run_typed("explorer-copy src/b.rs", Instant::now())
         .unwrap_or_else(|err| panic!("{err}"));
     let requests = asked(&mut editor);
-    let [Request::ResolveFileOps { ops, .. }] = requests.as_slice() else {
+    let [Request::File(FileRequest::ResolveFileOps { ops, .. })] = requests.as_slice() else {
         panic!("{requests:?}");
     };
     assert_eq!(
@@ -555,10 +554,10 @@ fn new_makes_the_file_and_opens_it() {
     let opened: Vec<Request> = editor
         .take_requests()
         .into_iter()
-        .filter(|request| matches!(request, Request::Open { .. }))
+        .filter(|request| matches!(request, Request::File(FileRequest::Open { .. })))
         .collect();
     assert!(
-        matches!(opened.as_slice(), [Request::Open { path: opened, .. }] if *opened == path("/w/notes/today.md")),
+        matches!(opened.as_slice(), [Request::File(FileRequest::Open { path: opened, .. })] if *opened == path("/w/notes/today.md")),
         "{opened:?}"
     );
 }

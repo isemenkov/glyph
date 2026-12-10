@@ -354,7 +354,7 @@ commands. It builds on `glyph-core` for text and transactions,
   source's: `BlockSource::Test` for tests and benchmarks,
   `BlockSource::Diagnostics` for the [inline diagnostics](#editor-state)
   (change [136](../plans/changes/136-inline-diagnostics.md)), ordered
-  before `GitDiff` so its rows touch their line,
+  before `GitRequest::Diff` so its rows touch their line,
   `BlockSource::GitDiff` for the inline changes (change
   [065](../plans/changes/065-inline-changes.md),
   [git.md](git.md#inline-changes)). `Editor::blocks(view)` and `View::rows()` give them
@@ -461,8 +461,9 @@ commands. It builds on `glyph-core` for text and transactions,
   the caller passes the time of the input event; `char` is the
   character a waiting command was given ([keymap](#keymap), change
   [028](../plans/changes/028-motions.md)).
-- **Requests.** `Request::{Open, Save, Quit, OpenLog}` queued with
-  `Context::request`, taken by the binary with `Editor::take_requests`
+- **Requests.** A `Request` by domain ([concurrency.md](concurrency.md)),
+  such as `FileRequest::{Open, Save}` and `UiRequest::{Quit, OpenLog}`,
+  queued with `Context::request`, taken by the binary with `Editor::take_requests`
   after every input. `Open` carries the path as typed (relative or
   `~/` too; the binary resolves it). `Save` carries a rope clone and
   the document version and history revision it was taken at, `force`
@@ -549,7 +550,7 @@ together.
   most overlap, the topmost or leftmost on a tie; nothing without
   one. `focus_next` takes the next leaf in order, wrapping. Every
   focus change seals as before.
-- **Open into a split.** `Request::Open { path, place }` with `Place {
+- **Open into a split.** `FileRequest::Open { path, place }` with `Place {
   Focused, Split { from, axis } }`; the binary passes `place` back to
   `open_file(path, file, place)`, which splits off `from` (the focused
   view once `from` is gone) when the text arrives, so a file that
@@ -605,10 +606,10 @@ waiting, the recovery offer and the git log.
   jump list copied, as a split does; normal mode, no picker or panels
   open, no dashboard, docks at their configured sizes, the explorer
   settings copied. Every document is a tab in it. It queues
-  `Request::NewWindow { window }`; the window making it stays active.
+  `UiRequest::NewWindow { window }`; the window making it stays active.
 - **Close.** `close_window(id)` drops the window and its views (each
   document keeps its place for a later reopen, a preview document no
-  other view shows closes) and queues `Request::CloseWindow`; closing
+  other view shows closes) and queues `UiRequest::CloseWindow`; closing
   the active one activates the window whose view had focus last. The
   last window cannot be closed (`EditorError::LastWindow`).
   `:quit` on the last view of a window closes that window while
@@ -793,7 +794,7 @@ of keeping and restoring them.
   on its empty scratch document,
   focuses the saved view, puts jump entries and marks in as
   `Where::Closed` spots (they reopen through the usual rule as files
-  arrive) and queues one `Request::Open { path, place: Place::Restored }`
+  arrive) and queues one `FileRequest::Open { path, place: Place::Restored }`
   per distinct path. `open_file` with `Place::Restored` (or
   `show_document_at` for a path already open) shows the document in
   every view waiting for it, each at its saved selection fitted as a
@@ -844,7 +845,7 @@ focused window.
   after a document was modified cancels.
 - **Leaving.** `Editor::leave_project` closes every document (through
   `remove_document`, so servers, git and the git log hear of it), every
-  window but the active one (`Request::CloseWindow`) and, in that
+  window but the active one (`UiRequest::CloseWindow`) and, in that
   one, its views, popups, picker, panels and explorer; marks, jump
   lists, locations, a pending restore, the asks waiting for answers,
   the file operation and git states (each `leave()` keeping its
@@ -871,8 +872,8 @@ is in [lsp.md](lsp.md).
 
 - **Asking.** A document of a language with a
   `[language.language-server]`, a path and whole-file features queues
-  `Request::LanguageServer { document, path, language }` when it opens
-  or its path or language changes, after `Request::DidClose` for the
+  `LspRequest::LanguageServer { document, path, language }` when it opens
+  or its path or language changes, after `LspRequest::DidClose` for the
   old one. `Document::has_language_server()` is true from then on,
   also before the server runs and after it stopped. Closing the
   document (also the unmodified one `open_file` replaces) queues
@@ -886,7 +887,7 @@ is in [lsp.md](lsp.md).
   deletes and inserts, last run first, so each one's positions in the
   old text are still right in the text the earlier ones left, as LSP
   wants; lines break at `\n`, `\r\n` and `\r` like the rope.
-  `take_requests` queues one `Request::DidChange { document, version,
+  `take_requests` queues one `LspRequest::DidChange { document, version,
   changes, text }` per document with changes. `unsync` drops them.
 - **Diagnostics.** `Editor::set_diagnostics(document, Vec<Diagnostic>)`
   replaces the list (char ranges, `Severity` error, warning, info,
@@ -964,7 +965,7 @@ side is in [lsp.md](lsp.md).
 - **Go to** (`goto_definition` `g d`, `goto_declaration` `g D`,
   `goto_type_definition` `g y`, `goto_implementation` `g i`,
   `goto_references` `g r`; normal and select mode).
-  `Request::Goto { kind: GotoKind }` at the primary cursor; the answer
+  `LspRequest::Goto { kind: GotoKind }` at the primary cursor; the answer
   is `Editor::goto_result(seq, Result<Vec<Location>, ServerFailure>,
   now)`; one that comes 1 s or more after it was asked, the cursor
   moved, says `the definition came after the cursor moved` and does not
@@ -980,27 +981,27 @@ side is in [lsp.md](lsp.md).
   `<name>:<line>`, `Target::Spot`. None: `no <feature> found`, `no
   references found`; a server error is shown as its message.
 - **Rename** (`rename_symbol`, `space r`). With `prepare`,
-  `Request::PrepareRename` first: `prepare_rename_result(seq,
+  `LspRequest::PrepareRename` first: `prepare_rename_result(seq,
   Result<Option<Prepared>, ServerFailure>)`; `None` is `cannot rename here`.
   The prompt `rename to: ` (`PromptKind::Rename`) opens with the
   placeholder, else the prepared range's text, else the word under the
-  cursor, the cursor at its end; `ret` sends `Request::Rename` unless
+  cursor, the cursor at its end; `ret` sends `LspRequest::Rename` unless
   the name is empty or unchanged (and `not renamed: the document
   changed` after a reload). `rename_result` applies the edit,
   `nothing to rename` for null, a server error as its message.
-- **Code actions** (`code_action`, `space a`). `Request::CodeActions`
+- **Code actions** (`code_action`, `space a`). `LspRequest::CodeActions`
   for the primary range; `code_actions_result(seq, rows)` opens a
   `CodeActions` picker of `ActionRow { title, preferred, disabled }`,
   preferred first, a disabled one as `<title> (<reason>)`; empty: `no
   code actions here`. Choosing (`Target::Action`) a disabled row shows
-  its reason, an enabled one sends `Request::ChooseAction`; its edit
+  its reason, an enabled one sends `LspRequest::ChooseAction`; its edit
   comes back through `action_edit(seq, ..)`.
 - **Workspace edits.** `WorkspaceEdit { token, encoding, files:
   Vec<FileEdit { path, edits: Vec<LspEdit> }> }`, from rename, code
   actions or the server (`apply_edit`). One waits at a time (`another
   edit is being applied`); an edit answering a request whose document
   changed since is refused (`not applied: the document changed`).
-  Files not open are opened with `Request::Open { place:
+  Files not open are opened with `FileRequest::Open { place:
   Place::Hidden }` (a document in no view); one that cannot be opened
   (`hidden_open_failed`) refuses the edit with `cannot open <name>:
   <reason>` and the documents opened for it close again. Then every
@@ -1010,7 +1011,7 @@ side is in [lsp.md](lsp.md).
   `clamped_char` in the edit's encoding; views, spots, marks and
   diagnostics map through it as for any edit. Message `changed <n>
   file(s)` with `, <m> unsaved` when more than the focused document
-  changed. Every edit with a token ends in `Request::EditDone { token,
+  changed. Every edit with a token ends in `LspRequest::EditDone { token,
   result }`.
 - **`:write-all` / `:wa`** saves every modified document with a file
   as `write` does each (formatting first where on); the others are
@@ -1025,7 +1026,7 @@ Change [051](../plans/changes/051-lsp-navigation.md).
   ([config.md](config.md#languagestoml)), else the server, else `no
   formatter for this file`; `format_selections` (`=`) asks the server
   for each range (`the language server cannot format a range`).
-  `Request::Format { document, version, seq, text, source:
+  `LspRequest::Format { document, version, seq, text, source:
   FormatSource }`, `Server { ranges, tab_size, insert_spaces }` from
   the indent unit, or `External { command, args, dir }` with `%{path}`
   replaced (`the formatter needs a file path` without one).
@@ -1054,7 +1055,7 @@ own state), `complete.rs` (completion from asking to accepting),
 `hover.rs` and `signature.rs` (change
 [250](../plans/changes/250-split-popup-explorer.md)).
 
-- **Requests.** `Request::Hover`, `Completion`, `Resolve` and
+- **Requests.** `LspRequest::Hover`, `Completion`, `Resolve` and
   `SignatureHelp` carry the document, its version, a sequence number,
   the primary cursor as an LSP position in the synced encoding and the
   rope it was made on; a `DidChange` for edits before it goes first.
@@ -1138,7 +1139,7 @@ own state), `complete.rs` (completion from asking to accepting),
   filters, so `.`, `-` and other file-name chars filter as typed.
   Typing `/` on a path, with `auto-completion` any char typed or
   deleted on one (at once, no delay or length), and `completion`
-  (`C-x`) list the directory: `Request::ListPathDir` on a worker
+  (`C-x`) list the directory: `FileRequest::ListPathDir` on a worker
   ([concurrency.md](concurrency.md)), answered at
   `Editor::path_dir_result`, dropped for a newer request or once the
   cursor left a path in that directory. The listing (every entry, at
@@ -1328,8 +1329,8 @@ cursor.
 - **Asking** (`queue_breadcrumb_symbols` in `take_requests`, only
   with `set_breadcrumbs(true)`, which the binary sets unless
   `breadcrumbs = "off"`, and only for documents some view shows): the
-  server's `Request::DocumentSymbols` when it lists them, else
-  `Request::SyntaxSymbols` from the tree (none until it is parsed;
+  server's `LspRequest::DocumentSymbols` when it lists them, else
+  `SyntaxRequest::SyntaxSymbols` from the tree (none until it is parsed;
   [syntax.md](syntax.md#symbols)). Asked at once when never asked, or
   after the server's features change (start, stop, restart) or a
   reload from disk; after an edit when no edit came for 300 ms
@@ -1470,7 +1471,7 @@ key bindings are in the [keymap](#keymap) section.
 | `insert_newline` | The document's line ending at each cursor and the new line's [indentation](#indentation) | |
 | `insert_tab` | Insert mode: one indent step at each cursor, a tab or spaces to the next stop ([indentation](#indentation)); elsewhere nothing | |
 | `undo`, `redo` | Steps through the history, stopping at the root / a leaf, then settle the restored cursors | steps |
-| `write` | Seal the history and queue `Request::Save` of the focused document; fails without a path (`the document has no file to save to`) or when read-only | |
+| `write` | Seal the history and queue `FileRequest::Save` of the focused document; fails without a path (`the document has no file to save to`) or when read-only | |
 | `command_mode` | Open the `:` prompt | |
 | `collapse_selection` | Each range becomes the cursor at its cursor position | |
 | `flip_selections` | Swap anchor and head of each range | |
@@ -1497,14 +1498,14 @@ key bindings are in the [keymap](#keymap) section.
 | `picker_resume` | Open the last closed picker again with its query, selection and marks; also `:picker-resume` ([pickers](#pickers), change [081](../plans/changes/081-picker-foundation.md)) | |
 | `buffer_next`, `buffer_previous` | Show the next / previous [tab](#tabs)'s document in the focused view, wrapping; nothing with one tab (change 046) | tabs |
 | `buffer_close` | Close the focused view's document; no default key ([tabs](#tabs)) | |
-| `copy_location` | Copy where each range is to the clipboard (`+`), one line per range in selection order, spans repeated on the same lines once: `path:line` on one line, else `path:start-end`, lines 1-based, a range ending right after a line break not counting the next line; message `copied <first>` or `copied N locations`. The path is relative to the nearest ancestor holding `.git`, else to the working directory when under it, else absolute, non-UTF-8 lossy: `Request::CopyLocation { path, lines }`, which the binary resolves on a blocking job (it stats) and answers with `Editor::location_result`. Without a file: `no file name`. Also `:copy-location`; no default key (change [063](../plans/changes/063-copy-location.md)) | |
+| `copy_location` | Copy where each range is to the clipboard (`+`), one line per range in selection order, spans repeated on the same lines once: `path:line` on one line, else `path:start-end`, lines 1-based, a range ending right after a line break not counting the next line; message `copied <first>` or `copied N locations`. The path is relative to the nearest ancestor holding `.git`, else to the working directory when under it, else absolute, non-UTF-8 lossy: `UiRequest::CopyLocation { path, lines }`, which the binary resolves on a blocking job (it stats) and answers with `Editor::location_result`. Without a file: `no file name`. Also `:copy-location`; no default key (change [063](../plans/changes/063-copy-location.md)) | |
 | `match_brackets` | On `(` `)` `[` `]` `{` `}`, go to the matching one, nested pairs of the same kind counted, plain text (no syntax tree yet, quotes not matched); ranges not on a bracket with a match stay, and when no range has one: `no matching bracket` | |
 | `search`, `rsearch`, `search_next`, `search_prev`, `search_selection_detect_word_boundaries`, `search_selection`, `select_regex`, `split_selection`, `keep_selections`, `remove_selections` | [Search](#search) | `n` `N`: matches |
 | `expand_selection` | Each range becomes the smallest named syntax node strictly containing it (an equal node gives way to its parent); the selections it replaced are kept in the view while the selection stays the one it left and the text does not change (change [033](../plans/changes/033-syntax-text-objects.md)). Without a grammar: `no syntax tree for this file`; before the first parse: `the syntax tree is not ready yet`; an edited tree waiting for its re-parse is used as it is | steps |
 | `shrink_selection` | Back to the selection the last expand replaced; without one, each range becomes the first named child inside it of the smallest node covering it. Same errors | steps |
 | `select_node_label` | Label each syntax node around the primary range; a label selects it with the expand history filled ([node labels](#node-labels)). Errors as `expand_selection` | |
 | `select_textobject_inner`, `select_textobject_around` | Wait for a character, then select the [text object](#text-objects) around each range; ranges without one stay, and when no range has one: `no <object> here`; another character: `unknown text object: <c>` | |
-| `open_diagnostic_docs` | Open the documentation link of the most severe diagnostic under the primary cursor that has one, else of the first on the cursor's line that has one, with `xdg-open` (`Request::OpenUrl`); only `http` and `https` links. Messages `opening <url>`, `no diagnostic here`, `this diagnostic has no docs link`, `not a web link: <url>`; the binary adds `xdg-open not found` and `xdg-open failed: <reason>` (change [137](../plans/changes/137-diagnostic-docs.md)) | |
+| `open_diagnostic_docs` | Open the documentation link of the most severe diagnostic under the primary cursor that has one, else of the first on the cursor's line that has one, with `xdg-open` (`UiRequest::OpenUrl`); only `http` and `https` links. Messages `opening <url>`, `no diagnostic here`, `this diagnostic has no docs link`, `not a web link: <url>`; the binary adds `xdg-open not found` and `xdg-open failed: <reason>` (change [137](../plans/changes/137-diagnostic-docs.md)) | |
 | `lsp_messages` | [The list of server messages](#server-messages) |
 | `copy_diagnostic` | Copy the most severe diagnostic under the primary cursor to `+`: its whole message, then ` (<source> <code>)` when it has them; message `copied diagnostic`, or `no diagnostic here` (change [137](../plans/changes/137-diagnostic-docs.md)) | |
 | `hover`, `completion`, `signature_help` | The hover popup at the primary cursor; ask for completion now; ask for signature help now (the last two in insert mode only; [popups](#popups), change [050](../plans/changes/050-lsp-popups.md)) | |
@@ -2005,7 +2006,7 @@ their code hiding it; this avoids that.
   a digit with no project row is a count.
 - Running a row: a command runs as from the palette (`run_entry`), so
   a picker, the palette or the `:` line opens over the dashboard; a
-  project row queues `Request::OpenProject` with `ProjectOpen::Switch`
+  project row queues `SessionRequest::OpenProject` with `ProjectOpen::Switch`
   (`ret`, its digit, a click) or `NewWindow` (`C-o`, a `ctrl`+click,
   `click_dashboard` taking the `how`); New file closes the
   dashboard, showing a new empty scratch unless the focused document
@@ -2026,7 +2027,7 @@ their code hiding it; this avoids that.
   project); `label` as the project rows show it, `head` the last
   `HEAD` read for this root. `show_dashboard`, a new root under a shown
   dashboard (`set_directories`) and `refresh_project_head` while any
-  window shows one queue `Request::ProjectHead { seq, root }`, one at a
+  window shows one queue `GitRequest::ProjectHead { seq, root }`, one at a
   time (a queued one is replaced). `set_project_head(seq, root, read)`
   takes only the newest `seq` for the current root; `project_repo()`
   is its repository while a window shows the dashboard, for the
@@ -2066,14 +2067,14 @@ the last search pattern ([search](#search)); `is_register`. A command reads `Inv
   empty`; a paste over 256 MiB (count included) `the paste is too
   large`. Read-only documents refuse pastes; yanks work.
 - **System registers.** A yank to `+` / `*` keeps the value and queues
-  `Request::SetSelection { target, text: ClipText }` (the values and
+  `UiRequest::SetSelection { target, text: ClipText }` (the values and
   the separator; the binary writes chunks). The binary calls
   `set_selection_owned(target, true)` once it holds the selection and
   `false` when another app takes it. A paste from a system register
   Glyph holds, or with the clipboard unavailable
   (`set_clipboard_available(false)`, the default until the binary
   connects), uses the kept value at once; otherwise it queues
-  `Request::Paste { target, seq }` and the editor waits.
+  `UiRequest::Paste { target, seq }` and the editor waits.
 - **Waiting.** `waiting_paste()` is the `seq`. Keys and text
   (`insert_text`, input method commits too) are held in order, at most
   `MAX_HELD` (1024); more give `input dropped while waiting for the
@@ -2187,7 +2188,7 @@ unless the mode is insert.
 
 | Command | Does |
 |---|---|
-| `open` / `o` `<path>` | Show the document whose path is the path as written; else `Request::Open` (the binary resolves the path and shows a document already open there) |
+| `open` / `o` `<path>` | Show the document whose path is the path as written; else `FileRequest::Open` (the binary resolves the path and shows a document already open there) |
 | `write` / `w` `[path]` | `write`; with a path `Save { rename: true }`; `!` sets `force` |
 | `vsplit` / `vs` `[path]`, `hsplit` / `hs` `[path]` | Split the focused view, the new one right / below; with a path `open` into the new view (`Place::Split`) (change [039](../plans/changes/039-splits.md)) |
 | `new-window` | `new_window`: a [linked window](#windows) showing the focused document (change 115) |
@@ -2196,14 +2197,14 @@ unless the mode is insert.
 | `write-quit` / `wq` | `write`, then as `quit`; `!` forces both |
 | `write-all` / `wa` | [Save every modified document](#navigation-and-workspace-edits) with a file; `!` sets `force` (change [051](../plans/changes/051-lsp-navigation.md)) |
 | `format` / `fmt` | [Format](#formatting) the document (change 051) |
-| `log` | `Request::OpenLog` |
-| `profile` | `Request::ProfileReport`: the binary shows frame and job timings since the last report ([render.md](render.md#profiling), change [029](../plans/changes/029-profiling.md)) |
-| `recover` | `Request::ScanRecovery` (change [024](../plans/changes/024-crash-recovery.md)) |
+| `log` | `UiRequest::OpenLog` |
+| `profile` | `UiRequest::ProfileReport`: the binary shows frame and job timings since the last report ([render.md](render.md#profiling), change [029](../plans/changes/029-profiling.md)) |
+| `recover` | `SessionRequest::ScanRecovery` (change [024](../plans/changes/024-crash-recovery.md)) |
 | `replace` / `s` `<d><regex><d><replacement>[<d>]` | [Replace](#search) in every range |
-| `lsp-restart` | `Request::RestartLanguageServer` for the focused document: the server starts again, its crash count reset, also after it stopped; without a server for the file `no language server for this file` (change [034](../plans/changes/034-lsp-foundation.md)) |
+| `lsp-restart` | `LspRequest::RestartLanguageServer` for the focused document: the server starts again, its crash count reset, also after it stopped; without a server for the file `no language server for this file` (change [034](../plans/changes/034-lsp-foundation.md)) |
 | `lsp-messages` | `lsp_messages`: the list of [server messages](#server-messages) (change [194](../plans/changes/194-lsp-messages.md)) |
-| `config-reload` | `Request::ReloadConfig`: the binary reads the config files again and applies what changed ([config.md](config.md#reload), change [117](../plans/changes/117-config-reload.md)) |
-| `theme` `[name]` | With a name `Request::SetTheme`: the binary uses that theme until the next config reload; without one the message `theme <name>` for `Editor::theme_name()` (change 117) |
+| `config-reload` | `SessionRequest::ReloadConfig`: the binary reads the config files again and applies what changed ([config.md](config.md#reload), change [117](../plans/changes/117-config-reload.md)) |
+| `theme` `[name]` | With a name `UiRequest::SetTheme`: the binary uses that theme until the next config reload; without one the message `theme <name>` for `Editor::theme_name()` (change 117) |
 | `buffer-next` / `bn`, `buffer-previous` / `bp` | `buffer_next` / `buffer_previous` (change 046) |
 | `buffer-close` / `bc` | `buffer_close`; a modified document is refused with `the document has unsaved changes, add ! to close it`, `!` closes it unsaved (change 046) |
 | `goto` / `g` `<line number>` | The cursors to the first grapheme of the 1-based line (`0` as `1`, past the end the last line), as `G` with a count; select mode extends; anything but a whole number is `not a line number: <arg>` (change [028](../plans/changes/028-motions.md)) |
@@ -2225,7 +2226,7 @@ Restore? y/n, esc later` (`1 unsaved document from a crash: <name>.`
 for one). It opens at once, or as soon as the open prompt closes (by a
 key or `close_prompt`), so it never interrupts a typed `:` line; an
 empty list sets the message `nothing to recover` instead. `y` queues
-`Request::Recover { restore: true }`, `n` `Recover { restore: false }`,
+`SessionRequest::Recover { restore: true }`, `n` `Recover { restore: false }`,
 `esc` / `C-c` close and keep the files; other keys are ignored.
 `Editor::restore(path, base, changes, encoding)` opens `base` at
 `path` (or takes the document already open there, refusing a
@@ -2348,7 +2349,7 @@ do nothing.
   is not ranked: its rows are the search's, in its order.
 - **Generations.** Editing the query, and items arriving while the
   query is not empty, raise the picker's generation. `take_requests`
-  queues one `Request::RankPicker { picker, generation, query, kind,
+  queues one `SearchRequest::RankPicker { picker, generation, query, kind,
   items, narrow }` per generation not asked for yet (`narrow` is the
   shown ranking's, for the picker and the explorer's filter alike); `Editor::picker_ranked`
   takes an answer when `picker` is open and `generation` is newer
@@ -2359,7 +2360,7 @@ do nothing.
 - **Files** (`file_picker`, `space f`). Lists the project root given by
   `Editor::set_directories(working, root)` (the binary passes the
   working directory and the nearest ancestor of it holding `.git`);
-  queues `Request::ListFiles { picker, root }`. Answers:
+  queues `SearchRequest::ListFiles { picker, root }`. Answers:
   `Editor::picker_items(picker, labels, done)` appends a chunk (labels
   are paths relative to the root, targets `root.join(label)`);
   `Editor::picker_error(picker, message)` stops the listing with the
@@ -2401,7 +2402,7 @@ do nothing.
   with their `ssh://` target after the remote icon, and open as a new
   Glyph on that target for `ret` and `C-o` alike ([remote.md](remote.md#recent-remote-projects)).
   `ret` closes the picker and queues
-  `Request::OpenProject { project, how: ProjectOpen::Switch }`, `C-o`
+  `SessionRequest::OpenProject { project, how: ProjectOpen::Switch }`, `C-o`
   (hint `new window`, `ActionId::NewWindow`) the same with
   `ProjectOpen::NewWindow` (change
   [157](../plans/changes/157-switch-project-in-place.md)); `C-v` /
@@ -2435,9 +2436,9 @@ do nothing.
   [079](../plans/changes/079-symbol-picker.md), module
   `glyph_editor::lsp::symbols`). The outline of the focused document as a
   tree. Its symbols come from the document's language server when it
-  lists `documentSymbolProvider` (`Request::DocumentSymbols { document,
+  lists `documentSymbolProvider` (`LspRequest::DocumentSymbols { document,
   seq }`, the pending changes sent first), else from its Tree-sitter
-  tree (`Request::SyntaxSymbols { document, seq, grammar, tree, text }`,
+  tree (`SyntaxRequest::SyntaxSymbols { document, seq, grammar, tree, text }`,
   [syntax.md](syntax.md#symbols)): without a server, before it is
   ready, without the capability, or when its request fails. Neither:
   `no symbols for this file`; an empty answer: `no symbols found`.
@@ -2514,7 +2515,7 @@ do nothing.
 - **Workspace symbols** (`workspace_symbol_picker`, `space S`, change 079). Needs a
   server with `workspaceSymbolProvider` for the focused document (else
   its servers' state, `no language server for this file` or `the
-  language server has no workspace symbols`). Opens with `Request::WorkspaceSymbols { document,
+  language server has no workspace symbols`). Opens with `LspRequest::WorkspaceSymbols { document,
   seq, query }` for the empty query; a query typed since the one asked
   is asked once typing pauses 60 ms (`WORKSPACE_PAUSE`, the editor's
   `deadline` / `tick`), the server's older request cancelled by its
@@ -2543,12 +2544,12 @@ do nothing.
 - **Grep** (`global_search`, `space /`, palette, `:grep [text]` with the
   text as query, change 082, `glyph_editor::grep`). `PickerKind::Grep
   { root, options, frozen }` over the project root, live with an 80 ms
-  pause (`GREP_PAUSE`). Each search is `Request::Grep { picker,
+  pause (`GREP_PAUSE`). Each search is `SearchRequest::Grep { picker,
   search, root, pattern, options, documents }`
   ([concurrency.md](concurrency.md)); `documents` are the modified open
   documents with a path, searched in their rope, so unsaved text is what
   is found; scratch documents are not searched. An empty query asks
-  nothing, shows no rows and sends `Request::CancelGrep`, as freezing
+  nothing, shows no rows and sends `SearchRequest::CancelGrep`, as freezing
   and closing do.
   - **Options** (`GrepOptions { regex, case, word }`): the query is
     literal text with smart case by default; `A-r` toggles regex (the
@@ -2698,7 +2699,7 @@ do nothing.
   and spots whose document is open) is read from its rope with its
   syntax, so unsaved text shows, at the spot's line with its primary
   range, else at the line of the focused view's cursor when it shows
-  the document, else where it was left. A closed file is `Request::Preview { picker, generation, path,
+  the document, else where it was left. A closed file is `FileRequest::Preview { picker, generation, path,
   grammar }` (the grammar from `languages.toml` by path), asked when
   the layout reported room for the pane (`Editor::set_picker_room(rows,
   preview)`), the path is not kept and was not the one asked last;
@@ -2710,10 +2711,10 @@ do nothing.
   `Editor::preview_colors` puts the tree into the kept entry when the
   picker, generation and path are the ones awaited, and a stopped
   parse leaves it plain. Coming back to a kept plain entry that wants
-  colors and is not awaited asks `Request::PreviewColors { picker,
+  colors and is not awaited asks `FileRequest::PreviewColors { picker,
   generation, path, grammar, text }` with a new generation. A changed
   file previews its diff (`Preview::Diff`, [git.md](git.md#status-picker)),
-  asked as `Request::PreviewDiff` through the same generation and cache.
+  asked as `FileRequest::PreviewDiff` through the same generation and cache.
   Commands preview
   their doc, then `keys: <keys>`. Since change 082 a grep or go-to-line
   row previews its place, a closed file with the match's range. The body is `Text { text, syntax,
@@ -2767,7 +2768,7 @@ do nothing.
 | `C-up` / `C-down` | Older / newer query of the kind's history |
 | `pagedown` / `pageup` | By the rows shown, stopping at the last / first row |
 | `ret`, `C-v` / `C-s`, `A-d`, `A-w` | The kind's actions (above) |
-| `ret` on one row | Close and open the selected row: a path through `open_path` (shows the document open at it, else `Request::Open`), a document through `show_document` (`buffer closed` when it is gone), a command as under Commands, a spot by pushing a jump and going there ([jumps and marks](#jumps-and-marks)), a project as under Projects; nothing without a row |
+| `ret` on one row | Close and open the selected row: a path through `open_path` (shows the document open at it, else `FileRequest::Open`), a document through `show_document` (`buffer closed` when it is gone), a command as under Commands, a spot by pushing a jump and going there ([jumps and marks](#jumps-and-marks)), a project as under Projects; nothing without a row |
 | `C-v` / `C-s` | As `ret`, into a new view right of / below the focused one (`Place::Split`): a path queued or shown, a document shown at once, a spot gone to in the new view (pushing there); nothing on a command or project row or without a row (change [039](../plans/changes/039-splits.md)) |
 | `esc` / `C-c` | Close |
 
@@ -2799,7 +2800,7 @@ cells), `keys.rs`, `edit.rs` (file operations on rows) and
   under the project root, else the root. Normal and select mode; in
   insert mode nothing. No default key; `:file_explorer_in_current_buffer_directory` and the palette
   run them.
-- Rows: `Request::ListDir` answers with `DirEntry`s (name, kind, a
+- Rows: `FileRequest::ListDir` answers with `DirEntry`s (name, kind, a
   symlink's target), directories first, each group in natural order
   (`natural_cmp`: digit runs as numbers, `a2` before `a10`, case
   folded). Cells `EXPLORER_COLUMNS`: the entry's icon cell
@@ -2811,7 +2812,7 @@ cells), `keys.rs`, `edit.rs` (file operations on rows) and
   rolled up from the open documents below it, computed once per
   listing.
 - Git state (change [113](../plans/changes/113-explorer-git-status.md),
-  `git/explorer.rs`): `Request::ExplorerGitStatus { explorer,
+  `git/explorer.rs`): `GitRequest::ExplorerStatus { explorer,
   generation, dir }` reads `git status` of the repository holding the
   directory; `Editor::explorer_git_status` takes the answer (the
   repository and its status, `None` outside one or when the read
@@ -2840,12 +2841,12 @@ cells), `keys.rs`, `edit.rs` (file operations on rows) and
   ranked by `picker::rank` with path bonuses (`PickerKind::Files`
   rooted at the directory); `ret` keeps the filter and gives the keys
   back to the rows, `esc` clears it, `backspace` on an empty filter
-  too. `tab` toggles the deep search: `Request::ListFiles` rooted at
+  too. `tab` toggles the deep search: `SearchRequest::ListFiles` rooted at
   the directory under the explorer's own id, its labels relative to
   it; `h` leaves it.
 - The preview is the picker's (`preview_on`, `picker-preview`, `v` or
   `A-p`): a file as `Preview::File` / `Preview::Document`, a
-  directory as `Preview::Dir`, listed by `Request::PreviewDir` into the
+  directory as `Preview::Dir`, listed by `FileRequest::PreviewDir` into the
   same cache as `PreviewFile::Listing` (names, `/` after a directory's,
   at most 1000).
 - Per run (`ExplorerState`): hidden entries on or off, per project
@@ -2931,7 +2932,7 @@ batch resets `History` and marks the text saved, so it is never
 modified), is not written to sessions (views on documents without a
 path are dropped) or recovery (only modified, writable documents
 are), stays a tab when no view shows it, and closes like any document;
-closing it stops its load (`Request::GitLogStop`). Motions, `/`
+closing it stops its load (`GitRequest::LogStop`). Motions, `/`
 search, selections, mouse, scrolling and splits work unchanged.
 
 - **Text.** One line per commit, line `n` row `n`, no final line
@@ -2947,7 +2948,7 @@ search, selections, mouse, scrolling and splits work unchanged.
   `LineInfo` keeps each line's ref ranges and where the author column
   starts, for the badges and the dim right columns.
 - **Loading.** `git_log` shows the log if open, else asks
-  `Request::GitLogLoad` with `LogStart::Discover` (the focused
+  `GitRequest::LogLoad` with `LogStart::Discover` (the focused
   document's path, else the working directory) and a `SharedGraph`
   (the load's `glyph_git::Graph` behind a mutex: the job pushes into
   it, the editor asks it for ancestries). Batches come through
@@ -2956,7 +2957,7 @@ search, selections, mouse, scrolling and splits work unchanged.
   view; the first batch of a reload replaces the text, each view
   keeping the commit it was on, else going to the first row; the
   commit the log was left on without a view is kept too.
-  `take_requests` asks `Request::GitLogMore` once (until the batch
+  `take_requests` asks `GitRequest::LogMore` once (until the batch
   comes) when a view on the log has its primary cursor or its bottom
   within `LOG_AHEAD` (1 000) rows of the end, or a jump waits.
   `git_log_failed` shows the job's message (`not a git repository`,
@@ -2966,7 +2967,7 @@ search, selections, mouse, scrolling and splits work unchanged.
   primary cursor's row, cached per row and row count.
 - **Refresh.** `git_log_refresh`, focus gained and a change the
   git-dir watcher reports for the log's repository call
-  `refresh_git_log`: `Request::GitLogRefs` with `RefsFor::Refresh`;
+  `refresh_git_log`: `GitRequest::LogRefs` with `RefsFor::Refresh`;
   when the refs or `HEAD` differ from the load's (`RefsState`), the log
   loads again with its ref and order.
 - **Ref picker.** `git_log_branches` (`RefsFor::Picker { filter:
@@ -2984,7 +2985,7 @@ search, selections, mouse, scrolling and splits work unchanged.
   stops it (`stopped loading`), and a log ending without it says
   `<ref> is not in the log`. Filter: loads again over that ref, or over
   every ref.
-- **Details.** `git_log_details` asks `Request::GitLogShow` for the
+- **Details.** `git_log_details` asks `GitRequest::LogShow` for the
   commit under the cursor; the answer opens the hover popup at the
   row's subject when the cursor is still on that commit: full hash,
   parents, author with mail, local date, message, then up to 50 changed
@@ -3109,7 +3110,7 @@ cached for the next use.
   (document, version, sorted `Arc<[Range]>`, `capped` past `HIT_CAP` =
   100 000, `provisional`) for the focused document at its version.
   After any input that leaves them stale (new pattern, edit, focus or
-  shown document change) `take_requests` adds one `Request::FindAll {
+  shown document change) `take_requests` adds one `SearchRequest::FindAll {
   document, version, generation, pattern, text }`;
   `Editor::search_result(document, version, generation, ranges,
   capped)` takes the answer to the last one asked unless the document

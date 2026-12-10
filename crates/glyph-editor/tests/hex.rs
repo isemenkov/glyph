@@ -3,7 +3,8 @@ use std::time::Instant;
 
 use glyph_core::{Rope, Selection};
 use glyph_editor::{
-    Editor, EditorError, Encoding, FileText, Invocation, Mode, Place, ReadOnly, Request, hex,
+    Editor, EditorError, Encoding, FileRequest, FileText, GitRequest, Invocation, LspRequest, Mode,
+    Place, ReadOnly, Request, SyntaxRequest, hex,
 };
 
 fn dump(bytes: &[u8]) -> FileText {
@@ -32,7 +33,7 @@ fn rereads(editor: &mut Editor) -> Vec<Request> {
     editor
         .take_requests()
         .into_iter()
-        .filter(|request| matches!(request, Request::Reread { .. }))
+        .filter(|request| matches!(request, Request::File(FileRequest::Reread { .. })))
         .collect()
 }
 
@@ -40,7 +41,9 @@ fn asks_for_language(requests: &[Request]) -> bool {
     requests.iter().any(|request| {
         matches!(
             request,
-            Request::LanguageServer { .. } | Request::GitRepo { .. } | Request::Parse { .. }
+            Request::Lsp(LspRequest::LanguageServer { .. })
+                | Request::Git(GitRequest::Repo { .. })
+                | Request::Syntax(SyntaxRequest::Parse { .. })
         )
     })
 }
@@ -88,23 +91,23 @@ fn the_toggle_asks_to_read_the_file_again() {
     assert_eq!(toggle(&mut editor), Ok(()));
     assert_eq!(
         rereads(&mut editor),
-        [Request::Reread {
+        [Request::File(FileRequest::Reread {
             document: doc,
             version: 0,
             path: PathBuf::from("/w/a.txt"),
             hex: true,
-        }]
+        })]
     );
     let bin = editor.open_file(PathBuf::from("/w/a.bin"), dump(b"\0"), Place::Focused);
     assert_eq!(toggle(&mut editor), Ok(()));
     assert_eq!(
         rereads(&mut editor),
-        [Request::Reread {
+        [Request::File(FileRequest::Reread {
             document: bin,
             version: 0,
             path: PathBuf::from("/w/a.bin"),
             hex: false,
-        }]
+        })]
     );
 }
 
@@ -135,7 +138,7 @@ fn replace_file_swaps_text_and_dump_keeping_the_top_line() {
     let bytes = vec![b'a'; 16 * 200];
     assert_eq!(editor.replace_file(doc, 0, dump(&bytes)), Ok(true));
     let requests = editor.take_requests();
-    assert!(requests.contains(&Request::DidClose { document: doc }));
+    assert!(requests.contains(&Request::Lsp(LspRequest::DidClose { document: doc })));
     assert!(!asks_for_language(&requests));
     let document = editor.document(doc).unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(document.text(), &hex::dump(&bytes));

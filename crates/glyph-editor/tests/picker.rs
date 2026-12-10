@@ -8,9 +8,10 @@ use glyph_config::keymap::{self, KeymapFile};
 use glyph_config::{Key, KeyCode, Languages, Modifiers};
 use glyph_core::Rope;
 use glyph_editor::{
-    Axis, CommandEntry, DocumentId, Editor, FileText, Item, KeyPress, Keymap, Mode, Picker,
-    PickerId, PickerKind, Place, ProjectAt, ProjectOpen, PromptKind, RANK_CAP, Ranked, ReadOnly,
-    RecentProjects, Request, Run, Target, picker, typed_commands,
+    Axis, CommandEntry, DocumentId, Editor, FileRequest, FileText, Item, KeyPress, Keymap, Mode,
+    Picker, PickerId, PickerKind, Place, ProjectAt, ProjectOpen, PromptKind, RANK_CAP, Ranked,
+    ReadOnly, RecentProjects, Request, Run, SearchRequest, SessionRequest, Target, picker,
+    typed_commands,
 };
 
 pub(crate) const ROOT: &str = "/w";
@@ -41,7 +42,7 @@ pub(crate) fn open(editor: &mut Editor, path: &str, text: &str) -> DocumentId {
 pub(crate) fn file_picker(editor: &mut Editor) -> PickerId {
     keys(editor, "space f");
     let requests = taken(editor);
-    let [Request::ListFiles { picker, root }] = requests.as_slice() else {
+    let [Request::Search(SearchRequest::ListFiles { picker, root })] = requests.as_slice() else {
         panic!("{requests:?}");
     };
     assert_eq!(root, &PathBuf::from(ROOT));
@@ -73,14 +74,14 @@ pub(crate) fn rankings(editor: &mut Editor) -> Vec<(PickerId, u64, String, Ranke
     taken(editor)
         .into_iter()
         .filter_map(|request| match request {
-            Request::RankPicker {
+            Request::Search(SearchRequest::RankPicker {
                 picker,
                 generation,
                 query,
                 kind,
                 items,
                 narrow,
-            } => {
+            }) => {
                 let ranked = picker::rank_after(&items, &query, &kind, RANK_CAP, narrow.as_ref());
                 Some((picker, generation, query, ranked))
             }
@@ -251,10 +252,10 @@ fn ret_opens_a_file_or_shows_it_when_open() {
     assert!(editor.picker().is_none());
     assert_eq!(
         taken(&mut editor),
-        [Request::Open {
+        [Request::File(FileRequest::Open {
             path: PathBuf::from("/w/b.rs"),
             place: Place::Focused,
-        }]
+        })]
     );
     let b = open(&mut editor, "/w/b.rs", "b\n");
     listed(&mut editor, &["b.rs", "a.rs"], true);
@@ -404,7 +405,7 @@ fn pickers_do_not_open_in_insert_mode() {
     assert!(
         !taken(&mut editor)
             .iter()
-            .any(|request| matches!(request, Request::ListFiles { .. }))
+            .any(|request| matches!(request, Request::Search(SearchRequest::ListFiles { .. })))
     );
 }
 
@@ -629,7 +630,7 @@ fn typed_commands_run_at_once_or_open_the_line_for_their_argument() {
     pick(&mut editor, ":write");
     assert!(matches!(
         taken(&mut editor).as_slice(),
-        [Request::Save { .. }]
+        [Request::File(FileRequest::Save { .. })]
     ));
     keys(&mut editor, "space ?");
     assert_eq!(
@@ -647,10 +648,10 @@ fn typed_commands_run_at_once_or_open_the_line_for_their_argument() {
     keys(&mut editor, "ret");
     assert_eq!(
         taken(&mut editor),
-        [Request::Open {
+        [Request::File(FileRequest::Open {
             path: PathBuf::from("b.rs"),
             place: Place::Focused,
-        }]
+        })]
     );
     assert_eq!(editor.history().collect::<Vec<_>>(), ["open b.rs"]);
 }
@@ -671,7 +672,7 @@ fn commands_opening_a_prompt_or_picker_open_it() {
     ));
     assert!(matches!(
         taken(&mut editor).as_slice(),
-        [Request::ListFiles { .. }]
+        [Request::Search(SearchRequest::ListFiles { .. })]
     ));
     keys(&mut editor, "esc");
     pick(&mut editor, "command_palette");
@@ -727,10 +728,10 @@ fn split_keys_open_a_file_row_in_a_new_view() {
         assert!(editor.picker().is_none());
         assert_eq!(
             taken(&mut editor),
-            [Request::Open {
+            [Request::File(FileRequest::Open {
                 path: PathBuf::from("/w/b.rs"),
                 place: Place::Split { from, axis },
-            }]
+            })]
         );
         assert_eq!(editor.views().count(), 1);
     }
@@ -793,10 +794,10 @@ fn space_j_lists_the_jumps_newest_first() {
     assert!(editor.picker().is_none());
     assert_eq!(
         taken(&mut editor),
-        [Request::Open {
+        [Request::File(FileRequest::Open {
             path: PathBuf::from("/w/a.rs"),
             place: Place::Focused,
-        }]
+        })]
     );
     open(&mut editor, "/w/a.rs", "zero\n  one\ntwo\n");
     assert_eq!(cursor_line(&editor), 1);
@@ -922,10 +923,10 @@ fn space_o_lists_the_recent_projects_newest_first() {
     assert!(editor.picker().is_none());
     assert_eq!(
         taken(&mut editor),
-        [Request::OpenProject {
+        [Request::Session(SessionRequest::OpenProject {
             project: ProjectAt::local(PathBuf::from("/home/u")),
             how: ProjectOpen::Switch,
-        }]
+        })]
     );
 }
 
@@ -936,10 +937,10 @@ fn c_o_in_the_project_picker_opens_a_new_window() {
     assert!(editor.picker().is_none());
     assert_eq!(
         taken(&mut editor),
-        [Request::OpenProject {
+        [Request::Session(SessionRequest::OpenProject {
             project: ProjectAt::local(PathBuf::from("/home/u")),
             how: ProjectOpen::NewWindow,
-        }]
+        })]
     );
 }
 
@@ -1006,7 +1007,7 @@ fn a_prefix_switches_the_file_picker_and_deleting_it_switches_back() {
     assert!(
         taken(&mut editor)
             .iter()
-            .any(|request| matches!(request, Request::ListFiles { .. }))
+            .any(|request| matches!(request, Request::Search(SearchRequest::ListFiles { .. })))
     );
     keys(&mut editor, "end C-u");
     type_text(&mut editor, "/fn");

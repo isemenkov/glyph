@@ -26,6 +26,18 @@ The terminal blueprint's `tokio` is not used.
 - **Messages only.** The UI thread sends a request with the data it
   needs (e.g. a rope clone) and gets a result back on a channel; workers
   never hold references into editor state.
+  - Both sides are nested by domain (change
+    [245](../plans/changes/245-requests-by-domain.md)): `Request` in
+    `glyph-editor` (`request.rs`, one enum per file in `request/`) has
+    one variant per domain, `Git(GitRequest)`, `Lsp`, `File`,
+    `Search`, `Syntax`, `Remote`, `Session` and `Ui`; `Outcome` in
+    `glyph` (`outcome.rs`, `outcome/`) has the same ones, `Lsp`
+    holding `LspDone` itself. `App::requests` and `App::finished` hand
+    each domain to a function of its own (`git_request`,
+    `git_finished`, …), and `job_kind`, `activity::shown` and `route`
+    are split the same way. No wildcard arm at either level: a new
+    request or outcome does not compile until each of them decides.
+    A worker takes its domain's enum, not `Request`.
   - Channel: `smol::channel` (the `async-channel` re-export): async
     jobs can `send().await`, the UI thread drains with `try_recv`.
   - Wake: the proxy carries only a unit `Wake`, results stay on the
@@ -47,7 +59,7 @@ The terminal blueprint's `tokio` is not used.
   threads; blocking jobs still running are not waited for. Waiting for
   saves on quit is a step of its own (change
   [022](../plans/changes/022-minibuffer-and-commands.md)): a
-  `Request::Quit { force }` sets a pending quit, and after every
+  `UiRequest::Quit { force }` sets a pending quit, and after every
   window event and worker result `Disk::quit_step` decides it: a save
   still running waits; then `force`, or no modified document, exits;
   otherwise the quit is cancelled with `not quit: <name> [and N more]
@@ -73,11 +85,11 @@ The terminal blueprint's `tokio` is not used.
   each reply to its sender by id, up to 64 requests in flight. ssh's
   stderr has its own `glyph-ssh-stderr` thread. The connection's
   states and askpass questions reach the UI thread as worker results
-  (`Outcome::Remote`), and answers go back on a channel per question.
+  (`RemoteOutcome::Event`), and answers go back on a channel per question.
   A walk lists up to 16 directories at once on scoped threads.
 - **Search hits** (change
   [031](../plans/changes/031-search-and-replace.md)): a
-  `Request::FindAll` is a blocking job over the rope clone it carries
+  `SearchRequest::FindAll` is a blocking job over the rope clone it carries
   (`Query::new` and `find_all` capped at `HIT_CAP`), its answer tagged
   with document, version and generation; `Editor::search_result`
   drops one that is not the last asked for or whose document moved on.
@@ -87,7 +99,7 @@ The terminal blueprint's `tokio` is not used.
 - **Word index** (change
   [133](../plans/changes/133-buffer-words.md),
   [editing-model.md](editing-model.md#popups)): `take_requests` asks
-  `Request::IndexWords` with a rope clone for a document never indexed,
+  `SearchRequest::IndexWords` with a rope clone for a document never indexed,
   and `tick` one 1 s after a document's last edit (its own deadline in
   `Editor::deadline`, reset by each edit). The blocking job
   (`words.rs`, `words::scan`) answers at `Editor::words_result`, which
@@ -98,7 +110,7 @@ The terminal blueprint's `tokio` is not used.
   documents starts one thread at a time.
 - **Path listing** (change
   [135](../plans/changes/135-path-completion.md),
-  [editing-model.md](editing-model.md#popups)): `Request::ListPathDir`
+  [editing-model.md](editing-model.md#popups)): `FileRequest::ListPathDir`
   starts a blocking job reading one directory (`list_dir::path_entries`,
   plain `read_dir`, at most 10 000 entries in natural order, folders
   first), since network mounts and large directories can block. It
@@ -107,7 +119,7 @@ The terminal blueprint's `tokio` is not used.
   editor asks again only for another directory, so a newer request
   makes an older answer stale rather than waiting behind it.
 - **Pickers** (change [037](../plans/changes/037-fuzzy-picker.md),
-  [editing-model.md](editing-model.md#pickers)): `Request::ListFiles`
+  [editing-model.md](editing-model.md#pickers)): `SearchRequest::ListFiles`
   starts a blocking job walking the root with `ignore`'s serial
   `WalkBuilder` (`files/walk.rs`); it delivers labels through the `Spawner`
   in batches of 4096 or every 50 ms, whichever comes first, then the
@@ -116,12 +128,12 @@ The terminal blueprint's `tokio` is not used.
   flag (`Arc<AtomicBool>`) the job checks between entries; the binary
   sets it when the open picker is no longer the walk's, checked after
   every input and every batch, and before a new walk starts.
-  `Request::RankPicker` is a blocking job running `picker::rank` over
+  `SearchRequest::RankPicker` is a blocking job running `picker::rank` over
   the `Items` copy it carries (a few `Arc`s), tagged with picker and
   generation; at most one runs (`Latest<RankJob>`), the newest waiting
   in place of older ones, and `Editor::picker_ranked` drops answers
   for a closed picker or an older generation than the one shown.
-  `Request::Preview` (change
+  `FileRequest::Preview` (change
   [081](../plans/changes/081-picker-foundation.md)) is a blocking job
   (`preview::PreviewJob`) reading a closed file for the picker's
   preview: at most `PREVIEW_BYTES` (8 MiB) of a regular file, `file too
@@ -134,7 +146,7 @@ The terminal blueprint's `tokio` is not used.
   `App` holding the newest preview generation asked, stored before
   `Latest::request`, and 0 once that request's picker is gone
   (`check_walk`); a job stops when the value is not its generation.
-  `Request::PreviewColors` parses kept plain text without a read. At
+  `FileRequest::PreviewColors` parses kept plain text without a read. At
   most one runs (`Latest<PreviewJob>`), freed on a job's last answer,
   the newest waiting in place of older ones; `Editor::preview_result`
   and `Editor::preview_colors` drop an answer for a closed picker or
@@ -142,7 +154,7 @@ The terminal blueprint's `tokio` is not used.
   stopped parse, before it the `cannot read the file` message.
   `nucleo`'s own thread pool is not used.
 - **Grep** (change [082](../plans/changes/082-picker-grep-and-prefixes.md),
-  [editing-model.md](editing-model.md#grep)): `Request::Grep { picker,
+  [editing-model.md](editing-model.md#grep)): `SearchRequest::Grep { picker,
   search, root, pattern, options, documents }` starts a blocking job
   (`grep::GrepJob`) walking the root with `ignore`'s parallel walker
   (the file picker's filters, on `min(available_parallelism, 8)`
@@ -162,29 +174,29 @@ The terminal blueprint's `tokio` is not used.
   stops once `GREP_CAP` (10 000) matches are kept. A pattern that does
   not parse answers `GrepAnswer::Failed` with the error's last line.
   The job's stop flag (`App::listings.grep`, with picker and search)
-  is set by a newer `Request::Grep`, by `Request::CancelGrep { picker
+  is set by a newer `SearchRequest::Grep`, by `SearchRequest::CancelGrep { picker
   }` (an empty query, freezing, closing the picker) and by
   `check_walk` once the open overlay is not the search's picker.
   `Editor::grep_result` drops answers of a closed picker or an older
   search.
 - **Explorer** (change [073](../plans/changes/073-file-explorer.md)):
-  `Request::ListDir` is a blocking job (`list_dir::ListDir`) reading
+  `FileRequest::ListDir` is a blocking job (`list_dir::ListDir`) reading
   one directory with `ignore`'s `WalkBuilder` at depth 1 (the file
   picker's filters unless hidden entries are on), a `metadata` and
   `read_link` per symlink, sorted, then delivered in chunks of 512, the
   last as the job's result. Each runs on its own; the editor drops
   answers of an older generation or a closed explorer. The deep search
-  is a `Request::ListFiles` walk under the explorer's id, stopped like
-  the picker's (`Editor::listing_id`). `Request::PreviewDir` rides the
+  is a `SearchRequest::ListFiles` walk under the explorer's id, stopped like
+  the picker's (`Editor::listing_id`). `FileRequest::PreviewDir` rides the
   preview's `Latest<PreviewJob>` (`PreviewWork::List`), so a directory
   preview and a file preview never run together; the preview stop
   follows `Editor::overlay_id`, the open picker or explorer.
 - **File operations** (change
   [074](../plans/changes/074-file-operations.md),
-  [files.md](files.md#file-operations)): `Request::ResolveFileOps` and
-  `Request::FileOp` are blocking jobs, one batch at a time (the editor
+  [files.md](files.md#file-operations)): `FileRequest::ResolveFileOps` and
+  `FileRequest::FileOp` are blocking jobs, one batch at a time (the editor
   refuses a second while one runs or waits for servers); the batch job
-  also stats the moved documents' new paths. `Request::WillRenameFiles`
+  also stats the moved documents' new paths. `LspRequest::WillRenameFiles`
   goes to the language server tasks; the UI side ends the wait at its
   deadline in `Lsp::tick`. Answers carry the batch id, so a stale one
   is dropped.
@@ -192,7 +204,7 @@ The terminal blueprint's `tokio` is not used.
   [032](../plans/changes/032-tree-sitter-highlighting.md),
   [syntax.md](syntax.md#parsing)): every Tree-sitter parse is a
   blocking job with a fresh `Parser` over the rope clone and the edited
-  old tree a `Request::Parse` carries. `take_requests` asks once per
+  old tree a `SyntaxRequest::Parse` carries. `take_requests` asks once per
   document version whose tree is behind the text. At most one parse
   runs per document (`parse::Parses`), a newer request waits in place
   of an older waiting one, and `Editor::parse_result` drops a tree for
@@ -343,7 +355,7 @@ The terminal blueprint's `tokio` is not used.
   laid out into the load's `SharedGraph` (an `Arc<Mutex<Graph>>`; the
   UI thread locks it only to compute an ancestry) and delivered
   through the `Spawner`; then the job blocks on a `sync_channel(1)`
-  until `Request::GitLogMore`, `git` held by pipe backpressure
+  until `GitRequest::LogMore`, `git` held by pipe backpressure
   meanwhile. A new load, the log closing or a reload sets the stop
   flag, drops the channel's sender (the waiting job ends) and kills
   the process group; batches of an older load are dropped by number.
@@ -356,7 +368,7 @@ The terminal blueprint's `tokio` is not used.
   questions through a `Spawner`. Each git run has an askpass server
   thread on a Unix socket: it hands a question to the UI thread with a
   `Sender` for the answer, kept by `SyncJobs` by question id until
-  `Request::GitSyncAnswer`, and waits for it in 100 ms steps so the end
+  `GitRequest::SyncAnswer`, and waits for it in 100 ms steps so the end
   of the run (the server dropped: stop flag, a wake-up connection, the
   thread joined) refuses it. Cancel marks the job in a shared map and
   kills its process group.
@@ -366,7 +378,7 @@ The terminal blueprint's `tokio` is not used.
   any thread and gets a `Guard`; its drop ends the activity, so a
   return, a panic, a thread that does not start, a cancelled request
   and a dead server end it alike. Start, label and end go to the UI
-  thread as results (`Outcome::Activity`), which alone changes
+  thread as results (`UiOutcome::Activity`), which alone changes
   `glyph_editor::Activities` (pure, `Instant`s given in).
   `Spawner::blocking_held` drops the guard after the job's result is
   delivered, so the next job of a chain starts before the loader is

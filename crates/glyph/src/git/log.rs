@@ -9,8 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
 
 use glyph_editor::{
-    CommitFile, CommitText, Editor, LOG_BATCH, LogBatch, LogRow, LogStart, ObjectId, RefsFor,
-    RefsState, Repo, Request, SharedGraph,
+    CommitFile, CommitText, Editor, GitRequest, LOG_BATCH, LogBatch, LogRow, LogStart, ObjectId,
+    RefsFor, RefsState, Repo, SharedGraph,
 };
 use glyph_git::{
     ChangedFile, Commit, Details, HEAD_ARGS, HEAD_CHAIN_ARGS, IdReader, LogReader, Order,
@@ -118,39 +118,40 @@ impl GitLogJobs {
         }
     }
 
-    /// The `GitLog…` requests; others are ignored.
-    pub(crate) fn request<T>(&mut self, workers: &Workers<T>, request: Request)
+    /// The `Log…`, `CommitFiles` and `CommitFile` requests; others are
+    /// ignored.
+    pub(crate) fn request<T>(&mut self, workers: &Workers<T>, request: GitRequest)
     where
         T: From<LogDone> + Send + 'static,
     {
         let shown = matches!(
             request,
-            Request::GitLogRefs { .. }
-                | Request::GitLogShow { .. }
-                | Request::GitCommitFiles { .. }
-                | Request::GitCommitFile { .. }
+            GitRequest::LogRefs { .. }
+                | GitRequest::LogShow { .. }
+                | GitRequest::CommitFiles { .. }
+                | GitRequest::CommitFile { .. }
         )
         .then(|| self.loader.of(&request))
         .flatten();
         match request {
-            Request::GitLogLoad {
+            GitRequest::LogLoad {
                 load,
                 start,
                 order,
                 scope,
                 graph,
             } => self.load(workers, load, start, order, scope, graph),
-            Request::GitLogMore { load } => {
+            GitRequest::LogMore { load } => {
                 if let Some(running) = self.running.as_ref().filter(|r| r.load == load) {
                     running.more.try_send(()).ok();
                 }
             }
-            Request::GitLogStop { load } => {
+            GitRequest::LogStop { load } => {
                 if self.running.as_ref().is_some_and(|r| r.load == load) {
                     self.stop();
                 }
             }
-            Request::GitLogRefs {
+            GitRequest::LogRefs {
                 load,
                 repo,
                 purpose,
@@ -177,7 +178,7 @@ impl GitLogJobs {
                     warn!("{message}");
                 }
             }
-            Request::GitLogShow { load, repo, id } => {
+            GitRequest::LogShow { load, repo, id } => {
                 let runner = self.runner.clone();
                 let panicked = id.clone();
                 let started = workers.blocking_held(
@@ -198,7 +199,7 @@ impl GitLogJobs {
                     warn!("{message}");
                 }
             }
-            request @ (Request::GitCommitFiles { .. } | Request::GitCommitFile { .. }) => {
+            request @ (GitRequest::CommitFiles { .. } | GitRequest::CommitFile { .. }) => {
                 self.read_commit(workers, shown, request);
             }
             _ => {}
@@ -206,12 +207,12 @@ impl GitLogJobs {
     }
 
     /// Reads the files of a commit, or the text of one, for the editor.
-    fn read_commit<T>(&self, workers: &Workers<T>, shown: Option<Guard>, request: Request)
+    fn read_commit<T>(&self, workers: &Workers<T>, shown: Option<Guard>, request: GitRequest)
     where
         T: From<LogDone> + Send + 'static,
     {
         match request {
-            Request::GitCommitFiles {
+            GitRequest::CommitFiles {
                 seq,
                 root,
                 id,
@@ -235,7 +236,7 @@ impl GitLogJobs {
                     warn!("{message}");
                 }
             }
-            Request::GitCommitFile { seq, file } => {
+            GitRequest::CommitFile { seq, file } => {
                 let runner = self.runner.clone();
                 let panicked = file.clone();
                 let started = workers.blocking_held(
@@ -576,7 +577,7 @@ mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use glyph_editor::{Invocation, LOG_NAME, PickerKind};
+    use glyph_editor::{Invocation, LOG_NAME, PickerKind, Request};
 
     use super::*;
     use crate::activity::tests::Recorder;
@@ -657,7 +658,9 @@ mod tests {
             let deadline = Instant::now() + Duration::from_secs(10);
             loop {
                 for request in self.editor.take_requests() {
-                    self.jobs.request(&self.workers, request);
+                    if let Request::Git(request) = request {
+                        self.jobs.request(&self.workers, request);
+                    }
                 }
                 if done(&self.editor) {
                     return true;
@@ -787,7 +790,9 @@ mod tests {
         harness.jobs.set_loader(loader);
         harness.run("git_log");
         for request in harness.editor.take_requests() {
-            harness.jobs.request(&harness.workers, request);
+            if let Request::Git(request) = request {
+                harness.jobs.request(&harness.workers, request);
+            }
         }
         assert_eq!(recorder.said(), ["loading the log"]);
         let ended = recorder.clone();

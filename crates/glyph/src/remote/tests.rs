@@ -8,7 +8,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use glyph_core::Rope;
-use glyph_editor::{Answer, Editor, Encoding, Place, ReadOnly, Request};
+use glyph_editor::{Answer, Editor, Encoding, Place, ReadOnly, Request, SearchRequest};
 use glyph_remote::Target;
 
 use super::client::{Asker, Client, SILENCE, Spawn, State};
@@ -315,7 +315,9 @@ fn walk_of(root: &Path) -> Walk {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::ListFiles { picker, root } => Some(Walk::new(picker, root)),
+            Request::Search(SearchRequest::ListFiles { picker, root }) => {
+                Some(Walk::new(picker, root))
+            }
             _ => None,
         })
         .unwrap_or_else(|| panic!("no ListFiles"));

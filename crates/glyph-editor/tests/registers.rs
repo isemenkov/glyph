@@ -8,7 +8,7 @@ use glyph_config::{Key, KeyCode, KeySequence};
 use glyph_core::Rope;
 use glyph_editor::{
     Editor, EditorError, Invocation, KeyPress, Keymap, MAX_HELD, Mode, PasteError, Place,
-    PromptKind, Request, SelectionTarget,
+    PromptKind, Request, SelectionTarget, UiRequest,
 };
 
 const N: Mode = Mode::Normal;
@@ -80,7 +80,9 @@ fn selections(editor: &mut Editor) -> Vec<(SelectionTarget, String)> {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::SetSelection { target, text } => Some((target, text.to_string())),
+            Request::Ui(UiRequest::SetSelection { target, text }) => {
+                Some((target, text.to_string()))
+            }
             _ => None,
         })
         .collect()
@@ -89,7 +91,7 @@ fn selections(editor: &mut Editor) -> Vec<(SelectionTarget, String)> {
 fn paste_seq(editor: &mut Editor) -> u64 {
     let requests = editor.take_requests();
     match requests.as_slice() {
-        [Request::Paste { seq, .. }] => *seq,
+        [Request::Ui(UiRequest::Paste { seq, .. })] => *seq,
         other => panic!("not one paste request: {other:?}"),
     }
 }
@@ -725,7 +727,7 @@ fn location_request(editor: &mut Editor) -> Option<(PathBuf, Vec<(usize, usize)>
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::CopyLocation { path, lines } => Some((
+            Request::Ui(UiRequest::CopyLocation { path, lines }) => Some((
                 path,
                 lines
                     .iter()
@@ -821,10 +823,10 @@ fn ctrl_v_pastes_the_clipboard_into_the_prompt_as_one_line() {
     assert!(
         matches!(
             requests.as_slice(),
-            [Request::Paste {
+            [Request::Ui(UiRequest::Paste {
                 target: CLIPBOARD,
                 seq: 0
-            }]
+            })]
         ),
         "{requests:?}"
     );

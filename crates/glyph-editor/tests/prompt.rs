@@ -6,8 +6,8 @@ use glyph_config::keymap::{self, KeymapFile};
 use glyph_config::{Key, KeyCode, Modifiers};
 use glyph_core::{Revision, Rope};
 use glyph_editor::{
-    Axis, DocumentId, Editor, EditorError, FileText, HISTORY_LEN, KeyPress, Keymap, Mode, Place,
-    Prompt, PromptKind, ReadOnly, Request,
+    Axis, DocumentId, Editor, EditorError, FileRequest, FileText, HISTORY_LEN, KeyPress, Keymap,
+    Mode, Place, Prompt, PromptKind, ReadOnly, Request, SessionRequest, UiRequest,
 };
 
 fn with_keymap(mut editor: Editor) -> Editor {
@@ -93,7 +93,7 @@ fn edit(editor: &mut Editor, text: &str) {
 }
 
 fn save(document: DocumentId, path: &str, text: &str, force: bool, rename: bool) -> Request {
-    Request::Save {
+    Request::File(FileRequest::Save {
         document,
         version: 1,
         revision: Revision::new(1),
@@ -101,7 +101,7 @@ fn save(document: DocumentId, path: &str, text: &str, force: bool, rename: bool)
         text: Rope::from_str(text),
         force,
         rename,
-    }
+    })
 }
 
 #[test]
@@ -407,12 +407,15 @@ fn theme_and_config_reload_ask_the_binary() {
     assert_eq!(line(&mut editor, "theme nord"), Ok(()));
     assert_eq!(
         taken(&mut editor),
-        [Request::SetTheme {
+        [Request::Ui(UiRequest::SetTheme {
             name: "nord".to_owned()
-        }]
+        })]
     );
     assert_eq!(line(&mut editor, "config-reload"), Ok(()));
-    assert_eq!(taken(&mut editor), [Request::ReloadConfig]);
+    assert_eq!(
+        taken(&mut editor),
+        [Request::Session(SessionRequest::ReloadConfig)]
+    );
     assert_eq!(
         line(&mut editor, "config-reload x"),
         Err(EditorError::NoArgument("config-reload".to_owned()))
@@ -425,18 +428,18 @@ fn open_queues_the_path_as_typed() {
     typed(&mut editor, "o  dir/my file.txt");
     assert_eq!(
         taken(&mut editor),
-        [Request::Open {
+        [Request::File(FileRequest::Open {
             path: PathBuf::from("dir/my file.txt"),
             place: Place::Focused,
-        }]
+        })]
     );
     typed(&mut editor, "open ~/b");
     assert_eq!(
         taken(&mut editor),
-        [Request::Open {
+        [Request::File(FileRequest::Open {
             path: PathBuf::from("~/b"),
             place: Place::Focused,
-        }]
+        })]
     );
 }
 
@@ -499,7 +502,7 @@ fn write_refuses_read_only_and_needs_a_path_for_a_scratch() {
     typed(&mut editor, "w a.txt");
     assert_eq!(
         taken(&mut editor),
-        [Request::Save {
+        [Request::File(FileRequest::Save {
             document: doc,
             version: 0,
             revision: Revision::ROOT,
@@ -507,7 +510,7 @@ fn write_refuses_read_only_and_needs_a_path_for_a_scratch() {
             text: Rope::from_str("a"),
             force: false,
             rename: true,
-        }]
+        })]
     );
 }
 
@@ -519,8 +522,8 @@ fn quit_with_nothing_modified_quits() {
     assert_eq!(
         taken(&mut editor),
         [
-            Request::Quit { force: false },
-            Request::Quit { force: true }
+            Request::Ui(UiRequest::Quit { force: false }),
+            Request::Ui(UiRequest::Quit { force: true })
         ]
     );
     assert_eq!(editor.modified_documents(), []);
@@ -555,7 +558,7 @@ fn quit_with_changes_asks_and_y_saves_all() {
         [
             save(b, "/tmp/b.txt", "y", false, false),
             save(a, "/tmp/a.txt", "xa", false, false),
-            Request::Quit { force: false },
+            Request::Ui(UiRequest::Quit { force: false }),
         ]
     );
 }
@@ -582,7 +585,10 @@ fn n_quits_without_saving_and_esc_cancels() {
         text: Some("т".to_owned()),
     };
     assert_eq!(send(&mut editor, &press), Ok(()));
-    assert_eq!(taken(&mut editor), [Request::Quit { force: true }]);
+    assert_eq!(
+        taken(&mut editor),
+        [Request::Ui(UiRequest::Quit { force: true })]
+    );
 }
 
 #[test]
@@ -599,7 +605,10 @@ fn a_modified_scratch_offers_no_save() {
     type_text(&mut editor, "y");
     assert!(editor.prompt().is_some());
     type_text(&mut editor, "n");
-    assert_eq!(taken(&mut editor), [Request::Quit { force: true }]);
+    assert_eq!(
+        taken(&mut editor),
+        [Request::Ui(UiRequest::Quit { force: true })]
+    );
 }
 
 #[test]
@@ -630,9 +639,9 @@ fn write_quit_saves_then_quits() {
         taken(&mut editor),
         [
             save(doc, "/tmp/a.txt", "xa", false, false),
-            Request::Quit { force: false },
+            Request::Ui(UiRequest::Quit { force: false }),
             save(doc, "/tmp/a.txt", "xa", true, false),
-            Request::Quit { force: true },
+            Request::Ui(UiRequest::Quit { force: true }),
         ]
     );
     let mut editor = scratch("#[a|]#");
@@ -644,14 +653,14 @@ fn write_quit_saves_then_quits() {
 fn log_asks_for_the_log_file() {
     let mut editor = scratch("#[a|]#");
     typed(&mut editor, "log");
-    assert_eq!(taken(&mut editor), [Request::OpenLog]);
+    assert_eq!(taken(&mut editor), [Request::Ui(UiRequest::OpenLog)]);
 }
 
 #[test]
 fn profile_asks_for_the_timings_report() {
     let mut editor = scratch("#[a|]#");
     typed(&mut editor, "profile");
-    assert_eq!(taken(&mut editor), [Request::ProfileReport]);
+    assert_eq!(taken(&mut editor), [Request::Ui(UiRequest::ProfileReport)]);
 }
 
 #[test]
@@ -686,20 +695,20 @@ fn split_lines_split_at_once_or_queue_the_file() {
     assert_eq!(
         taken(&mut editor),
         [
-            Request::Open {
+            Request::File(FileRequest::Open {
                 path: PathBuf::from("/tmp/b.txt"),
                 place: Place::Split {
                     from: third,
                     axis: Axis::Vertical
                 },
-            },
-            Request::Open {
+            }),
+            Request::File(FileRequest::Open {
                 path: PathBuf::from("~/c"),
                 place: Place::Split {
                     from: third,
                     axis: Axis::Horizontal
                 },
-            },
+            }),
         ]
     );
     assert_eq!(editor.views().count(), 3);
@@ -737,8 +746,8 @@ fn quit_all_quits_whatever_the_views() {
     assert_eq!(
         taken(&mut editor),
         [
-            Request::Quit { force: false },
-            Request::Quit { force: true }
+            Request::Ui(UiRequest::Quit { force: false }),
+            Request::Ui(UiRequest::Quit { force: true })
         ]
     );
     assert_eq!(editor.views().count(), 2);

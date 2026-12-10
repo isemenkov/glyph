@@ -27,7 +27,7 @@ use std::time::Duration;
 use ::log::{debug, warn};
 use glyph_core::Rope;
 use glyph_editor::{
-    Base, DocumentId, Editor, IndexWrite, ObjectId, Repo, Request, Side, WHOLE_FILE_LIMIT,
+    Base, DocumentId, Editor, GitRequest, IndexWrite, ObjectId, Repo, Side, WHOLE_FILE_LIMIT,
 };
 use glyph_git::{CHECK_ARGS, Check, DISCOVER_ARGS, Failure, Head, Operation, Rev};
 use rustix::process::{Pid, Signal, kill_process_group};
@@ -1010,14 +1010,14 @@ impl Git {
         !self.missing
     }
 
-    /// `GitRepo`, `GitForget`, `GitDiff`, `GitWriteIndex` and
+    /// `Repo`, `Forget`, `Diff`, `WriteIndex` and
     /// `ProjectHead`.
-    pub(crate) fn request<T>(&mut self, workers: &Workers<T>, request: Request)
+    pub(crate) fn request<T>(&mut self, workers: &Workers<T>, request: GitRequest)
     where
         T: From<GitDone> + Send + 'static,
     {
         match request {
-            Request::GitRepo { document, path } => {
+            GitRequest::Repo { document, path } => {
                 self.forget(document);
                 if !self.live() {
                     return;
@@ -1052,8 +1052,8 @@ impl Git {
                     warn!("{message}");
                 }
             }
-            Request::GitForget { document } => self.forget(document),
-            Request::ProjectHead { seq, root } => {
+            GitRequest::Forget { document } => self.forget(document),
+            GitRequest::ProjectHead { seq, root } => {
                 if !self.live() {
                     return;
                 }
@@ -1076,7 +1076,7 @@ impl Git {
                     warn!("{message}");
                 }
             }
-            Request::GitDiff {
+            GitRequest::Diff {
                 document,
                 version,
                 generation,
@@ -1094,7 +1094,7 @@ impl Git {
                     self.start_diff(workers, job);
                 }
             }
-            Request::GitWriteIndex {
+            GitRequest::WriteIndex {
                 document,
                 path,
                 base,
@@ -1658,6 +1658,8 @@ pub(crate) mod tests {
     use std::os::unix::fs::symlink;
     use std::time::Instant;
 
+    use glyph_editor::Request;
+
     use super::*;
     use crate::files::watch::tests::started;
     use crate::test_dir::TestDir;
@@ -2073,12 +2075,12 @@ pub(crate) mod tests {
 
         fn requests(&mut self) {
             for request in self.editor.take_requests() {
-                if matches!(
-                    request,
-                    Request::GitRepo { .. }
-                        | Request::GitForget { .. }
-                        | Request::ProjectHead { .. }
-                ) {
+                if let Request::Git(
+                    request @ (GitRequest::Repo { .. }
+                    | GitRequest::Forget { .. }
+                    | GitRequest::ProjectHead { .. }),
+                ) = request
+                {
                     self.git.request(&self.workers, request);
                 }
             }
@@ -2289,7 +2291,7 @@ pub(crate) mod tests {
                 .editor
                 .take_requests()
                 .iter()
-                .any(|request| matches!(request, Request::ProjectHead { .. }))
+                .any(|request| matches!(request, Request::Git(GitRequest::ProjectHead { .. })))
         );
     }
 
@@ -2716,7 +2718,7 @@ pub(crate) mod tests {
             .unwrap_or_else(|| panic!("no base"));
         harness.git.request(
             &harness.workers,
-            Request::GitWriteIndex {
+            GitRequest::WriteIndex {
                 document: doc,
                 path: path.clone(),
                 base,

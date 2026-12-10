@@ -70,7 +70,7 @@ dev-dependency `ropey/small_chunks` and measure a different rope.
 experiment's Laravel knowledge out of the core crates: removing the
 experiment deletes it, `crates/glyph/src/laravel.rs` and the calls into
 them. The core crates have only generic pieces it uses (required server
-roots, root options, raw LSP requests, `Request::Run` for a command the
+roots, root options, raw LSP requests, `LspRequest::Run` for a command the
 binary registers, `Editor::open_locations`).
 
 `glyph-editor` sits between the text core and the UI so that commands

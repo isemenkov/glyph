@@ -22,7 +22,8 @@ use glyph_config::{Key, KeyCode, KeymapFile, Languages, Modifiers};
 use glyph_core::search::{Query, find_all};
 use glyph_core::{ChangeSet, Edit, Range, Rope, Selection};
 use glyph_editor::{
-    Axis, DockSide, Editor, HIT_CAP, Invocation, KeyPress, Keymap, Mode, Request, ViewId,
+    Axis, DockSide, Editor, HIT_CAP, Invocation, KeyPress, Keymap, Mode, Request, SearchRequest,
+    SyntaxRequest, ViewId,
 };
 use glyph_render::{
     Base, Gpu, Image, ImageDraw, Layer, OffscreenTarget, Quad, Rect, Renderer, Rgba, Scene, Shape,
@@ -238,13 +239,13 @@ fn search_with(
         .key(&press(KeyCode::Enter), Instant::now())
         .expect("search");
     for request in editor.take_requests() {
-        if let Request::FindAll {
+        if let Request::Search(SearchRequest::FindAll {
             document,
             version,
             generation,
             pattern,
             text,
-        } = request
+        }) = request
         {
             let (ranges, capped) = hits(&text, &pattern);
             editor.search_result(document, version, generation, ranges, capped);
@@ -1165,13 +1166,13 @@ impl Session {
     fn answer(&mut self) -> Duration {
         let mut worker = Duration::ZERO;
         for request in self.editor.take_requests() {
-            if let Request::Parse {
+            if let Request::Syntax(SyntaxRequest::Parse {
                 document,
                 version,
                 grammar,
                 text,
                 old,
-            } = request
+            }) = request
             {
                 let (tree, changed, took) = thread::spawn(move || {
                     let start = Instant::now();

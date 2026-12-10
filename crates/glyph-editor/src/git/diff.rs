@@ -20,7 +20,7 @@ use crate::error::EditorError;
 use crate::git::{Base, IndexWrite};
 use crate::markup::{Role, RoleSpan};
 use crate::mode::Mode;
-use crate::request::Request;
+use crate::request::{GitRequest, Request, SyntaxRequest};
 use crate::rows::{Block, BlockSource, VirtualRow};
 use crate::view::{View, ViewId};
 
@@ -1183,14 +1183,14 @@ fn write_index(ctx: &mut Context<'_>, unstage: bool) -> Result<(), EditorError> 
     } else {
         IndexWrite::Blob(file_bytes(&index, doc.encoding()))
     };
-    let request = Request::GitWriteIndex {
+    let request = Request::Git(GitRequest::WriteIndex {
         document,
         path: path.to_path_buf(),
         base: base.clone(),
         write,
         unstage,
         count,
-    };
+    });
     ctx.editor_mut().request(request);
     Ok(())
 }
@@ -1473,16 +1473,17 @@ impl Editor {
             syntax: Syntax::new(grammar),
         });
         old.serial += 1;
-        self.requests.push(Request::ParseBase {
-            document,
-            side,
-            generation,
-            grammar,
-            text: text.clone(),
-        });
+        self.requests
+            .push(Request::Syntax(SyntaxRequest::ParseBase {
+                document,
+                side,
+                generation,
+                grammar,
+                text: text.clone(),
+            }));
     }
 
-    /// The answer to `Request::ParseBase`; dropped unless the document's
+    /// The answer to `SyntaxRequest::ParseBase`; dropped unless the document's
     /// base is still at `generation` and its grammar `grammar`. True when
     /// taken.
     pub fn base_parse_result(
@@ -1543,13 +1544,13 @@ impl Editor {
             }
             git.diff_asked = Some(want);
             git.diff_due = None;
-            self.requests.push(Request::GitDiff {
+            self.requests.push(Request::Git(GitRequest::Diff {
                 document,
                 version: doc.version,
                 generation: git.generation,
                 base: base.clone(),
                 text: doc.rope.clone(),
-            });
+            }));
         }
     }
 
@@ -1579,17 +1580,17 @@ impl Editor {
                 continue;
             }
             git.diff_asked = Some((version, git.generation));
-            self.requests.push(Request::GitDiff {
+            self.requests.push(Request::Git(GitRequest::Diff {
                 document,
                 version,
                 generation: git.generation,
                 base: base.clone(),
                 text: doc.rope.clone(),
-            });
+            }));
         }
     }
 
-    /// The answer to `Request::GitDiff`; dropped unless the document is
+    /// The answer to `GitRequest::Diff`; dropped unless the document is
     /// still at `version` and base `generation`. True when taken.
     pub fn set_git_changes(
         &mut self,

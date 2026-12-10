@@ -14,7 +14,7 @@ use nucleo_matcher::{Config, Matcher, Utf32Str};
 use crate::document::{Document, DocumentId};
 use crate::edit::motion::{Class, class_of};
 use crate::editor::Editor;
-use crate::request::Request;
+use crate::request::{Request, SearchRequest};
 
 /// Chars a word has at least.
 pub const WORD_MIN: usize = 3;
@@ -398,11 +398,12 @@ impl Editor {
                 None => {
                     words.asked = Some(doc.version);
                     words.due = None;
-                    self.requests.push(Request::IndexWords {
-                        document,
-                        version: doc.version,
-                        text: doc.rope.clone(),
-                    });
+                    self.requests
+                        .push(Request::Search(SearchRequest::IndexWords {
+                            document,
+                            version: doc.version,
+                            text: doc.rope.clone(),
+                        }));
                 }
             }
         }
@@ -431,15 +432,16 @@ impl Editor {
                 continue;
             }
             words.asked = Some(version);
-            self.requests.push(Request::IndexWords {
-                document,
-                version,
-                text: doc.rope.clone(),
-            });
+            self.requests
+                .push(Request::Search(SearchRequest::IndexWords {
+                    document,
+                    version,
+                    text: doc.rope.clone(),
+                }));
         }
     }
 
-    /// The answer to `Request::IndexWords`: the words replaced when
+    /// The answer to `SearchRequest::IndexWords`: the words replaced when
     /// taken, else `set` back, for a document gone, with word completion
     /// off, or older than the words held. Either is the caller's to free.
     ///

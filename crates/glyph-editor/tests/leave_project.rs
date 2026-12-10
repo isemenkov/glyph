@@ -5,8 +5,9 @@ use crate::common::keys;
 use glyph_config::keymap::{self, KeymapFile};
 use glyph_core::Rope;
 use glyph_editor::{
-    Axis, Editor, FileText, History, Keymap, Place, ProjectAt, RecentProjects, Request,
-    SESSION_VERSION, SavedLayout, SavedSelection, SavedView, SavedWindow, Workspace,
+    Axis, Editor, FileRequest, FileText, History, Keymap, Place, ProjectAt, RecentProjects,
+    Request, SESSION_VERSION, SavedLayout, SavedSelection, SavedView, SavedWindow, UiRequest,
+    Workspace,
 };
 
 fn editor() -> Editor {
@@ -78,7 +79,7 @@ fn leaving_closes_the_project_and_keeps_the_window() {
     assert!(editor.picker().is_none());
     assert!(editor.explorer().is_none());
     let requests = editor.take_requests();
-    assert!(requests.contains(&Request::CloseWindow { window: other }));
+    assert!(requests.contains(&Request::Ui(UiRequest::CloseWindow { window: other })));
     assert!(editor.document(a).is_err());
     let again = open(&mut editor, "/p/a.txt");
     assert_eq!(editor.marks_on(again, 0..3), []);
@@ -143,7 +144,7 @@ fn a_restore_after_leaving_fills_the_kept_window_with_the_active_one() {
     let opens: Vec<&PathBuf> = requests
         .iter()
         .filter_map(|request| match request {
-            Request::Open { path, .. } => Some(path),
+            Request::File(FileRequest::Open { path, .. }) => Some(path),
             _ => None,
         })
         .collect();

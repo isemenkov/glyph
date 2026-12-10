@@ -4,9 +4,9 @@ use std::time::Instant;
 use glyph_config::{KeyCode, KeySequence};
 use glyph_core::{Rope, Selection};
 use glyph_editor::{
-    Base, Changes, Commit, CommitFile, CommitText, Editor, EditorError, Grammar, HunkKind,
-    Invocation, KeyPress, LogBatch, LogRow, LogStart, ObjectId, PickerKind, PreviewBody,
-    PreviewFile, ReadOnly, Ref, RefKind, RefsState, Repo, Request, SharedGraph, Side,
+    Base, Changes, Commit, CommitFile, CommitText, Editor, EditorError, FileRequest, GitRequest,
+    Grammar, HunkKind, Invocation, KeyPress, LogBatch, LogRow, LogStart, ObjectId, PickerKind,
+    PreviewBody, PreviewFile, ReadOnly, Ref, RefKind, RefsState, Repo, Request, SharedGraph, Side,
 };
 use glyph_git::{ChangedFile, FileChange, FileSide, Order};
 
@@ -70,13 +70,13 @@ fn open_log(editor: &mut Editor, root: &str) {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::GitLogLoad {
+            Request::Git(GitRequest::LogLoad {
                 load,
                 start: LogStart::Discover { .. },
                 order: Order::Topo,
                 graph,
                 ..
-            } => Some((load, graph)),
+            }) => Some((load, graph)),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no load"));
@@ -158,12 +158,12 @@ fn listed_at(editor: &mut Editor, at: &str) -> (u64, ObjectId, Option<ObjectId>)
     run(editor, "git_log_files").unwrap_or_else(|err| panic!("{err}"));
     let asked: Vec<Request> = editor.take_requests();
     let found = asked.iter().find_map(|request| match request {
-        Request::GitCommitFiles {
+        Request::Git(GitRequest::CommitFiles {
             seq,
             root,
             id,
             parent,
-        } => {
+        }) => {
             assert_eq!(root, Path::new(at));
             Some((*seq, id.clone(), parent.clone()))
         }
@@ -221,7 +221,7 @@ fn opening(editor: &mut Editor) -> Option<(u64, CommitFile)> {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::GitCommitFile { seq, file } => Some((seq, *file)),
+            Request::Git(GitRequest::CommitFile { seq, file }) => Some((seq, *file)),
             _ => None,
         })
 }
@@ -245,7 +245,7 @@ fn outside_the_log_it_says_so() {
         !editor
             .take_requests()
             .iter()
-            .any(|request| matches!(request, Request::GitCommitFiles { .. }))
+            .any(|request| matches!(request, Request::Git(GitRequest::CommitFiles { .. })))
     );
 }
 
@@ -333,13 +333,13 @@ fn a_file_opens_read_only_with_its_changes_against_the_parent() {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::GitDiff {
+            Request::Git(GitRequest::Diff {
                 document,
                 version,
                 generation,
                 base,
                 text,
-            } => Some((document, version, generation, base, text)),
+            }) => Some((document, version, generation, base, text)),
             _ => None,
         });
     let (document, version, generation, base, text) =
@@ -381,7 +381,7 @@ fn a_file_opens_read_only_with_its_changes_against_the_parent() {
         !editor
             .take_requests()
             .iter()
-            .any(|request| matches!(request, Request::GitWriteIndex { .. }))
+            .any(|request| matches!(request, Request::Git(GitRequest::WriteIndex { .. })))
     );
     assert!(editor.session().is_none(), "kept out of sessions");
     assert_eq!(editor.modified_documents(), []);
@@ -426,7 +426,9 @@ fn an_added_file_is_all_added_and_a_deleted_one_shows_the_parent() {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::GitDiff { base, text, .. } => Some(Changes::compute(&base, &text, 0)),
+            Request::Git(GitRequest::Diff { base, text, .. }) => {
+                Some(Changes::compute(&base, &text, 0))
+            }
             _ => None,
         });
     let hunks = diff.flatten().map(|changes| changes.hunks);
@@ -479,14 +481,14 @@ fn the_preview_reads_the_version_that_opens() {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::PreviewCommit {
+            Request::File(FileRequest::PreviewCommit {
                 picker,
                 generation,
                 root,
                 path,
                 blob,
                 grammar,
-            } => Some((picker, generation, root, path, blob, grammar)),
+            }) => Some((picker, generation, root, path, blob, grammar)),
             _ => None,
         });
     let (picker, generation, root, path, blob, grammar) =
@@ -516,7 +518,7 @@ fn the_preview_reads_the_version_that_opens() {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::PreviewCommit { path, blob, .. } => Some((path, blob)),
+            Request::File(FileRequest::PreviewCommit { path, blob, .. }) => Some((path, blob)),
             _ => None,
         });
     assert_eq!(
@@ -580,7 +582,7 @@ fn a_folder_row_has_no_preview() {
         !editor
             .take_requests()
             .iter()
-            .any(|request| matches!(request, Request::PreviewCommit { .. }))
+            .any(|request| matches!(request, Request::File(FileRequest::PreviewCommit { .. })))
     );
     assert!(editor.picker_preview().is_none());
 }

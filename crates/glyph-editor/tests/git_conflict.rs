@@ -4,8 +4,8 @@ use std::time::Instant;
 use glyph_config::{Key, KeyCode, Modifiers};
 use glyph_core::Rope;
 use glyph_editor::{
-    Editor, GitHead, GitOperation, KeyPress, Mode, OperationOutcome, OperationStep, PromptKind,
-    Repo, Request, StageFile, StatusAt,
+    Editor, GitHead, GitOperation, GitRequest, KeyPress, Mode, OperationOutcome, OperationStep,
+    PromptKind, Repo, Request, StageFile, StatusAt,
 };
 
 use crate::common::{parse, run, state};
@@ -66,7 +66,7 @@ fn operations(editor: &mut Editor) -> Vec<(OperationStep, StatusAt)> {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::GitOperation { step, at, .. } => Some((step, at)),
+            Request::Git(GitRequest::Operation { step, at, .. }) => Some((step, at)),
             _ => None,
         })
         .collect()
@@ -183,13 +183,13 @@ fn a_save_without_markers_stages_the_file() {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::GitStageFiles {
+            Request::Git(GitRequest::StageFiles {
                 repo,
                 head,
                 unstage,
                 files,
                 resolve,
-            } => Some((repo, head, unstage, files, resolve)),
+            }) => Some((repo, head, unstage, files, resolve)),
             _ => None,
         })
         .collect();
@@ -222,7 +222,7 @@ fn a_save_with_markers_left_says_how_many() {
         !editor
             .take_requests()
             .iter()
-            .any(|request| matches!(request, Request::GitStageFiles { .. }))
+            .any(|request| matches!(request, Request::Git(GitRequest::StageFiles { .. })))
     );
     let mut merged = conflict_editor("#[|]#a\n", false);
     let doc = merged.focused_view().document();
@@ -240,12 +240,10 @@ fn continue_commits_through_the_message_document() {
     assert_eq!(asked[0].0, OperationStep::Continue);
     assert_eq!(asked[0].1.path.as_deref(), Some(Path::new(PATH)));
     editor.git_operation_done(OperationOutcome::Commit);
-    assert!(
-        editor
-            .take_requests()
-            .iter()
-            .any(|request| matches!(request, Request::GitCommitMessage { amend: false, .. }))
-    );
+    assert!(editor.take_requests().iter().any(|request| matches!(
+        request,
+        Request::Git(GitRequest::CommitMessage { amend: false, .. })
+    )));
     editor.git_operation_done(OperationOutcome::Conflicted(PathBuf::from("b.txt")));
     assert_eq!(editor.message(), Some("resolve conflicts first: b.txt"));
     editor.git_operation_done(OperationOutcome::RebaseStopped(2));

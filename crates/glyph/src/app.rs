@@ -15,9 +15,10 @@ use glyph_config::{
 };
 use glyph_editor::{
     ChangesBase, CompletionSettings, DockSide, DocumentId, Editor, EditorError, ExplorerMode,
-    Focus, InlineDiagnostics, Keymap, Measure, Mode, OperationOutcome, PanelSettings, PasteError,
-    PickerId, Place, PreviewFile, ProjectAt, ProjectOpen, PromptKind, Request, SelectionTarget,
-    Severity, Unit, Workspace, grapheme_column, hex,
+    FileRequest, Focus, GitRequest, InlineDiagnostics, Keymap, LspRequest, Measure, Mode,
+    OperationOutcome, PanelSettings, PasteError, PickerId, Place, PreviewFile, ProjectAt,
+    ProjectOpen, PromptKind, RemoteRequest, Request, SearchRequest, SelectionTarget,
+    SessionRequest, Severity, SyntaxRequest, UiRequest, Unit, Workspace, grapheme_column, hex,
 };
 use glyph_render::{
     Drawn, Gpu, Image, Rect, Renderer, Rgba, TextSettings, TextSystem, Viewport, WindowSurface,
@@ -39,12 +40,12 @@ use winit::platform::startup_notify::{WindowAttributesExtStartupNotify, WindowEx
 use winit::platform::wayland::WindowAttributesExtWayland;
 use winit::window::{ActivationToken, CursorIcon, Window, WindowId};
 
-use crate::activity::{self, ActivityEvent, Group, Guard, Handle, Loader};
+use crate::activity::{self, Group, Guard, Handle, Loader};
 use crate::blink::Blink;
 use crate::clipboard::{Clipboard, ClipboardEvent, PASTE_TIMEOUT};
 use crate::config_files::{self, Changes, Loaded as ConfigLoaded, Read, Settings};
 use crate::config_watch::{self, ConfigKey, Reloads};
-use crate::files::disk::{self, Checked, Disk, QuitStep, SaveDone, SaveJob};
+use crate::files::disk::{self, Disk, QuitStep, SaveDone, SaveJob};
 use crate::files::file::{self as file_io, Loaded, ReadAs, SaveError};
 use crate::files::file_op::{self, FileOpDone, FileOpJob};
 use crate::files::list_dir::{self, DirListed, ListDir};
@@ -65,11 +66,15 @@ use crate::grep::{GrepJob, Grepped};
 use crate::laravel::{self, Laravel};
 use crate::link;
 use crate::logo::{self, Logo};
-use crate::lsp::{Groups, Lsp, LspDone};
+use crate::lsp::{Groups, Lsp};
 use crate::mouse::{self, Held, Pointer, Shape};
+use crate::outcome::{
+    FileOutcome, GitOutcome, Outcome, RemoteOutcome, RereadDone, SearchOutcome, SessionOutcome,
+    SyntaxOutcome, UiOutcome,
+};
 use crate::parse::{ParseDone, ParseJob, Parses};
 use crate::profile::{FrameSample, JobKind, Profile};
-use crate::recovery::{self, OpenDoc, Recovered, Recovery, Restored, Shared, WriteDone};
+use crate::recovery::{self, OpenDoc, Recovered, Recovery, Restored, Shared};
 use crate::remote::{Backend, Remote};
 use crate::session::{self, Saver, SessionWrite};
 use crate::switch::{Claimed, Next, Switch};
@@ -79,7 +84,8 @@ use crate::{instance, keys, log_file, paths, project};
 
 mod ssh;
 
-use self::ssh::{RemoteApp, RemoteEvent};
+use self::ssh::RemoteApp;
+pub(crate) use self::ssh::RemoteEvent;
 
 const TAB_WIDTH: u16 = 4;
 const WORKER_THREADS: usize = 2;
@@ -120,7 +126,9 @@ pub(crate) fn run(
     let workers = Workers::new(WORKER_THREADS, wake)?;
     if let Some(listening) = &instance {
         let spawner = workers.spawner();
-        listening.deliver(move |joined| spawner.deliver(Outcome::Joined(joined)));
+        listening.deliver(move |joined| {
+            spawner.deliver(Outcome::Session(SessionOutcome::Joined(joined)));
+        });
     }
     let clipboard = connect_clipboard(&workers);
     let mut editor = editor;
@@ -141,7 +149,7 @@ pub(crate) fn run(
     let loader = {
         let spawner = workers.spawner();
         Loader::new(Arc::new(move |event| {
-            spawner.deliver(Outcome::Activity(event));
+            spawner.deliver(Outcome::Ui(UiOutcome::Activity(event)));
         }))
     };
     let backend = match remote {
@@ -241,8 +249,8 @@ pub(crate) fn run(
 fn load_fonts(workers: &Workers<Outcome>, config: &Config) -> Result<(), String> {
     let text = text_settings(config);
     workers.blocking(
-        move || Outcome::Fonts(Ok(Box::new(TextSystem::new(text)))),
-        |message| Outcome::Fonts(Err(message)),
+        move || Outcome::Ui(UiOutcome::Fonts(Ok(Box::new(TextSystem::new(text))))),
+        |message| Outcome::Ui(UiOutcome::Fonts(Err(message))),
     )
 }
 
@@ -622,10 +630,10 @@ fn start_editor(
     editor.set_tab_width(TAB_WIDTH);
     let started = match (file, workspace) {
         (Some(path), _) => {
-            editor.request(Request::Open {
+            editor.request(Request::File(FileRequest::Open {
                 path,
                 place: Place::Focused,
-            });
+            }));
             true
         }
         (None, Some(workspace)) => {
@@ -685,231 +693,86 @@ const fn ime_prompt(kind: &PromptKind) -> bool {
 #[derive(Debug, Clone, Copy)]
 struct Wake;
 
-/// A document's file read again by `hex_toggle`.
-#[derive(Debug)]
-struct RereadDone {
-    window: glyph_editor::WindowId,
-    document: DocumentId,
-    version: u64,
-    path: PathBuf,
-    /// `None` for a file over the dump's limit.
-    result: io::Result<Option<Loaded>>,
-}
-
-/// A finished worker job.
-#[derive(Debug)]
-enum Outcome {
-    Fonts(Result<Box<TextSystem>, String>),
-    /// `project` is the root the document records once it opens.
-    Opened {
-        /// The window the open was asked in.
-        window: glyph_editor::WindowId,
-        /// The switch count when it was asked; an open asked in a project
-        /// left since is dropped.
-        epoch: u64,
-        path: PathBuf,
-        place: Place,
-        result: io::Result<Loaded>,
-        project: Option<PathBuf>,
-    },
-    Reread(RereadDone),
-    Saved(SaveDone),
-    Checked(Vec<Checked>),
-    Clipboard(ClipboardEvent),
-    RecoveryWritten(WriteDone),
-    /// Documents crashed sessions left; `manual` for `:recover`.
-    Scanned {
-        manual: bool,
-        found: Vec<Recovered>,
-    },
-    Restored(Restored),
-    Found(FindDone),
-    Words(WordsDone),
-    /// A directory's entries for path completion, for `seq`.
-    PathListed {
-        seq: u64,
-        entries: Vec<glyph_editor::DirEntry>,
-    },
-    Listed(Listed),
-    Grepped(Grepped),
-    DirListed(DirListed),
-    Ranked(RankDone),
-    Previewed(PreviewDone),
-    Parsed(ParseDone),
-    /// The outline of a document's tree, for `Request::SyntaxSymbols`.
-    Symbols {
-        seq: u64,
-        symbols: Vec<glyph_syntax::SyntaxSymbol>,
-    },
-    Lsp(LspDone),
-    SessionWritten(Result<(), String>),
-    Logo(glyph_editor::WindowId, Result<Image, String>),
-    /// The logo resized to a width and height in physical pixels.
-    LogoResized(glyph_editor::WindowId, (u32, u32), Result<Image, String>),
-    /// Another start in the project handed over its files.
-    Joined(crate::instance::Joined),
-    /// The socket of the project at `root` claimed for a switch; `None`
-    /// when the claim failed.
-    Claimed {
-        root: PathBuf,
-        claim: Option<instance::Claim>,
-    },
-    /// A batch's operations with directory targets resolved.
-    FileOpsResolved {
-        op: u64,
-        ops: Vec<glyph_editor::FileOp>,
-    },
-    FileOps(FileOpDone),
-    Git(GitDone),
-    GitLog(LogDone),
-    GitStatus(StatusDone),
-    GitCommit(CommitDone),
-    GitReword(RewordDone),
-    GitSync(SyncDone),
-    GitBranch(BranchDone),
-    GitOperation(OperationOutcome),
-    Watched(Changed<PathBuf>),
-    /// The config files read again; `asked` by a command.
-    ConfigRead {
-        asked: bool,
-        read: Result<Box<Read>, String>,
-    },
-    /// The theme `:theme` asked for, as its `seq`-th switch.
-    ThemeRead {
-        seq: u64,
-        name: String,
-        result: Result<glyph_config::Theme, Vec<String>>,
-    },
-    ConfigWatched(Changed<ConfigKey>),
-    /// The path a location reference shows, for `lines`.
-    Located {
-        path: Result<String, String>,
-        lines: Vec<RangeInclusive<usize>>,
-    },
-    /// Work that shows started, went on or ended.
-    Activity(ActivityEvent),
-    /// Whether the browser opener started; `Err` is the message to show.
-    LinkOpened(Result<(), String>),
-    Remote(RemoteEvent),
-    /// The ssh config's hosts, read for the prompt of read `seq`.
-    SshHosts {
-        seq: u64,
-        hosts: Vec<String>,
-    },
-}
-
-impl From<LogDone> for Outcome {
-    fn from(done: LogDone) -> Self {
-        Self::GitLog(done)
-    }
-}
-
-impl From<SyncDone> for Outcome {
-    fn from(done: SyncDone) -> Self {
-        Self::GitSync(done)
-    }
-}
-
-impl From<OperationOutcome> for Outcome {
-    fn from(outcome: OperationOutcome) -> Self {
-        Self::GitOperation(outcome)
-    }
-}
-
-impl From<BranchDone> for Outcome {
-    fn from(done: BranchDone) -> Self {
-        Self::GitBranch(done)
-    }
-}
-
-impl From<RewordDone> for Outcome {
-    fn from(done: RewordDone) -> Self {
-        Self::GitReword(done)
-    }
-}
-
-impl From<CommitDone> for Outcome {
-    fn from(done: CommitDone) -> Self {
-        Self::GitCommit(done)
-    }
-}
-
-impl From<StatusDone> for Outcome {
-    fn from(done: StatusDone) -> Self {
-        Self::GitStatus(done)
-    }
-}
-
-impl From<GitDone> for Outcome {
-    fn from(done: GitDone) -> Self {
-        Self::Git(done)
-    }
-}
-
-impl From<Changed<PathBuf>> for Outcome {
-    fn from(changed: Changed<PathBuf>) -> Self {
-        Self::Watched(changed)
-    }
-}
-
-impl From<LspDone> for Outcome {
-    fn from(done: LspDone) -> Self {
-        Self::Lsp(done)
-    }
-}
-
-impl From<ClipboardEvent> for Outcome {
-    fn from(event: ClipboardEvent) -> Self {
-        Self::Clipboard(event)
-    }
-}
-
 /// The profile row a job's outcome is timed under; `None` for results
 /// that are not one job's answer (language servers, file watches, the
 /// clipboard's own events).
-fn job_kind(outcome: &Outcome) -> Option<JobKind> {
+const fn job_kind(outcome: &Outcome) -> Option<JobKind> {
+    match outcome {
+        Outcome::Git(outcome) => git_job(outcome),
+        Outcome::File(outcome) => Some(file_job(outcome)),
+        Outcome::Search(outcome) => Some(search_job(outcome)),
+        Outcome::Syntax(outcome) => Some(syntax_job(outcome)),
+        Outcome::Session(outcome) => session_job(outcome),
+        Outcome::Ui(outcome) => ui_job(outcome),
+        Outcome::Lsp(_)
+        | Outcome::Remote(RemoteOutcome::Event(_) | RemoteOutcome::SshHosts { .. }) => None,
+    }
+}
+
+const fn git_job(outcome: &GitOutcome) -> Option<JobKind> {
     Some(match outcome {
-        Outcome::Fonts(_) => JobKind::Fonts,
-        Outcome::Opened { .. } | Outcome::Reread(_) => JobKind::Open,
-        Outcome::Saved(_) => JobKind::Save,
-        Outcome::Checked(_) => JobKind::Check,
-        Outcome::RecoveryWritten(_) => JobKind::RecoveryWrite,
-        Outcome::Scanned { .. } => JobKind::RecoveryScan,
-        Outcome::Restored(_) => JobKind::RecoveryRestore,
-        Outcome::SessionWritten(_) => JobKind::SessionWrite,
-        Outcome::Found(_) => JobKind::Find,
-        Outcome::Words(_) => JobKind::Words,
-        Outcome::Listed(_) => JobKind::ListFiles,
-        Outcome::Grepped(_) => JobKind::Grep,
-        Outcome::DirListed(_) | Outcome::PathListed { .. } => JobKind::ListDir,
-        Outcome::Ranked(_) => JobKind::Rank,
-        Outcome::Previewed(_) => JobKind::Preview,
-        Outcome::Parsed(_) => JobKind::Parse,
-        Outcome::Symbols { .. } => JobKind::Symbols,
-        Outcome::FileOpsResolved { .. } | Outcome::FileOps(_) => JobKind::FileOps,
-        Outcome::Git(_) => JobKind::Git,
-        Outcome::GitStatus(_) => JobKind::GitStatus,
-        Outcome::GitLog(_) => JobKind::GitLog,
-        Outcome::GitCommit(_) => JobKind::GitCommit,
-        Outcome::GitReword(_) => JobKind::GitReword,
-        Outcome::GitBranch(_) => JobKind::GitBranch,
-        Outcome::GitSync(_) => JobKind::GitSync,
-        Outcome::GitOperation(_) => JobKind::GitOperation,
-        Outcome::Logo(..) | Outcome::LogoResized(..) => JobKind::Logo,
-        Outcome::ConfigRead { .. } | Outcome::ThemeRead { .. } => JobKind::Config,
-        Outcome::Clipboard(_)
-        | Outcome::Lsp(_)
-        | Outcome::Watched(_)
-        | Outcome::ConfigWatched(_)
-        | Outcome::Located { .. }
-        | Outcome::LinkOpened(_)
-        | Outcome::Joined(_)
-        | Outcome::Remote(_)
-        | Outcome::Activity(_)
-        | Outcome::SshHosts { .. }
-        | Outcome::Claimed { .. } => {
-            return None;
-        }
+        GitOutcome::Base(_) => JobKind::Git,
+        GitOutcome::Status(_) => JobKind::GitStatus,
+        GitOutcome::Log(_) => JobKind::GitLog,
+        GitOutcome::Commit(_) => JobKind::GitCommit,
+        GitOutcome::Reword(_) => JobKind::GitReword,
+        GitOutcome::Branch(_) => JobKind::GitBranch,
+        GitOutcome::Sync(_) => JobKind::GitSync,
+        GitOutcome::Operation(_) => JobKind::GitOperation,
+        GitOutcome::Watched(_) => return None,
+    })
+}
+
+const fn file_job(outcome: &FileOutcome) -> JobKind {
+    match outcome {
+        FileOutcome::Opened { .. } | FileOutcome::Reread(_) => JobKind::Open,
+        FileOutcome::Saved(_) => JobKind::Save,
+        FileOutcome::Checked(_) => JobKind::Check,
+        FileOutcome::DirListed(_) | FileOutcome::PathListed { .. } => JobKind::ListDir,
+        FileOutcome::Previewed(_) => JobKind::Preview,
+        FileOutcome::FileOpsResolved { .. } | FileOutcome::FileOps(_) => JobKind::FileOps,
+    }
+}
+
+const fn search_job(outcome: &SearchOutcome) -> JobKind {
+    match outcome {
+        SearchOutcome::Found(_) => JobKind::Find,
+        SearchOutcome::Words(_) => JobKind::Words,
+        SearchOutcome::Listed(_) => JobKind::ListFiles,
+        SearchOutcome::Grepped(_) => JobKind::Grep,
+        SearchOutcome::Ranked(_) => JobKind::Rank,
+    }
+}
+
+const fn syntax_job(outcome: &SyntaxOutcome) -> JobKind {
+    match outcome {
+        SyntaxOutcome::Parsed(_) => JobKind::Parse,
+        SyntaxOutcome::Symbols { .. } => JobKind::Symbols,
+    }
+}
+
+const fn session_job(outcome: &SessionOutcome) -> Option<JobKind> {
+    Some(match outcome {
+        SessionOutcome::RecoveryWritten(_) => JobKind::RecoveryWrite,
+        SessionOutcome::Scanned { .. } => JobKind::RecoveryScan,
+        SessionOutcome::Restored(_) => JobKind::RecoveryRestore,
+        SessionOutcome::SessionWritten(_) => JobKind::SessionWrite,
+        SessionOutcome::ConfigRead { .. } => JobKind::Config,
+        SessionOutcome::ConfigWatched(_)
+        | SessionOutcome::Joined(_)
+        | SessionOutcome::Claimed { .. } => return None,
+    })
+}
+
+const fn ui_job(outcome: &UiOutcome) -> Option<JobKind> {
+    Some(match outcome {
+        UiOutcome::Fonts(_) => JobKind::Fonts,
+        UiOutcome::Logo(..) | UiOutcome::LogoResized(..) => JobKind::Logo,
+        UiOutcome::ThemeRead { .. } => JobKind::Config,
+        UiOutcome::Clipboard(_)
+        | UiOutcome::Located { .. }
+        | UiOutcome::LinkOpened(_)
+        | UiOutcome::Activity(_) => return None,
     })
 }
 
@@ -1241,10 +1104,10 @@ impl App {
         self.in_window(window, false, |app| {
             for (n, file) in joined.files.iter().enumerate() {
                 let place = if n == 0 { Place::Focused } else { Place::Tab };
-                app.editor.request(Request::Open {
+                app.editor.request(Request::File(FileRequest::Open {
                     path: file.clone(),
                     place,
-                });
+                }));
             }
             app.requests();
         });
@@ -1351,24 +1214,39 @@ impl App {
         self.sync_window();
     }
 
-    #[allow(clippy::too_many_lines)]
     fn finished(&mut self, event_loop: &ActiveEventLoop, outcome: Outcome) {
         match outcome {
-            Outcome::Fonts(Ok(text)) => {
-                debug!(
-                    "fonts ready {} µs after start",
-                    self.started.elapsed().as_micros()
-                );
-                let mut text = *text;
-                text.set_settings(text_settings(&self.config.settings.config));
-                self.editor.set_measure(measure(&text));
-                self.text = Some(text);
+            Outcome::Git(outcome) => self.git_finished(outcome),
+            Outcome::Lsp(done) => {
+                self.lsp.finished(&mut self.editor, &self.workers, done);
                 self.redraw_soon();
             }
-            Outcome::Fonts(Err(message)) => {
-                self.fail(event_loop, format!("cannot load fonts: {message}"));
-            }
-            Outcome::Opened {
+            Outcome::File(outcome) => self.file_finished(outcome),
+            Outcome::Search(outcome) => self.search_finished(outcome),
+            Outcome::Syntax(outcome) => self.syntax_finished(outcome),
+            Outcome::Remote(outcome) => self.remote_finished(outcome),
+            Outcome::Session(outcome) => self.session_finished(outcome),
+            Outcome::Ui(outcome) => self.ui_finished(event_loop, outcome),
+        }
+    }
+
+    fn git_finished(&mut self, outcome: GitOutcome) {
+        match outcome {
+            GitOutcome::Base(done) => self.git_done(done),
+            GitOutcome::Log(done) => self.git_log_done(done),
+            GitOutcome::Status(done) => self.git_status_done(done),
+            GitOutcome::Commit(done) => self.git_commit_done(done),
+            GitOutcome::Reword(done) => self.git_reword_done(done),
+            GitOutcome::Sync(done) => self.git_sync_done(done),
+            GitOutcome::Branch(done) => self.git_branch_done(done),
+            GitOutcome::Operation(outcome) => self.git_operation_done(outcome),
+            GitOutcome::Watched(changed) => self.watched(changed),
+        }
+    }
+
+    fn file_finished(&mut self, outcome: FileOutcome) {
+        match outcome {
+            FileOutcome::Opened {
                 window,
                 epoch,
                 path,
@@ -1382,20 +1260,61 @@ impl App {
                     debug!("dropped {}, opened for a project left", path.display());
                 }
             }
-            Outcome::Reread(done) => self.reread_done(done),
-            Outcome::Saved(done) => self.saved(done),
-            Outcome::Checked(results) => {
+            FileOutcome::Reread(done) => self.reread_done(done),
+            FileOutcome::Saved(done) => self.saved(done),
+            FileOutcome::Checked(results) => {
                 self.disk.checked(&mut self.editor, results);
                 self.redraw_soon();
             }
-            Outcome::Clipboard(event) => self.clipboard(event),
-            Outcome::RecoveryWritten(done) => {
+            FileOutcome::DirListed(listed) => self.dir_listed(listed),
+            FileOutcome::PathListed { seq, entries } => self.path_listed(seq, entries),
+            FileOutcome::Previewed(done) => self.previewed(done),
+            FileOutcome::FileOpsResolved { op, ops } => {
+                self.editor.file_ops_resolved(op, ops);
+                self.requests();
+                self.redraw_soon();
+            }
+            FileOutcome::FileOps(done) => self.file_ops_done(done),
+        }
+    }
+
+    fn search_finished(&mut self, outcome: SearchOutcome) {
+        match outcome {
+            SearchOutcome::Found(done) => self.found(done),
+            SearchOutcome::Words(done) => self.words_indexed(done),
+            SearchOutcome::Listed(listed) => self.listed(listed),
+            SearchOutcome::Grepped(done) => self.grepped(done),
+            SearchOutcome::Ranked(done) => self.ranked(done),
+        }
+    }
+
+    fn syntax_finished(&mut self, outcome: SyntaxOutcome) {
+        match outcome {
+            SyntaxOutcome::Parsed(done) => self.parsed(done),
+            SyntaxOutcome::Symbols { seq, symbols } => {
+                if self.editor.syntax_symbols_result(seq, symbols) {
+                    self.redraw_soon();
+                }
+            }
+        }
+    }
+
+    fn remote_finished(&mut self, outcome: RemoteOutcome) {
+        match outcome {
+            RemoteOutcome::Event(event) => self.remote_event(event),
+            RemoteOutcome::SshHosts { seq, hosts } => self.editor.set_ssh_hosts(seq, hosts),
+        }
+    }
+
+    fn session_finished(&mut self, outcome: SessionOutcome) {
+        match outcome {
+            SessionOutcome::RecoveryWritten(done) => {
                 if let Some(message) = self.recovery.finish(done) {
                     self.editor.set_message(message);
                     self.redraw_soon();
                 }
             }
-            Outcome::Scanned { manual, found } => {
+            SessionOutcome::Scanned { manual, found } => {
                 if !manual && self.waiting_opens() {
                     self.held_offer = Some(found).filter(|found| !found.is_empty());
                 } else if manual || !found.is_empty() {
@@ -1403,61 +1322,46 @@ impl App {
                 }
                 self.redraw_soon();
             }
-            Outcome::Restored(restored) => {
+            SessionOutcome::Restored(restored) => {
                 self.restored(restored);
                 self.redraw_soon();
             }
-            Outcome::Found(done) => self.found(done),
-            Outcome::Words(done) => self.words_indexed(done),
-            Outcome::Listed(listed) => self.listed(listed),
-            Outcome::Grepped(done) => self.grepped(done),
-            Outcome::DirListed(listed) => self.dir_listed(listed),
-            Outcome::PathListed { seq, entries } => self.path_listed(seq, entries),
-            Outcome::Ranked(done) => self.ranked(done),
-            Outcome::Previewed(done) => self.previewed(done),
-            Outcome::Parsed(done) => self.parsed(done),
-            Outcome::Symbols { seq, symbols } => {
-                if self.editor.syntax_symbols_result(seq, symbols) {
-                    self.redraw_soon();
-                }
-            }
-            Outcome::Lsp(done) => {
-                self.lsp.finished(&mut self.editor, &self.workers, done);
-                self.redraw_soon();
-            }
-            Outcome::SessionWritten(result) => {
+            SessionOutcome::SessionWritten(result) => {
                 if let Some(message) = self.saver.finish(result) {
                     self.editor.set_message(message);
                     self.redraw_soon();
                 }
             }
-            Outcome::Logo(window, result) => self.logo_decoded(window, result),
-            Outcome::LogoResized(window, size, result) => self.logo_resized(window, size, result),
-            Outcome::FileOpsResolved { op, ops } => {
-                self.editor.file_ops_resolved(op, ops);
-                self.requests();
+            SessionOutcome::ConfigRead { asked, read } => self.config_read(asked, read),
+            SessionOutcome::ConfigWatched(changed) => self.config_watched(changed),
+            SessionOutcome::Joined(joined) => self.joined(joined),
+            SessionOutcome::Claimed { root, claim } => self.claimed(&root, claim),
+        }
+    }
+
+    fn ui_finished(&mut self, event_loop: &ActiveEventLoop, outcome: UiOutcome) {
+        match outcome {
+            UiOutcome::Fonts(Ok(text)) => {
+                debug!(
+                    "fonts ready {} µs after start",
+                    self.started.elapsed().as_micros()
+                );
+                let mut text = *text;
+                text.set_settings(text_settings(&self.config.settings.config));
+                self.editor.set_measure(measure(&text));
+                self.text = Some(text);
                 self.redraw_soon();
             }
-            Outcome::FileOps(done) => self.file_ops_done(done),
-            Outcome::Git(done) => self.git_done(done),
-            Outcome::GitLog(done) => self.git_log_done(done),
-            Outcome::GitStatus(done) => self.git_status_done(done),
-            Outcome::GitCommit(done) => self.git_commit_done(done),
-            Outcome::GitReword(done) => self.git_reword_done(done),
-            Outcome::GitSync(done) => self.git_sync_done(done),
-            Outcome::GitBranch(done) => self.git_branch_done(done),
-            Outcome::GitOperation(outcome) => self.git_operation_done(outcome),
-            Outcome::Watched(changed) => self.watched(changed),
-            Outcome::ConfigRead { asked, read } => self.config_read(asked, read),
-            Outcome::ThemeRead { seq, name, result } => self.theme_read(seq, &name, result),
-            Outcome::ConfigWatched(changed) => self.config_watched(changed),
-            Outcome::Located { path, lines } => self.located(path, &lines),
-            Outcome::LinkOpened(result) => self.link_opened(result),
-            Outcome::Joined(joined) => self.joined(joined),
-            Outcome::Claimed { root, claim } => self.claimed(&root, claim),
-            Outcome::Remote(event) => self.remote_event(event),
-            Outcome::Activity(event) => event.apply(&mut self.editor),
-            Outcome::SshHosts { seq, hosts } => self.editor.set_ssh_hosts(seq, hosts),
+            UiOutcome::Fonts(Err(message)) => {
+                self.fail(event_loop, format!("cannot load fonts: {message}"));
+            }
+            UiOutcome::Clipboard(event) => self.clipboard(event),
+            UiOutcome::Logo(window, result) => self.logo_decoded(window, result),
+            UiOutcome::LogoResized(window, size, result) => self.logo_resized(window, size, result),
+            UiOutcome::ThemeRead { seq, name, result } => self.theme_read(seq, &name, result),
+            UiOutcome::Located { path, lines } => self.located(path, &lines),
+            UiOutcome::LinkOpened(result) => self.link_opened(result),
+            UiOutcome::Activity(event) => event.apply(&mut self.editor),
         }
     }
 
@@ -1527,22 +1431,22 @@ impl App {
                 } else {
                     backend.read(&path, read_as).map(Some)
                 };
-                Outcome::Reread(RereadDone {
+                Outcome::File(FileOutcome::Reread(RereadDone {
                     window,
                     document,
                     version,
                     path,
                     result,
-                })
+                }))
             },
             move |message| {
-                Outcome::Reread(RereadDone {
+                Outcome::File(FileOutcome::Reread(RereadDone {
                     window,
                     document,
                     version,
                     path: failed,
                     result: Err(io::Error::other(message)),
-                })
+                }))
             },
         );
         if let Err(message) = started {
@@ -1598,16 +1502,18 @@ impl App {
         text: glyph_core::Rope,
     ) {
         let started = self.workers.blocking(
-            move || Outcome::Symbols {
-                seq,
-                symbols: glyph_syntax::symbols(grammar, &tree, &text),
+            move || {
+                Outcome::Syntax(SyntaxOutcome::Symbols {
+                    seq,
+                    symbols: glyph_syntax::symbols(grammar, &tree, &text),
+                })
             },
             move |message| {
                 warn!("cannot outline the document: {message}");
-                Outcome::Symbols {
+                Outcome::Syntax(SyntaxOutcome::Symbols {
                     seq,
                     symbols: Vec::new(),
-                }
+                })
             },
         );
         if let Err(message) = started {
@@ -1744,16 +1650,17 @@ impl App {
             return;
         };
         let spawner = self.workers.spawner();
-        let sink: watch::Sink<ConfigKey> =
-            Arc::new(move |changed| spawner.deliver(Outcome::ConfigWatched(changed)));
+        let sink: watch::Sink<ConfigKey> = Arc::new(move |changed| {
+            spawner.deliver(Outcome::Session(SessionOutcome::ConfigWatched(changed)));
+        });
         match Watcher::start(sink) {
             Ok((watcher, task)) => {
                 self.workers.spawn(
                     async move {
                         task.await;
-                        Outcome::ConfigWatched(Changed::Stopped)
+                        Outcome::Session(SessionOutcome::ConfigWatched(Changed::Stopped))
                     },
-                    |_| Outcome::ConfigWatched(Changed::Stopped),
+                    |_| Outcome::Session(SessionOutcome::ConfigWatched(Changed::Stopped)),
                 );
                 watcher.watch(ConfigKey(dir.clone()), config_watch::spec(&dir));
                 self.config.watcher = Some(watcher);
@@ -1806,14 +1713,16 @@ impl App {
             let started = self.workers.blocking(
                 move || {
                     let read = config_files::read_all(dir.as_deref(), &previous, &languages);
-                    Outcome::ConfigRead {
+                    Outcome::Session(SessionOutcome::ConfigRead {
                         asked,
                         read: Ok(Box::new(read)),
-                    }
+                    })
                 },
-                move |message| Outcome::ConfigRead {
-                    asked,
-                    read: Err(message),
+                move |message| {
+                    Outcome::Session(SessionOutcome::ConfigRead {
+                        asked,
+                        read: Err(message),
+                    })
                 },
             );
             match started {
@@ -1956,17 +1865,19 @@ impl App {
         let job_name = name.clone();
         let started = self.workers.blocking(
             move || {
-                let result = config_files::switch_theme(dir.as_deref(), &job_name);
-                Outcome::ThemeRead {
+                let result = config_files::switch_theme(dir.as_deref(), &job_name).map(Box::new);
+                Outcome::Ui(UiOutcome::ThemeRead {
                     seq,
                     name: job_name,
                     result,
-                }
+                })
             },
-            move |message| Outcome::ThemeRead {
-                seq,
-                name,
-                result: Err(vec![message]),
+            move |message| {
+                Outcome::Ui(UiOutcome::ThemeRead {
+                    seq,
+                    name,
+                    result: Err(vec![message]),
+                })
             },
         );
         if let Err(message) = started {
@@ -1981,14 +1892,14 @@ impl App {
         &mut self,
         seq: u64,
         name: &str,
-        result: Result<glyph_config::Theme, Vec<String>>,
+        result: Result<Box<glyph_config::Theme>, Vec<String>>,
     ) {
         if seq != self.config.theme_seq {
             return;
         }
         match result {
             Ok(theme) => {
-                let settings = self.config.settings.with_theme(name, theme);
+                let settings = self.config.settings.with_theme(name, *theme);
                 self.apply_config(settings);
                 self.editor.set_message(format!("theme {name}"));
             }
@@ -2041,13 +1952,17 @@ impl App {
         let working = self.editor.working_dir().to_path_buf();
         let failed = lines.clone();
         let started = self.workers.blocking(
-            move || Outcome::Located {
-                path: Ok(project::location_path(&path, &working)),
-                lines,
+            move || {
+                Outcome::Ui(UiOutcome::Located {
+                    path: Ok(project::location_path(&path, &working)),
+                    lines,
+                })
             },
-            move |message| Outcome::Located {
-                path: Err(message),
-                lines: failed,
+            move |message| {
+                Outcome::Ui(UiOutcome::Located {
+                    path: Err(message),
+                    lines: failed,
+                })
             },
         );
         if let Err(message) = started {
@@ -2060,8 +1975,18 @@ impl App {
     /// Starts the browser opener on a worker, since a spawn can block.
     fn open_link(&mut self, url: String) {
         let started = self.workers.blocking(
-            move || Outcome::LinkOpened(link::open(Path::new(link::OPENER), &url)),
-            |message| Outcome::LinkOpened(Err(format!("{} failed: {message}", link::OPENER))),
+            move || {
+                Outcome::Ui(UiOutcome::LinkOpened(link::open(
+                    Path::new(link::OPENER),
+                    &url,
+                )))
+            },
+            |message| {
+                Outcome::Ui(UiOutcome::LinkOpened(Err(format!(
+                    "{} failed: {message}",
+                    link::OPENER
+                ))))
+            },
         );
         if let Err(message) = started {
             self.link_opened(Err(format!("{} failed: {message}", link::OPENER)));
@@ -2079,13 +2004,17 @@ impl App {
     fn resolve_file_ops(&mut self, op: u64, ops: Vec<glyph_editor::FileOp>) {
         let unresolved = ops.clone();
         let started = self.workers.blocking(
-            move || Outcome::FileOpsResolved {
-                op,
-                ops: file_op::resolve(ops),
+            move || {
+                Outcome::File(FileOutcome::FileOpsResolved {
+                    op,
+                    ops: file_op::resolve(ops),
+                })
             },
-            move |_| Outcome::FileOpsResolved {
-                op,
-                ops: unresolved,
+            move |_| {
+                Outcome::File(FileOutcome::FileOpsResolved {
+                    op,
+                    ops: unresolved,
+                })
             },
         );
         if let Err(message) = started {
@@ -2135,13 +2064,13 @@ impl App {
             .map(|(_, shown)| shown.handle());
         let started = self.workers.blocking(
             move || {
-                Outcome::FileOps(job.run(|ops, done| {
+                Outcome::File(FileOutcome::FileOps(job.run(|ops, done| {
                     if let Some(says) = &says {
                         says.progress(glyph_editor::file_ops::progress(ops, done));
                     }
-                }))
+                })))
             },
-            move |message| Outcome::FileOps(failed.failed(message)),
+            move |message| Outcome::File(FileOutcome::FileOps(failed.failed(message))),
         );
         if let Err(message) = started {
             warn!("{message}");
@@ -2229,8 +2158,8 @@ impl App {
             logo::Step::Decode => {
                 let window = self.shown;
                 let started = self.workers.blocking(
-                    move || Outcome::Logo(window, logo::builtin()),
-                    move |message| Outcome::Logo(window, Err(message)),
+                    move || Outcome::Ui(UiOutcome::Logo(window, logo::builtin())),
+                    move |message| Outcome::Ui(UiOutcome::Logo(window, Err(message))),
                 );
                 if let Err(message) = started {
                     self.logo.decoded(Err(message));
@@ -2241,9 +2170,9 @@ impl App {
                 let started = self.workers.blocking(
                     move || {
                         let image = glyph_render::resize(&source, size.0, size.1);
-                        Outcome::LogoResized(window, size, Ok(image))
+                        Outcome::Ui(UiOutcome::LogoResized(window, size, Ok(image)))
                     },
-                    move |message| Outcome::LogoResized(window, size, Err(message)),
+                    move |message| Outcome::Ui(UiOutcome::LogoResized(window, size, Err(message))),
                 );
                 if let Err(message) = started {
                     self.logo.resized(size, Err(message));
@@ -2299,8 +2228,12 @@ impl App {
             return;
         };
         let started = self.workers.blocking(
-            move || Outcome::SessionWritten(job.run().map_err(|err| err.to_string())),
-            |message| Outcome::SessionWritten(Err(message)),
+            move || {
+                Outcome::Session(SessionOutcome::SessionWritten(
+                    job.run().map_err(|err| err.to_string()),
+                ))
+            },
+            |message| Outcome::Session(SessionOutcome::SessionWritten(Err(message))),
         );
         if let Err(message) = started
             && let Some(message) = self.saver.finish(Err(message))
@@ -2394,10 +2327,11 @@ impl App {
         let spawner = self.workers.spawner();
         let started = self.workers.blocking(
             move || {
-                let last = job.run(|chunk| spawner.deliver(Outcome::DirListed(chunk)));
-                Outcome::DirListed(last)
+                let last =
+                    job.run(|chunk| spawner.deliver(Outcome::File(FileOutcome::DirListed(chunk))));
+                Outcome::File(FileOutcome::DirListed(last))
             },
-            move |message| Outcome::DirListed(failed.failed(message)),
+            move |message| Outcome::File(FileOutcome::DirListed(failed.failed(message))),
         );
         if let Err(message) = started {
             warn!("{message}");
@@ -2410,16 +2344,18 @@ impl App {
     fn start_path_dir(&mut self, seq: u64, dir: PathBuf) {
         let backend = self.backend.clone();
         let started = self.workers.blocking(
-            move || Outcome::PathListed {
-                seq,
-                entries: list_dir::path_entries(&backend, &dir),
+            move || {
+                Outcome::File(FileOutcome::PathListed {
+                    seq,
+                    entries: list_dir::path_entries(&backend, &dir),
+                })
             },
             move |message| {
                 debug!("path completion: {message}");
-                Outcome::PathListed {
+                Outcome::File(FileOutcome::PathListed {
                     seq,
                     entries: Vec::new(),
-                }
+                })
             },
         );
         if let Err(message) = started {
@@ -2472,29 +2408,6 @@ impl App {
     }
 
     /// Asks for a preview, stopping the parse of an older one.
-    /// The preview job a `Request::PreviewDiff` asks for.
-    fn diff_preview(&self, request: Request) -> Option<PreviewJob> {
-        let Request::PreviewDiff {
-            picker,
-            generation,
-            root,
-            path,
-            old,
-            staged,
-        } = request
-        else {
-            return None;
-        };
-        let runner = self.git_status.runner().clone();
-        let work = PreviewWork::Diff {
-            runner,
-            root,
-            old,
-            staged,
-        };
-        Some(PreviewJob::new(picker, generation, path, work))
-    }
-
     fn request_preview(&mut self, mut job: PreviewJob) {
         job.names = self.editor.language_names().clone();
         self.preview_stop.0 = Some(job.picker);
@@ -2521,11 +2434,11 @@ impl App {
                     let done = job.run(
                         |text| {
                             sent.store(true, Ordering::Relaxed);
-                            spawner.deliver(Outcome::Previewed(text));
+                            spawner.deliver(Outcome::File(FileOutcome::Previewed(text)));
                         },
                         || stop.load(Ordering::Relaxed) != generation,
                     );
-                    Outcome::Previewed(done)
+                    Outcome::File(FileOutcome::Previewed(done))
                 },
                 move |message| {
                     let answer = if was_sent.load(Ordering::Relaxed) {
@@ -2535,7 +2448,7 @@ impl App {
                             "cannot read the file: {message}"
                         )))
                     };
-                    Outcome::Previewed(failed.answer(answer, true))
+                    Outcome::File(FileOutcome::Previewed(failed.answer(answer, true)))
                 },
             );
             match started {
@@ -2591,38 +2504,16 @@ impl App {
         let started = self.workers.blocking(
             move || {
                 let last = backend.walk(&walk, &stop, |batch| {
-                    spawner.deliver(Outcome::Listed(batch));
+                    spawner.deliver(Outcome::Search(SearchOutcome::Listed(batch)));
                 });
-                Outcome::Listed(last)
+                Outcome::Search(SearchOutcome::Listed(last))
             },
-            move |message| Outcome::Listed(failed.failed(message)),
+            move |message| Outcome::Search(SearchOutcome::Listed(failed.failed(message))),
         );
         if let Err(message) = started {
             warn!("{message}");
             self.listings.walk.remove(&picker);
             self.editor.picker_error(picker, &message);
-        }
-    }
-
-    /// Starts or stops a grep search.
-    fn grep(&mut self, request: Request) {
-        match request {
-            Request::Grep {
-                picker,
-                search,
-                root,
-                pattern,
-                options,
-                documents,
-            } => self.start_grep(GrepJob::new(
-                picker, search, root, pattern, options, documents,
-            )),
-            Request::CancelGrep { picker } => {
-                if let Some((_, stop)) = self.listings.grep.remove(&picker) {
-                    stop.store(true, Ordering::Relaxed);
-                }
-            }
-            _ => {}
         }
     }
 
@@ -2640,10 +2531,12 @@ impl App {
         let spawner = self.workers.spawner();
         let started = self.workers.blocking(
             move || {
-                let last = job.run(&stop, |batch| spawner.deliver(Outcome::Grepped(batch)));
-                Outcome::Grepped(last)
+                let last = job.run(&stop, |batch| {
+                    spawner.deliver(Outcome::Search(SearchOutcome::Grepped(batch)));
+                });
+                Outcome::Search(SearchOutcome::Grepped(last))
             },
-            move |message| Outcome::Grepped(failed.failed(message)),
+            move |message| Outcome::Search(SearchOutcome::Grepped(failed.failed(message))),
         );
         if let Err(message) = started {
             warn!("{message}");
@@ -2679,8 +2572,8 @@ impl App {
         while let Some(job) = next.take() {
             let panicked = job.clone();
             let started = self.workers.blocking(
-                move || Outcome::Ranked(job.run()),
-                move |_| Outcome::Ranked(panicked.done(None)),
+                move || Outcome::Search(SearchOutcome::Ranked(job.run())),
+                move |_| Outcome::Search(SearchOutcome::Ranked(panicked.done(None))),
             );
             match started {
                 Ok(()) => return,
@@ -2720,13 +2613,17 @@ impl App {
         let own = shared.name().to_owned();
         let target = shared.target().map(str::to_owned);
         let started = self.workers.blocking(
-            move || Outcome::Scanned {
-                manual,
-                found: recovery::scan_on(&root, &own, target.as_deref()),
+            move || {
+                Outcome::Session(SessionOutcome::Scanned {
+                    manual,
+                    found: recovery::scan_on(&root, &own, target.as_deref()),
+                })
             },
-            move |_| Outcome::Scanned {
-                manual,
-                found: Vec::new(),
+            move |_| {
+                Outcome::Session(SessionOutcome::Scanned {
+                    manual,
+                    found: Vec::new(),
+                })
             },
         );
         if let Err(message) = started {
@@ -2779,12 +2676,16 @@ impl App {
         let backend = self.backend.clone();
         let started = self.workers.blocking_held(
             self.loader.start("restoring documents"),
-            move || Outcome::Restored(recovery::restore_in(&backend, found, &open)),
+            move || {
+                Outcome::Session(SessionOutcome::Restored(recovery::restore_in(
+                    &backend, found, &open,
+                )))
+            },
             |message| {
-                Outcome::Restored(Restored {
+                Outcome::Session(SessionOutcome::Restored(Restored {
                     failures: vec![format!("cannot restore: {message}")],
                     ..Restored::default()
-                })
+                }))
             },
         );
         if let Err(message) = started {
@@ -2879,8 +2780,10 @@ impl App {
         let unstarted = job.clone();
         let panicked = job.clone();
         let started = self.workers.blocking(
-            move || Outcome::RecoveryWritten(job.run()),
-            move |message| Outcome::RecoveryWritten(panicked.failed(&message)),
+            move || Outcome::Session(SessionOutcome::RecoveryWritten(job.run())),
+            move |message| {
+                Outcome::Session(SessionOutcome::RecoveryWritten(panicked.failed(&message)))
+            },
         );
         if let Err(message) = started
             && let Some(message) = self.recovery.finish(unstarted.failed(&message))
@@ -2984,7 +2887,6 @@ impl App {
     }
 
     /// Carries out the requests the editor queued.
-    #[allow(clippy::too_many_lines)]
     fn requests(&mut self) {
         self.sync_window();
         for request in self.editor.take_requests() {
@@ -2992,150 +2894,14 @@ impl App {
                 continue;
             };
             match request {
-                Request::Open { path, place } => self.open_file(&path, place),
-                Request::Reread {
-                    document,
-                    version,
-                    path,
-                    hex,
-                } => self.reread(document, version, path, hex),
-                request @ Request::Save { .. } => {
-                    let home = env::var_os("HOME");
-                    if let Some(job) = self.disk.save(&mut self.editor, request, home.as_deref()) {
-                        self.start_save(job);
-                    }
-                }
-                Request::Quit { force } => {
-                    self.quitting = Some(force || self.quitting.unwrap_or(false));
-                }
-                Request::NewWindow { window } => self.ask_window_token(window),
-                Request::CloseWindow { window } => self.close_window(window),
-                Request::OpenProject { project, how } => {
-                    let how = if self.backend.is_remote() && !project.is_remote() {
-                        ProjectOpen::NewWindow
-                    } else {
-                        how
-                    };
-                    self.open_project(project, how);
-                }
-                Request::SshConnect { target } => self.ssh_connect(target),
-                Request::SshHosts { seq } => self.read_ssh_hosts(seq),
-                Request::SshReconnect => self.ssh_reconnect(),
-                Request::RemoteAnswer { ask, answer } => self.remote_answer(ask, answer),
-                Request::ProfileReport => self.profile_report(),
-                Request::OpenLog => match self.log.clone() {
-                    Some(path) => self.open_file(&path, Place::Focused),
-                    None => self.editor.set_message("no log file, logging to stderr"),
-                },
-                Request::SetSelection { target, text } => match self.clipboard.set(target, text) {
-                    Ok(()) => self.editor.set_selection_owned(target, true),
-                    Err(error) => {
-                        debug!("{target:?} selection: {error}");
-                        self.editor.set_clipboard_available(false);
-                    }
-                },
-                Request::Paste { target, seq } => match self.clipboard.paste(target, seq) {
-                    Ok(()) => self.paste_deadline = Some((seq, Instant::now() + PASTE_TIMEOUT)),
-                    Err(error) => self.pasted(seq, target, Err(error)),
-                },
-                Request::CopyLocation { path, lines } => self.copy_location(path, lines),
-                Request::OpenUrl { url } => self.open_link(url),
-                Request::ScanRecovery => self.scan_recovery(true),
-                Request::ReloadConfig => self.reload_config(true),
-                Request::Run { command, document } => {
-                    self.laravel
-                        .run(&mut self.lsp, &mut self.editor, command, document);
-                }
-                Request::SetTheme { name } => self.switch_theme(name),
-                Request::Recover { restore } => self.recover(restore),
-                Request::ResolveFileOps { op, ops } => self.resolve_file_ops(op, ops),
-                Request::FileOp { op, ops } => self.start_file_ops(op, ops),
-                request @ (Request::GitRepo { .. }
-                | Request::GitForget { .. }
-                | Request::GitDiff { .. }
-                | Request::GitWriteIndex { .. }
-                | Request::ProjectHead { .. }) => {
-                    self.git.request(&self.workers, request);
-                }
-                request @ (Request::GitStatus { .. }
-                | Request::ExplorerGitStatus { .. }
-                | Request::GitStageFiles { .. }) => {
-                    self.git_status.request(&self.workers, request);
-                }
-                request @ (Request::GitCommitMessage { .. }
-                | Request::GitCommitComments { .. }
-                | Request::GitCommit { .. }) => {
-                    self.git_commit.request(&self.workers, request);
-                }
-                request @ (Request::GitRewordMessage { .. } | Request::GitReword(_)) => {
-                    self.git_reword.request(&self.workers, request);
-                }
-                request @ (Request::GitSwitchRefs { .. }
-                | Request::GitSwitch { .. }
-                | Request::GitBranchCreate { .. }) => {
-                    self.git_branch.request(&self.workers, request);
-                }
-                request @ Request::GitOperation { .. } => {
-                    self.git_conflict.request(&self.workers, request);
-                }
-                request @ (Request::GitSync { .. }
-                | Request::GitSyncAnswer { .. }
-                | Request::GitSyncCancel { .. }) => {
-                    self.git_sync.request(&self.workers, request);
-                }
-                request @ (Request::GitLogLoad { .. }
-                | Request::GitLogMore { .. }
-                | Request::GitLogStop { .. }
-                | Request::GitLogRefs { .. }
-                | Request::GitLogShow { .. }
-                | Request::GitCommitFiles { .. }
-                | Request::GitCommitFile { .. }) => {
-                    if matches!(request, Request::GitLogStop { .. }) {
-                        self.git.watch_log(&self.workers, None);
-                    }
-                    self.git_log.request(&self.workers, request);
-                }
-                Request::WillRenameFiles { op, files } => {
-                    self.lsp
-                        .will_rename(&mut self.editor, op, &files, Instant::now());
-                }
-                request @ (Request::FindAll { .. }
-                | Request::IndexWords { .. }
-                | Request::Parse { .. }
-                | Request::ParseBase { .. }
-                | Request::ListFiles { .. }
-                | Request::Grep { .. }
-                | Request::CancelGrep { .. }
-                | Request::ListDir { .. }
-                | Request::ListPathDir { .. }
-                | Request::RankPicker { .. }
-                | Request::Preview { .. }
-                | Request::PreviewDir { .. }
-                | Request::PreviewDiff { .. }
-                | Request::PreviewCommit { .. }
-                | Request::PreviewColors { .. }
-                | Request::SyntaxSymbols { .. }) => self.job(request),
-                request @ (Request::LanguageServer { .. }
-                | Request::DidChange { .. }
-                | Request::DidSave { .. }
-                | Request::DidClose { .. }
-                | Request::Hover { .. }
-                | Request::Completion { .. }
-                | Request::Resolve { .. }
-                | Request::SignatureHelp { .. }
-                | Request::RestartLanguageServer { .. }
-                | Request::DocumentSymbols { .. }
-                | Request::WorkspaceSymbols { .. }
-                | Request::Goto { .. }
-                | Request::PrepareRename { .. }
-                | Request::Rename { .. }
-                | Request::CodeActions { .. }
-                | Request::ChooseAction { .. }
-                | Request::Format { .. }
-                | Request::EditDone { .. }
-                | Request::DocumentColors { .. }) => {
-                    self.lsp.request(&mut self.editor, &self.workers, request);
-                }
+                Request::Git(request) => self.git_request(request),
+                Request::Lsp(request) => self.lsp_request(request),
+                Request::File(request) => self.file_request(request),
+                Request::Search(request) => self.search_request(request),
+                Request::Syntax(request) => self.syntax_request(request),
+                Request::Remote(request) => self.remote_request(request),
+                Request::Session(request) => self.session_request(request),
+                Request::Ui(request) => self.ui_request(request),
             }
         }
         self.git
@@ -3146,12 +2912,192 @@ impl App {
             .watch_commit(&self.workers, self.editor.commit_repo());
     }
 
-    /// Starts the worker job a request asks for, or queues it behind the
-    /// running one of its kind.
-    #[allow(clippy::too_many_lines)]
-    fn job(&mut self, request: Request) {
+    fn git_request(&mut self, request: GitRequest) {
         match request {
-            Request::FindAll {
+            request @ (GitRequest::Repo { .. }
+            | GitRequest::Forget { .. }
+            | GitRequest::Diff { .. }
+            | GitRequest::WriteIndex { .. }
+            | GitRequest::ProjectHead { .. }) => {
+                self.git.request(&self.workers, request);
+            }
+            request @ (GitRequest::Status { .. }
+            | GitRequest::ExplorerStatus { .. }
+            | GitRequest::StageFiles { .. }) => {
+                self.git_status.request(&self.workers, request);
+            }
+            request @ (GitRequest::CommitMessage { .. }
+            | GitRequest::CommitComments { .. }
+            | GitRequest::Commit { .. }) => {
+                self.git_commit.request(&self.workers, request);
+            }
+            request @ (GitRequest::RewordMessage { .. } | GitRequest::Reword(_)) => {
+                self.git_reword.request(&self.workers, request);
+            }
+            request @ (GitRequest::SwitchRefs { .. }
+            | GitRequest::Switch { .. }
+            | GitRequest::BranchCreate { .. }) => {
+                self.git_branch.request(&self.workers, request);
+            }
+            request @ GitRequest::Operation { .. } => {
+                self.git_conflict.request(&self.workers, request);
+            }
+            request @ (GitRequest::Sync { .. }
+            | GitRequest::SyncAnswer { .. }
+            | GitRequest::SyncCancel { .. }) => {
+                self.git_sync.request(&self.workers, request);
+            }
+            request @ (GitRequest::LogLoad { .. }
+            | GitRequest::LogMore { .. }
+            | GitRequest::LogStop { .. }
+            | GitRequest::LogRefs { .. }
+            | GitRequest::LogShow { .. }
+            | GitRequest::CommitFiles { .. }
+            | GitRequest::CommitFile { .. }) => {
+                if matches!(request, GitRequest::LogStop { .. }) {
+                    self.git.watch_log(&self.workers, None);
+                }
+                self.git_log.request(&self.workers, request);
+            }
+        }
+    }
+
+    fn lsp_request(&mut self, request: LspRequest) {
+        match request {
+            LspRequest::Run { command, document } => {
+                self.laravel
+                    .run(&mut self.lsp, &mut self.editor, command, document);
+            }
+            LspRequest::WillRenameFiles { op, files } => {
+                self.lsp
+                    .will_rename(&mut self.editor, op, &files, Instant::now());
+            }
+            request @ (LspRequest::LanguageServer { .. }
+            | LspRequest::DidChange { .. }
+            | LspRequest::DidSave { .. }
+            | LspRequest::DidClose { .. }
+            | LspRequest::Hover { .. }
+            | LspRequest::Completion { .. }
+            | LspRequest::Resolve { .. }
+            | LspRequest::SignatureHelp { .. }
+            | LspRequest::RestartLanguageServer { .. }
+            | LspRequest::DocumentSymbols { .. }
+            | LspRequest::WorkspaceSymbols { .. }
+            | LspRequest::Goto { .. }
+            | LspRequest::PrepareRename { .. }
+            | LspRequest::Rename { .. }
+            | LspRequest::CodeActions { .. }
+            | LspRequest::ChooseAction { .. }
+            | LspRequest::Format { .. }
+            | LspRequest::EditDone { .. }
+            | LspRequest::DocumentColors { .. }) => {
+                self.lsp.request(&mut self.editor, &self.workers, request);
+            }
+        }
+    }
+
+    fn file_request(&mut self, request: FileRequest) {
+        match request {
+            FileRequest::Open { path, place } => self.open_file(&path, place),
+            FileRequest::Reread {
+                document,
+                version,
+                path,
+                hex,
+            } => self.reread(document, version, path, hex),
+            request @ FileRequest::Save { .. } => {
+                let home = env::var_os("HOME");
+                if let Some(job) = self.disk.save(&mut self.editor, request, home.as_deref()) {
+                    self.start_save(job);
+                }
+            }
+            FileRequest::ResolveFileOps { op, ops } => self.resolve_file_ops(op, ops),
+            FileRequest::FileOp { op, ops } => self.start_file_ops(op, ops),
+            FileRequest::ListDir {
+                explorer,
+                generation,
+                dir,
+                hidden,
+            } => {
+                let job = ListDir::new(explorer, generation, dir, hidden).within(
+                    self.backend.clone(),
+                    self.editor.project_root().to_path_buf(),
+                );
+                self.start_list_dir(job);
+            }
+            FileRequest::ListPathDir { seq, dir } => self.start_path_dir(seq, dir),
+            FileRequest::PreviewDir {
+                picker,
+                generation,
+                path,
+                hidden,
+            } => self.request_preview(
+                PreviewJob::new(picker, generation, path, PreviewWork::List { hidden }).within(
+                    self.backend.clone(),
+                    self.editor.project_root().to_path_buf(),
+                ),
+            ),
+            FileRequest::Preview {
+                picker,
+                generation,
+                path,
+                grammar,
+            } => self.request_preview(
+                PreviewJob::new(picker, generation, path, PreviewWork::Read(grammar)).within(
+                    self.backend.clone(),
+                    self.editor.project_root().to_path_buf(),
+                ),
+            ),
+            FileRequest::PreviewCommit {
+                picker,
+                generation,
+                root,
+                path,
+                blob,
+                grammar,
+            } => {
+                let work = PreviewWork::Commit {
+                    runner: self.git_status.runner().clone(),
+                    root,
+                    blob,
+                    grammar,
+                };
+                self.request_preview(PreviewJob::new(picker, generation, path, work));
+            }
+            FileRequest::PreviewColors {
+                picker,
+                generation,
+                path,
+                grammar,
+                text,
+            } => self.request_preview(PreviewJob::new(
+                picker,
+                generation,
+                path,
+                PreviewWork::Colors(grammar, text),
+            )),
+            FileRequest::PreviewDiff {
+                picker,
+                generation,
+                root,
+                path,
+                old,
+                staged,
+            } => {
+                let work = PreviewWork::Diff {
+                    runner: self.git_status.runner().clone(),
+                    root,
+                    old,
+                    staged,
+                };
+                self.request_preview(PreviewJob::new(picker, generation, path, work));
+            }
+        }
+    }
+
+    fn search_request(&mut self, request: SearchRequest) {
+        match request {
+            SearchRequest::FindAll {
                 document,
                 version,
                 generation,
@@ -3169,7 +3115,7 @@ impl App {
                     self.start_find(job);
                 }
             }
-            Request::IndexWords {
+            SearchRequest::IndexWords {
                 document,
                 version,
                 text,
@@ -3183,45 +3129,23 @@ impl App {
                     self.start_words(job);
                 }
             }
-            request @ (Request::Parse { .. } | Request::ParseBase { .. }) => {
-                if let Some(job) = ParseJob::of(request).and_then(|job| self.parses.request(job)) {
-                    self.start_parse(job);
+            SearchRequest::ListFiles { picker, root } => self.start_walk(picker, root),
+            SearchRequest::CancelGrep { picker } => {
+                if let Some((_, stop)) = self.listings.grep.remove(&picker) {
+                    stop.store(true, Ordering::Relaxed);
                 }
             }
-            Request::ListFiles { picker, root } => self.start_walk(picker, root),
-            request @ (Request::Grep { .. } | Request::CancelGrep { .. }) => self.grep(request),
-            Request::SyntaxSymbols {
-                seq,
-                grammar,
-                tree,
-                text,
-                ..
-            } => self.start_outline(seq, grammar, tree, text),
-            Request::ListDir {
-                explorer,
-                generation,
-                dir,
-                hidden,
-            } => {
-                let job = ListDir::new(explorer, generation, dir, hidden).within(
-                    self.backend.clone(),
-                    self.editor.project_root().to_path_buf(),
-                );
-                self.start_list_dir(job);
-            }
-            Request::ListPathDir { seq, dir } => self.start_path_dir(seq, dir),
-            Request::PreviewDir {
+            SearchRequest::Grep {
                 picker,
-                generation,
-                path,
-                hidden,
-            } => self.request_preview(
-                PreviewJob::new(picker, generation, path, PreviewWork::List { hidden }).within(
-                    self.backend.clone(),
-                    self.editor.project_root().to_path_buf(),
-                ),
-            ),
-            Request::RankPicker {
+                search,
+                root,
+                pattern,
+                options,
+                documents,
+            } => self.start_grep(GrepJob::new(
+                picker, search, root, pattern, options, documents,
+            )),
+            SearchRequest::RankPicker {
                 picker,
                 generation,
                 query,
@@ -3241,51 +3165,77 @@ impl App {
                     self.start_rank(job);
                 }
             }
-            Request::Preview {
-                picker,
-                generation,
-                path,
-                grammar,
-            } => self.request_preview(
-                PreviewJob::new(picker, generation, path, PreviewWork::Read(grammar)).within(
-                    self.backend.clone(),
-                    self.editor.project_root().to_path_buf(),
-                ),
-            ),
-            request @ Request::PreviewDiff { .. } => {
-                if let Some(job) = self.diff_preview(request) {
-                    self.request_preview(job);
+        }
+    }
+
+    fn syntax_request(&mut self, request: SyntaxRequest) {
+        match request {
+            request @ (SyntaxRequest::Parse { .. } | SyntaxRequest::ParseBase { .. }) => {
+                if let Some(job) = ParseJob::of(request).and_then(|job| self.parses.request(job)) {
+                    self.start_parse(job);
                 }
             }
-            Request::PreviewCommit {
-                picker,
-                generation,
-                root,
-                path,
-                blob,
+            SyntaxRequest::SyntaxSymbols {
+                seq,
                 grammar,
-            } => {
-                let work = PreviewWork::Commit {
-                    runner: self.git_status.runner().clone(),
-                    root,
-                    blob,
-                    grammar,
-                };
-                self.request_preview(PreviewJob::new(picker, generation, path, work));
-            }
-            Request::PreviewColors {
-                picker,
-                generation,
-                path,
-                grammar,
+                tree,
                 text,
-            } => self.request_preview(PreviewJob::new(
-                picker,
-                generation,
-                path,
-                PreviewWork::Colors(grammar, text),
-            )),
-            _ => {}
+                ..
+            } => self.start_outline(seq, grammar, tree, text),
+        }
+    }
+
+    fn remote_request(&mut self, request: RemoteRequest) {
+        match request {
+            RemoteRequest::SshConnect { target } => self.ssh_connect(target),
+            RemoteRequest::SshHosts { seq } => self.read_ssh_hosts(seq),
+            RemoteRequest::SshReconnect => self.ssh_reconnect(),
+            RemoteRequest::RemoteAnswer { ask, answer } => self.remote_answer(ask, answer),
+        }
+    }
+
+    fn session_request(&mut self, request: SessionRequest) {
+        match request {
+            SessionRequest::OpenProject { project, how } => {
+                let how = if self.backend.is_remote() && !project.is_remote() {
+                    ProjectOpen::NewWindow
+                } else {
+                    how
+                };
+                self.open_project(project, how);
+            }
+            SessionRequest::ScanRecovery => self.scan_recovery(true),
+            SessionRequest::ReloadConfig => self.reload_config(true),
+            SessionRequest::Recover { restore } => self.recover(restore),
+        }
+    }
+
+    fn ui_request(&mut self, request: UiRequest) {
+        match request {
+            UiRequest::Quit { force } => {
+                self.quitting = Some(force || self.quitting.unwrap_or(false));
+            }
+            UiRequest::NewWindow { window } => self.ask_window_token(window),
+            UiRequest::CloseWindow { window } => self.close_window(window),
+            UiRequest::ProfileReport => self.profile_report(),
+            UiRequest::OpenLog => match self.log.clone() {
+                Some(path) => self.open_file(&path, Place::Focused),
+                None => self.editor.set_message("no log file, logging to stderr"),
+            },
+            UiRequest::SetSelection { target, text } => match self.clipboard.set(target, text) {
+                Ok(()) => self.editor.set_selection_owned(target, true),
+                Err(error) => {
+                    debug!("{target:?} selection: {error}");
+                    self.editor.set_clipboard_available(false);
+                }
+            },
+            UiRequest::Paste { target, seq } => match self.clipboard.paste(target, seq) {
+                Ok(()) => self.paste_deadline = Some((seq, Instant::now() + PASTE_TIMEOUT)),
+                Err(error) => self.pasted(seq, target, Err(error)),
+            },
+            UiRequest::CopyLocation { path, lines } => self.copy_location(path, lines),
+            UiRequest::OpenUrl { url } => self.open_link(url),
+            UiRequest::SetTheme { name } => self.switch_theme(name),
         }
     }
 
@@ -3349,22 +3299,24 @@ impl App {
                         }
                     })
                     .flatten();
-                Outcome::Opened {
+                Outcome::File(FileOutcome::Opened {
                     window,
                     epoch,
                     path,
                     place,
                     result,
                     project,
-                }
+                })
             },
-            move |message| Outcome::Opened {
-                window,
-                epoch,
-                path: failed,
-                place,
-                result: Err(io::Error::other(message)),
-                project: None,
+            move |message| {
+                Outcome::File(FileOutcome::Opened {
+                    window,
+                    epoch,
+                    path: failed,
+                    place,
+                    result: Err(io::Error::other(message)),
+                    project: None,
+                })
             },
         );
         if let Err(message) = started {
@@ -3567,17 +3519,17 @@ impl App {
             shown,
             move || {
                 let claim = instance::claim(runtime.as_deref(), &project, &[], token.as_deref());
-                Outcome::Claimed {
+                Outcome::Session(SessionOutcome::Claimed {
                     root,
                     claim: Some(claim),
-                }
+                })
             },
             move |message| {
                 warn!("cannot claim {}: {message}", failed.display());
-                Outcome::Claimed {
+                Outcome::Session(SessionOutcome::Claimed {
                     root: failed,
                     claim: None,
-                }
+                })
             },
         );
         if let Err(message) = started {
@@ -3645,7 +3597,9 @@ impl App {
         self.lsp.stop_all(&mut self.editor);
         if let Some(listening) = &listening {
             let spawner = self.workers.spawner();
-            listening.deliver(move |joined| spawner.deliver(Outcome::Joined(joined)));
+            listening.deliver(move |joined| {
+                spawner.deliver(Outcome::Session(SessionOutcome::Joined(joined)));
+            });
         }
         self.instance = listening;
         if let Err(err) = env::set_current_dir(root) {
@@ -3849,8 +3803,8 @@ impl App {
         while let Some(job) = next.take() {
             let panicked = job.clone();
             let started = self.workers.blocking(
-                move || Outcome::Found(job.run()),
-                move |message| Outcome::Found(panicked.done(Err(message))),
+                move || Outcome::Search(SearchOutcome::Found(job.run())),
+                move |message| Outcome::Search(SearchOutcome::Found(panicked.done(Err(message)))),
             );
             match started {
                 Ok(()) => return,
@@ -3869,8 +3823,8 @@ impl App {
         while let Some(job) = next.take() {
             let panicked = job.clone();
             let started = self.workers.blocking(
-                move || Outcome::Words(job.run()),
-                move |message| Outcome::Words(panicked.done(Err(message))),
+                move || Outcome::Search(SearchOutcome::Words(job.run())),
+                move |message| Outcome::Search(SearchOutcome::Words(panicked.done(Err(message)))),
             );
             match started {
                 Ok(()) => return,
@@ -3905,8 +3859,8 @@ impl App {
             let (document, side) = (job.document, job.side);
             let panicked = job.clone();
             let started = self.workers.blocking(
-                move || Outcome::Parsed(job.run()),
-                move |message| Outcome::Parsed(panicked.done(Err(message))),
+                move || Outcome::Syntax(SyntaxOutcome::Parsed(job.run())),
+                move |message| Outcome::Syntax(SyntaxOutcome::Parsed(panicked.done(Err(message)))),
             );
             match started {
                 Ok(()) => return,
@@ -3929,8 +3883,8 @@ impl App {
             .insert(job.document, (name, shown.handle()));
         let started = self.workers.blocking_held(
             shown,
-            move || Outcome::Saved(job.run_in(&backend)),
-            move |message| Outcome::Saved(panicked.done(failure(message))),
+            move || Outcome::File(FileOutcome::Saved(job.run_in(&backend))),
+            move |message| Outcome::File(FileOutcome::Saved(panicked.done(failure(message)))),
         );
         if let Err(message) = started {
             let done = unstarted.done(failure(message));
@@ -3950,8 +3904,8 @@ impl App {
         let backend = self.backend.clone();
         let started = self.workers.blocking_held(
             self.loader.start("checking open files"),
-            move || Outcome::Checked(disk::check_in(&backend, checks)),
-            |_| Outcome::Checked(Vec::new()),
+            move || Outcome::File(FileOutcome::Checked(disk::check_in(&backend, checks))),
+            |_| Outcome::File(FileOutcome::Checked(Vec::new())),
         );
         if let Err(message) = started {
             warn!("{message}");

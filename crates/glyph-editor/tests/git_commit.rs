@@ -4,8 +4,8 @@ use std::time::Instant;
 use glyph_config::Languages;
 use glyph_core::Rope;
 use glyph_editor::{
-    CommitMessage, CommitOutcome, DocumentId, Editor, EditorError, FileText, Invocation, Place,
-    Repo, Request, StatusAt,
+    CommitMessage, CommitOutcome, DocumentId, Editor, EditorError, FileRequest, FileText,
+    GitRequest, Invocation, Place, Repo, Request, StatusAt,
 };
 
 use crate::picker::{ROOT, editor};
@@ -30,12 +30,12 @@ fn asked(editor: &mut Editor) -> (u64, StatusAt, bool, Vec<PathBuf>) {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::GitCommitMessage {
+            Request::Git(GitRequest::CommitMessage {
                 seq,
                 at,
                 amend,
                 open,
-            } => Some((seq, at, amend, open)),
+            }) => Some((seq, at, amend, open)),
             _ => None,
         })
         .collect();
@@ -60,7 +60,7 @@ fn opened(editor: &mut Editor, name: &str) -> DocumentId {
     assert!(
         requests.iter().any(|request| matches!(
             request,
-            Request::Open { path, place: Place::Focused } if path == Path::new(FILE)
+            Request::File(FileRequest::Open { path, place: Place::Focused }) if path == Path::new(FILE)
         )),
         "{requests:?}"
     );
@@ -73,12 +73,12 @@ fn commits(editor: &mut Editor) -> Vec<(Repo, PathBuf, String, bool)> {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::GitCommit {
+            Request::Git(GitRequest::Commit {
                 repo,
                 file,
                 comment,
                 amend,
-            } => Some((repo, file, comment, amend)),
+            }) => Some((repo, file, comment, amend)),
             _ => None,
         })
         .collect()
@@ -265,12 +265,12 @@ fn refreshed(editor: &mut Editor) -> (u64, String, bool) {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::GitCommitComments {
+            Request::Git(GitRequest::CommitComments {
                 seq,
                 repo: asked,
                 comment,
                 amend,
-            } => {
+            }) => {
                 assert_eq!(asked, repo());
                 Some((seq, comment, amend))
             }
@@ -285,7 +285,7 @@ fn saves(requests: &[Request]) -> Vec<glyph_core::Revision> {
     requests
         .iter()
         .filter_map(|request| match request {
-            Request::Save { revision, .. } => Some(*revision),
+            Request::File(FileRequest::Save { revision, .. }) => Some(*revision),
             _ => None,
         })
         .collect()

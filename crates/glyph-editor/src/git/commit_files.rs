@@ -16,7 +16,7 @@ use crate::git::Base;
 use crate::git::log::NOT_IN_LOG;
 use crate::git::tree::{ChangeTree, FoldKeys};
 use crate::picker::{Picker, PickerKind, Preview};
-use crate::request::Request;
+use crate::request::{GitRequest, Request};
 use crate::window::WindowId;
 
 const HASH_CHARS: usize = 7;
@@ -173,15 +173,15 @@ impl Editor {
         };
         let seq = self.git.commit_files.next();
         self.git.commit_files.listing = Some((seq, self.window.id, kind, parent.clone()));
-        self.requests.push(Request::GitCommitFiles {
+        self.requests.push(Request::Git(GitRequest::CommitFiles {
             seq,
             root,
             id,
             parent,
-        });
+        }));
     }
 
-    /// The answer to `Request::GitCommitFiles` `seq`: the picker opens
+    /// The answer to `GitRequest::CommitFiles` `seq`: the picker opens
     /// over the files, in the window that asked. True when taken.
     pub fn git_commit_files(&mut self, seq: u64, result: Result<Vec<ChangedFile>, String>) -> bool {
         let Some((_, window, kind, parent)) = self
@@ -287,13 +287,13 @@ impl Editor {
         }
         let seq = self.git.commit_files.next();
         self.git.commit_files.opening = Some((seq, self.window.id));
-        self.requests.push(Request::GitCommitFile {
+        self.requests.push(Request::Git(GitRequest::CommitFile {
             seq,
             file: Box::new(file),
-        });
+        }));
     }
 
-    /// The answer to `Request::GitCommitFile` `seq`: the document opens
+    /// The answer to `GitRequest::CommitFile` `seq`: the document opens
     /// in the focused view of the window that asked. True when taken.
     pub fn git_commit_file(
         &mut self,

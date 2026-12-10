@@ -7,7 +7,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use glyph_editor::{Editor, PickerId, Repo, Request, StageFile, StageOutcome, StatusAt};
+use glyph_editor::{Editor, GitRequest, PickerId, Repo, StageFile, StageOutcome, StatusAt};
 use glyph_git::{ADD_ARGS, REMOVE_CACHED_ARGS, RESTORE_ARGS, Status};
 use log::{debug, warn};
 
@@ -83,14 +83,14 @@ impl StatusJobs {
         &self.runner
     }
 
-    /// `GitStatus`, `ExplorerGitStatus` and `GitStageFiles`; others are
+    /// `Status`, `ExplorerStatus` and `StageFiles`; others are
     /// ignored.
-    pub(crate) fn request<T>(&mut self, workers: &Workers<T>, request: Request)
+    pub(crate) fn request<T>(&mut self, workers: &Workers<T>, request: GitRequest)
     where
         T: From<StatusDone> + Send + 'static,
     {
         match request {
-            Request::GitStatus { seq, at, glob } => {
+            GitRequest::Status { seq, at, glob } => {
                 let runner = self.runner.clone();
                 let started = workers.blocking(
                     move || {
@@ -109,7 +109,7 @@ impl StatusJobs {
                     warn!("{message}");
                 }
             }
-            Request::GitStageFiles {
+            GitRequest::StageFiles {
                 repo,
                 head,
                 unstage,
@@ -125,7 +125,7 @@ impl StatusJobs {
                 });
                 self.start(workers);
             }
-            Request::ExplorerGitStatus {
+            GitRequest::ExplorerStatus {
                 explorer,
                 generation,
                 dir,

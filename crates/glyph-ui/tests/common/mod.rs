@@ -8,9 +8,9 @@ use glyph_core::search::{self, Query};
 use glyph_core::{Rope, Selection};
 use glyph_editor::DockSide;
 use glyph_editor::{
-    Base, Block, BlockSource, Changes, Editor, FileText, GitHead, HIT_CAP, Hunk, Inlay,
+    Base, Block, BlockSource, Changes, Editor, FileText, GitHead, GitRequest, HIT_CAP, Hunk, Inlay,
     InlaySource, KeyPress, Keymap, Measure, Mode, ObjectId, Place, RecentProjects, Repo, Request,
-    Side, ViewId,
+    SearchRequest, Side, SyntaxRequest, ViewId,
 };
 use glyph_render::{
     CornerAt, ImageId, Quad, Rect, Rgba, Scene, Shape, ShapedLine, TextSettings, TextSystem,
@@ -256,7 +256,7 @@ impl Case {
             .take_requests()
             .into_iter()
             .find_map(|request| match request {
-                Request::ProjectHead { seq, .. } => Some(seq),
+                Request::Git(GitRequest::ProjectHead { seq, .. }) => Some(seq),
                 _ => None,
             })
             .unwrap_or_else(|| panic!("no project read for {root}"));
@@ -456,13 +456,13 @@ impl Case {
     /// Answers the queued find-all requests.
     pub(crate) fn answer(mut self) -> Self {
         for request in self.editor.take_requests() {
-            if let Request::FindAll {
+            if let Request::Search(SearchRequest::FindAll {
                 document,
                 version,
                 generation,
                 pattern,
                 text,
-            } = request
+            }) = request
             {
                 let query = Query::new(&pattern).unwrap_or_else(|err| panic!("{err}"));
                 let all = search::find_all(text.slice(..), &query, usize::MAX, HIT_CAP);
@@ -476,13 +476,13 @@ impl Case {
     /// Answers the queued parse requests.
     pub(crate) fn parsed(mut self) -> Self {
         for request in self.editor.take_requests() {
-            if let Request::Parse {
+            if let Request::Syntax(SyntaxRequest::Parse {
                 document,
                 version,
                 grammar,
                 text,
                 old,
-            } = request
+            }) = request
             {
                 let tree = glyph_syntax::parse(grammar, &text, old.as_ref())
                     .unwrap_or_else(|| panic!("no tree"));
@@ -494,13 +494,13 @@ impl Case {
                         .parse_result(document, version, tree, changed)
                         .is_ok()
                 );
-            } else if let Request::ParseBase {
+            } else if let Request::Syntax(SyntaxRequest::ParseBase {
                 document,
                 side,
                 generation,
                 grammar,
                 text,
-            } = request
+            }) = request
             {
                 let tree =
                     glyph_syntax::parse(grammar, &text, None).unwrap_or_else(|| panic!("no tree"));
@@ -531,13 +531,13 @@ impl Case {
     /// Answers the queued tree symbols requests.
     pub(crate) fn symbols(&mut self) {
         for request in self.editor.take_requests() {
-            if let Request::SyntaxSymbols {
+            if let Request::Syntax(SyntaxRequest::SyntaxSymbols {
                 seq,
                 grammar,
                 tree,
                 text,
                 ..
-            } = request
+            }) = request
             {
                 let symbols = glyph_syntax::symbols(grammar, &tree, &text);
                 assert!(self.editor.syntax_symbols_result(seq, symbols));

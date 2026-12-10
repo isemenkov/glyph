@@ -11,7 +11,7 @@ use crate::error::EditorError;
 use crate::input::{KeyPress, Named, has_command_modifier, printable, register_named};
 use crate::prompt::{Prompt, PromptKind, TagAction};
 use crate::register::{CLIPBOARD, SelectionTarget};
-use crate::request::Request;
+use crate::request::{Request, SessionRequest, UiRequest};
 use crate::typed;
 use crate::window::WindowState;
 
@@ -100,7 +100,7 @@ impl Editor {
     pub(crate) fn ask_quit(&mut self) {
         let modified = self.modified_documents();
         let Some(&first) = modified.first() else {
-            self.request(Request::Quit { force: false });
+            self.request(Request::Ui(UiRequest::Quit { force: false }));
             return;
         };
         let unsavable = modified.iter().find_map(|&id| {
@@ -475,11 +475,11 @@ impl Editor {
             match key.code {
                 KeyCode::Char('y') if plain => {
                     self.window.prompt = None;
-                    self.request(Request::Recover { restore: true });
+                    self.request(Request::Session(SessionRequest::Recover { restore: true }));
                 }
                 KeyCode::Char('n') if plain => {
                     self.window.prompt = None;
-                    self.request(Request::Recover { restore: false });
+                    self.request(Request::Session(SessionRequest::Recover { restore: false }));
                 }
                 KeyCode::Esc if plain => self.window.prompt = None,
                 KeyCode::Char('c') if key.mods == Modifiers::CTRL => self.window.prompt = None,

@@ -438,13 +438,13 @@ fn edges_survive_a_key_through_the_editor() {
         let doc = editor.open_document(Rope::from_str(&text), Some(path.into()));
         let view = editor.open_view(doc).unwrap_or_else(|err| panic!("{err}"));
         for request in editor.take_requests() {
-            if let crate::Request::Parse {
+            if let crate::Request::Syntax(crate::SyntaxRequest::Parse {
                 document,
                 version,
                 grammar,
                 text,
                 old,
-            } = request
+            }) = request
             {
                 let tree = glyph_syntax::parse(grammar, &text, old.as_ref())
                     .unwrap_or_else(|| panic!("a tree"));

@@ -43,17 +43,17 @@ missing `git` binary is one message.
 - `glyph-core`: `diff::lines`, the line diff ([core.md](core.md#diff)).
 - `glyph-editor`: `Document::git_repo`, `git_base` and
   `git_base_generation`; `Editor::set_git_repo` and `set_git_base`
-  store answers, `Request::GitRepo { document, path }` and
-  `Request::GitForget { document }` ask. `Base { head, index }` holds a
+  store answers, `GitRequest::Repo { document, path }` and
+  `GitRequest::Forget { document }` ask. `Base { head, index }` holds a
   `Side { oid, text }` per version present; `text` is `None` for a blob
   that is not text. `git/diff.rs`: `Changes`, `Hunk`,
   `Changes::hunks_in`, `Document::git_changes` and
   `git_changes_serial` (raised when a diff result replaces or drops
-  them), `Request::GitDiff` and
+  them), `GitRequest::Diff` and
   `Editor::set_git_changes`; `stage_text`, `unstage_text` and
-  `Request::GitWriteIndex` with its `IndexWrite`.
-  `git/status.rs`: the status picker's rows, `Request::GitStatus`,
-  `Request::GitStageFiles` and their answers.
+  `GitRequest::WriteIndex` with its `IndexWrite`.
+  `git/status.rs`: the status picker's rows, `GitRequest::Status`,
+  `GitRequest::StageFiles` and their answers.
 - `glyph` (`git.rs`, `git/diff.rs`, `git/status.rs`, `files/watch.rs`): the
   runner, the jobs, the per repository refresh state, the diff jobs,
   the status and stage jobs and the watcher.
@@ -186,7 +186,7 @@ Nothing draws them yet.
   has ([Commit files](#commit-files)), is one `Added` hunk, unstaged. No index side (a conflict, or removed from the index): every
   hunk `Unstaged`, `unstaged` empty. A side present without text
   (binary, too large, LFS) gives no `Changes`; so does no base.
-- **When**: a `GitDiff` is asked at once when the base arrives or
+- **When**: a `GitRequest::Diff` is asked at once when the base arrives or
   changes (generation), and `DIFF_DEBOUNCE` (100 ms) after the last
   edit (the deadline joins `about_to_wait`'s `WaitUntil` through
   `Editor::deadline`). It carries rope clones of the text and the
@@ -270,7 +270,7 @@ number of hunks is one blob. `Scope::Text`; `space g s` stages,
   breaks as they are; `hash-object --path` applies the clean filter
   and `text` / `eol` attributes as `git add` would, so a CRLF work
   tree file under `core.autocrlf=true` stages LF.
-- **Write** (`Request::GitWriteIndex`, one blocking job per document,
+- **Write** (`GitRequest::WriteIndex`, one blocking job per document,
   a newer request waiting for the running one): `git ls-files -s -z --
   <path>` gives the entry; any stage other than 0 refuses with `cannot
   stage a conflicted file`; an entry blob other than the one the base
@@ -293,7 +293,7 @@ Change [067](../plans/changes/067-git-status-picker.md).
 [112](../plans/changes/112-git-explorer-symbols-core.md), `space g g`
 since change [114](../plans/changes/114-keymap-redesign.md)) reads the
 status of the repository of the focused document, else of the working
-directory (`Request::GitStatus { seq, at, glob }`, a blocking job), and
+directory (`GitRequest::Status { seq, at, glob }`, a blocking job), and
 opens `PickerKind::GitStatus { root }` over its rows; outside a
 repository it says `not a git repository`, with nothing changed `no
 changes` and opens nothing. Only the newest read's answer
@@ -433,7 +433,7 @@ changes` and opens nothing. Only the newest read's answer
 
 Change [113](../plans/changes/113-explorer-git-status.md)
 ([editing-model.md](editing-model.md#explorer)). While the explorer is
-open, `Request::ExplorerGitStatus { explorer, generation, dir }` reads
+open, `GitRequest::ExplorerStatus { explorer, generation, dir }` reads
 the status of the repository holding the listed directory with the
 same read as the status picker (`read_status`, a blocking job on the
 status jobs). It is its own request, so it never replaces a pending
@@ -453,7 +453,7 @@ Change [068](../plans/changes/068-git-commit.md);
 `git_commit` and `git_commit_amend` (`Scope::Global`, `space g c` /
 `space g C` since change 114) ask for the message document of the focused document's
 repository, else the working directory's
-(`Request::GitCommitMessage { seq, at, amend, open }`, a blocking
+(`GitRequest::CommitMessage { seq, at, amend, open }`, a blocking
 job; only the newest answer, `Editor::git_commit_message`, is taken).
 
 - **Refusals**: outside a repository `not a git repository`; nothing
@@ -489,7 +489,7 @@ job; only the newest answer, `Editor::git_commit_message`, is taken).
 - **Refresh** (change 206): the comment block of an open message (its
   last heading line, `<prefix> Committing on …` or `<prefix> Amending
   …`, through the end, when every line below the heading is a comment
-  or blank) is read again (`Request::GitCommitComments { seq, repo,
+  or blank) is read again (`GitRequest::CommitComments { seq, repo,
   comment, amend }`, a blocking job reading `HEAD`, the branch and the
   staged files as above; only the newest answer,
   `Editor::git_commit_comments`, is taken) when `git_commit` or
@@ -507,7 +507,7 @@ job; only the newest answer, `Editor::git_commit_message`, is taken).
   document is asked before it finishes. A modified one stays modified.
 - **Commit on save**: when the save of the message document finishes
   (`:write`, `:wq`, a save then `buffer_close`),
-  `Editor::commit_saved` asks for `Request::GitCommit { repo, file,
+  `Editor::commit_saved` asks for `GitRequest::Commit { repo, file,
   comment, amend }`. The job refuses while a file is conflicted (`git
   diff --name-only --diff-filter=U -z`): `resolve conflicts first:
   <path>`; a message of only comments and blank lines (stripped as
@@ -563,7 +563,7 @@ reaches.
   `already rewording <hash7>` when it is another commit's. A document
   on the file left from before (opened by hand) is closed first;
   modified, it refuses: `save or close REWORD_EDITMSG first`.
-- **Reword on save** (`Request::GitReword`, one job at a time): only
+- **Reword on save** (`GitRequest::Reword`, one job at a time): only
   comments and blank lines `empty message, not reworded`; the commit's
   message after stripping `message unchanged`; neither runs anything.
   - `HEAD`: `git -c core.commentChar=<prefix> -c
@@ -600,7 +600,7 @@ Change [069](../plans/changes/069-git-sync.md);
 `git/sync.rs` in `glyph-editor` (commands, questions, the remotes
 picker) and `git/sync.rs` in the binary (jobs), `askpass.rs` in the binary.
 `git_push`, `git_pull`, `git_fetch` (`Scope::Global`, `space g P` /
-`space g p` / `space g f` since change 114; `git_cancel` `space g x`) ask for `Request::GitSync { job, command, at, remote,
+`space g p` / `space g f` since change 114; `git_cancel` `space g x`) ask for `GitRequest::Sync { job, command, at, remote,
 modified }` in the focused document's repository, else the working
 directory's; the loader ([ui.md](ui.md#loader)) says `git <cmd>`.
 `git_cancel` stops every
@@ -675,7 +675,7 @@ credentials prompt nothing. When git or ssh still asks, Glyph answers:
   another user (`SO_PEERCRED`) is dropped unanswered. The prompt (at
   most 4 KiB, 5 s to send it) goes to the editor as
   `Editor::git_sync_ask(job, ask, prompt)`; the answer comes back as
-  `Request::GitSyncAnswer { ask, answer }`. A run that ends refuses
+  `GitRequest::SyncAnswer { ask, answer }`. A run that ends refuses
   its waiting question.
 - **Questions**: one at a time in the minibuffer, opened at once or when
   the open prompt, picker or explorer closes; one taken over by another
@@ -713,7 +713,7 @@ a time limit, `git switch` with `WRITE_ENV` (it takes `index.lock`).
   in the repository `save or close modified files first`, checked when
   the refs are read and again when one is chosen. Creating keeps local
   changes and unsaved text, as `git switch -c` does.
-- **Switch picker**: `Request::GitSwitchRefs { seq, at, modified }`
+- **Switch picker**: `GitRequest::SwitchRefs { seq, at, modified }`
   reads `REFS_ARGS` (059's `for-each-ref` and parser); only the newest
   answer is taken (`Editor::git_switch_refs`). The refs picker opens as
   `PickerKind::Refs { mode: RefsMode::Switch { root, commit: None } }` with 059's
@@ -721,7 +721,7 @@ a time limit, `git switch` with `WRITE_ENV` (it takes `index.lock`).
   is `ret switch` alone. Nothing else to switch to: `no other branch or
   tag`. `space .` reads the refs again into the resumed picker. The log's
   own modes are `RefsMode::Jump` and `RefsMode::Filter`.
-- **Switch** (`Request::GitSwitch { root, to, modified }`, the loader
+- **Switch** (`GitRequest::Switch { root, to, modified }`, the loader
   says `switching to <name>`): a local branch `git switch --no-guess
   <name>`; a remote branch is split into remote and branch at the
   longest configured remote name it starts with (`config
@@ -742,7 +742,7 @@ a time limit, `git switch` with `WRITE_ENV` (it takes `index.lock`).
   the whole stderr logged at `warn`.
 - **Create**: a plain prompt `new branch: ` (`PromptKind::Branch`, no
   history, input trimmed, empty does nothing), then
-  `Request::GitBranchCreate { at, name }`: a name starting with `-`, or
+  `GitRequest::BranchCreate { at, name }`: a name starting with `-`, or
   one `git check-ref-format --branch <name>` refuses or prints back
   changed (`@{-1}` is expanded) gives `not a valid branch name`; an
   existing branch `branch <name> exists`; else `git switch --no-guess
@@ -755,7 +755,7 @@ a time limit, `git switch` with `WRITE_ENV` (it takes `index.lock`).
   each with the date and upstream counts the load's refs give it.
   Outside the log's view `not in the git log`; a modified document in
   the repository `save or close modified files first` at once. One ref
-  is switched to (`Request::GitSwitch`, as above). Several open the
+  is switched to (`GitRequest::Switch`, as above). Several open the
   refs picker as `RefsMode::Switch { root, commit: Some(id) }` over
   them; a resume reads the refs again and keeps those at `commit`. None
   asks `detach HEAD at <hash7>? (y/n)` (`PromptKind::GitDetach { root,
@@ -779,7 +779,7 @@ a time limit, `git switch` with `WRITE_ENV` (it takes `index.lock`).
 - **Project head** (change
   [176](../plans/changes/176-dashboard-current-project.md)): the
   dashboard's branch does not depend on open documents.
-  `Request::ProjectHead { seq, root }` runs `discover_in(root)` and,
+  `GitRequest::ProjectHead { seq, root }` runs `discover_in(root)` and,
   in a repository, the two head calls at its root
   (`read_project_head`), answering `(Repo, Option<Head>)` or `None` to
   `Editor::set_project_head`. Asked when a dashboard shows, when the
@@ -835,11 +835,11 @@ or rebase is not in Glyph: the conflicts come from outside.
   `no conflict here`. The whole file: `%` first.
 - **Resolved on save**: after a save of an unmerged document that is
   not modified again since (`Editor::conflict_saved`), no conflict left
-  stages the file, `GitStageFiles` with `resolve: Some(<name>)` (`git
+  stages the file, `GitRequest::StageFiles` with `resolve: Some(<name>)` (`git
   add` of the path, 067's job): `<name> resolved`, or `cannot mark
   <name> resolved: <line>`; then bases and an open status picker are
   read again. Markers left: `<name>: N conflicts left`, nothing staged.
-- **Continue** (`git_continue`, `space g ret`, `Request::GitOperation { step:
+- **Continue** (`git_continue`, `space g ret`, `GitRequest::Operation { step:
   Continue, at, modified }`): refusals as for branches (not a
   repository, a sync running); nothing stopped `no merge, rebase,
   cherry-pick or revert in progress`; a conflicted file left `resolve
@@ -912,7 +912,7 @@ the gutter signs stay either way.
   background and the syntax colors of the base text.
 - **Base highlighting**: while a view shows changes, the document's
   text of that base (`HEAD` or index) is parsed once per base
-  generation with the document's grammar (`Request::ParseBase { side
+  generation with the document's grammar (`SyntaxRequest::ParseBase { side
   }`, a one-per-document-and-side queue in the binary,
   `Editor::base_parse_result`); none without syntax or past the
   whole-file limit, and lines over the highlight line limit stay plain.
@@ -933,7 +933,7 @@ Change [200](../plans/changes/200-git-log-commit-files.md),
 `git/commit_files.rs` (run as git log jobs). **`git_log_files`**
 (`Scope::Global`, `d` in `[git-log]`) takes the commit under the
 primary cursor of the focused log view (`not in the git log` outside
-it) and asks `Request::GitCommitFiles { seq, root, id, parent }`,
+it) and asks `GitRequest::CommitFiles { seq, root, id, parent }`,
 `parent` its first parent, none for a root commit; only the newest
 answer is taken, in the window that asked.
 
@@ -982,7 +982,7 @@ answer is taken, in the window that asked.
   `not text` otherwise, colored by the path's grammar; kept apart from
   the file and its diffs (`Kept::Commit` in the preview cache). Title
   `<path> @ <hash7>`. A folder row has none.
-- **Document**: `Request::GitCommitFile` reads the version that opens
+- **Document**: `GitRequest::CommitFile` reads the version that opens
   (the commit's; a deleted file's at the parent) and the parent's (the
   old path of a rename), one batch-check and one filtered read each,
   by the [text rules](#text-rules): not text, or past

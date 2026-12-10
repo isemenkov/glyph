@@ -10,7 +10,10 @@ use std::time::Duration;
 use glyph_config::{Color, Languages};
 use glyph_core::Rope;
 use glyph_core::position::Encoding;
-use glyph_editor::{Diagnostic, FileText, MessageLevel, Place, Severity, TextChange};
+use glyph_editor::{
+    Diagnostic, FileRequest, FileText, LspRequest, MessageLevel, Place, Request, Severity,
+    TextChange, UiRequest,
+};
 use glyph_lsp::{Position, Sync};
 use rustix::process::Pid;
 use smol::channel;
@@ -124,7 +127,7 @@ impl Fixture {
             }
             for request in requests {
                 match request {
-                    Request::Open { path, place } => {
+                    Request::File(FileRequest::Open { path, place }) => {
                         match crate::files::file::read(&path, crate::files::file::ReadAs::Text) {
                             Ok(loaded) => {
                                 self.editor.open_file(path, loaded.file, place);
@@ -134,19 +137,30 @@ impl Fixture {
                             }
                         }
                     }
-                    request @ (Request::Save { .. } | Request::Quit { .. }) => {
+                    request @ (Request::File(
+                        FileRequest::Save { .. } | FileRequest::FileOp { .. },
+                    )
+                    | Request::Ui(UiRequest::Quit { .. })) => {
                         self.others.push(request);
                     }
-                    Request::ResolveFileOps { op, ops } => {
+                    Request::File(FileRequest::ResolveFileOps { op, ops }) => {
                         self.editor
                             .file_ops_resolved(op, crate::files::file_op::resolve(ops));
                     }
-                    Request::WillRenameFiles { op, files } => {
+                    Request::Lsp(LspRequest::WillRenameFiles { op, files }) => {
                         self.lsp
                             .will_rename(&mut self.editor, op, &files, Instant::now());
                     }
-                    request @ Request::FileOp { .. } => self.others.push(request),
-                    request => self.lsp.request(&mut self.editor, &self.workers, request),
+                    Request::Lsp(request) => {
+                        self.lsp.request(&mut self.editor, &self.workers, request);
+                    }
+                    Request::Git(_)
+                    | Request::File(_)
+                    | Request::Search(_)
+                    | Request::Syntax(_)
+                    | Request::Remote(_)
+                    | Request::Session(_)
+                    | Request::Ui(_) => {}
                 }
             }
         }
@@ -1273,7 +1287,7 @@ while recv; do :; done
     fixture.requests();
     assert!(matches!(
         fixture.others.as_slice(),
-        [Request::Save { document, text, .. }] if *document == doc && *text == "fn a(){}\n"
+        [Request::File(FileRequest::Save { document, text, .. })] if *document == doc && *text == "fn a(){}\n"
     ));
 }
 
@@ -1426,7 +1440,7 @@ impl Fixture {
 
     fn batch(&self) -> Option<(u64, Vec<FileOp>)> {
         self.others.iter().find_map(|request| match request {
-            Request::FileOp { op, ops } => Some((*op, ops.clone())),
+            Request::File(FileRequest::FileOp { op, ops }) => Some((*op, ops.clone())),
             _ => None,
         })
     }
@@ -2683,7 +2697,7 @@ fn loading(name: &str) -> (Fixture, Recorder, DocumentId) {
 }
 
 fn saved(fixture: &mut Fixture, document: DocumentId) {
-    let request = Request::DidSave { document };
+    let request = LspRequest::DidSave { document };
     fixture
         .lsp
         .request(&mut fixture.editor, &fixture.workers, request);
@@ -2915,7 +2929,7 @@ fn root_options_reach_the_server_and_are_asked_again_on_restart() {
             ("b".to_owned(), shop.clone(), options(1))
         ]
     );
-    let restart = Request::RestartLanguageServer { document: a };
+    let restart = LspRequest::RestartLanguageServer { document: a };
     fixture
         .lsp
         .request(&mut fixture.editor, &fixture.workers, restart);

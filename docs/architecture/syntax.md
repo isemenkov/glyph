@@ -183,7 +183,7 @@ Pure: no threads, no I/O; the binary runs parses on workers.
   [089](../plans/changes/089-preview-plain-first-cancel.md)).
 - Every parse runs on a worker
   ([concurrency.md](concurrency.md)): `Editor::take_requests` yields a
-  `Request::Parse { document, version, grammar, text, old }` once per
+  `SyntaxRequest::Parse { document, version, grammar, text, old }` once per
   version whose tree is behind the text; `Editor::parse_result` takes
   the tree only while the document is still at that version. At most
   one parse runs per document and the newest request waits.

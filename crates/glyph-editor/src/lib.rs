@@ -135,7 +135,10 @@ pub use register::{
     BLACK_HOLE, CLIPBOARD, ClipText, DEFAULT_REGISTER, PRIMARY, Registers, SEARCH_REGISTER,
     SelectionTarget, is_register,
 };
-pub use request::{PasteError, Place, ProjectOpen, Request};
+pub use request::{
+    FileRequest, GitRequest, LspRequest, PasteError, Place, ProjectOpen, RemoteRequest, Request,
+    SearchRequest, SessionRequest, SyntaxRequest, UiRequest,
+};
 pub use rows::{
     Block, BlockSource, Guide, MAX_GAP, ROW_UNITS, RowGuide, RowMap, Top, ViewRow, ViewRows,
     VirtualRow,

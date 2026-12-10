@@ -11,7 +11,7 @@ use crate::editor::Editor;
 use crate::error::EditorError;
 use crate::git::Repo;
 use crate::git::status::StatusAt;
-use crate::request::{Place, Request};
+use crate::request::{FileRequest, GitRequest, Place, Request};
 
 /// The language the message document takes when one is configured.
 pub const COMMIT_LANGUAGE: &str = "git-commit";
@@ -120,15 +120,15 @@ impl Editor {
             })
             .map(Path::to_path_buf)
             .collect();
-        self.requests.push(Request::GitCommitMessage {
+        self.requests.push(Request::Git(GitRequest::CommitMessage {
             seq,
             at,
             amend,
             open,
-        });
+        }));
     }
 
-    /// The answer to `Request::GitCommitMessage` `seq`; dropped unless it
+    /// The answer to `GitRequest::CommitMessage` `seq`; dropped unless it
     /// is the newest. A message document already open keeps its text and
     /// comment prefix. True when taken.
     pub fn git_commit_message(&mut self, seq: u64, result: Result<CommitMessage, String>) -> bool {
@@ -158,10 +158,10 @@ impl Editor {
                 if let Some(id) = document {
                     self.pick_language(id);
                 }
-                self.requests.push(Request::Open {
+                self.requests.push(Request::File(FileRequest::Open {
                     path,
                     place: Place::Focused,
-                });
+                }));
                 self.refresh_commit_comments();
             }
             Ok(CommitMessage::NotRepo) => self.set_message("not a git repository"),
@@ -187,18 +187,18 @@ impl Editor {
         {
             return;
         }
-        let request = Request::GitCommitComments {
+        let request = Request::Git(GitRequest::CommitComments {
             seq: self.git.commit.seq + 1,
             repo: message.repo.clone(),
             comment: message.comment.clone(),
             amend: message.amend,
-        };
+        });
         self.git.commit.seq += 1;
         self.git.commit.refreshing = Some(self.git.commit.seq);
         self.requests.push(request);
     }
 
-    /// The answer to `Request::GitCommitComments` `seq`: the comment
+    /// The answer to `GitRequest::CommitComments` `seq`: the comment
     /// lines replace the heading line through the end of the open
     /// message as one revision, when every line after that heading is a
     /// comment or blank. A message that read unmodified is saved again.
@@ -344,15 +344,15 @@ impl Editor {
             return;
         };
         self.git.commit.committing = true;
-        self.requests.push(Request::GitCommit {
+        self.requests.push(Request::Git(GitRequest::Commit {
             repo: message.repo.clone(),
             file: message.path.clone(),
             comment: message.comment.clone(),
             amend: message.amend,
-        });
+        }));
     }
 
-    /// The outcome of `Request::GitCommit`: committed, the message
+    /// The outcome of `GitRequest::Commit`: committed, the message
     /// document closes, unless edited since; otherwise it stays.
     pub fn git_committed(&mut self, outcome: CommitOutcome) {
         self.git.commit.committing = false;

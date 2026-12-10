@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use glyph_core::Rope;
-use glyph_editor::{ChangesBase, DocumentId, Grammar, LanguageNames, Request, Tree};
+use glyph_editor::{ChangesBase, DocumentId, Grammar, LanguageNames, SyntaxRequest, Tree};
 
 use crate::workers::Dropper;
 
@@ -41,9 +41,9 @@ pub(crate) struct ParseDone {
 
 impl ParseJob {
     /// The parse a `Parse` or `ParseBase` request asks for.
-    pub(crate) fn of(request: Request) -> Option<Self> {
+    pub(crate) fn of(request: SyntaxRequest) -> Option<Self> {
         match request {
-            Request::Parse {
+            SyntaxRequest::Parse {
                 document,
                 version,
                 grammar,
@@ -58,7 +58,7 @@ impl ParseJob {
                 side: None,
                 names: LanguageNames::default(),
             }),
-            Request::ParseBase {
+            SyntaxRequest::ParseBase {
                 document,
                 side,
                 generation,
@@ -73,7 +73,7 @@ impl ParseJob {
                 side: Some(side),
                 names: LanguageNames::default(),
             }),
-            _ => None,
+            SyntaxRequest::SyntaxSymbols { .. } => None,
         }
     }
 
@@ -151,7 +151,7 @@ impl Parses {
 mod tests {
     use std::path::PathBuf;
 
-    use glyph_editor::Editor;
+    use glyph_editor::{Editor, Request};
 
     use super::*;
 
@@ -249,7 +249,10 @@ mod tests {
         let jobs: Vec<ParseJob> = editor
             .take_requests()
             .into_iter()
-            .filter_map(ParseJob::of)
+            .filter_map(|request| match request {
+                Request::Syntax(request) => ParseJob::of(request),
+                _ => None,
+            })
             .collect();
         let [job] = jobs.as_slice() else {
             panic!("{jobs:?}");

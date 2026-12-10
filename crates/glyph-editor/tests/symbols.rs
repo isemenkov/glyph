@@ -8,8 +8,8 @@ use glyph_core::position::Encoding;
 use glyph_core::{ChangeSet, Edit, Rope, Selection, Transaction};
 use glyph_editor::lsp::symbols::{SymbolNode, SymbolSource, WORKSPACE_PAUSE, WorkspaceSymbolRow};
 use glyph_editor::{
-    DocumentId, Editor, EditorError, KeyPress, Keymap, Location, Mode, PickerKind, PreviewBody,
-    Request, ServerFeatures, Where,
+    DocumentId, Editor, EditorError, FileRequest, KeyPress, Keymap, Location, LspRequest, Mode,
+    PickerKind, PreviewBody, Request, ServerFeatures, SyntaxRequest, Where,
 };
 
 use crate::common::parse_trees;
@@ -18,13 +18,13 @@ use crate::common::parse_trees;
 fn parse_keeping(editor: &mut Editor) -> Vec<Request> {
     let mut kept = Vec::new();
     for request in editor.take_requests() {
-        if let Request::Parse {
+        if let Request::Syntax(SyntaxRequest::Parse {
             document,
             version,
             grammar,
             text,
             old,
-        } = request
+        }) = request
         {
             let tree = glyph_syntax::parse(grammar, &text, old.as_ref())
                 .unwrap_or_else(|| panic!("no tree"));
@@ -40,9 +40,8 @@ fn symbols_in(requests: Vec<Request>) -> Option<Request> {
     requests.into_iter().find(|request| {
         matches!(
             request,
-            Request::DocumentSymbols { .. }
-                | Request::SyntaxSymbols { .. }
-                | Request::WorkspaceSymbols { .. }
+            Request::Lsp(LspRequest::DocumentSymbols { .. } | LspRequest::WorkspaceSymbols { .. })
+                | Request::Syntax(SyntaxRequest::SyntaxSymbols { .. })
         )
     })
 }
@@ -201,13 +200,13 @@ fn symbol_request(editor: &mut Editor) -> Option<Request> {
 
 /// Answers a `SyntaxSymbols` request from the tree it carries.
 fn answer_syntax(editor: &mut Editor, request: Option<Request>) -> bool {
-    let Some(Request::SyntaxSymbols {
+    let Some(Request::Syntax(SyntaxRequest::SyntaxSymbols {
         seq,
         grammar,
         tree,
         text,
         ..
-    }) = request
+    })) = request
     else {
         panic!("no syntax request: {request:?}");
     };
@@ -215,7 +214,7 @@ fn answer_syntax(editor: &mut Editor, request: Option<Request>) -> bool {
 }
 
 fn answer_server(editor: &mut Editor, request: Option<&Request>) -> bool {
-    let Some(&Request::DocumentSymbols { seq, .. }) = request else {
+    let Some(&Request::Lsp(LspRequest::DocumentSymbols { seq, .. })) = request else {
         panic!("no document symbols request: {request:?}");
     };
     editor.document_symbols_result(seq, Ok(server_nodes(&source())))
@@ -310,7 +309,7 @@ fn the_tree_answers_without_a_server_that_lists_symbols() {
     keys(&mut editor, "space s");
     assert!(matches!(
         symbol_request(&mut editor),
-        Some(Request::SyntaxSymbols { .. })
+        Some(Request::Syntax(SyntaxRequest::SyntaxSymbols { .. }))
     ));
 }
 
@@ -330,7 +329,8 @@ fn a_failing_server_hands_over_to_the_tree() {
     let (mut editor, doc) = editor(0);
     served(&mut editor, doc, symbol_features());
     keys(&mut editor, "space s");
-    let Some(Request::DocumentSymbols { seq, .. }) = symbol_request(&mut editor) else {
+    let Some(Request::Lsp(LspRequest::DocumentSymbols { seq, .. })) = symbol_request(&mut editor)
+    else {
         panic!("no request");
     };
     assert!(editor.document_symbols_result(seq, Err("broken".into())));
@@ -567,9 +567,9 @@ fn the_workspace_picker_asks_again_after_a_pause_and_drops_older_answers() {
     let (mut editor, doc) = editor(0);
     served(&mut editor, doc, symbol_features());
     keys(&mut editor, "space S");
-    let Some(Request::WorkspaceSymbols {
+    let Some(Request::Lsp(LspRequest::WorkspaceSymbols {
         seq: first, query, ..
-    }) = symbol_request(&mut editor)
+    })) = symbol_request(&mut editor)
     else {
         panic!("no workspace request");
     };
@@ -580,9 +580,9 @@ fn the_workspace_picker_asks_again_after_a_pause_and_drops_older_answers() {
     let due = editor.deadline();
     assert!(due.is_some_and(|due| due <= now + WORKSPACE_PAUSE + Duration::from_secs(1)));
     editor.tick(now + Duration::from_secs(1));
-    let Some(Request::WorkspaceSymbols {
+    let Some(Request::Lsp(LspRequest::WorkspaceSymbols {
         seq: second, query, ..
-    }) = symbol_request(&mut editor)
+    })) = symbol_request(&mut editor)
     else {
         panic!("no second request");
     };
@@ -612,7 +612,8 @@ fn ret_on_a_workspace_symbol_in_a_closed_file_opens_it() {
     let (mut editor, doc) = editor(0);
     served(&mut editor, doc, symbol_features());
     keys(&mut editor, "space S");
-    let Some(Request::WorkspaceSymbols { seq, .. }) = symbol_request(&mut editor) else {
+    let Some(Request::Lsp(LspRequest::WorkspaceSymbols { seq, .. })) = symbol_request(&mut editor)
+    else {
         panic!("no workspace request");
     };
     editor.workspace_symbols_result(seq, Ok(vec![workspace_row("run", "/w/b.rs", 4, None)]));
@@ -620,7 +621,7 @@ fn ret_on_a_workspace_symbol_in_a_closed_file_opens_it() {
     keys(&mut editor, "ret");
     assert!(editor.picker().is_none());
     assert!(editor.take_requests().iter().any(
-        |request| matches!(request, Request::Open { path, .. } if path == Path::new("/w/b.rs"))
+        |request| matches!(request, Request::File(FileRequest::Open { path, .. }) if path == Path::new("/w/b.rs"))
     ));
     assert_eq!(editor.focused_view().jumps().entries().len(), jumps + 1);
     let spot = editor

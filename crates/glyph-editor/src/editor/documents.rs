@@ -8,7 +8,7 @@ use super::{Editor, PendingJump};
 use crate::document::{Document, DocumentId, Encoding, FileText, ReadOnly, detect_line_ending};
 use crate::edit::indent::IndentUnit;
 use crate::error::EditorError;
-use crate::request::{Place, Request};
+use crate::request::{FileRequest, LspRequest, Place, Request};
 use crate::rows::Top;
 use crate::sync::Synced;
 use crate::view::ViewId;
@@ -151,7 +151,8 @@ impl Editor {
             doc.synced = None;
             doc.server_states.clear();
             doc.diagnostics.clear();
-            self.requests.push(Request::DidClose { document: id });
+            self.requests
+                .push(Request::Lsp(LspRequest::DidClose { document: id }));
             doc.diagnostics_stamp = self.serials.next_diagnostics();
         }
     }
@@ -190,12 +191,12 @@ impl Editor {
             self.set_message("save or undo the changes first");
             return;
         }
-        let request = Request::Reread {
+        let request = Request::File(FileRequest::Reread {
             document,
             version: doc.version,
             path,
             hex: doc.read_only != Some(ReadOnly::Hex),
-        };
+        });
         self.requests.push(request);
     }
 
@@ -258,7 +259,7 @@ impl Editor {
 
     /// Keeps the document in step with its server from now on: every edit
     /// becomes `TextChange`s with columns in `encoding`, sent as
-    /// `Request::DidChange`. The caller sends the text as it is now.
+    /// `LspRequest::DidChange`. The caller sends the text as it is now.
     ///
     /// # Errors
     ///
@@ -296,12 +297,12 @@ impl Editor {
         if synced.pending.is_empty() {
             return;
         }
-        self.requests.push(Request::DidChange {
+        self.requests.push(Request::Lsp(LspRequest::DidChange {
             document,
             version: doc.version,
             changes: std::mem::take(&mut synced.pending),
             text: doc.rope.clone(),
-        });
+        }));
     }
 
     /// Modified documents, the focused one first, the rest in id order.
@@ -415,7 +416,8 @@ impl Editor {
         self.document_mut(document)?.saved = Some(revision);
         if self.documents[&document].server.is_some() {
             self.flush_changes(document);
-            self.requests.push(Request::DidSave { document });
+            self.requests
+                .push(Request::Lsp(LspRequest::DidSave { document }));
         }
         if let Some(path) = self.documents[&document].path().map(Path::to_path_buf) {
             self.refresh_explorer_for(&path);
@@ -535,7 +537,7 @@ impl Editor {
             self.room(from, axis)?;
         }
         self.window.pending_jump = None;
-        self.request(Request::Open { path, place });
+        self.request(Request::File(FileRequest::Open { path, place }));
         Ok(())
     }
 
@@ -559,7 +561,7 @@ impl Editor {
             None => (doc.path().ok_or(EditorError::NoPath)?.to_path_buf(), false),
         };
         doc.history.seal();
-        Ok(Request::Save {
+        Ok(Request::File(FileRequest::Save {
             document,
             version: doc.version,
             revision: doc.history.current(),
@@ -567,7 +569,7 @@ impl Editor {
             text: doc.rope.clone(),
             force,
             rename,
-        })
+        }))
     }
 
     /// Removes the document and every view on it, one after the other as

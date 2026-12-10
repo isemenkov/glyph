@@ -11,7 +11,7 @@ use crate::error::EditorError;
 use crate::input::{KeyPress, has_command_modifier, printable};
 use crate::prompt::{Prompt, PromptKind, SearchKind};
 use crate::register::SEARCH_REGISTER;
-use crate::request::Request;
+use crate::request::{Request, SearchRequest};
 use crate::search::{self, Hits};
 
 impl Editor {
@@ -233,7 +233,7 @@ impl Editor {
             .filter(|hits| self.window.hits_on && hits.document == doc && hits.version == version)
     }
 
-    /// The answer to `Request::FindAll`; dropped unless it answers the
+    /// The answer to `SearchRequest::FindAll`; dropped unless it answers the
     /// last one asked for and the document is still at its version. True
     /// when taken.
     pub(crate) fn search_result_here(
@@ -309,12 +309,12 @@ impl Editor {
         if let Some(hits) = &mut self.window.hits {
             hits.provisional = true;
         }
-        self.requests.push(Request::FindAll {
+        self.requests.push(Request::Search(SearchRequest::FindAll {
             document,
             version,
             generation,
             pattern,
             text,
-        });
+        }));
     }
 }

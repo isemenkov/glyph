@@ -5,8 +5,8 @@ use crate::common::keys;
 use glyph_config::keymap::{self, KeymapFile};
 use glyph_core::{Rope, Selection};
 use glyph_editor::{
-    Diagnostic, DockSide, DocumentId, Editor, FileText, Focus, Keymap, Mode, PanelKind,
-    PanelSettings, Place, Request, SavedDocks, Severity, ViewId, Where, cursor_position,
+    Diagnostic, DockSide, DocumentId, Editor, FileRequest, FileText, Focus, Keymap, Mode,
+    PanelKind, PanelSettings, Place, Request, SavedDocks, Severity, ViewId, Where, cursor_position,
 };
 
 const TEXT: &str = "zero\none\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\n";
@@ -575,7 +575,7 @@ fn a_closed_file_previews_as_one_preview_document() {
             .take_requests()
             .into_iter()
             .filter_map(|request| match request {
-                Request::Open { path, .. } => Some(path),
+                Request::File(FileRequest::Open { path, .. }) => Some(path),
                 _ => None,
             })
             .collect()

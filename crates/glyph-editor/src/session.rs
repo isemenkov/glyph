@@ -23,7 +23,7 @@ use crate::panels::panel::{Panel, PanelId, PanelKind};
 use crate::path_text;
 use crate::prompt::HISTORY_LEN;
 use crate::register::DEFAULT_REGISTER;
-use crate::request::{Place, Request};
+use crate::request::{FileRequest, Place, Request};
 use crate::rows::Top;
 use crate::view::{View, ViewId};
 use crate::window::WindowState;
@@ -669,7 +669,7 @@ impl Editor {
     /// Rebuilds `workspace` in a fresh editor: each window's layout with
     /// every view on the focused view's empty scratch document, the saved
     /// view focused, jump lists and marks as spots in closed documents,
-    /// the saved window active; then one `Request::Open` with
+    /// the saved window active; then one `FileRequest::Open` with
     /// `Place::Restored` per path. When every file fails to open, the last
     /// view of a window shows the dashboard over an empty scratch. Nothing
     /// changes for a workspace without views.
@@ -747,10 +747,10 @@ impl Editor {
             self.histories.marks_mut().set(name, closed_spot(spot)).ok();
         }
         for path in restoring.waiting.keys() {
-            self.requests.push(Request::Open {
+            self.requests.push(Request::File(FileRequest::Open {
                 path: path.clone(),
                 place: Place::Restored,
-            });
+            }));
         }
         self.restoring = restoring;
     }

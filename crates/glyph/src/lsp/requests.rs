@@ -5,7 +5,7 @@ use glyph_config::ServerFeature;
 use glyph_core::Rope;
 use glyph_core::position::LineCol;
 use glyph_editor::{
-    DocumentId, Editor, FileOp, FormatSource, GotoKind, Origin, Request, ServerFailure,
+    DocumentId, Editor, FileOp, FormatSource, GotoKind, LspRequest, Origin, ServerFailure,
     ServerFeatures,
 };
 use glyph_lsp::Position;
@@ -199,16 +199,16 @@ impl Lsp {
         &mut self,
         editor: &mut Editor,
         workers: &Workers<T>,
-        request: Request,
+        request: LspRequest,
     ) where
         T: From<LspDone> + Send + 'static,
     {
-        self.what = match activity::shown(&request, None) {
+        self.what = match activity::lsp_shown(&request) {
             Shown::Asked(what) => Some(what),
             _ => None,
         };
         match request {
-            Request::LanguageServer {
+            LspRequest::LanguageServer {
                 document,
                 path,
                 language,
@@ -219,13 +219,13 @@ impl Lsp {
                 *language,
                 self.root_options.clone(),
             ),
-            Request::DidChange {
+            LspRequest::DidChange {
                 document,
                 version,
                 changes,
                 text,
             } => self.change(document, version, &changes, &text),
-            Request::DidSave { document } => {
+            LspRequest::DidSave { document } => {
                 if let Some(doc) = self.documents.get(&document) {
                     for attached in doc.servers.iter().filter(|attached| attached.open) {
                         let uri = doc.uri.clone();
@@ -233,7 +233,7 @@ impl Lsp {
                     }
                 }
             }
-            Request::DidClose { document } => {
+            LspRequest::DidClose { document } => {
                 if let Some(doc) = self.documents.remove(&document) {
                     for attached in doc.servers.iter().filter(|attached| attached.open) {
                         let uri = doc.uri.clone();
@@ -241,22 +241,23 @@ impl Lsp {
                     }
                 }
             }
-            request @ (Request::Hover { .. }
-            | Request::Completion { .. }
-            | Request::Resolve { .. }
-            | Request::SignatureHelp { .. }) => self.popup_request(request),
-            Request::RestartLanguageServer { document } => {
+            request @ (LspRequest::Hover { .. }
+            | LspRequest::Completion { .. }
+            | LspRequest::Resolve { .. }
+            | LspRequest::SignatureHelp { .. }) => self.popup_request(request),
+            LspRequest::RestartLanguageServer { document } => {
                 self.restart_document(editor, workers, document);
             }
-            request @ (Request::DocumentSymbols { .. } | Request::WorkspaceSymbols { .. }) => {
+            request
+            @ (LspRequest::DocumentSymbols { .. } | LspRequest::WorkspaceSymbols { .. }) => {
                 self.symbols_request(editor, request);
             }
-            request @ (Request::Goto { .. }
-            | Request::PrepareRename { .. }
-            | Request::Rename { .. }
-            | Request::CodeActions { .. }
-            | Request::ChooseAction { .. }) => self.edit_request(editor, request),
-            Request::Format {
+            request @ (LspRequest::Goto { .. }
+            | LspRequest::PrepareRename { .. }
+            | LspRequest::Rename { .. }
+            | LspRequest::CodeActions { .. }
+            | LspRequest::ChooseAction { .. }) => self.edit_request(editor, request),
+            LspRequest::Format {
                 document,
                 seq,
                 text,
@@ -269,8 +270,8 @@ impl Lsp {
                 let label = format!("formatting {name}");
                 self.format(workers, document, seq, text, source, label);
             }
-            Request::EditDone { token, result } => self.edit_done(editor, token, &result),
-            Request::DocumentColors {
+            LspRequest::EditDone { token, result } => self.edit_done(editor, token, &result),
+            LspRequest::DocumentColors {
                 document,
                 seq,
                 text,
@@ -289,15 +290,15 @@ impl Lsp {
                     },
                 );
             }
-            _ => {}
+            LspRequest::Run { .. } | LspRequest::WillRenameFiles { .. } => {}
         }
     }
 
     /// A document or workspace symbols request, sent to the document's
     /// servers.
-    fn symbols_request(&mut self, editor: &mut Editor, request: Request) {
+    fn symbols_request(&mut self, editor: &mut Editor, request: LspRequest) {
         match request {
-            Request::DocumentSymbols { document, seq } => {
+            LspRequest::DocumentSymbols { document, seq } => {
                 let Ok(text) = editor.document(document).map(|doc| doc.text().clone()) else {
                     editor.document_symbols_result(seq, Err(NOT_STARTED.into()));
                     return;
@@ -316,7 +317,7 @@ impl Lsp {
                     },
                 );
             }
-            Request::WorkspaceSymbols {
+            LspRequest::WorkspaceSymbols {
                 document,
                 seq,
                 query,
@@ -340,16 +341,16 @@ impl Lsp {
 
     /// A navigation, rename or code action request, sent to the
     /// document's servers.
-    fn edit_request(&mut self, editor: &Editor, request: Request) {
+    fn edit_request(&mut self, editor: &Editor, request: LspRequest) {
         match request {
-            Request::Goto {
+            LspRequest::Goto {
                 document,
                 seq,
                 kind,
                 position,
                 ..
             } => self.goto(document, seq, kind, position),
-            Request::PrepareRename {
+            LspRequest::PrepareRename {
                 document,
                 seq,
                 position,
@@ -373,7 +374,7 @@ impl Lsp {
                     },
                 );
             }
-            Request::Rename {
+            LspRequest::Rename {
                 document,
                 seq,
                 position,
@@ -395,7 +396,7 @@ impl Lsp {
                     },
                 );
             }
-            Request::CodeActions {
+            LspRequest::CodeActions {
                 document,
                 seq,
                 start,
@@ -416,7 +417,7 @@ impl Lsp {
                     },
                 );
             }
-            Request::ChooseAction {
+            LspRequest::ChooseAction {
                 document,
                 seq,
                 index,
@@ -701,9 +702,9 @@ impl Lsp {
 
     /// A hover, completion, resolve or signature help request, sent to
     /// the document's servers.
-    fn popup_request(&mut self, request: Request) {
+    fn popup_request(&mut self, request: LspRequest) {
         match request {
-            Request::Hover {
+            LspRequest::Hover {
                 document,
                 seq,
                 position,
@@ -725,7 +726,7 @@ impl Lsp {
                     },
                 );
             }
-            Request::Completion {
+            LspRequest::Completion {
                 document,
                 seq,
                 position,
@@ -750,7 +751,7 @@ impl Lsp {
                     },
                 );
             }
-            Request::Resolve {
+            LspRequest::Resolve {
                 document,
                 seq,
                 list,
@@ -768,7 +769,7 @@ impl Lsp {
                     );
                 }
             }
-            Request::SignatureHelp {
+            LspRequest::SignatureHelp {
                 document,
                 seq,
                 position,

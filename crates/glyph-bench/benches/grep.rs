@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use divan::Bencher;
 use glyph_config::{Key, KeyCode, Modifiers};
 use glyph_editor::{
-    Editor, GREP_CAP, GrepAnswer, GrepMatch, Invocation, KeyPress, PickerId, Request,
+    Editor, GREP_CAP, GrepAnswer, GrepMatch, Invocation, KeyPress, PickerId, Request, SearchRequest,
 };
 
 fn main() {
@@ -55,7 +55,7 @@ fn searching() -> (Editor, PickerId, u64) {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::Grep { picker, search, .. } => Some((picker, search)),
+            Request::Search(SearchRequest::Grep { picker, search, .. }) => Some((picker, search)),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no Grep"));

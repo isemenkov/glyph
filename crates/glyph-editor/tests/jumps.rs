@@ -5,8 +5,8 @@ use crate::common::{keys, taken, try_keys};
 use glyph_config::keymap::{self, KeymapFile};
 use glyph_core::{ChangeSet, Edit, Range, Rope, Selection, Transaction};
 use glyph_editor::{
-    Diagnostic, DocumentId, Editor, EditorError, Encoding, FileText, Keymap, Mode, Place, Request,
-    Severity, Where, cursor_position,
+    Diagnostic, DocumentId, Editor, EditorError, Encoding, FileRequest, FileText, Keymap, Mode,
+    Place, Request, Severity, Where, cursor_position,
 };
 
 const TEXT: &str = "zero\none x\ntwo\nthree x x x\nfour\nfive\nsix x\nseven (y)\neight\nnine\n";
@@ -94,7 +94,7 @@ fn open_requests(editor: &mut Editor) -> Vec<PathBuf> {
     taken(editor)
         .into_iter()
         .filter_map(|request| match request {
-            Request::Open { path, .. } => Some(path),
+            Request::File(FileRequest::Open { path, .. }) => Some(path),
             _ => None,
         })
         .collect()

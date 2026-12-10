@@ -6,7 +6,8 @@ use glyph_core::{ChangeSet, Edit, Rope, Selection, Transaction};
 use glyph_editor::lsp::symbols::{SymbolNode, SymbolSource};
 use glyph_editor::{
     Axis, BreadcrumbPart, Breadcrumbs, DocumentId, Editor, Encoding as FileEncoding, FileIcon,
-    FileText, Invocation, Mode, Place, ReadOnly, Request, SYMBOLS_DEBOUNCE, ServerFeatures,
+    FileText, Invocation, LspRequest, Mode, Place, ReadOnly, Request, SYMBOLS_DEBOUNCE,
+    ServerFeatures, SyntaxRequest,
 };
 
 use crate::explorer::{answer, explorer};
@@ -47,18 +48,19 @@ fn asks(editor: &mut Editor) -> Vec<Request> {
     let mut kept = Vec::new();
     for request in editor.take_requests() {
         match request {
-            Request::Parse {
+            Request::Syntax(SyntaxRequest::Parse {
                 document,
                 version,
                 grammar,
                 text,
                 old,
-            } => {
+            }) => {
                 let tree = glyph_syntax::parse(grammar, &text, old.as_ref())
                     .unwrap_or_else(|| panic!("no tree"));
                 assert!(editor.parse_result(document, version, tree, None).is_ok());
             }
-            request @ (Request::DocumentSymbols { .. } | Request::SyntaxSymbols { .. }) => {
+            request @ (Request::Lsp(LspRequest::DocumentSymbols { .. })
+            | Request::Syntax(SyntaxRequest::SyntaxSymbols { .. })) => {
                 kept.push(request);
             }
             _ => {}
@@ -78,13 +80,13 @@ fn ask(editor: &mut Editor) -> Request {
 }
 
 fn answer_tree(editor: &mut Editor, request: Request) -> bool {
-    let Request::SyntaxSymbols {
+    let Request::Syntax(SyntaxRequest::SyntaxSymbols {
         seq,
         grammar,
         tree,
         text,
         ..
-    } = request
+    }) = request
     else {
         panic!("no syntax request: {request:?}");
     };
@@ -93,7 +95,8 @@ fn answer_tree(editor: &mut Editor, request: Request) -> bool {
 
 fn seq_of(request: &Request) -> u64 {
     match request {
-        Request::DocumentSymbols { seq, .. } | Request::SyntaxSymbols { seq, .. } => *seq,
+        Request::Lsp(LspRequest::DocumentSymbols { seq, .. })
+        | Request::Syntax(SyntaxRequest::SyntaxSymbols { seq, .. }) => *seq,
         _ => panic!("no symbols request: {request:?}"),
     }
 }
@@ -186,7 +189,10 @@ fn move_to(editor: &mut Editor, pos: usize) {
 fn a_shown_document_asks_its_tree_once() {
     let (mut editor, _) = editor(at("f: u8"));
     let request = ask(&mut editor);
-    assert!(matches!(request, Request::SyntaxSymbols { .. }));
+    assert!(matches!(
+        request,
+        Request::Syntax(SyntaxRequest::SyntaxSymbols { .. })
+    ));
     assert_eq!(asks(&mut editor).len(), 0);
     assert!(answer_tree(&mut editor, request));
     assert_eq!(chain(&editor), ["a", "S", "f"]);
@@ -209,7 +215,7 @@ fn nothing_is_asked_with_the_breadcrumbs_off_or_for_a_hidden_document() {
     let request = ask(&mut editor);
     assert!(matches!(
         request,
-        Request::SyntaxSymbols { document, .. } if document == doc
+        Request::Syntax(SyntaxRequest::SyntaxSymbols { document, .. }) if document == doc
     ));
     assert_ne!(hidden, doc);
 }
@@ -295,17 +301,26 @@ fn the_server_answers_and_an_empty_or_failed_answer_asks_the_tree() {
     served(&mut editor, doc, true);
     assert!(!answer_tree(&mut editor, tree));
     let request = ask(&mut editor);
-    assert!(matches!(request, Request::DocumentSymbols { .. }));
+    assert!(matches!(
+        request,
+        Request::Lsp(LspRequest::DocumentSymbols { .. })
+    ));
     assert!(editor.document_symbols_result(seq_of(&request), Ok(Vec::new())));
     let fallback = ask(&mut editor);
-    assert!(matches!(fallback, Request::SyntaxSymbols { .. }));
+    assert!(matches!(
+        fallback,
+        Request::Syntax(SyntaxRequest::SyntaxSymbols { .. })
+    ));
     assert!(answer_tree(&mut editor, fallback));
     assert_eq!(chain(&editor), ["a", "S", "f"]);
     insert(&mut editor, doc, 0, "// x\n");
     asks(&mut editor);
     pause(&mut editor);
     let request = ask(&mut editor);
-    assert!(matches!(request, Request::DocumentSymbols { .. }));
+    assert!(matches!(
+        request,
+        Request::Lsp(LspRequest::DocumentSymbols { .. })
+    ));
     assert!(editor.document_symbols_result(seq_of(&request), Err("broken".into())));
     let fallback = ask(&mut editor);
     assert!(answer_tree(&mut editor, fallback));
@@ -316,7 +331,10 @@ fn the_server_answers_and_an_empty_or_failed_answer_asks_the_tree() {
 fn a_server_answer_to_the_trees_ask_is_dropped() {
     let (mut editor, _) = editor(at("f: u8"));
     let request = ask(&mut editor);
-    assert!(matches!(request, Request::SyntaxSymbols { .. }));
+    assert!(matches!(
+        request,
+        Request::Syntax(SyntaxRequest::SyntaxSymbols { .. })
+    ));
     assert!(!editor.document_symbols_result(seq_of(&request), Ok(server_nodes())));
     assert_eq!(chain(&editor), Vec::<String>::new());
     assert!(answer_tree(&mut editor, request));
@@ -345,7 +363,7 @@ fn a_server_answer_replaces_the_trees() {
 fn an_empty_tree_answer_empties_the_chain() {
     let (mut editor, _) = editor(at("f: u8"));
     let request = ask(&mut editor);
-    let Request::SyntaxSymbols { seq, .. } = request else {
+    let Request::Syntax(SyntaxRequest::SyntaxSymbols { seq, .. }) = request else {
         panic!("{request:?}");
     };
     assert!(editor.syntax_symbols_result(seq, Vec::new()));
@@ -420,7 +438,10 @@ fn the_outline_opens_from_fresh_symbols_and_feeds_them() {
     asks(&mut editor);
     outline(&mut editor);
     let request = ask(&mut editor);
-    assert!(matches!(request, Request::DocumentSymbols { .. }));
+    assert!(matches!(
+        request,
+        Request::Lsp(LspRequest::DocumentSymbols { .. })
+    ));
 }
 
 #[test]

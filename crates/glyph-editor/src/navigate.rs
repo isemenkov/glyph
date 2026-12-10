@@ -22,7 +22,7 @@ use crate::lsp::server_messages::ServerFailure;
 use crate::lsp::workspace_edit::{ActionList, PendingEdit, RenameAsk};
 use crate::picker::{Cell, CellStyle, Item, PickerKind, Target};
 use crate::popup::ServerFeatures;
-use crate::request::Request;
+use crate::request::{LspRequest, Request};
 use crate::sync;
 use crate::view::ViewId;
 use crate::window::WindowId;
@@ -415,17 +415,17 @@ impl Editor {
         }
         let ask = self.new_ask(document);
         let position = self.cursor_position(encoding);
-        self.requests.push(Request::Goto {
+        self.requests.push(Request::Lsp(LspRequest::Goto {
             document,
             version: ask.version,
             seq: ask.seq,
             kind,
             position,
-        });
+        }));
         self.asks.goto = Some((kind, ask, now));
     }
 
-    /// The answer to `Request::Goto`: one place is gone to, several (and
+    /// The answer to `LspRequest::Goto`: one place is gone to, several (and
     /// references always) open a picker. Dropped unless it is the latest
     /// asked and the user stayed where it was asked; one that took
     /// `LATE` or longer is said to have come. True when taken.

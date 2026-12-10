@@ -11,7 +11,8 @@ use glyph_editor::lsp::completion::Source;
 use glyph_editor::lsp::completion::TextEdit;
 use glyph_editor::lsp::signature::{Parameter, ParameterLabel, Signature, SignatureHelp};
 use glyph_editor::{
-    CompletionItem, CompletionSettings, Diagnostic, Doc, Mode, Request, ServerFeatures, Severity,
+    CompletionItem, CompletionSettings, Diagnostic, Doc, LspRequest, Mode, Request, ServerFeatures,
+    Severity,
 };
 use glyph_render::{CornerAt, Quad, Rect, Rgba};
 use glyph_ui::{Hit, SyntaxStyle, Theme};
@@ -127,9 +128,11 @@ fn last_seq(case: &mut Case) -> u64 {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::Hover { seq, .. }
-            | Request::Completion { seq, .. }
-            | Request::SignatureHelp { seq, .. } => Some(seq),
+            Request::Lsp(
+                LspRequest::Hover { seq, .. }
+                | LspRequest::Completion { seq, .. }
+                | LspRequest::SignatureHelp { seq, .. },
+            ) => Some(seq),
             _ => None,
         })
         .next_back()

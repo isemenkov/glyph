@@ -70,7 +70,7 @@ mod tests {
     use std::time::{Duration, Instant};
 
     use glyph_core::Selection;
-    use glyph_editor::{CompletionSettings, Editor, Invocation, Request};
+    use glyph_editor::{CompletionSettings, Editor, Invocation, Request, SearchRequest};
 
     use super::*;
 
@@ -78,11 +78,11 @@ mod tests {
     fn run_indexes(editor: &mut Editor) -> usize {
         let mut ran = 0;
         for request in editor.take_requests() {
-            if let Request::IndexWords {
+            if let Request::Search(SearchRequest::IndexWords {
                 document,
                 version,
                 text,
-            } = request
+            }) = request
             {
                 let done = WordsJob {
                     document,

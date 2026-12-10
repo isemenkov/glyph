@@ -3,8 +3,9 @@ use std::path::{Path, PathBuf};
 use glyph_config::Languages;
 use glyph_core::Rope;
 use glyph_editor::{
-    Commit, DocumentId, Editor, FileText, LogStart, Place, PromptKind, RefsFor, RefsState, Request,
-    Reword, RewordHead, RewordMessage, RewordOutcome, RewordRefusal, SharedGraph, SyncCommand,
+    Commit, DocumentId, Editor, FileRequest, FileText, GitRequest, LogStart, Place, PromptKind,
+    RefsFor, RefsState, Request, Reword, RewordHead, RewordMessage, RewordOutcome, RewordRefusal,
+    SharedGraph, SyncCommand,
 };
 use glyph_git::{ObjectId, Operation};
 
@@ -27,12 +28,12 @@ fn asked(editor: &mut Editor) -> (u64, ObjectId, bool) {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::GitRewordMessage {
+            Request::Git(GitRequest::RewordMessage {
                 seq,
                 repo: of,
                 id,
                 confirmed,
-            } => {
+            }) => {
                 assert_eq!(of, repo());
                 Some((seq, id, confirmed))
             }
@@ -68,7 +69,7 @@ fn answer(editor: &mut Editor) -> DocumentId {
     assert!(
         requests.iter().any(|request| matches!(
             request,
-            Request::Open { path, place: Place::Focused } if path == Path::new(FILE)
+            Request::File(FileRequest::Open { path, place: Place::Focused }) if path == Path::new(FILE)
         )),
         "{requests:?}"
     );
@@ -89,7 +90,7 @@ fn rewords(editor: &mut Editor) -> Vec<Reword> {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::GitReword(reword) => Some(*reword),
+            Request::Git(GitRequest::Reword(reword)) => Some(*reword),
             _ => None,
         })
         .collect()
@@ -128,12 +129,12 @@ fn refreshed(editor: &mut Editor, load: u64, head: usize) -> (u64, SharedGraph) 
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::GitLogLoad {
+            Request::Git(GitRequest::LogLoad {
                 load,
                 start: LogStart::Repo(_),
                 graph,
                 ..
-            } => Some((load, graph)),
+            }) => Some((load, graph)),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no reload"))
@@ -249,7 +250,7 @@ fn an_open_message_is_shown_again_not_written() {
         !editor
             .take_requests()
             .iter()
-            .any(|request| matches!(request, Request::GitRewordMessage { .. }))
+            .any(|request| matches!(request, Request::Git(GitRequest::RewordMessage { .. })))
     );
 }
 
@@ -300,10 +301,10 @@ fn saving_the_message_rewords_and_other_saves_do_not() {
     assert!(
         !requests
             .iter()
-            .any(|request| matches!(request, Request::GitCommit { .. })),
+            .any(|request| matches!(request, Request::Git(GitRequest::Commit { .. }))),
         "{requests:?}"
     );
-    assert!(requests.contains(&Request::GitReword(Box::new(reword(2)))));
+    assert!(requests.contains(&Request::Git(GitRequest::Reword(Box::new(reword(2))))));
 }
 
 #[test]

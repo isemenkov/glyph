@@ -4,7 +4,7 @@ use crate::editor::Editor;
 use crate::lsp::diagnostic;
 use crate::lsp::server_messages::ServerFailure;
 use crate::markup::{Markup, Role};
-use crate::request::Request;
+use crate::request::{LspRequest, Request};
 use crate::sync;
 use crate::view::ViewId;
 
@@ -76,13 +76,13 @@ impl Editor {
                 document,
                 version,
             });
-            self.requests.push(Request::Hover {
+            self.requests.push(Request::Lsp(LspRequest::Hover {
                 document,
                 version,
                 seq,
                 position: sync::position(text.slice(..), pos, encoding),
                 text,
-            });
+            }));
         } else if !diagnostics {
             let message = match self.features(document) {
                 Some(_) => None,
@@ -103,7 +103,7 @@ impl Editor {
         }
     }
 
-    /// The answer to `Request::Hover`; dropped unless it is the latest
+    /// The answer to `LspRequest::Hover`; dropped unless it is the latest
     /// one asked and the text is unchanged. True when taken.
     pub(crate) fn hover_result_here(
         &mut self,

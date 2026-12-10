@@ -25,7 +25,7 @@ use crate::picker::{
     Run, Target, clamp_scroll, first_hunk, top, wants_colors,
 };
 use crate::prompt::{self, HISTORY_LEN, Prompt, PromptKind};
-use crate::request::{Place, ProjectOpen, Request};
+use crate::request::{FileRequest, Place, ProjectOpen, Request, SearchRequest, SessionRequest};
 use crate::typed::{self, ArgKind};
 
 /// Chars of a line shown in a spot's row.
@@ -179,9 +179,10 @@ impl Editor {
     pub(crate) fn take_picker(&mut self) -> Option<Picker> {
         let picker = self.window.picker.take()?;
         if let PickerKind::Grep { .. } = picker.kind() {
-            self.requests.push(Request::CancelGrep {
-                picker: picker.id(),
-            });
+            self.requests
+                .push(Request::Search(SearchRequest::CancelGrep {
+                    picker: picker.id(),
+                }));
         }
         self.forget_previews();
         let symbol = self.close_outline(&picker);
@@ -239,7 +240,8 @@ impl Editor {
         let root = self.project.root().to_path_buf();
         let kind = PickerKind::Files { root: root.clone() };
         if let Some(picker) = self.open_picker(kind, Items::default(), true) {
-            self.requests.push(Request::ListFiles { picker, root });
+            self.requests
+                .push(Request::Search(SearchRequest::ListFiles { picker, root }));
         }
     }
 
@@ -251,7 +253,8 @@ impl Editor {
             && picker.set_files_root(&root)
         {
             let picker = picker.id();
-            self.requests.push(Request::ListFiles { picker, root });
+            self.requests
+                .push(Request::Search(SearchRequest::ListFiles { picker, root }));
         }
     }
 
@@ -553,7 +556,11 @@ impl Editor {
                 let id = self.open_picker(resume.kind.clone(), resume.items.clone(), true);
                 if let (Some(id), Some(picker)) = (id, &mut self.window.picker) {
                     picker.replace_on_next_chunk();
-                    self.requests.push(Request::ListFiles { picker: id, root });
+                    self.requests
+                        .push(Request::Search(SearchRequest::ListFiles {
+                            picker: id,
+                            root,
+                        }));
                 }
                 id
             }
@@ -661,7 +668,7 @@ impl Editor {
             .filter(|open| open.id() == picker)
     }
 
-    /// Files listed for `Request::ListFiles`, as paths relative to the
+    /// Files listed for `SearchRequest::ListFiles`, as paths relative to the
     /// root, appended to the open picker if it is `picker`; `done` once
     /// the listing ended. Files visited often and lately come first while
     /// the query is empty, the focused document's last. True when taken.
@@ -717,7 +724,7 @@ impl Editor {
         true
     }
 
-    /// The answer to `Request::RankPicker`; taken when `picker` is open
+    /// The answer to `SearchRequest::RankPicker`; taken when `picker` is open
     /// and `generation` is newer than the ranking shown. True when taken.
     pub(crate) fn picker_ranked_here(
         &mut self,
@@ -736,14 +743,15 @@ impl Editor {
             return;
         };
         if let Some((generation, query)) = picker.wanted_ranking() {
-            self.requests.push(Request::RankPicker {
-                picker: picker.id(),
-                generation,
-                query,
-                kind: picker.kind().clone(),
-                items: picker.items().clone(),
-                narrow: picker.narrow(),
-            });
+            self.requests
+                .push(Request::Search(SearchRequest::RankPicker {
+                    picker: picker.id(),
+                    generation,
+                    query,
+                    kind: picker.kind().clone(),
+                    items: picker.items().clone(),
+                    narrow: picker.narrow(),
+                }));
         }
     }
 
@@ -879,10 +887,11 @@ impl Editor {
         if let (ActionId::NewWindow, [Target::Project(project)]) = (id, targets.as_slice()) {
             let project = project.clone();
             self.close_picker();
-            self.requests.push(Request::OpenProject {
-                project,
-                how: ProjectOpen::NewWindow,
-            });
+            self.requests
+                .push(Request::Session(SessionRequest::OpenProject {
+                    project,
+                    how: ProjectOpen::NewWindow,
+                }));
             return Ok(());
         }
         let place = match id {
@@ -1085,10 +1094,11 @@ impl Editor {
             }
             Target::Project(project) => {
                 self.close_picker();
-                self.requests.push(Request::OpenProject {
-                    project,
-                    how: ProjectOpen::Switch,
-                });
+                self.requests
+                    .push(Request::Session(SessionRequest::OpenProject {
+                        project,
+                        how: ProjectOpen::Switch,
+                    }));
                 return Ok(());
             }
             Target::Action {
@@ -1609,21 +1619,21 @@ impl Editor {
         self.pickers.asked = Some((path.clone(), Kept::File, generation));
         if dir {
             let hidden = self.window.explorer.as_ref().is_some_and(Explorer::hidden);
-            self.requests.push(Request::PreviewDir {
+            self.requests.push(Request::File(FileRequest::PreviewDir {
                 picker: id,
                 generation,
                 path,
                 hidden,
-            });
+            }));
             return;
         }
         let grammar = self.preview_grammar(&path);
-        self.requests.push(Request::Preview {
+        self.requests.push(Request::File(FileRequest::Preview {
             picker: id,
             generation,
             path,
             grammar,
-        });
+        }));
     }
 
     /// Asks for the diff preview of `path` when it is not kept and was
@@ -1656,14 +1666,14 @@ impl Editor {
         self.pickers.generation += 1;
         let generation = self.pickers.generation;
         self.pickers.asked = Some((path.clone(), Kept::Diff { staged }, generation));
-        self.requests.push(Request::PreviewDiff {
+        self.requests.push(Request::File(FileRequest::PreviewDiff {
             picker,
             generation,
             root,
             path,
             old,
             staged,
-        });
+        }));
     }
 
     /// Asks for the preview of `path` as it is in commit `at` when it is
@@ -1693,14 +1703,15 @@ impl Editor {
         let generation = self.pickers.generation;
         self.pickers.asked = Some((path.clone(), kept, generation));
         let grammar = self.preview_grammar(&path);
-        self.requests.push(Request::PreviewCommit {
-            picker,
-            generation,
-            root,
-            path,
-            blob,
-            grammar,
-        });
+        self.requests
+            .push(Request::File(FileRequest::PreviewCommit {
+                picker,
+                generation,
+                root,
+                path,
+                blob,
+                grammar,
+            }));
     }
 
     fn preview_grammar(&self, path: &Path) -> Option<crate::Grammar> {
@@ -1730,16 +1741,17 @@ impl Editor {
         self.pickers.generation += 1;
         let generation = self.pickers.generation;
         self.pickers.coloring = Some((path.clone(), Kept::File, generation));
-        self.requests.push(Request::PreviewColors {
-            picker,
-            generation,
-            path,
-            grammar,
-            text,
-        });
+        self.requests
+            .push(Request::File(FileRequest::PreviewColors {
+                picker,
+                generation,
+                path,
+                grammar,
+                text,
+            }));
     }
 
-    /// The text answer to `Request::Preview`: kept when `picker` is open
+    /// The text answer to `FileRequest::Preview`: kept when `picker` is open
     /// and the request is the newest; its colors are then awaited when it
     /// wants them. True when taken.
     pub(crate) fn preview_result_here(
@@ -1771,7 +1783,7 @@ impl Editor {
         true
     }
 
-    /// The colors answer to `Request::Preview` or `Request::PreviewColors`,
+    /// The colors answer to `FileRequest::Preview` or `FileRequest::PreviewColors`,
     /// `None` when the parse was stopped: given to the kept text when
     /// `picker` is open and they are the colors asked for last. True when
     /// the text got them.

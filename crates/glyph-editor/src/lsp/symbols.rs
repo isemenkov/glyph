@@ -23,7 +23,7 @@ use crate::mode::Mode;
 use crate::navigate::Location;
 use crate::picker::tree::{FOLDED, Folds, NAME_CELL, Node, Tree, haystack};
 use crate::picker::{Cell, CellChar, CellStyle, Item, Items, Picker, PickerId, PickerKind, Target};
-use crate::request::Request;
+use crate::request::{LspRequest, Request, SyntaxRequest};
 
 /// The chars of a detail kept at most.
 pub const DETAIL_CHARS: usize = glyph_syntax::DETAIL_CHARS;
@@ -707,19 +707,19 @@ impl Editor {
             SymbolSource::Syntax
         };
         let request = match (source, doc.syntax.as_ref()) {
-            (SymbolSource::Lsp, _) => Request::DocumentSymbols { document, seq },
+            (SymbolSource::Lsp, _) => Request::Lsp(LspRequest::DocumentSymbols { document, seq }),
             (SymbolSource::Syntax, Some(syntax)) => {
                 let Some(tree) = syntax.tree() else {
                     self.pickers.symbols.outline = None;
                     return;
                 };
-                Request::SyntaxSymbols {
+                Request::Syntax(SyntaxRequest::SyntaxSymbols {
                     document,
                     seq,
                     grammar: syntax.grammar(),
                     tree: tree.clone(),
                     text: doc.rope.clone(),
-                }
+                })
             }
             (SymbolSource::Syntax, None) => {
                 self.outline_failed(picker, NO_SYMBOLS.into());
@@ -757,7 +757,7 @@ impl Editor {
         }
     }
 
-    /// The answer to `Request::DocumentSymbols`: shown when it is for the
+    /// The answer to `LspRequest::DocumentSymbols`: shown when it is for the
     /// open outline and the text it was asked on; a failed request asks
     /// the tree instead, and says why without one. True when taken.
     pub(crate) fn document_symbols_result_here(
@@ -792,7 +792,7 @@ impl Editor {
         true
     }
 
-    /// The answer to `Request::SyntaxSymbols`, in bytes of the text it
+    /// The answer to `SyntaxRequest::SyntaxSymbols`, in bytes of the text it
     /// was asked on. True when taken.
     pub(crate) fn syntax_symbols_result_here(
         &mut self,
@@ -974,11 +974,12 @@ impl Editor {
             .as_ref()
             .filter(|ask| ask.picker == picker)
             .map_or(0, |ask| ask.shown);
-        self.requests.push(Request::WorkspaceSymbols {
-            document,
-            seq,
-            query: query.clone(),
-        });
+        self.requests
+            .push(Request::Lsp(LspRequest::WorkspaceSymbols {
+                document,
+                seq,
+                query: query.clone(),
+            }));
         self.pickers.symbols.workspace = Some(WorkspaceAsk {
             picker,
             document,
@@ -1038,7 +1039,7 @@ impl Editor {
         self.ask_workspace(ask.picker, ask.document, ask.query);
     }
 
-    /// The answer to `Request::WorkspaceSymbols`: its rows replace the
+    /// The answer to `LspRequest::WorkspaceSymbols`: its rows replace the
     /// shown ones unless an answer to a newer request is shown. True when
     /// taken.
     pub(crate) fn workspace_symbols_result_here(

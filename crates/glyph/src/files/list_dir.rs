@@ -290,7 +290,7 @@ mod tests {
 
     use glyph_config::{Key, KeyCode, Modifiers};
     use glyph_core::Rope;
-    use glyph_editor::{CompletionSettings, Editor, Invocation, KeyPress, Request};
+    use glyph_editor::{CompletionSettings, Editor, FileRequest, Invocation, KeyPress, Request};
 
     use super::*;
     use crate::remote::Backend;
@@ -307,7 +307,7 @@ mod tests {
             .take_requests()
             .into_iter()
             .find_map(|request| match request {
-                Request::ListDir { explorer, .. } => Some(explorer),
+                Request::File(FileRequest::ListDir { explorer, .. }) => Some(explorer),
                 _ => None,
             })
             .unwrap_or_else(|| panic!("no ListDir"));
@@ -444,7 +444,7 @@ mod tests {
     fn answer_paths(editor: &mut Editor) -> usize {
         let mut answered = 0;
         for request in editor.take_requests() {
-            if let Request::ListPathDir { seq, dir } = request {
+            if let Request::File(FileRequest::ListPathDir { seq, dir }) = request {
                 assert!(editor.path_dir_result(
                     seq,
                     path_entries(&Backend::Local, &dir),

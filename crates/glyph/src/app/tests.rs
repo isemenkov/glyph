@@ -515,10 +515,10 @@ fn a_file_on_the_command_line_is_opened_instead_of_the_dashboard() {
     assert_eq!(editor.focused_document().text().len_chars(), 0);
     assert_eq!(
         editor.take_requests(),
-        [Request::Open {
+        [Request::File(FileRequest::Open {
             path,
             place: Place::Focused
-        }]
+        })]
     );
 }
 
@@ -559,10 +559,10 @@ fn a_workspace_is_restored_instead_of_the_dashboard() {
     assert_eq!(editor.focused_document().text().len_chars(), 0);
     assert_eq!(
         editor.take_requests(),
-        [Request::Open {
+        [Request::File(FileRequest::Open {
             path: PathBuf::from("/p/a.txt"),
             place: Place::Restored
-        }]
+        })]
     );
 }
 
@@ -582,10 +582,10 @@ fn a_file_on_the_command_line_wins_over_the_workspace() {
     assert!(!editor.is_restoring());
     assert_eq!(
         editor.take_requests(),
-        [Request::Open {
+        [Request::File(FileRequest::Open {
             path,
             place: Place::Focused
-        }]
+        })]
     );
 }
 

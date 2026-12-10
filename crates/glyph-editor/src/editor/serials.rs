@@ -10,7 +10,7 @@ pub(crate) struct Serials {
     /// Raised for each find-all asked.
     generation: u64,
     hits_serial: u64,
-    /// The sequence number of the last `Request::DocumentColors`.
+    /// The sequence number of the last `LspRequest::DocumentColors`.
     colors_serial: u64,
     /// Raised whenever a document's diagnostics or the open documents
     /// change, for the Problems panel.

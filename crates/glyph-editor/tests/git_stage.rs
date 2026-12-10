@@ -4,8 +4,8 @@ use std::time::Instant;
 use glyph_core::Rope;
 use glyph_core::diff;
 use glyph_editor::{
-    Base, Changes, Editor, Encoding, FileText, Hunk, IndexWrite, Mode, ObjectId, Place, Repo,
-    Request, Side, stage_text, unstage_text,
+    Base, Changes, Editor, Encoding, FileText, GitRequest, Hunk, IndexWrite, Mode, ObjectId, Place,
+    Repo, Request, Side, stage_text, unstage_text,
 };
 use proptest::prelude::*;
 
@@ -291,13 +291,13 @@ fn writes(editor: &mut Editor) -> Vec<(IndexWrite, bool, usize)> {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::GitWriteIndex {
+            Request::Git(GitRequest::WriteIndex {
                 path,
                 write,
                 unstage,
                 count,
                 ..
-            } => {
+            }) => {
                 assert_eq!(path, Path::new(PATH));
                 Some((write, unstage, count))
             }

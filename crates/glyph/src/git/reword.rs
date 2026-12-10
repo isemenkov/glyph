@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 
 use glyph_editor::{
-    Editor, ObjectId, Repo, Request, Reword, RewordHead, RewordMessage, RewordOutcome,
+    Editor, GitRequest, ObjectId, Repo, Reword, RewordHead, RewordMessage, RewordOutcome,
     RewordRefusal,
 };
 use glyph_git::{RawCommit, RewordTemplate};
@@ -74,14 +74,14 @@ impl RewordJobs {
         self.running
     }
 
-    /// `GitRewordMessage` and `GitReword`; others are ignored.
-    pub(crate) fn request<T>(&mut self, workers: &Workers<T>, request: Request)
+    /// `RewordMessage` and `Reword`; others are ignored.
+    pub(crate) fn request<T>(&mut self, workers: &Workers<T>, request: GitRequest)
     where
         T: From<RewordDone> + Send + 'static,
     {
         match request {
-            Request::GitRewordMessage { .. } => self.write(workers, request),
-            Request::GitReword(reword) => {
+            GitRequest::RewordMessage { .. } => self.write(workers, request),
+            GitRequest::Reword(reword) => {
                 self.waiting.insert(reword.file.clone(), *reword);
                 self.start(workers);
             }
@@ -89,12 +89,12 @@ impl RewordJobs {
         }
     }
 
-    fn write<T>(&self, workers: &Workers<T>, request: Request)
+    fn write<T>(&self, workers: &Workers<T>, request: GitRequest)
     where
         T: From<RewordDone> + Send + 'static,
     {
         let shown = self.loader.of(&request);
-        let Request::GitRewordMessage {
+        let GitRequest::RewordMessage {
             seq,
             repo,
             id,

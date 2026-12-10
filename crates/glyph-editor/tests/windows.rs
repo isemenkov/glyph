@@ -2,7 +2,10 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use glyph_core::Selection;
-use glyph_editor::{Editor, EditorError, Invocation, Mode, PromptKind, Request, WindowId};
+use glyph_editor::{
+    Editor, EditorError, FileRequest, Invocation, Mode, PromptKind, Request, SearchRequest,
+    UiRequest, WindowId,
+};
 
 use crate::common::{keys, taken};
 use crate::explorer::{answer, names, on, open_at};
@@ -27,7 +30,7 @@ fn second(editor: &mut Editor) -> (WindowId, WindowId) {
     let first = editor.active_window();
     keys(editor, "C-w n");
     let requests = taken(editor);
-    let [Request::NewWindow { window }] = requests.as_slice() else {
+    let [Request::Ui(UiRequest::NewWindow { window })] = requests.as_slice() else {
         panic!("{requests:?}");
     };
     assert_eq!(editor.active_window(), first);
@@ -50,7 +53,10 @@ fn both_keys_open_a_window_and_the_palette_lists_it() {
         keys(&mut editor, sequence);
         let requests = taken(&mut editor);
         assert!(
-            matches!(requests.as_slice(), [Request::NewWindow { .. }]),
+            matches!(
+                requests.as_slice(),
+                [Request::Ui(UiRequest::NewWindow { .. })]
+            ),
             "{sequence}: {requests:?}"
         );
     }
@@ -188,9 +194,9 @@ fn rows_taken_in_one_explorer_paste_in_another_and_both_refresh() {
     let requests: Vec<Request> = editor
         .take_requests()
         .into_iter()
-        .filter(|request| matches!(request, Request::FileOp { .. }))
+        .filter(|request| matches!(request, Request::File(FileRequest::FileOp { .. })))
         .collect();
-    let [Request::FileOp { op, ops }] = requests.as_slice() else {
+    let [Request::File(FileRequest::FileOp { op, ops })] = requests.as_slice() else {
         panic!("{requests:?}");
     };
     let outcome = glyph_editor::FileOpsOutcome {
@@ -202,7 +208,7 @@ fn rows_taken_in_one_explorer_paste_in_another_and_both_refresh() {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::ListDir { dir, .. } => Some(dir),
+            Request::File(FileRequest::ListDir { dir, .. }) => Some(dir),
             _ => None,
         })
         .collect();
@@ -236,11 +242,11 @@ fn quit_on_a_window_s_last_view_closes_the_window() {
     assert!(editor.focused_document().is_modified());
     assert!(editor.prompt().is_none());
     let requests = taken(&mut editor);
-    assert!(requests.contains(&Request::CloseWindow { window }));
+    assert!(requests.contains(&Request::Ui(UiRequest::CloseWindow { window })));
     assert!(
         !requests
             .iter()
-            .any(|request| matches!(request, Request::Quit { .. }))
+            .any(|request| matches!(request, Request::Ui(UiRequest::Quit { .. })))
     );
 }
 
@@ -317,12 +323,12 @@ fn a_search_answer_reaches_the_window_that_asked() {
     keys(&mut editor, "/ e t ret");
     let requests = editor.take_requests();
     let Some((document, version, generation)) = requests.iter().find_map(|request| match request {
-        Request::FindAll {
+        Request::Search(SearchRequest::FindAll {
             document,
             version,
             generation,
             ..
-        } => Some((*document, *version, *generation)),
+        }) => Some((*document, *version, *generation)),
         _ => None,
     }) else {
         panic!("{requests:?}");

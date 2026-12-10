@@ -14,7 +14,7 @@ use crate::git::Repo;
 use crate::git::diff::{ChangesBase, file_bytes};
 use crate::git::tree::{ChangeFile, ChangeGroup, ChangeTree, FoldKeys, change_files};
 use crate::picker::{Picker, PickerId, PickerKind, Preview, Target};
-use crate::request::{Place, Request};
+use crate::request::{GitRequest, Place, Request};
 use crate::typed::Line;
 
 pub(crate) const BUILTIN: [Command; 1] = [Command {
@@ -145,7 +145,8 @@ impl Editor {
         self.git.status.seq += 1;
         let seq = self.git.status.seq;
         self.git.status.asked = Some((seq, purpose));
-        self.requests.push(Request::GitStatus { seq, at, glob });
+        self.requests
+            .push(Request::Git(GitRequest::Status { seq, at, glob }));
     }
 
     /// The repository of the focused document, else of the working
@@ -229,7 +230,7 @@ impl Editor {
         }
     }
 
-    /// The answer to `Request::GitStatus` `seq`: the repository and its
+    /// The answer to `GitRequest::Status` `seq`: the repository and its
     /// status, `None` outside one. Dropped unless it is the newest read.
     /// True when taken.
     pub fn git_status_result(
@@ -571,16 +572,16 @@ impl Editor {
             self.set_message(message);
             return;
         }
-        self.requests.push(Request::GitStageFiles {
+        self.requests.push(Request::Git(GitRequest::StageFiles {
             repo: repo.clone(),
             head,
             unstage,
             files,
             resolve: None,
-        });
+        }));
     }
 
-    /// The answer to `Request::GitStageFiles`: says how it went and reads
+    /// The answer to `GitRequest::StageFiles`: says how it went and reads
     /// the status again for an open status picker. A file staged as the
     /// resolution of its conflicts is told resolved by `resolved`, its
     /// name.

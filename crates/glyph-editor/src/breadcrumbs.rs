@@ -20,7 +20,7 @@ use crate::lsp::server_messages::ServerFailure;
 use crate::lsp::symbols::{Symbol, SymbolNode, SymbolSource, flattened, innermost, node_of};
 use crate::mode::Mode;
 use crate::picker::tree::Node;
-use crate::request::Request;
+use crate::request::{LspRequest, Request, SyntaxRequest};
 use crate::view::ViewId;
 
 /// How long after the last edit a document's symbols are asked again.
@@ -372,17 +372,18 @@ impl Editor {
         let version = doc.version;
         let seq = self.asks.next_seq(self.window.id);
         if let Some((grammar, tree, text)) = request {
-            self.requests.push(Request::SyntaxSymbols {
-                document,
-                seq,
-                grammar,
-                tree,
-                text,
-            });
+            self.requests
+                .push(Request::Syntax(SyntaxRequest::SyntaxSymbols {
+                    document,
+                    seq,
+                    grammar,
+                    tree,
+                    text,
+                }));
         } else {
             self.flush_changes(document);
             self.requests
-                .push(Request::DocumentSymbols { document, seq });
+                .push(Request::Lsp(LspRequest::DocumentSymbols { document, seq }));
         }
         if let Some(doc) = self.documents.get_mut(&document) {
             let cache = &mut doc.symbols;

@@ -7,7 +7,7 @@ use crate::editor::Editor;
 use crate::git::Repo;
 use crate::git::explorer::GitMarks;
 use crate::picker::{Cell, CellStyle, Item, PickerId, PickerKind, Ranked, Target};
-use crate::request::Request;
+use crate::request::{Request, SearchRequest};
 
 impl Editor {
     /// Lists the directory again, its rows kept until the answer and the
@@ -71,7 +71,7 @@ impl Editor {
         });
     }
 
-    /// The answer to `Request::ExplorerGitStatus`: the repository and its
+    /// The answer to `GitRequest::ExplorerStatus`: the repository and its
     /// status, `None` outside one or when it could not be read. Dropped
     /// unless it is the open explorer's newest read. True when taken.
     pub(crate) fn explorer_git_status_here(
@@ -90,7 +90,7 @@ impl Editor {
         true
     }
 
-    /// Entries listed for `Request::ListDir`, in their order, added to the
+    /// Entries listed for `FileRequest::ListDir`, in their order, added to the
     /// open explorer's rows when they are its newest listing; `done` once
     /// the listing ended. True when taken.
     pub(crate) fn explorer_listed_here(
@@ -114,7 +114,7 @@ impl Editor {
         true
     }
 
-    /// The directory of `Request::ListDir` could not be read. True when
+    /// The directory of `FileRequest::ListDir` could not be read. True when
     /// taken.
     pub(crate) fn explorer_list_failed_here(
         &mut self,
@@ -137,7 +137,7 @@ impl Editor {
         true
     }
 
-    /// Files listed for the deep search's `Request::ListFiles`, relative
+    /// Files listed for the deep search's `SearchRequest::ListFiles`, relative
     /// to the directory. True when taken.
     pub(crate) fn explorer_files(&mut self, id: PickerId, labels: Vec<String>, done: bool) -> bool {
         let Some(open) = &self.window.explorer else {
@@ -205,19 +205,20 @@ impl Editor {
             return;
         };
         if let Some((generation, query)) = explorer.wanted_ranking() {
-            self.requests.push(Request::RankPicker {
-                picker: explorer.id,
-                generation,
-                query,
-                kind: PickerKind::Files {
-                    root: explorer.dir.clone(),
-                },
-                items: explorer.items.clone(),
-                narrow: explorer
-                    .ranked
-                    .as_ref()
-                    .map(|(_, ranked)| ranked.narrow.clone()),
-            });
+            self.requests
+                .push(Request::Search(SearchRequest::RankPicker {
+                    picker: explorer.id,
+                    generation,
+                    query,
+                    kind: PickerKind::Files {
+                        root: explorer.dir.clone(),
+                    },
+                    items: explorer.items.clone(),
+                    narrow: explorer
+                        .ranked
+                        .as_ref()
+                        .map(|(_, ranked)| ranked.narrow.clone()),
+                }));
         }
     }
 }

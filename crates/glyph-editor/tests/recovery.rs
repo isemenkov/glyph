@@ -7,7 +7,7 @@ use glyph_config::{Key, KeyCode};
 use glyph_core::{ChangeSet, Edit, Rope};
 use glyph_editor::{
     Editor, EditorError, Encoding, FileText, KeyPress, Keymap, Mode, Place, PromptKind, ReadOnly,
-    Request,
+    Request, SessionRequest,
 };
 
 fn editor() -> Editor {
@@ -111,8 +111,14 @@ fn an_empty_offer_says_nothing_to_recover() {
 #[test]
 fn y_restores_n_discards_esc_keeps() {
     for (answer, requests) in [
-        ("y", vec![Request::Recover { restore: true }]),
-        ("n", vec![Request::Recover { restore: false }]),
+        (
+            "y",
+            vec![Request::Session(SessionRequest::Recover { restore: true })],
+        ),
+        (
+            "n",
+            vec![Request::Session(SessionRequest::Recover { restore: false })],
+        ),
         ("esc", vec![]),
         ("C-c", vec![]),
     ] {
@@ -142,7 +148,10 @@ fn other_keys_leave_the_offer_open() {
 fn recover_asks_for_a_scan() {
     let mut editor = editor();
     assert_eq!(editor.run_typed("recover", Instant::now()), Ok(()));
-    assert_eq!(editor.take_requests(), [Request::ScanRecovery]);
+    assert_eq!(
+        editor.take_requests(),
+        [Request::Session(SessionRequest::ScanRecovery)]
+    );
     assert_eq!(
         editor.run_typed("recover!", Instant::now()),
         Err(EditorError::UnknownCommand("recover!".to_owned()))

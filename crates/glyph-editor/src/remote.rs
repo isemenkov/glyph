@@ -9,7 +9,7 @@ use glyph_remote::Target;
 
 use crate::editor::Editor;
 use crate::prompt::{self, Prompt, PromptKind};
-use crate::request::Request;
+use crate::request::{RemoteRequest, Request};
 
 /// The picker history list the targets typed in `ssh_connect` go to.
 const HISTORY: &str = "ssh";
@@ -151,9 +151,9 @@ impl Editor {
         self.open_prompt(prompt);
         self.project.ssh_hosts_mut().seq += 1;
         self.project.ssh_hosts_mut().hosts.clear();
-        self.requests.push(Request::SshHosts {
+        self.requests.push(Request::Remote(RemoteRequest::SshHosts {
             seq: self.project.ssh_hosts().seq,
-        });
+        }));
     }
 
     /// The config's hosts read for the read `seq`: kept while the target
@@ -235,9 +235,10 @@ impl Editor {
             self.pickers.history.entry(HISTORY.to_owned()).or_default(),
             target,
         );
-        self.requests.push(Request::SshConnect {
-            target: target.to_owned(),
-        });
+        self.requests
+            .push(Request::Remote(RemoteRequest::SshConnect {
+                target: target.to_owned(),
+            }));
         self.set_message(format!("starting a Glyph on {target}"));
     }
 
@@ -251,7 +252,8 @@ impl Editor {
             }
             Some(remote) => {
                 let message = format!("connecting to {}…", remote.host);
-                self.requests.push(Request::SshReconnect);
+                self.requests
+                    .push(Request::Remote(RemoteRequest::SshReconnect));
                 self.set_message(message);
             }
         }

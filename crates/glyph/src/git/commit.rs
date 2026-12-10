@@ -4,7 +4,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use glyph_editor::{CommitMessage, CommitOutcome, Editor, Repo, Request, StatusAt};
+use glyph_editor::{CommitMessage, CommitOutcome, Editor, GitRequest, Repo, StatusAt};
 use glyph_git::{CommentChar, Staged, Template};
 use log::{debug, warn};
 
@@ -66,17 +66,17 @@ impl CommitJobs {
         self.running
     }
 
-    /// `GitCommitMessage`, `GitCommitComments` and `GitCommit`; others
+    /// `CommitMessage`, `CommitComments` and `Commit`; others
     /// are ignored.
-    pub(crate) fn request<T>(&mut self, workers: &Workers<T>, request: Request)
+    pub(crate) fn request<T>(&mut self, workers: &Workers<T>, request: GitRequest)
     where
         T: From<CommitDone> + Send + 'static,
     {
-        let shown = matches!(request, Request::GitCommitMessage { .. })
+        let shown = matches!(request, GitRequest::CommitMessage { .. })
             .then(|| self.loader.of(&request))
             .flatten();
         match request {
-            Request::GitCommitMessage {
+            GitRequest::CommitMessage {
                 seq,
                 at,
                 amend,
@@ -101,7 +101,7 @@ impl CommitJobs {
                     warn!("{message}");
                 }
             }
-            Request::GitCommitComments {
+            GitRequest::CommitComments {
                 seq,
                 repo,
                 comment,
@@ -128,7 +128,7 @@ impl CommitJobs {
                     warn!("{message}");
                 }
             }
-            Request::GitCommit {
+            GitRequest::Commit {
                 repo,
                 file,
                 comment,

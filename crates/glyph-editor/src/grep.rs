@@ -20,7 +20,7 @@ use crate::picker::{
     Cell, CellStyle, GrepKey, GrepOptions, Item, Items, Picker, PickerId, PickerKind, Prefix,
     Target, split_prefix,
 };
-use crate::request::Request;
+use crate::request::{Request, SearchRequest};
 
 /// Matches grep keeps at most; the search stops there.
 pub const GREP_CAP: usize = 10_000;
@@ -41,7 +41,7 @@ pub struct GrepMatch {
     pub start: Option<usize>,
 }
 
-/// An answer to `Request::Grep`.
+/// An answer to `SearchRequest::Grep`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GrepAnswer {
     /// More matches; once `done`, whether the search stopped at the cap.
@@ -145,9 +145,10 @@ impl Editor {
             picker.stop_search();
             picker.replace_items(Items::default());
             picker.set_note(None);
-            self.requests.push(Request::CancelGrep {
-                picker: picker.id(),
-            });
+            self.requests
+                .push(Request::Search(SearchRequest::CancelGrep {
+                    picker: picker.id(),
+                }));
             return;
         }
         let search = picker.search_text(&text);
@@ -171,14 +172,14 @@ impl Editor {
             .filter(|doc| doc.is_modified())
             .filter_map(|doc| Some((doc.path()?.to_path_buf(), doc.rope.clone())))
             .collect();
-        self.requests.push(Request::Grep {
+        self.requests.push(Request::Search(SearchRequest::Grep {
             picker: id,
             search,
             root,
             pattern,
             options,
             documents,
-        });
+        }));
         let note = self.grep_note();
         if let Some(picker) = &mut self.window.picker {
             picker.set_note(Some(note));
@@ -219,7 +220,7 @@ impl Editor {
         }
     }
 
-    /// An answer to `Request::Grep`: taken when `picker` is the open grep
+    /// An answer to `SearchRequest::Grep`: taken when `picker` is the open grep
     /// picker and `search` its newest. The first matches replace the rows
     /// shown; once done the rows are sorted by path, then line, the
     /// selection kept on its row. A failure keeps the rows and says why.
@@ -380,9 +381,10 @@ impl Editor {
                 });
                 picker.set_query("", 0);
                 picker.set_note(None);
-                self.requests.push(Request::CancelGrep {
-                    picker: picker.id(),
-                });
+                self.requests
+                    .push(Request::Search(SearchRequest::CancelGrep {
+                        picker: picker.id(),
+                    }));
             }
             (_, Some(_)) => {}
             (toggle, None) => {

@@ -6,7 +6,7 @@ use crate::cursor;
 use crate::edit::jump::jumping;
 use crate::error::EditorError;
 use crate::register::CLIPBOARD;
-use crate::request::Request;
+use crate::request::{Request, UiRequest};
 
 pub(crate) const BUILTIN: [Command; 4] = [
     Command {
@@ -259,7 +259,7 @@ fn open_diagnostic_docs(ctx: &mut Context<'_>) -> Result<(), EditorError> {
     };
     if is_web_link(&link) {
         editor.set_message(format!("opening {link}"));
-        editor.request(Request::OpenUrl { url: link });
+        editor.request(Request::Ui(UiRequest::OpenUrl { url: link }));
     } else {
         editor.set_message(format!("not a web link: {link}"));
     }

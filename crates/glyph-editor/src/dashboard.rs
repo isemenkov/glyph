@@ -16,7 +16,7 @@ use crate::layout::Layout;
 use crate::mode::Mode;
 use crate::picker::Run;
 use crate::projects::ProjectAt;
-use crate::request::{ProjectOpen, Request};
+use crate::request::{GitRequest, ProjectOpen, Request, SessionRequest};
 use crate::typed;
 use crate::view::ViewId;
 
@@ -323,15 +323,15 @@ impl Editor {
             return;
         }
         self.requests
-            .retain(|request| !matches!(request, Request::ProjectHead { .. }));
+            .retain(|request| !matches!(request, Request::Git(GitRequest::ProjectHead { .. })));
         self.project.head_mut().seq += 1;
-        self.requests.push(Request::ProjectHead {
+        self.requests.push(Request::Git(GitRequest::ProjectHead {
             seq: self.project.head().seq,
             root: self.project.root().to_path_buf(),
-        });
+        }));
     }
 
-    /// The answer to `Request::ProjectHead`: the repository holding
+    /// The answer to `GitRequest::ProjectHead`: the repository holding
     /// `root` and its `HEAD`, `None` outside one or when it could not be
     /// read. Dropped unless it is the newest read and `root` is still the
     /// project root; true when taken.
@@ -448,7 +448,11 @@ impl Editor {
         match row.action {
             DashboardAction::Run(run) => self.run_entry(run, Invocation::new(now)),
             DashboardAction::Project(project) => {
-                self.requests.push(Request::OpenProject { project, how });
+                self.requests
+                    .push(Request::Session(SessionRequest::OpenProject {
+                        project,
+                        how,
+                    }));
                 Ok(())
             }
             DashboardAction::NewFile => {

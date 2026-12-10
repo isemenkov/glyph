@@ -9,7 +9,7 @@ use glyph_editor::lsp::completion::TextEdit;
 use glyph_editor::lsp::signature::{Parameter, ParameterLabel, Signature, SignatureHelp};
 use glyph_editor::{
     CompletionItem, CompletionSettings, CompletionTrigger, Diagnostic, Doc, DocumentId, Editor,
-    KeyPress, Keymap, Mode, Request, ServerFeatures, Severity, SignatureTrigger,
+    KeyPress, Keymap, LspRequest, Mode, Request, ServerFeatures, Severity, SignatureTrigger,
 };
 
 pub(crate) fn features() -> ServerFeatures {
@@ -103,21 +103,23 @@ pub(crate) fn asked(editor: &mut Editor) -> Vec<(String, u64, LineCol)> {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::Hover { seq, position, .. } => Some(("hover".to_owned(), seq, position)),
-            Request::Completion {
+            Request::Lsp(LspRequest::Hover { seq, position, .. }) => {
+                Some(("hover".to_owned(), seq, position))
+            }
+            Request::Lsp(LspRequest::Completion {
                 seq,
                 position,
                 trigger,
                 ..
-            } => Some((format!("completion {trigger:?}"), seq, position)),
-            Request::SignatureHelp {
+            }) => Some((format!("completion {trigger:?}"), seq, position)),
+            Request::Lsp(LspRequest::SignatureHelp {
                 seq,
                 position,
                 trigger,
                 retrigger,
                 ..
-            } => Some((format!("signature {trigger:?} {retrigger}"), seq, position)),
-            Request::Resolve { seq, item, .. } => {
+            }) => Some((format!("signature {trigger:?} {retrigger}"), seq, position)),
+            Request::Lsp(LspRequest::Resolve { seq, item, .. }) => {
                 Some((format!("resolve {item}"), seq, LineCol::new(0, 0)))
             }
             _ => None,

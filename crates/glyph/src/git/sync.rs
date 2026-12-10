@@ -12,7 +12,7 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use glyph_editor::{Answer, Editor, Request, StatusAt, SyncOutcome};
+use glyph_editor::{Answer, Editor, GitRequest, StatusAt, SyncOutcome};
 use glyph_git::{SyncCommand, SyncOutput, Upstream};
 use log::warn;
 use rustix::process::Uid;
@@ -113,15 +113,15 @@ impl SyncJobs {
         Arc::clone(&self.shared.busy)
     }
 
-    /// `GitSync`, `GitSyncAnswer` and `GitSyncCancel`; others are
+    /// `Sync`, `SyncAnswer` and `SyncCancel`; others are
     /// ignored.
-    pub(crate) fn request<T>(&mut self, workers: &Workers<T>, request: Request)
+    pub(crate) fn request<T>(&mut self, workers: &Workers<T>, request: GitRequest)
     where
         T: From<SyncDone> + Send + 'static,
     {
         let shown = self.loader.of(&request);
         match request {
-            Request::GitSync {
+            GitRequest::Sync {
                 job,
                 command,
                 at,
@@ -162,12 +162,12 @@ impl SyncJobs {
                     self.says.remove(&job);
                 }
             }
-            Request::GitSyncAnswer { ask, answer } => {
+            GitRequest::SyncAnswer { ask, answer } => {
                 if let Some((_, reply)) = self.replies.remove(&ask) {
                     reply.send(answer).ok();
                 }
             }
-            Request::GitSyncCancel { jobs } => cancel(&self.shared.live, &jobs),
+            GitRequest::SyncCancel { jobs } => cancel(&self.shared.live, &jobs),
             _ => {}
         }
     }
@@ -575,6 +575,8 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
     use std::thread;
 
+    use glyph_editor::Request;
+
     use super::*;
     use crate::activity::tests::Recorder;
     use crate::git::tests::{git, runner, write};
@@ -978,7 +980,9 @@ mod tests {
             .run("git_fetch", glyph_editor::Invocation::new(Instant::now()))
             .unwrap_or_else(|err| panic!("{err}"));
         for request in editor.take_requests() {
-            jobs.request(&workers, request);
+            if let Request::Git(request) = request {
+                jobs.request(&workers, request);
+            }
         }
         (jobs, workers, editor, recorder)
     }
@@ -1034,7 +1038,9 @@ mod tests {
             .run("git_cancel", glyph_editor::Invocation::new(Instant::now()))
             .unwrap_or_else(|err| panic!("{err}"));
         for request in editor.take_requests() {
-            jobs.request(&workers, request);
+            if let Request::Git(request) = request {
+                jobs.request(&workers, request);
+            }
         }
         until_ended(&mut jobs, &workers, &mut editor, &recorder);
         assert_eq!(editor.message(), Some("fetch cancelled"));

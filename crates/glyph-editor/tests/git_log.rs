@@ -5,9 +5,9 @@ use glyph_config::keymap;
 use glyph_config::{Key, KeyCode, KeySequence};
 use glyph_core::{Range, Rope, Selection};
 use glyph_editor::{
-    BranchOutcome, Commit, Editor, EditorError, FileText, Invocation, KeyPress, Keymap, LOG_NAME,
-    LogBatch, LogRow, LogStart, ObjectId, PickerKind, Place, PromptKind, Ref, RefKind, RefsFor,
-    RefsMode, RefsState, Repo, Request, SharedGraph, SwitchRef,
+    BranchOutcome, Commit, Editor, EditorError, FileText, GitRequest, Invocation, KeyPress, Keymap,
+    LOG_NAME, LogBatch, LogRow, LogStart, ObjectId, PickerKind, Place, PromptKind, Ref, RefKind,
+    RefsFor, RefsMode, RefsState, Repo, Request, SharedGraph, SwitchRef,
 };
 use glyph_git::{Order, RefEntry};
 
@@ -62,13 +62,13 @@ pub(crate) fn opened(editor: &mut Editor) -> (u64, SharedGraph) {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::GitLogLoad {
+            Request::Git(GitRequest::LogLoad {
                 load,
                 start: LogStart::Discover { .. },
                 order: Order::Topo,
                 scope: None,
                 graph,
-            } => Some((load, graph)),
+            }) => Some((load, graph)),
             _ => None,
         });
     load.unwrap_or_else(|| panic!("no load asked"))
@@ -189,7 +189,7 @@ fn the_log_is_a_read_only_tab_kept_out_of_sessions_and_saves() {
         !editor
             .take_requests()
             .iter()
-            .any(|request| matches!(request, Request::GitLogLoad { .. })),
+            .any(|request| matches!(request, Request::Git(GitRequest::LogLoad { .. }))),
         "an open log is shown, not loaded again"
     );
 }
@@ -205,7 +205,7 @@ fn closing_the_log_stops_its_load() {
     assert!(
         editor
             .take_requests()
-            .contains(&Request::GitLogStop { load })
+            .contains(&Request::Git(GitRequest::LogStop { load }))
     );
 }
 
@@ -219,7 +219,7 @@ fn appending_a_batch_keeps_the_cursor_and_more_is_asked_near_the_end() {
     let more = |editor: &mut Editor| {
         editor
             .take_requests()
-            .contains(&Request::GitLogMore { load })
+            .contains(&Request::Git(GitRequest::LogMore { load }))
     };
     assert!(more(&mut editor), "the view is within the ahead rows");
     assert!(!more(&mut editor), "asked once until it comes");
@@ -293,11 +293,11 @@ fn a_jump_to_a_ref_loads_batches_until_its_commit_comes() {
     run(&mut editor, "git_log_branches").unwrap_or_else(|err| panic!("{err}"));
     let asked = editor.take_requests().into_iter().any(|request| {
         request
-            == Request::GitLogRefs {
+            == Request::Git(GitRequest::LogRefs {
                 load,
                 repo: repo(),
                 purpose: RefsFor::Picker { filter: false },
-            }
+            })
     });
     assert!(asked);
     let tag = RefEntry {
@@ -324,7 +324,7 @@ fn a_jump_to_a_ref_loads_batches_until_its_commit_comes() {
     assert!(
         !editor
             .take_requests()
-            .contains(&Request::GitLogMore { load }),
+            .contains(&Request::Git(GitRequest::LogMore { load })),
         "the batch asked before is still on its way"
     );
     assert!(editor.git_log_jumping());
@@ -333,7 +333,7 @@ fn a_jump_to_a_ref_loads_batches_until_its_commit_comes() {
     assert!(
         editor
             .take_requests()
-            .contains(&Request::GitLogMore { load })
+            .contains(&Request::Git(GitRequest::LogMore { load }))
     );
     feed.send(&mut editor, load, &commits[6..], true);
     assert_eq!(cursor_line(&editor), 7);
@@ -387,10 +387,10 @@ fn refresh_reloads_only_when_refs_moved_and_keeps_the_commit() {
         editor.take_requests().into_iter().any(|request| {
             matches!(
                 request,
-                Request::GitLogRefs {
+                Request::Git(GitRequest::LogRefs {
                     purpose: RefsFor::Refresh,
                     ..
-                }
+                })
             )
         })
     };
@@ -400,7 +400,7 @@ fn refresh_reloads_only_when_refs_moved_and_keeps_the_commit() {
         !editor
             .take_requests()
             .iter()
-            .any(|request| matches!(request, Request::GitLogLoad { .. })),
+            .any(|request| matches!(request, Request::Git(GitRequest::LogLoad { .. }))),
         "nothing moved"
     );
     editor.refresh_git_log();
@@ -414,12 +414,12 @@ fn refresh_reloads_only_when_refs_moved_and_keeps_the_commit() {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::GitLogLoad {
+            Request::Git(GitRequest::LogLoad {
                 load,
                 start: LogStart::Repo(_),
                 graph,
                 ..
-            } => Some((load, graph)),
+            }) => Some((load, graph)),
             _ => None,
         });
     let (load, graph) = reload.unwrap_or_else(|| panic!("no reload"));
@@ -438,10 +438,10 @@ fn the_order_toggles_and_reloads() {
     run(&mut editor, "git_log_order").unwrap_or_else(|err| panic!("{err}"));
     assert!(editor.take_requests().into_iter().any(|request| matches!(
         request,
-        Request::GitLogLoad {
+        Request::Git(GitRequest::LogLoad {
             order: Order::Date,
             ..
-        }
+        })
     )));
 }
 
@@ -512,7 +512,7 @@ fn shows_details(editor: &mut Editor) -> bool {
     editor
         .take_requests()
         .iter()
-        .any(|request| matches!(request, Request::GitLogShow { .. }))
+        .any(|request| matches!(request, Request::Git(GitRequest::LogShow { .. })))
 }
 
 #[test]
@@ -615,18 +615,18 @@ fn switch_requests(editor: &mut Editor) -> Vec<Request> {
         .filter(|request| {
             matches!(
                 request,
-                Request::GitSwitch { .. } | Request::GitSwitchRefs { .. }
+                Request::Git(GitRequest::Switch { .. } | GitRequest::SwitchRefs { .. })
             )
         })
         .collect()
 }
 
 fn switch(to: SwitchRef) -> Request {
-    Request::GitSwitch {
+    Request::Git(GitRequest::Switch {
         root: PathBuf::from("/r"),
         to,
         modified: Vec::new(),
-    }
+    })
 }
 
 #[test]
@@ -671,7 +671,7 @@ fn several_refs_open_a_picker_of_them_alone_that_resumes_over_them() {
     type_keys(&mut editor, "esc");
     run(&mut editor, "picker_resume").unwrap_or_else(|err| panic!("{err}"));
     let asked = switch_requests(&mut editor);
-    let [Request::GitSwitchRefs { seq, .. }] = asked.as_slice() else {
+    let [Request::Git(GitRequest::SwitchRefs { seq, .. })] = asked.as_slice() else {
         panic!("{asked:?}");
     };
     let entry = |kind, name: &str, at: usize, current, date| RefEntry {
@@ -736,12 +736,12 @@ fn a_row_without_refs_asks_then_detaches_and_the_cursor_stays_on_it() {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::GitLogLoad {
+            Request::Git(GitRequest::LogLoad {
                 load,
                 start: LogStart::Repo(_),
                 graph,
                 ..
-            } => Some((load, graph)),
+            }) => Some((load, graph)),
             _ => None,
         });
     let (load, graph) = reload.unwrap_or_else(|| panic!("no reload"));

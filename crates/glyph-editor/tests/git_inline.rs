@@ -6,7 +6,7 @@ use glyph_config::Languages;
 use glyph_core::{ChangeSet, Edit, Rope, Transaction};
 use glyph_editor::{
     Block, ChangesBase, DiffMark, DocumentId, Editor, FileText, Mode, Place, Repo, Request, Role,
-    RoleSpan, Stage, VirtualRow,
+    RoleSpan, Stage, SyntaxRequest, VirtualRow,
 };
 use glyph_git::{EntryKind, Status};
 
@@ -233,13 +233,13 @@ fn old_rows_are_highlighted_once_the_head_text_is_parsed() {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::ParseBase {
+            Request::Syntax(SyntaxRequest::ParseBase {
                 document,
                 side: ChangesBase::Head,
                 generation,
                 grammar,
                 text,
-            } => Some((document, generation, grammar, text)),
+            }) => Some((document, generation, grammar, text)),
             _ => None,
         })
         .collect();
@@ -268,7 +268,7 @@ fn old_rows_are_highlighted_once_the_head_text_is_parsed() {
     assert!(
         !again
             .iter()
-            .any(|request| matches!(request, Request::ParseBase { .. }))
+            .any(|request| matches!(request, Request::Syntax(SyntaxRequest::ParseBase { .. })))
     );
     let row = &rows(&editor)[0];
     assert_eq!(row.text, "let b = 1;");
@@ -437,13 +437,13 @@ fn the_index_text_is_parsed_once_and_highlights_its_old_rows() {
     let parses: Vec<_> = requests
         .into_iter()
         .filter_map(|request| match request {
-            Request::ParseBase {
+            Request::Syntax(SyntaxRequest::ParseBase {
                 document,
                 side,
                 generation,
                 grammar,
                 text,
-            } => Some((document, side, generation, grammar, text)),
+            }) => Some((document, side, generation, grammar, text)),
             _ => None,
         })
         .collect();
@@ -457,7 +457,7 @@ fn the_index_text_is_parsed_once_and_highlights_its_old_rows() {
     assert!(
         !again
             .iter()
-            .any(|request| matches!(request, Request::ParseBase { .. }))
+            .any(|request| matches!(request, Request::Syntax(SyntaxRequest::ParseBase { .. })))
     );
     let row = &rows(&editor)[0];
     assert!(

@@ -31,7 +31,7 @@ use crate::navigate;
 use crate::popup;
 use crate::prompt::{Prompt, PromptKind};
 use crate::register::{CLIPBOARD, DEFAULT_REGISTER, SelectionTarget, is_register};
-use crate::request::Request;
+use crate::request::{Request, UiRequest};
 use crate::rows::{Top, ViewRows};
 use crate::search;
 
@@ -1409,7 +1409,7 @@ pub(crate) fn copy_location(ctx: &mut Context<'_>) -> Result<(), EditorError> {
         return Ok(());
     };
     let lines = location_lines(ctx.text().slice(..), ctx.selection());
-    ctx.request(Request::CopyLocation { path, lines });
+    ctx.request(Request::Ui(UiRequest::CopyLocation { path, lines }));
     Ok(())
 }
 
@@ -1433,7 +1433,7 @@ fn location_lines(text: RopeSlice<'_>, selection: &Selection) -> Vec<RangeInclus
 }
 
 impl Editor {
-    /// Copies the lines of a `Request::CopyLocation` as `path:line` or
+    /// Copies the lines of a `UiRequest::CopyLocation` as `path:line` or
     /// `path:start-end`, with `path` as the binary resolved it.
     pub fn location_result(&mut self, path: &str, lines: &[RangeInclusive<usize>]) {
         let locations: Vec<String> = lines

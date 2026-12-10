@@ -20,7 +20,7 @@ use crate::mouse;
 use crate::navigate::Ask;
 use crate::picker::{Cell, CellStyle, Item, PickerKind, Target};
 use crate::prompt::{Prompt, PromptKind};
-use crate::request::{Place, Request};
+use crate::request::{FileRequest, LspRequest, Place, Request};
 use crate::sync;
 use crate::view::ViewId;
 
@@ -57,7 +57,7 @@ pub struct FileEdit {
 /// An edit across files, checked against the servers' versions already.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkspaceEdit {
-    /// Given back in `Request::EditDone` once the edit is applied or
+    /// Given back in `LspRequest::EditDone` once the edit is applied or
     /// refused.
     pub token: Option<u64>,
     pub encoding: PositionEncoding,
@@ -148,12 +148,12 @@ impl Editor {
         let ask = self.new_ask(document);
         let position = self.cursor_position(encoding);
         if prepare {
-            self.requests.push(Request::PrepareRename {
+            self.requests.push(Request::Lsp(LspRequest::PrepareRename {
                 document,
                 version: ask.version,
                 seq: ask.seq,
                 position,
-            });
+            }));
             self.asks.rename = Some(RenameAsk {
                 ask,
                 position,
@@ -187,7 +187,7 @@ impl Editor {
         });
     }
 
-    /// The answer to `Request::PrepareRename`: the rename prompt opens
+    /// The answer to `LspRequest::PrepareRename`: the rename prompt opens
     /// with the server's placeholder, the text of its range or the word
     /// under the cursor. Dropped as `goto_result` drops answers. True
     /// when taken.
@@ -249,16 +249,16 @@ impl Editor {
         if let Some(rename) = &mut self.asks.rename {
             rename.sent = true;
         }
-        self.requests.push(Request::Rename {
+        self.requests.push(Request::Lsp(LspRequest::Rename {
             document: ask.document,
             version: ask.version,
             seq: ask.seq,
             position,
             new_name: name.to_owned(),
-        });
+        }));
     }
 
-    /// The answer to `Request::Rename`: the edit is applied unless the
+    /// The answer to `LspRequest::Rename`: the edit is applied unless the
     /// document changed since. True when taken.
     pub(crate) fn rename_result_here(
         &mut self,
@@ -302,17 +302,17 @@ impl Editor {
         } else {
             range.to().min(text.len_chars())
         };
-        self.requests.push(Request::CodeActions {
+        self.requests.push(Request::Lsp(LspRequest::CodeActions {
             document,
             version: ask.version,
             seq: ask.seq,
             start: sync::position(text, range.from(), encoding),
             end: sync::position(text, to, encoding),
-        });
+        }));
         self.asks.actions = Some(ActionList { ask, listed: false });
     }
 
-    /// The answer to `Request::CodeActions`: a picker of the actions,
+    /// The answer to `LspRequest::CodeActions`: a picker of the actions,
     /// the preferred ones first. Dropped as `goto_result` drops answers.
     /// True when taken.
     pub(crate) fn code_actions_result_here(
@@ -390,11 +390,11 @@ impl Editor {
         else {
             return;
         };
-        self.requests.push(Request::ChooseAction {
+        self.requests.push(Request::Lsp(LspRequest::ChooseAction {
             document: list.ask.document,
             seq,
             index,
-        });
+        }));
     }
 
     /// The edit of the code action chosen from the list `seq`; refused
@@ -461,10 +461,10 @@ impl Editor {
             .map(|file| file.path.clone())
             .collect();
         for path in &waiting {
-            self.requests.push(Request::Open {
+            self.requests.push(Request::File(FileRequest::Open {
                 path: path.clone(),
                 place: Place::Hidden,
-            });
+            }));
         }
         self.asks.edit = Some(PendingEdit {
             edit,
@@ -509,10 +509,10 @@ impl Editor {
 
     fn refuse(&mut self, token: Option<u64>, message: String) {
         if let Some(token) = token {
-            self.requests.push(Request::EditDone {
+            self.requests.push(Request::Lsp(LspRequest::EditDone {
                 token,
                 result: Err(message.clone()),
-            });
+            }));
         }
         self.set_message(message);
     }
@@ -602,10 +602,10 @@ impl Editor {
             });
         }
         if let Some(token) = pending.edit.token {
-            self.requests.push(Request::EditDone {
+            self.requests.push(Request::Lsp(LspRequest::EditDone {
                 token,
                 result: Ok(()),
-            });
+            }));
         }
         if pending.for_files {
             self.file_edit_done(changed);

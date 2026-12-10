@@ -19,7 +19,7 @@ use crate::keymap::Keymap;
 use crate::mode::Mode;
 use crate::prompt::PromptKind;
 use crate::register::{ClipText, PRIMARY, Registers, SelectionTarget};
-use crate::request::{PasteError, Request};
+use crate::request::{PasteError, Request, UiRequest};
 use crate::view::ViewId;
 
 /// How `Editor::apply_recorded` records an edit in the history.
@@ -573,10 +573,10 @@ impl Editor {
         if let Some(target) = SelectionTarget::of_register(name) {
             if self.histories.registers().available() {
                 let separator = self.focused_document().line_ending();
-                self.request(Request::SetSelection {
+                self.request(Request::Ui(UiRequest::SetSelection {
                     target,
                     text: ClipText::new(values.clone(), separator),
-                });
+                }));
             } else {
                 self.tell_unavailable();
             }
@@ -600,7 +600,7 @@ impl Editor {
             into,
             held: VecDeque::new(),
         });
-        self.request(Request::Paste { target, seq });
+        self.request(Request::Ui(UiRequest::Paste { target, seq }));
     }
 
     /// The text of the system paste `seq`, pasted at the selection as the
@@ -721,10 +721,10 @@ impl Editor {
         let values = vec![Rope::from(text.slice(range.from()..range.to()))];
         if self.histories.registers().available() {
             let separator = doc.line_ending;
-            self.request(Request::SetSelection {
+            self.request(Request::Ui(UiRequest::SetSelection {
                 target: SelectionTarget::Primary,
                 text: ClipText::new(values.clone(), separator),
-            });
+            }));
         }
         self.histories.registers_mut().set(PRIMARY, values);
     }

@@ -1701,7 +1701,7 @@ mod tests {
     use std::path::PathBuf;
 
     use glyph_core::Rope;
-    use glyph_editor::{Block, BlockSource, Measure, Request};
+    use glyph_editor::{Block, BlockSource, Measure, Request, SyntaxRequest};
 
     use super::*;
 
@@ -1758,13 +1758,13 @@ mod tests {
         editor.set_soft_wrap(wrap);
         editor.set_code_blocks(blocks);
         for request in editor.take_requests() {
-            if let Request::Parse {
+            if let Request::Syntax(SyntaxRequest::Parse {
                 document,
                 version,
                 grammar,
                 text,
                 old,
-            } = request
+            }) = request
             {
                 let tree = glyph_syntax::parse(grammar, &text, old.as_ref()).expect("a tree");
                 assert!(editor.parse_result(document, version, tree, None).is_ok());

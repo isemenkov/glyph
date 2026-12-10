@@ -3,8 +3,8 @@ use std::time::{Duration, Instant};
 
 use glyph_core::{ChangeSet, Edit, Rope, Transaction};
 use glyph_editor::{
-    Base, Changes, DIFF_DEBOUNCE, DocumentId, Editor, FileText, HunkKind, ObjectId, Place, Repo,
-    Request, Side, Stage,
+    Base, Changes, DIFF_DEBOUNCE, DocumentId, Editor, FileText, GitRequest, HunkKind, ObjectId,
+    Place, Repo, Request, Side, Stage,
 };
 
 fn on() -> Editor {
@@ -16,10 +16,10 @@ fn git_requests(editor: &mut Editor) -> Vec<String> {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::GitRepo { document, path } => {
+            Request::Git(GitRequest::Repo { document, path }) => {
                 Some(format!("repo {document} {}", path.display()))
             }
-            Request::GitForget { document } => Some(format!("forget {document}")),
+            Request::Git(GitRequest::Forget { document }) => Some(format!("forget {document}")),
             _ => None,
         })
         .collect()
@@ -200,19 +200,19 @@ fn a_document_too_large_for_whole_file_features_is_not_asked_for() {
     assert_eq!(git_requests(&mut editor), Vec::<String>::new());
 }
 
-/// The `GitDiff` requests as (document, version, generation, text).
+/// The `GitRequest::Diff` requests as (document, version, generation, text).
 fn diff_requests(editor: &mut Editor) -> Vec<(DocumentId, u64, u64, Base, Rope)> {
     editor
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::GitDiff {
+            Request::Git(GitRequest::Diff {
                 document,
                 version,
                 generation,
                 base,
                 text,
-            } => Some((document, version, generation, base, text)),
+            }) => Some((document, version, generation, base, text)),
             _ => None,
         })
         .collect()

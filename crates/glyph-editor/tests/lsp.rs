@@ -6,7 +6,8 @@ use glyph_config::Languages;
 use glyph_core::position::{Encoding, LineCol};
 use glyph_core::{Edit, Revision, Rope, Transaction};
 use glyph_editor::{
-    Diagnostic, DocumentId, Editor, EditorError, Mode, Place, Request, Severity, TextChange,
+    Diagnostic, DocumentId, Editor, EditorError, LspRequest, Mode, Place, Request, Severity,
+    TextChange, UiRequest,
 };
 
 const N: Mode = Mode::Normal;
@@ -19,11 +20,13 @@ fn lsp_requests(editor: &mut Editor) -> Vec<Request> {
         .filter(|request| {
             matches!(
                 request,
-                Request::LanguageServer { .. }
-                    | Request::DidChange { .. }
-                    | Request::DidSave { .. }
-                    | Request::DidClose { .. }
-                    | Request::RestartLanguageServer { .. }
+                Request::Lsp(
+                    LspRequest::LanguageServer { .. }
+                        | LspRequest::DidChange { .. }
+                        | LspRequest::DidSave { .. }
+                        | LspRequest::DidClose { .. }
+                        | LspRequest::RestartLanguageServer { .. }
+                )
             )
         })
         .collect()
@@ -79,11 +82,11 @@ fn a_document_of_a_language_with_a_server_asks_for_it_once() {
     );
     let requests = lsp_requests(&mut editor);
     let [
-        Request::LanguageServer {
+        Request::Lsp(LspRequest::LanguageServer {
             document,
             path,
             language,
-        },
+        }),
     ] = requests.as_slice()
     else {
         panic!("{requests:?}");
@@ -121,12 +124,12 @@ fn edits_become_changes_once_synced() {
     edit(&mut editor, vec![Edit::delete(0, 1)]);
     let requests = lsp_requests(&mut editor);
     let [
-        Request::DidChange {
+        Request::Lsp(LspRequest::DidChange {
             document,
             version,
             changes,
             text,
-        },
+        }),
     ] = requests.as_slice()
     else {
         panic!("{requests:?}");
@@ -157,13 +160,13 @@ fn undo_and_redo_send_changes_too() {
     keys(&mut editor, "u");
     let undone = lsp_requests(&mut editor);
     assert!(
-        matches!(undone.as_slice(), [Request::DidChange { changes, .. }] if changes == &[change((0, 1), (0, 3), "")]),
+        matches!(undone.as_slice(), [Request::Lsp(LspRequest::DidChange { changes, .. })] if changes == &[change((0, 1), (0, 3), "")]),
         "{undone:?}"
     );
     keys(&mut editor, "U");
     let redone = lsp_requests(&mut editor);
     assert!(
-        matches!(redone.as_slice(), [Request::DidChange { changes, .. }] if changes == &[change((0, 1), (0, 1), "XY")]),
+        matches!(redone.as_slice(), [Request::Lsp(LspRequest::DidChange { changes, .. })] if changes == &[change((0, 1), (0, 1), "XY")]),
         "{redone:?}"
     );
 }
@@ -196,7 +199,7 @@ fn a_save_sends_pending_changes_then_did_save() {
         .unwrap_or_else(|e| panic!("{e}"));
     let requests = lsp_requests(&mut editor);
     assert!(
-        matches!(requests.as_slice(), [Request::DidChange { .. }, Request::DidSave { document }] if *document == doc),
+        matches!(requests.as_slice(), [Request::Lsp(LspRequest::DidChange { .. }), Request::Lsp(LspRequest::DidSave { document })] if *document == doc),
         "{requests:?}"
     );
     let mut plain = file_editor(N, "#[a|]#\n", "/w/a.txt");
@@ -224,7 +227,7 @@ fn a_new_path_closes_and_asks_again() {
     assert!(
         matches!(
             requests.as_slice(),
-            [Request::DidClose { document }, Request::LanguageServer { path, .. }]
+            [Request::Lsp(LspRequest::DidClose { document }), Request::Lsp(LspRequest::LanguageServer { path, .. })]
                 if *document == doc && path == Path::new("/w/b.rs")
         ),
         "{requests:?}"
@@ -238,7 +241,7 @@ fn a_new_path_closes_and_asks_again() {
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(
         lsp_requests(&mut editor),
-        [Request::DidClose { document: doc }]
+        [Request::Lsp(LspRequest::DidClose { document: doc })]
     );
     assert!(editor.document(doc).is_ok_and(|d| !d.has_language_server()));
 }
@@ -253,7 +256,7 @@ fn closing_tells_the_server() {
     editor.close_document(doc).unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(
         lsp_requests(&mut editor),
-        [Request::DidClose { document: doc }]
+        [Request::Lsp(LspRequest::DidClose { document: doc })]
     );
 }
 
@@ -277,7 +280,7 @@ fn a_document_replaced_in_its_view_stays_open_until_closed() {
     assert_eq!(focused(&editor), other);
     assert_eq!(
         lsp_requests(&mut editor),
-        [Request::DidClose { document: doc }]
+        [Request::Lsp(LspRequest::DidClose { document: doc })]
     );
 }
 
@@ -295,7 +298,7 @@ fn languages_without_the_server_close_it() {
     editor.set_languages(Languages::builtin().merged(&user));
     assert_eq!(
         lsp_requests(&mut editor),
-        [Request::DidClose { document: doc }]
+        [Request::Lsp(LspRequest::DidClose { document: doc })]
     );
 }
 
@@ -389,7 +392,7 @@ fn open_requests(editor: &mut Editor) -> Vec<String> {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::OpenUrl { url } => Some(url),
+            Request::Ui(UiRequest::OpenUrl { url }) => Some(url),
             _ => None,
         })
         .collect()
@@ -485,7 +488,9 @@ fn lsp_restart_needs_a_server() {
         .unwrap_or_else(|e| panic!("{e}"));
     assert_eq!(
         lsp_requests(&mut editor),
-        [Request::RestartLanguageServer { document: doc }]
+        [Request::Lsp(LspRequest::RestartLanguageServer {
+            document: doc
+        })]
     );
     let mut plain = file_editor(N, "#[a|]#\n", "/w/a.txt");
     assert_eq!(

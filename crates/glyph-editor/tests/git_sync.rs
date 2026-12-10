@@ -3,8 +3,8 @@ use std::time::Instant;
 
 use glyph_config::{Key, KeyCode, Modifiers};
 use glyph_editor::{
-    Answer, Editor, EditorError, Invocation, KeyPress, PickerKind, PromptKind, Remote, Request,
-    SelectionTarget, StatusAt, SyncCommand, SyncOutcome,
+    Answer, Editor, EditorError, GitRequest, Invocation, KeyPress, PickerKind, PromptKind, Remote,
+    Request, SelectionTarget, StatusAt, SyncCommand, SyncOutcome,
 };
 
 use crate::picker::{ROOT, editor, open, rows};
@@ -42,13 +42,13 @@ fn syncs(editor: &mut Editor) -> Vec<Asked> {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::GitSync {
+            Request::Git(GitRequest::Sync {
                 job,
                 command,
                 at,
                 remote,
                 modified,
-            } => Some((job, command, at, remote, modified)),
+            }) => Some((job, command, at, remote, modified)),
             _ => None,
         })
         .collect()
@@ -69,7 +69,7 @@ fn answers(editor: &mut Editor) -> Vec<Request> {
         .filter(|request| {
             matches!(
                 request,
-                Request::GitSyncAnswer { .. } | Request::GitSyncCancel { .. }
+                Request::Git(GitRequest::SyncAnswer { .. } | GitRequest::SyncCancel { .. })
             )
         })
         .collect()
@@ -188,10 +188,10 @@ fn a_password_is_asked_hidden_and_kept_in_no_history() {
     assert_eq!(editor.prompt(), None);
     assert_eq!(
         answers(&mut editor),
-        [Request::GitSyncAnswer {
+        [Request::Git(GitRequest::SyncAnswer {
             ask: 7,
             answer: Some(Answer::new("hunter".to_owned())),
-        }]
+        })]
     );
     assert_eq!(editor.history().count(), 0);
     assert_eq!(
@@ -212,10 +212,10 @@ fn a_username_is_asked_plain_and_esc_refuses_it() {
     assert_eq!(editor.prompt(), None);
     assert_eq!(
         answers(&mut editor),
-        [Request::GitSyncAnswer {
+        [Request::Git(GitRequest::SyncAnswer {
             ask: 1,
             answer: None
-        }]
+        })]
     );
 }
 
@@ -229,11 +229,11 @@ fn ctrl_c_in_a_question_stops_its_job() {
     assert_eq!(
         answers(&mut editor),
         [
-            Request::GitSyncAnswer {
+            Request::Git(GitRequest::SyncAnswer {
                 ask: 2,
                 answer: None
-            },
-            Request::GitSyncCancel { jobs: vec![job] },
+            }),
+            Request::Git(GitRequest::SyncCancel { jobs: vec![job] }),
         ]
     );
 }
@@ -294,10 +294,10 @@ fn a_job_ending_closes_its_question_and_late_ones_are_refused() {
     assert_eq!(editor.prompt(), None);
     assert_eq!(
         answers(&mut editor),
-        [Request::GitSyncAnswer {
+        [Request::Git(GitRequest::SyncAnswer {
             ask: 2,
             answer: None
-        }]
+        })]
     );
 }
 
@@ -352,7 +352,7 @@ fn cancel_stops_every_running_sync() {
     run(&mut editor, "git_cancel").unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(
         answers(&mut editor),
-        [Request::GitSyncCancel { jobs: vec![a, b] }]
+        [Request::Git(GitRequest::SyncCancel { jobs: vec![a, b] })]
     );
 }
 
@@ -376,10 +376,10 @@ fn a_pasted_secret_is_the_answer() {
     key(&mut editor, "ret");
     assert_eq!(
         answers(&mut editor),
-        [Request::GitSyncAnswer {
+        [Request::Git(GitRequest::SyncAnswer {
             ask: 7,
             answer: Some(Answer::new(token)),
-        }]
+        })]
     );
 }
 

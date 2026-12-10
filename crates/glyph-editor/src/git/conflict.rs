@@ -18,7 +18,7 @@ use crate::error::EditorError;
 use crate::git::status::{StageFile, StatusAt};
 use crate::mode::Mode;
 use crate::prompt::{Prompt, PromptKind};
-use crate::request::Request;
+use crate::request::{GitRequest, Request};
 
 pub(crate) const BUILTIN: [Command; 9] = [
     Command {
@@ -286,7 +286,7 @@ impl OperationOutcome {
     }
 }
 
-/// What `Request::GitOperation` does.
+/// What `GitRequest::Operation` does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OperationStep {
     /// Commit the merge, cherry-pick or revert, or continue the rebase.
@@ -428,7 +428,7 @@ impl Editor {
         let head = doc
             .git_head()
             .is_none_or(|head| !matches!(head, glyph_git::Head::Unborn(_)));
-        self.requests.push(Request::GitStageFiles {
+        self.requests.push(Request::Git(GitRequest::StageFiles {
             repo,
             head,
             unstage: false,
@@ -438,16 +438,16 @@ impl Editor {
                 text: None,
             }],
             resolve: Some(name),
-        });
+        }));
     }
 
     fn git_operation(&mut self, step: OperationStep, at: StatusAt) {
         let modified = self.modified_paths();
         self.requests
-            .push(Request::GitOperation { step, at, modified });
+            .push(Request::Git(GitRequest::Operation { step, at, modified }));
     }
 
-    /// The outcome of `Request::GitOperation`.
+    /// The outcome of `GitRequest::Operation`.
     pub fn git_operation_done(&mut self, outcome: OperationOutcome) {
         let message = match outcome {
             OperationOutcome::NotRepo => "not a git repository".to_owned(),

@@ -7,8 +7,9 @@ use crate::common::keys;
 use glyph_config::keymap::{self, KeymapFile};
 use glyph_core::{Range, Rope, Selection};
 use glyph_editor::{
-    Axis, DocumentId, Editor, FileText, History, Keymap, Place, ReadOnly, Request, SESSION_VERSION,
-    SavedLayout, SavedSelection, SavedSpot, SavedView, SavedWindow, Where, Workspace, hex,
+    Axis, DocumentId, Editor, FileRequest, FileText, History, Keymap, Place, ReadOnly, Request,
+    SESSION_VERSION, SavedLayout, SavedSelection, SavedSpot, SavedView, SavedWindow, UiRequest,
+    Where, Workspace, hex,
 };
 
 const A: &str = "/p/a.txt";
@@ -66,10 +67,10 @@ fn restored_opens(editor: &mut Editor) -> Vec<PathBuf> {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::Open {
+            Request::File(FileRequest::Open {
                 path,
                 place: Place::Restored,
-            } => Some(path),
+            }) => Some(path),
             _ => None,
         })
         .collect()
@@ -80,7 +81,7 @@ fn opens(editor: &mut Editor) -> Vec<(PathBuf, Place)> {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::Open { path, place } => Some((path, place)),
+            Request::File(FileRequest::Open { path, place }) => Some((path, place)),
             _ => None,
         })
         .collect()
@@ -608,16 +609,16 @@ fn every_window_comes_back_with_its_layout() {
     let requests = restored.take_requests();
     let new_windows = requests
         .iter()
-        .filter(|request| matches!(request, Request::NewWindow { .. }))
+        .filter(|request| matches!(request, Request::Ui(UiRequest::NewWindow { .. })))
         .count();
     assert_eq!(new_windows, 2);
     let mut opens: Vec<&PathBuf> = requests
         .iter()
         .filter_map(|request| match request {
-            Request::Open {
+            Request::File(FileRequest::Open {
                 path,
                 place: Place::Restored,
-            } => Some(path),
+            }) => Some(path),
             _ => None,
         })
         .collect();

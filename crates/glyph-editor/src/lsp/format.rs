@@ -16,7 +16,7 @@ use crate::edit::indent::IndentUnit;
 use crate::editor::Editor;
 use crate::error::EditorError;
 use crate::lsp::server_messages::ServerFailure;
-use crate::request::Request;
+use crate::request::{LspRequest, Request, UiRequest};
 use crate::sync;
 
 pub(crate) const BUILTIN: [Command; 2] = [
@@ -204,13 +204,13 @@ impl Editor {
         let seq = self.asks.next_seq(self.window.id);
         let doc = &self.documents[&document];
         let version = doc.version();
-        self.requests.push(Request::Format {
+        self.requests.push(Request::Lsp(LspRequest::Format {
             document,
             version,
             seq,
             text: doc.text().clone(),
             source,
-        });
+        }));
         self.asks
             .formats
             .insert(document, FormatAsk { seq, version, held });
@@ -250,7 +250,7 @@ impl Editor {
         Ok(())
     }
 
-    /// The answer to `Request::Format`: `changes` from the text at the
+    /// The answer to `LspRequest::Format`: `changes` from the text at the
     /// request's version, applied as one undo step while the document is
     /// still there; then a save waiting for it goes out. True when taken.
     pub(crate) fn format_result_here(
@@ -337,7 +337,7 @@ impl Editor {
         if self.holds_saves() {
             self.asks.quit = Some(force || self.asks.quit.unwrap_or(false));
         } else {
-            self.request(Request::Quit { force });
+            self.request(Request::Ui(UiRequest::Quit { force }));
         }
     }
 
@@ -345,7 +345,7 @@ impl Editor {
         if !self.holds_saves()
             && let Some(force) = self.asks.quit.take()
         {
-            self.request(Request::Quit { force });
+            self.request(Request::Ui(UiRequest::Quit { force }));
         }
     }
 

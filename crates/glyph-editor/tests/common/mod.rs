@@ -8,7 +8,9 @@ use std::time::Instant;
 
 use glyph_config::{Key, KeyCode, KeySequence, keymap};
 use glyph_core::{Range, Rope, Selection};
-use glyph_editor::{Editor, EditorError, Invocation, KeyPress, Keymap, Mode, Request};
+use glyph_editor::{
+    Editor, EditorError, GitRequest, Invocation, KeyPress, Keymap, Mode, Request, SyntaxRequest,
+};
 
 /// The requests the editor holds without the git repository ones that
 /// opening and closing files with a path make and the project `HEAD`
@@ -18,7 +20,11 @@ pub(crate) fn taken(editor: &mut Editor) -> Vec<Request> {
     requests.retain(|request| {
         !matches!(
             request,
-            Request::GitRepo { .. } | Request::GitForget { .. } | Request::ProjectHead { .. }
+            Request::Git(
+                GitRequest::Repo { .. }
+                    | GitRequest::Forget { .. }
+                    | GitRequest::ProjectHead { .. }
+            )
         )
     });
     requests
@@ -172,13 +178,13 @@ pub(crate) fn file_editor(mode: Mode, marked: &str, path: &str) -> Editor {
 /// Runs the parses the editor asks for and gives it the trees.
 pub(crate) fn parse_trees(editor: &mut Editor) {
     for request in editor.take_requests() {
-        if let Request::Parse {
+        if let Request::Syntax(SyntaxRequest::Parse {
             document,
             version,
             grammar,
             text,
             old,
-        } = request
+        }) = request
         {
             let tree = glyph_syntax::parse(grammar, &text, old.as_ref())
                 .unwrap_or_else(|| panic!("no tree"));

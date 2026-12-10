@@ -5,7 +5,7 @@ use std::time::Instant;
 use glyph_core::{ChangeSet, Edit, Rope, Selection, Transaction};
 use glyph_editor::{
     Block, BlockSource, CodeBlock, CodeBlocks, Editor, MAX_GAP, Measure, Mode, ROW_UNITS, Request,
-    Top, VirtualRow, cursor_position,
+    SyntaxRequest, Top, VirtualRow, cursor_position,
 };
 use proptest::prelude::*;
 
@@ -541,13 +541,13 @@ fn parse_last(editor: &mut Editor) {
         .into_iter()
         .rev()
         .find_map(|request| match request {
-            Request::Parse {
+            Request::Syntax(SyntaxRequest::Parse {
                 document,
                 version,
                 grammar,
                 text,
                 old,
-            } => Some((document, version, grammar, text, old)),
+            }) => Some((document, version, grammar, text, old)),
             _ => None,
         });
     let Some((document, version, grammar, text, old)) = asked else {

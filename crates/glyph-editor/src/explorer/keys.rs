@@ -8,7 +8,7 @@ use crate::error::EditorError;
 use crate::input::{KeyPress, has_command_modifier, printable};
 use crate::layout::Axis;
 use crate::line::LineInput;
-use crate::request::Request;
+use crate::request::{Request, SearchRequest};
 
 impl Explorer {
     /// The selected row opened: a directory entered, a file opened.
@@ -189,10 +189,11 @@ impl Editor {
         explorer.mode = mode;
         explorer.deep = Some(id);
         explorer.listing = Listing::Coming;
-        self.requests.push(Request::ListFiles {
-            picker: id,
-            root: dir,
-        });
+        self.requests
+            .push(Request::Search(SearchRequest::ListFiles {
+                picker: id,
+                root: dir,
+            }));
     }
 
     /// A key while the explorer is open; the keymap is not used.

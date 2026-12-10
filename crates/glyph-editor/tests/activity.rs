@@ -2,8 +2,8 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use glyph_editor::{
-    Activities, ActivityId, Editor, Invocation, LOADER_DELAY, LOADER_HOLD, LOADER_SECONDS, Loader,
-    Origin, Request, ServerId,
+    Activities, ActivityId, Editor, FileRequest, Invocation, LOADER_DELAY, LOADER_HOLD,
+    LOADER_SECONDS, Loader, Origin, Request, SearchRequest, ServerId,
 };
 use glyph_remote::Target;
 
@@ -243,7 +243,9 @@ fn a_list_says_it_loads_after_the_delay_from_the_first_look() {
     editor.set_picker_preview(false);
     editor.set_directories(PathBuf::from("/w"), PathBuf::from("/w"));
     run(&mut editor, "file_picker");
-    let Some(Request::ListFiles { picker, .. }) = editor.take_requests().pop() else {
+    let Some(Request::Search(SearchRequest::ListFiles { picker, .. })) =
+        editor.take_requests().pop()
+    else {
         panic!("no listing");
     };
     assert!(!editor.tick_activities(start));
@@ -337,11 +339,11 @@ fn a_picker_and_an_explorer_opened_before_the_place_list_after_it() {
     };
     assert!(placed("file_picker").iter().any(|request| matches!(
         request,
-        Request::ListFiles { root, .. } if root == &PathBuf::from("/srv/app")
+        Request::Search(SearchRequest::ListFiles { root, .. }) if root == &PathBuf::from("/srv/app")
     )));
     let listed = |requests: &[Request], wanted: &str| {
         requests.iter().any(|request| {
-            matches!(request, Request::ListDir { dir, .. } if dir == &PathBuf::from(wanted))
+            matches!(request, Request::File(FileRequest::ListDir { dir, .. }) if dir == &PathBuf::from(wanted))
         })
     };
     assert!(listed(&placed("file_explorer"), "/srv/app"));
@@ -349,11 +351,11 @@ fn a_picker_and_an_explorer_opened_before_the_place_list_after_it() {
         &placed("file_explorer_in_current_buffer_directory"),
         "/srv/app/src"
     ));
-    assert!(
-        !placed("buffer_picker")
-            .iter()
-            .any(|request| matches!(request, Request::ListFiles { .. } | Request::ListDir { .. }))
-    );
+    assert!(!placed("buffer_picker").iter().any(|request| matches!(
+        request,
+        Request::Search(SearchRequest::ListFiles { .. })
+            | Request::File(FileRequest::ListDir { .. })
+    )));
 }
 
 #[test]

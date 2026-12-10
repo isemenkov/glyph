@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use glyph_editor::{Editor, OperationOutcome, OperationStep, Repo, Request, StatusAt};
+use glyph_editor::{Editor, GitRequest, OperationOutcome, OperationStep, Repo, StatusAt};
 use glyph_git::Operation;
 use log::warn;
 
@@ -38,13 +38,13 @@ impl OperationJobs {
         self.loader = loader;
     }
 
-    /// `GitOperation`; others are ignored.
-    pub(crate) fn request<T>(&self, workers: &Workers<T>, request: Request)
+    /// `Operation`; others are ignored.
+    pub(crate) fn request<T>(&self, workers: &Workers<T>, request: GitRequest)
     where
         T: From<OperationOutcome> + Send + 'static,
     {
         let shown = self.loader.of(&request);
-        let Request::GitOperation { step, at, modified } = request else {
+        let GitRequest::Operation { step, at, modified } = request else {
             return;
         };
         let runner = self.runner.clone();
@@ -455,7 +455,7 @@ mod tests {
             Workers::new(1, std::sync::Arc::new(|| {})).unwrap_or_else(|err| panic!("{err}"));
         jobs.request(
             &workers,
-            Request::GitOperation {
+            GitRequest::Operation {
                 step: OperationStep::Abort,
                 at: at(&root),
                 modified: Vec::new(),

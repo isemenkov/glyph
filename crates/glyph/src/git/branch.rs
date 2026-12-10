@@ -4,7 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
-use glyph_editor::{BranchOutcome, Editor, RefKind, Request, StatusAt, SwitchRef};
+use glyph_editor::{BranchOutcome, Editor, GitRequest, RefKind, StatusAt, SwitchRef};
 use glyph_git::SwitchTo;
 use log::warn;
 
@@ -48,9 +48,9 @@ impl BranchJobs {
         self.loader = loader;
     }
 
-    /// `GitSwitchRefs`, `GitSwitch` and `GitBranchCreate`; others are
+    /// `SwitchRefs`, `Switch` and `BranchCreate`; others are
     /// ignored.
-    pub(crate) fn request<T>(&self, workers: &Workers<T>, request: Request)
+    pub(crate) fn request<T>(&self, workers: &Workers<T>, request: GitRequest)
     where
         T: From<BranchDone> + Send + 'static,
     {
@@ -58,7 +58,7 @@ impl BranchJobs {
         let busy = self.busy.clone();
         let shown = self.loader.of(&request);
         let started = match request {
-            Request::GitSwitchRefs { seq, at, modified } => workers.blocking_held(
+            GitRequest::SwitchRefs { seq, at, modified } => workers.blocking_held(
                 shown,
                 move || {
                     let outcome = refs(&runner, &busy, &at, &modified);
@@ -71,7 +71,7 @@ impl BranchJobs {
                     })
                 },
             ),
-            Request::GitSwitch { root, to, modified } => workers.blocking_held(
+            GitRequest::Switch { root, to, modified } => workers.blocking_held(
                 shown,
                 move || {
                     T::from(BranchDone::Finished(switch(
@@ -80,7 +80,7 @@ impl BranchJobs {
                 },
                 |why| T::from(BranchDone::Finished(BranchOutcome::Failed(why))),
             ),
-            Request::GitBranchCreate { at, name } => workers.blocking_held(
+            GitRequest::BranchCreate { at, name } => workers.blocking_held(
                 shown,
                 move || T::from(BranchDone::Finished(create(&runner, &busy, &at, &name))),
                 |why| T::from(BranchDone::Finished(BranchOutcome::Failed(why))),

@@ -103,10 +103,19 @@ left to `CI`.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `App::job` split into per-domain functions | `App::job` is gone: `file_request`, `search_request` and `syntax_request` hold its arms; `grep` and `diff_preview`, which only unpacked one request each, went into them | With domain functions it would match part of a domain again and need a `_ =>` arm |
+| `GitRequest` variants: prefix dropped | Also `ExplorerGitStatus` → `ExplorerStatus`; the other domains keep their variant names | Same stutter |
+| `Outcome` variants: existing git ones move under `Outcome::Git` | `Git(GitDone)` is `GitOutcome::Base`, the git dir watch `GitOutcome::Watched`; `Remote(RemoteEvent)` is `RemoteOutcome::Event`; `Outcome::Lsp` holds `LspDone` with no enum between | `GitDone` is the bases' jobs; an `LspOutcome` would have one variant |
+| `App::finished` not named in scope | One arm per domain too (`git_finished`, …) | It matches every `Outcome` |
+| Workers take `Request` | They take their domain's enum (`GitRequest`, `LspRequest`, …), `Loader::of` a `GitRequest` | The caller has only the domain's value; `Lsp::carry_out` and `ParseJob::of` lose their `_ =>` arms |
+| `activity::shown` unchanged but for nesting | Marked `expect(dead_code)` outside tests; the git and server tables are called directly | Only those two parts ever ran in the app; the rest is the table the tests check, kept so a new request needs a decision |
+| No type changes | `ThemeRead` boxes its theme | Clippy `large_enum_variant` on the smaller `UiOutcome` |
+| `make bench` `typing` | Not run | Maintainer decision (2026-12-09): benches run once the 239 program is done |
+| One domain per commit | No commits | Commits wait for an explicit request |
 
 ## Status
 
-planned
+done (0.13.9, untagged)
 
 | Deferred | Why | Where it would go |
 |---|---|---|

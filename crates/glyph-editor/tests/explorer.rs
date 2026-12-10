@@ -4,8 +4,8 @@ use std::time::Instant;
 use glyph_core::Rope;
 use glyph_editor::{
     Cell, CellStyle, Diagnostic, DirEntry, Editor, EntryKind, Explorer, ExplorerMode, FileIcon,
-    GitMark, Invocation, PickerId, PreviewBody, PreviewFile, Prompt, PromptKind, Ranked, Repo,
-    Request, Row,
+    FileRequest, GitMark, GitRequest, Invocation, PickerId, PreviewBody, PreviewFile, Prompt,
+    PromptKind, Ranked, Repo, Request, Row, SearchRequest,
 };
 use glyph_git::{EntryKind as GitKind, Status, StatusEntry};
 
@@ -31,12 +31,12 @@ pub(crate) fn listings(editor: &mut Editor) -> Vec<(PickerId, u64, PathBuf, bool
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::ListDir {
+            Request::File(FileRequest::ListDir {
                 explorer,
                 generation,
                 dir,
                 hidden,
-            } => Some((explorer, generation, dir, hidden)),
+            }) => Some((explorer, generation, dir, hidden)),
             _ => None,
         })
         .collect()
@@ -166,7 +166,7 @@ fn ret_on_a_file_opens_it_and_closes() {
     keys(&mut editor, "ret");
     assert!(editor.explorer().is_none());
     let opened = editor.take_requests().into_iter().any(
-        |request| matches!(request, Request::Open { path, .. } if path == Path::new("/w/a.rs")),
+        |request| matches!(request, Request::File(FileRequest::Open { path, .. }) if path == Path::new("/w/a.rs")),
     );
     assert!(opened);
 }
@@ -180,13 +180,13 @@ fn a_split_opens_beside() {
     assert!(editor.explorer().is_none());
     assert_eq!(
         editor.take_requests(),
-        [Request::Open {
+        [Request::File(FileRequest::Open {
             path: PathBuf::from("/w/a.rs"),
             place: glyph_editor::Place::Split {
                 from,
                 axis: glyph_editor::Axis::Vertical,
             },
-        }]
+        })]
     );
 }
 
@@ -201,13 +201,13 @@ fn the_filter_ranks_names_and_esc_clears_it_then_closes() {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::RankPicker {
+            Request::Search(SearchRequest::RankPicker {
                 picker,
                 generation,
                 query,
                 kind,
                 ..
-            } => {
+            }) => {
                 assert_eq!(kind, glyph_editor::PickerKind::Files { root: dir.clone() });
                 Some((picker, generation, query))
             }
@@ -259,7 +259,7 @@ fn tab_searches_every_file_below_and_h_leaves() {
     open_at(&mut editor, &["src/", "a.rs"]);
     keys(&mut editor, "tab");
     let requests = editor.take_requests();
-    let [Request::ListFiles { picker, root }] = requests.as_slice() else {
+    let [Request::Search(SearchRequest::ListFiles { picker, root })] = requests.as_slice() else {
         panic!("{requests:?}");
     };
     assert_eq!(root, Path::new(ROOT));
@@ -496,12 +496,12 @@ fn previews_show_a_file_and_list_a_directory() {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::PreviewDir {
+            Request::File(FileRequest::PreviewDir {
                 picker,
                 generation,
                 path,
                 hidden,
-            } => Some((picker, generation, path, hidden)),
+            }) => Some((picker, generation, path, hidden)),
             _ => None,
         })
         .collect();
@@ -529,7 +529,7 @@ fn previews_show_a_file_and_list_a_directory() {
     let asked = editor.take_requests();
     assert!(
         asked.iter().any(
-            |request| matches!(request, Request::Preview { path, .. } if path == Path::new("/w/closed.rs"))
+            |request| matches!(request, Request::File(FileRequest::Preview { path, .. }) if path == Path::new("/w/closed.rs"))
         ),
         "{asked:?}"
     );
@@ -562,24 +562,24 @@ fn clicks_select_and_a_double_click_opens() {
 /// A request as `(explorer, generation, dir)`.
 type Read = (PickerId, u64, PathBuf);
 
-/// The `ExplorerGitStatus` requests asked for and the `ListDir` ones,
+/// The `ExplorerStatus` requests asked for and the `ListDir` ones,
 /// the others dropped.
 fn reads(editor: &mut Editor) -> (Vec<Read>, Vec<Read>) {
     let mut git = Vec::new();
     let mut lists = Vec::new();
     for request in editor.take_requests() {
         match request {
-            Request::ExplorerGitStatus {
+            Request::Git(GitRequest::ExplorerStatus {
                 explorer,
                 generation,
                 dir,
-            } => git.push((explorer, generation, dir)),
-            Request::ListDir {
+            }) => git.push((explorer, generation, dir)),
+            Request::File(FileRequest::ListDir {
                 explorer,
                 generation,
                 dir,
                 ..
-            } => lists.push((explorer, generation, dir)),
+            }) => lists.push((explorer, generation, dir)),
             _ => {}
         }
     }
@@ -790,7 +790,7 @@ fn deep_search_rows_take_their_marks() {
     assert!(editor.explorer_git_status(id, generation, Some(status)));
     keys(&mut editor, "tab");
     let requests = editor.take_requests();
-    let [Request::ListFiles { picker, .. }] = requests.as_slice() else {
+    let [Request::Search(SearchRequest::ListFiles { picker, .. })] = requests.as_slice() else {
         panic!("{requests:?}");
     };
     let labels = vec!["a.rs".to_owned(), "src/main.rs".to_owned()];

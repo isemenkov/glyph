@@ -738,7 +738,9 @@ fn tests_picker() -> PickerId {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            glyph_editor::Request::CancelGrep { picker } => Some(picker),
+            glyph_editor::Request::Search(glyph_editor::SearchRequest::CancelGrep { picker }) => {
+                Some(picker)
+            }
             _ => None,
         })
         .unwrap_or_else(|| panic!("no CancelGrep"))

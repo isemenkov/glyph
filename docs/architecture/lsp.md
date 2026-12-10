@@ -238,7 +238,7 @@ owns no sockets and depends on no Glyph crate; `serde` and
   it stays on the host and out of Glyph's files and repository. It asks
   `workspace/configuration` for `intelephense`, which Glyph answers
   with `null` (its defaults).
-- Started on the first `Request::LanguageServer` for its key:
+- Started on the first `LspRequest::LanguageServer` for its key:
   `std::process::Command` in the root with `process_group(0)`, turned
   into a `smol::process::Command` with piped stdin, stdout and stderr.
   Its process group id goes into `Groups`, a shared list.
@@ -259,7 +259,7 @@ owns no sockets and depends on no Glyph crate; `serde` and
   before the handshake need no change list.
 - Changes: the editor turns each applied transaction into
   `TextChange`s at apply time ([editing-model.md](editing-model.md#language-servers));
-  a `Request::DidChange` per document carries them and the rope, sent
+  a `LspRequest::DidChange` per document carries them and the rope, sent
   as ranges (incremental) or as the whole text (full).
 - Diagnostics: URI → path → document; LSP positions in the negotiated
   encoding → chars of the current rope, a line past the end clamped to
@@ -270,7 +270,7 @@ owns no sockets and depends on no Glyph crate; `serde` and
   missing or malformed `codeDescription` leaves it `None` and keeps
   the diagnostic (change
   [137](../plans/changes/137-diagnostic-docs.md)). The binary's
-  `link::open` starts `xdg-open <url>` for `Request::OpenUrl` on a
+  `link::open` starts `xdg-open <url>` for `UiRequest::OpenUrl` on a
   blocking job, without input or output, in its own process group,
   never waited on by the editor (a thread reaps it, since some setups
   keep it running until the browser exits); a missing program reports
@@ -289,7 +289,7 @@ owns no sockets and depends on no Glyph crate; `serde` and
   `colorProvider` (`Features::document_colors`); the client declares
   `textDocument.colorProvider: {}`. Each `ColorInformation`'s channels
   (0 to 1, clamped) become 8-bit RGBA when decoded; null is no colors.
-  The editor asks (`Request::DocumentColors { document, seq, text }`)
+  The editor asks (`LspRequest::DocumentColors { document, seq, text }`)
   once the server is ready and, after an edit, once no edit came for
   300 ms, its changes sent first. The task keeps one color request per
   document, a newer one cancelling the older with `$/cancelRequest`,
@@ -297,7 +297,7 @@ owns no sockets and depends on no Glyph crate; `serde` and
   failed request keeps the colors shown. The editor
   maps an answer through the edits since its request, as completion
   answers are, and drops one that is not the newest.
-- Popup requests (change 050): `Request::Hover`, `Completion`,
+- Popup requests (change 050): `LspRequest::Hover`, `Completion`,
   `Resolve` and `SignatureHelp` become task commands carrying the
   request's rope (a cheap clone). The task keeps a map of request id
   to (kind, editor sequence number, document, rope) and the newest id
@@ -348,7 +348,7 @@ owns no sockets and depends on no Glyph crate; `serde` and
   parse with an error, or no grammar fall back to the kind color over
   the label, as does a label the grammar left plain. Word and path
   items stay plain.
-- Navigation and edits (change 051): `Request::Goto`, `PrepareRename`,
+- Navigation and edits (change 051): `LspRequest::Goto`, `PrepareRename`,
   `Rename`, `CodeActions`, `ChooseAction` and server `Format` become task
   commands. Go-to and references share one slot, rename and its
   prepare another, code actions a third: a newer request cancels an
@@ -366,7 +366,7 @@ owns no sockets and depends on no Glyph crate; `serde` and
   by one blocking job, each file once, a file that cannot be read or
   is over `WHOLE_FILE_LIMIT` giving its places by line alone.
 - Symbols (change [079](../plans/changes/079-symbol-picker.md)):
-  `Request::DocumentSymbols` and `Request::WorkspaceSymbols` become
+  `LspRequest::DocumentSymbols` and `LspRequest::WorkspaceSymbols` become
   task commands, each kind in a slot of its own, so a newer request
   cancels the unanswered older one. A document's symbols are converted
   to chars on the task against the rope the request was made on
@@ -378,7 +378,7 @@ owns no sockets and depends on no Glyph crate; `serde` and
   request that cannot reach a running server, or a server without the
   feature, is answered at once with the server's state, else `the
   language server has not started yet` / `the language server has no
-  document symbols`, so the outline falls back to the tree. `Request::SyntaxSymbols` is a
+  document symbols`, so the outline falls back to the tree. `SyntaxRequest::SyntaxSymbols` is a
   worker job (`glyph_syntax::symbols`), answered with
   `Editor::syntax_symbols_result`. Since change
   [140](../plans/changes/140-breadcrumbs.md) the documents' symbol
@@ -393,7 +393,7 @@ owns no sockets and depends on no Glyph crate; `serde` and
   edit made before changes still queued is refused too (`<name> changed
   since the server made this edit`); an unversioned one for an open
   document is checked the same way. The edit then goes to the editor
-  with a token; `Request::EditDone { token, result }` answers the
+  with a token; `LspRequest::EditDone { token, result }` answers the
   server's `applyEdit` or runs the code action's command
   (`workspace/executeCommand` when the server lists it, else `<command>
   is not supported`).
@@ -611,7 +611,7 @@ TypeScript and JavaScript files of a root share one
   `docker compose exec -T -w <dir> <service> php`, else none and
   `laravel-lsp`'s own `phpEnvironment = "auto"` runs. What was picked,
   or why none, is logged. `exp_laravel_routes` (registered by the
-  binary, `Request::Run`) sends `laravel/data` `{name: "routes"}` and
+  binary, `LspRequest::Run`) sends `laravel/data` `{name: "routes"}` and
   opens the routes as a locations picker (`Editor::open_locations`):
   method, URI, name, `Controller@method`, at the action's file and
   line; a file under the container's project directory maps to the
@@ -628,7 +628,7 @@ the absolute path with `/` literal (`**`, `{a,b}`, `[!x]`), `matches`
 `file` / `folder`, `ignoreCase`; a glob that does not parse takes
 nothing.
 
-- Before a rename or move (`Request::WillRenameFiles`) every ready
+- Before a rename or move (`LspRequest::WillRenameFiles`) every ready
   server gets `Command::WillRename`; its task sends
   `workspace/willRenameFiles` with the renames its filters take, or
   answers at once without any. The UI side waits at most 1 s

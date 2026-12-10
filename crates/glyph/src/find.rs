@@ -86,7 +86,7 @@ mod tests {
     use std::time::Instant;
 
     use glyph_core::Selection;
-    use glyph_editor::{Editor, Invocation, Request};
+    use glyph_editor::{Editor, Invocation, Request, SearchRequest};
 
     use super::*;
 
@@ -148,13 +148,13 @@ mod tests {
             .take_requests()
             .into_iter()
             .filter_map(|request| match request {
-                Request::FindAll {
+                Request::Search(SearchRequest::FindAll {
                     document,
                     version,
                     generation,
                     pattern,
                     text,
-                } => Some(FindJob {
+                }) => Some(FindJob {
                     document,
                     version,
                     generation,

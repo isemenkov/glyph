@@ -83,7 +83,7 @@ server is dropped, and its socket removed, once the hello is over.
 Questions reach the editor as `Editor::ssh_ask` and are queued with
 git sync's: secret ones (password, passphrase, PIN) as
 `PromptKind::Secret`, the host-key question plain. The answer goes
-back as `Request::RemoteAnswer`, and `esc` refuses it. When the attempt
+back as `RemoteRequest::RemoteAnswer`, and `esc` refuses it. When the attempt
 ends (connected, lost or failed), `ssh_questions_end` drops questions
 still waiting and closes the open one. Answers are never kept, so a
 reconnect asks again unless the agent or a key without a passphrase
@@ -204,7 +204,7 @@ needs a connection and the port is not completed.
 The candidates (`Editor::ssh_host_candidates`) are the config's hosts,
 the hosts of the recent remote projects shown and those of the
 prompt's history, IPv6 addresses left out. Opening the prompt pushes
-`Request::SshHosts { seq }`; a blocking job (`app/ssh.rs`
+`RemoteRequest::SshHosts { seq }`; a blocking job (`app/ssh.rs`
 `read_ssh_hosts`) reads `~/.ssh/config`, then `/etc/ssh/ssh_config`
 (`crates/glyph/src/remote/ssh_config.rs`), and answers
 `Editor::set_ssh_hosts`, which keeps only the newest answer while its

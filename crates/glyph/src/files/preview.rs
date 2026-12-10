@@ -282,7 +282,7 @@ fn decode(bytes: &[u8]) -> PreviewFile {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use glyph_editor::{Editor, Invocation, PREVIEW_PARSE_BYTES, Request};
+    use glyph_editor::{Editor, Invocation, PREVIEW_PARSE_BYTES, Request, SearchRequest};
 
     use super::*;
     use crate::test_dir::TestDir;
@@ -316,7 +316,7 @@ mod tests {
             .take_requests()
             .into_iter()
             .find_map(|request| match request {
-                Request::ListFiles { picker, .. } => Some(picker),
+                Request::Search(SearchRequest::ListFiles { picker, .. }) => Some(picker),
                 _ => None,
             })
             .unwrap_or_else(|| panic!("no ListFiles"))

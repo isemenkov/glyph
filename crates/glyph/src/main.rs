@@ -19,6 +19,7 @@ mod logo;
 mod lsp;
 mod module_path;
 mod mouse;
+mod outcome;
 mod package;
 mod parse;
 mod paths;

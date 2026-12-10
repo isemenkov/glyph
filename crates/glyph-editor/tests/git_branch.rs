@@ -3,8 +3,9 @@ use std::time::Instant;
 
 use glyph_config::{Key, KeyCode, Modifiers};
 use glyph_editor::{
-    BranchOutcome, Editor, EditorError, GitHead, Invocation, KeyPress, ObjectId, PickerKind,
-    PromptKind, RefEntry, RefKind, RefsMode, Repo, Request, StatusAt, SwitchRef, SyncCommand,
+    BranchOutcome, Editor, EditorError, GitHead, GitRequest, Invocation, KeyPress, ObjectId,
+    PickerKind, PromptKind, RefEntry, RefKind, RefsMode, Repo, Request, StatusAt, SwitchRef,
+    SyncCommand,
 };
 
 use crate::picker::{ROOT, editor, open, rows};
@@ -65,7 +66,7 @@ fn asked(editor: &mut Editor) -> (u64, StatusAt, Vec<PathBuf>) {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::GitSwitchRefs { seq, at, modified } => Some((seq, at, modified)),
+            Request::Git(GitRequest::SwitchRefs { seq, at, modified }) => Some((seq, at, modified)),
             _ => None,
         })
         .collect();
@@ -80,9 +81,11 @@ fn switches(editor: &mut Editor) -> Vec<Request> {
         .filter(|request| {
             matches!(
                 request,
-                Request::GitSwitch { .. }
-                    | Request::GitSwitchRefs { .. }
-                    | Request::GitBranchCreate { .. }
+                Request::Git(
+                    GitRequest::Switch { .. }
+                        | GitRequest::SwitchRefs { .. }
+                        | GitRequest::BranchCreate { .. }
+                )
             )
         })
         .collect()
@@ -128,14 +131,14 @@ fn switch_asks_with_the_modified_files_and_lists_the_other_refs() {
     assert_eq!(editor.picker().map(|picker| picker.kind().clone()), None);
     assert_eq!(
         switches(&mut editor),
-        [Request::GitSwitch {
+        [Request::Git(GitRequest::Switch {
             root: PathBuf::from("/r"),
             to: SwitchRef::Ref {
                 kind: RefKind::Local,
                 name: "dev".to_owned(),
             },
             modified: vec![PathBuf::from("/w/a.txt")],
-        }]
+        })]
     );
     assert_eq!(editor.message(), None, "the loader says it runs");
 }
@@ -195,7 +198,7 @@ fn the_switch_picker_resumes_over_refs_read_again() {
     key(&mut editor, "esc");
     run(&mut editor, "picker_resume").unwrap_or_else(|err| panic!("{err}"));
     let asked: Vec<Request> = switches(&mut editor);
-    let [Request::GitSwitchRefs { seq, at, .. }] = asked.as_slice() else {
+    let [Request::Git(GitRequest::SwitchRefs { seq, at, .. })] = asked.as_slice() else {
         panic!("{asked:?}");
     };
     assert_eq!(at.dir, PathBuf::from("/r"));
@@ -221,13 +224,13 @@ fn create_asks_for_a_name_in_a_plain_prompt() {
     assert_eq!(editor.prompt(), None);
     assert_eq!(
         switches(&mut editor),
-        [Request::GitBranchCreate {
+        [Request::Git(GitRequest::BranchCreate {
             at: StatusAt {
                 path: None,
                 dir: PathBuf::from(ROOT),
             },
             name: "topic/new".to_owned(),
-        }]
+        })]
     );
     run(&mut editor, "git_branch_create").unwrap_or_else(|err| panic!("{err}"));
     key(&mut editor, "ret");
@@ -250,7 +253,7 @@ fn the_head_shows_with_git_on_and_goes_with_the_repository() {
     let asked = editor
         .take_requests()
         .into_iter()
-        .any(|request| matches!(request, Request::GitRepo { .. }));
+        .any(|request| matches!(request, Request::Git(GitRequest::Repo { .. })));
     assert!(asked, "git on alone asks for the repository");
     assert!(editor.set_git_repo(doc, &path, Some(repo)));
     assert!(editor.set_git_head(doc, 2, Some(GitHead::Branch("main".into()))));

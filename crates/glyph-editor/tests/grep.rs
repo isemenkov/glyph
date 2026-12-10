@@ -5,8 +5,8 @@ use crate::common::keys;
 use crate::picker::{editor, open, rankings, rows, type_text};
 use glyph_core::Rope;
 use glyph_editor::{
-    Editor, GrepAnswer, GrepMatch, GrepOptions, Picker, PickerId, PickerKind, Place, PreviewBody,
-    PreviewFile, Request, Target, TitlePart, Where,
+    Editor, FileRequest, GrepAnswer, GrepMatch, GrepOptions, Picker, PickerId, PickerKind, Place,
+    PreviewBody, PreviewFile, Request, SearchRequest, Target, TitlePart, Where,
 };
 
 /// A grep search asked for.
@@ -24,14 +24,14 @@ fn greps(editor: &mut Editor) -> Vec<Asked> {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::Grep {
+            Request::Search(SearchRequest::Grep {
                 picker,
                 search,
                 pattern,
                 options,
                 documents,
                 ..
-            } => Some(Asked {
+            }) => Some(Asked {
                 picker,
                 search,
                 pattern,
@@ -225,7 +225,7 @@ fn marked_rows_open_their_files_and_c_v_splits() {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::Open { path, place } => Some((path, place)),
+            Request::File(FileRequest::Open { path, place }) => Some((path, place)),
             _ => None,
         })
         .collect();
@@ -258,12 +258,12 @@ fn a_closed_file_previews_the_match_marked() {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::Preview {
+            Request::File(FileRequest::Preview {
                 picker,
                 generation,
                 path,
                 ..
-            } => Some((picker, generation, path)),
+            }) => Some((picker, generation, path)),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no preview asked"));
@@ -348,7 +348,7 @@ fn freezing_ranks_the_rows_and_unfreezing_searches_again() {
         editor
             .take_requests()
             .iter()
-            .any(|request| matches!(request, Request::CancelGrep { .. }))
+            .any(|request| matches!(request, Request::Search(SearchRequest::CancelGrep { .. })))
     );
     type_text(&mut editor, "b.rs");
     for (picker, generation, _, ranked) in rankings(&mut editor) {

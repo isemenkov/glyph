@@ -5,7 +5,8 @@ use crate::common::keys;
 use crate::picker::{editor, listed, open};
 use glyph_core::Rope;
 use glyph_editor::{
-    Editor, Grammar, PREVIEW_PARSE_BYTES, PickerId, PreviewBody, PreviewFile, Request, Syntax,
+    Editor, FileRequest, Grammar, PREVIEW_PARSE_BYTES, PickerId, PreviewBody, PreviewFile, Request,
+    Syntax,
 };
 
 /// The preview reads asked for, as `(picker, generation, path, grammar)`.
@@ -14,12 +15,12 @@ fn previews(editor: &mut Editor) -> Vec<(PickerId, u64, PathBuf, Option<Grammar>
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::Preview {
+            Request::File(FileRequest::Preview {
                 picker,
                 generation,
                 path,
                 grammar,
-            } => Some((picker, generation, path, grammar)),
+            }) => Some((picker, generation, path, grammar)),
             _ => None,
         })
         .collect()
@@ -191,13 +192,13 @@ fn colors_asked(requests: &[Request]) -> Vec<(PickerId, u64, PathBuf, String)> {
     requests
         .iter()
         .filter_map(|request| match request {
-            Request::PreviewColors {
+            Request::File(FileRequest::PreviewColors {
                 picker,
                 generation,
                 path,
                 grammar: Grammar::Rust,
                 text,
-            } => Some((*picker, *generation, path.clone(), text.to_string())),
+            }) => Some((*picker, *generation, path.clone(), text.to_string())),
             _ => None,
         })
         .collect()

@@ -6,8 +6,8 @@ use glyph_config::{Key, KeyCode, Modifiers};
 use glyph_core::grapheme::is_grapheme_boundary;
 use glyph_core::{ChangeSet, Edit, Revision, Rope, Selection};
 use glyph_editor::{
-    DocumentId, Editor, EditorError, Encoding, FileText, Invocation, KeyPress, Mode, Place,
-    ReadOnly, Request,
+    DocumentId, Editor, EditorError, Encoding, FileRequest, FileText, Invocation, KeyPress, Mode,
+    Place, ReadOnly, Request,
 };
 
 const N: Mode = Mode::Normal;
@@ -165,7 +165,7 @@ fn a_save_of_an_older_revision_reads_modified_after_later_edits() {
     let now = Instant::now();
     assert_eq!(editor.insert_text("a", now), Ok(true));
     run(&mut editor, "write", 1, now);
-    let Some(Request::Save { revision, .. }) = taken(&mut editor).pop() else {
+    let Some(Request::File(FileRequest::Save { revision, .. })) = taken(&mut editor).pop() else {
         panic!("no save request");
     };
     assert_eq!(editor.insert_text("b", now + STEP), Ok(true));
@@ -208,7 +208,7 @@ fn write_requests_a_save_of_the_focused_document() {
     run(&mut editor, "write", 1, now);
     assert_eq!(
         taken(&mut editor),
-        [Request::Save {
+        [Request::File(FileRequest::Save {
             document: doc,
             version: 1,
             revision: Revision::new(1),
@@ -216,7 +216,7 @@ fn write_requests_a_save_of_the_focused_document() {
             text: Rope::from_str("ab"),
             force: false,
             rename: false,
-        }]
+        })]
     );
     assert_eq!(editor.mode(), I);
 }

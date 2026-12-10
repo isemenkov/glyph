@@ -10,7 +10,7 @@ use super::*;
 use crate::command::{Context, Invocation, Scope};
 use crate::document::FileText;
 use crate::layout::{Axis, Direction};
-use crate::request::Place;
+use crate::request::{FileRequest, Place, SyntaxRequest, UiRequest};
 use crate::rows::{Block, BlockSource, RowMap, ViewRows};
 
 const STEP: Duration = Duration::from_millis(10);
@@ -73,16 +73,16 @@ fn record(ctx: &mut Context<'_>) -> Result<(), EditorError> {
     let count = ctx.count();
     let register = ctx.register().unwrap_or('-');
     let now = ctx.now();
-    ctx.request(Request::Open {
+    ctx.request(Request::File(FileRequest::Open {
         path: PathBuf::from(format!("{count}{register}{now:?}")),
         place: Place::Focused,
-    });
+    }));
     Ok(())
 }
 
 #[allow(clippy::unnecessary_wraps)]
 fn save(ctx: &mut Context<'_>) -> Result<(), EditorError> {
-    let request = Request::Save {
+    let request = Request::File(FileRequest::Save {
         document: ctx.view().document(),
         version: ctx.document().version(),
         revision: ctx.document().history().current(),
@@ -90,9 +90,9 @@ fn save(ctx: &mut Context<'_>) -> Result<(), EditorError> {
         text: ctx.text().clone(),
         force: false,
         rename: false,
-    };
+    });
     ctx.request(request);
-    ctx.request(Request::Quit { force: false });
+    ctx.request(Request::Ui(UiRequest::Quit { force: false }));
     Ok(())
 }
 
@@ -513,7 +513,7 @@ fn context_carries_the_invocation() {
         .take_requests()
         .into_iter()
         .filter_map(|r| match r {
-            Request::Open { path, .. } => path.to_str().map(str::to_owned),
+            Request::File(FileRequest::Open { path, .. }) => path.to_str().map(str::to_owned),
             _ => None,
         })
         .collect();
@@ -588,7 +588,7 @@ fn requests_are_taken_in_order() {
     assert_eq!(
         requests,
         [
-            Request::Save {
+            Request::File(FileRequest::Save {
                 document: doc,
                 version: 1,
                 revision: Revision::new(1),
@@ -596,8 +596,8 @@ fn requests_are_taken_in_order() {
                 text: Rope::from_str("x"),
                 force: false,
                 rename: false,
-            },
-            Request::Quit { force: false },
+            }),
+            Request::Ui(UiRequest::Quit { force: false }),
         ]
     );
     assert_eq!(editor.take_requests(), Vec::new());
@@ -832,13 +832,13 @@ fn parses(editor: &mut Editor) -> Vec<(DocumentId, u64, Grammar, Rope, Option<Tr
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::Parse {
+            Request::Syntax(SyntaxRequest::Parse {
                 document,
                 version,
                 grammar,
                 text,
                 old,
-            } => Some((document, version, grammar, text, old)),
+            }) => Some((document, version, grammar, text, old)),
             _ => None,
         })
         .collect()

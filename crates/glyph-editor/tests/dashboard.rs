@@ -7,9 +7,10 @@ use glyph_config::keymap::{self, KeymapFile};
 use glyph_config::{KeySequence, Languages};
 use glyph_core::Rope;
 use glyph_editor::{
-    Axis, CurrentProject, DashboardAction, Editor, EditorError, FileText, GitHead, Invocation,
-    Keymap, Mode, Place, ProjectAt, ProjectOpen, PromptKind, RecentProjects, Repo, Request, Run,
-    SESSION_VERSION, SavedLayout, SavedSelection, SavedView, Workspace,
+    Axis, CurrentProject, DashboardAction, Editor, EditorError, FileRequest, FileText, GitHead,
+    GitRequest, Invocation, Keymap, Mode, Place, ProjectAt, ProjectOpen, PromptKind,
+    RecentProjects, Repo, Request, Run, SESSION_VERSION, SavedLayout, SavedSelection, SavedView,
+    SearchRequest, SessionRequest, UiRequest, Workspace,
 };
 
 const ROOT: &str = "/w";
@@ -132,7 +133,7 @@ fn e_opens_the_explorer_on_the_root_over_the_dashboard() {
     let dirs: Vec<PathBuf> = taken(&mut editor)
         .into_iter()
         .filter_map(|request| match request {
-            Request::ListDir { dir, .. } => Some(dir),
+            Request::File(FileRequest::ListDir { dir, .. }) => Some(dir),
             _ => None,
         })
         .collect();
@@ -265,7 +266,7 @@ fn a_file_chosen_in_the_picker_closes_the_dashboard_once_it_lands() {
     assert!(editor.picker().is_some());
     assert!(editor.dashboard().is_some());
     let requests = taken(&mut editor);
-    let [Request::ListFiles { picker, .. }] = requests.as_slice() else {
+    let [Request::Search(SearchRequest::ListFiles { picker, .. })] = requests.as_slice() else {
         panic!("{requests:?}");
     };
     assert!(editor.picker_items(*picker, vec!["a.rs".to_owned()], true));
@@ -371,19 +372,19 @@ fn a_project_row_opens_the_project() {
     keys(&mut editor, "2");
     assert_eq!(
         taken(&mut editor),
-        [Request::OpenProject {
+        [Request::Session(SessionRequest::OpenProject {
             project: ProjectAt::local(PathBuf::from("/old")),
             how: ProjectOpen::Switch,
-        }]
+        })]
     );
     let mut editor = shown();
     keys(&mut editor, "j j j j j j ret");
     assert_eq!(
         taken(&mut editor),
-        [Request::OpenProject {
+        [Request::Session(SessionRequest::OpenProject {
             project: ProjectAt::local(PathBuf::from("/home/u/code/x")),
             how: ProjectOpen::Switch,
-        }]
+        })]
     );
 }
 
@@ -396,10 +397,10 @@ fn c_o_opens_the_selected_project_in_a_new_window() {
     keys(&mut editor, "j j j j j j C-o");
     assert_eq!(
         taken(&mut editor),
-        [Request::OpenProject {
+        [Request::Session(SessionRequest::OpenProject {
             project: ProjectAt::local(PathBuf::from("/home/u/code/x")),
             how: ProjectOpen::NewWindow,
-        }]
+        })]
     );
 }
 
@@ -418,7 +419,10 @@ fn a_digit_without_a_project_is_a_count() {
 fn q_quits() {
     let mut editor = shown();
     keys(&mut editor, "q");
-    assert_eq!(taken(&mut editor), [Request::Quit { force: false }]);
+    assert_eq!(
+        taken(&mut editor),
+        [Request::Ui(UiRequest::Quit { force: false })]
+    );
 }
 
 #[test]
@@ -431,7 +435,10 @@ fn q_quits_over_splits() {
     editor.show_dashboard();
     keys(&mut editor, "q");
     assert_eq!(editor.views().count(), 2);
-    assert_eq!(taken(&mut editor), [Request::Quit { force: false }]);
+    assert_eq!(
+        taken(&mut editor),
+        [Request::Ui(UiRequest::Quit { force: false })]
+    );
 }
 
 #[test]
@@ -449,10 +456,10 @@ fn hover_selects_and_a_click_runs() {
     assert_eq!(editor.click_dashboard(7, switch, Instant::now()), Ok(true));
     assert_eq!(
         taken(&mut editor),
-        [Request::OpenProject {
+        [Request::Session(SessionRequest::OpenProject {
             project: ProjectAt::local(PathBuf::from("/old")),
             how: ProjectOpen::Switch,
-        }]
+        })]
     );
     let new_window = ProjectOpen::NewWindow;
     assert_eq!(
@@ -461,10 +468,10 @@ fn hover_selects_and_a_click_runs() {
     );
     assert_eq!(
         taken(&mut editor),
-        [Request::OpenProject {
+        [Request::Session(SessionRequest::OpenProject {
             project: ProjectAt::local(PathBuf::from("/old")),
             how: ProjectOpen::NewWindow,
-        }]
+        })]
     );
     assert_eq!(
         editor.click_dashboard(4, new_window, Instant::now()),
@@ -679,7 +686,7 @@ fn project_reads(editor: &mut Editor) -> Vec<(u64, PathBuf)> {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::ProjectHead { seq, root } => Some((seq, root)),
+            Request::Git(GitRequest::ProjectHead { seq, root }) => Some((seq, root)),
             _ => None,
         })
         .collect()

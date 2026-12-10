@@ -3,7 +3,8 @@ use std::time::Instant;
 
 use glyph_editor::edit::words;
 use glyph_editor::{
-    CompletionSettings, DirEntry, DocumentId, Editor, EntryKind, Request, ServerFeatures,
+    CompletionSettings, DirEntry, DocumentId, Editor, EntryKind, FileRequest, LspRequest, Request,
+    SearchRequest, ServerFeatures,
 };
 
 use crate::popups::{features, item, keys, labels, served, text, typed};
@@ -37,8 +38,8 @@ fn requests(editor: &mut Editor) -> (Vec<(u64, PathBuf)>, Vec<u64>) {
     let mut completions = Vec::new();
     for request in editor.take_requests() {
         match request {
-            Request::ListPathDir { seq, dir } => dirs.push((seq, dir)),
-            Request::Completion { seq, .. } => completions.push(seq),
+            Request::File(FileRequest::ListPathDir { seq, dir }) => dirs.push((seq, dir)),
+            Request::Lsp(LspRequest::Completion { seq, .. }) => completions.push(seq),
             _ => {}
         }
     }
@@ -262,11 +263,11 @@ fn words_are_left_out_on_a_path() {
         ..CompletionSettings::default()
     });
     for request in editor.take_requests() {
-        if let Request::IndexWords {
+        if let Request::Search(SearchRequest::IndexWords {
             document,
             version,
             text,
-        } = request
+        }) = request
         {
             assert!(
                 editor

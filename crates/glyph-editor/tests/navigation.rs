@@ -6,8 +6,9 @@ use glyph_core::position::{Encoding, LineCol};
 use glyph_core::{ChangeSet, Edit, Rope, Selection, Transaction};
 use glyph_editor::{
     ActionRow, Cell, CellStyle, Diagnostic, DocumentId, Editor, FORMAT_SAVE_WAIT, FileEdit,
-    FileText, FormatSource, GotoKind, KeyPress, Keymap, Location, LspEdit, Mode, PickerKind, Place,
-    Prepared, PromptKind, Request, ServerFeatures, Severity, Where, WorkspaceEdit,
+    FileRequest, FileText, FormatSource, GotoKind, KeyPress, Keymap, Location, LspEdit, LspRequest,
+    Mode, PickerKind, Place, Prepared, PromptKind, Request, ServerFeatures, Severity, UiRequest,
+    Where, WorkspaceEdit,
 };
 
 fn features() -> ServerFeatures {
@@ -123,12 +124,12 @@ fn goto_asked(editor: &mut Editor) -> (u64, GotoKind, LineCol) {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::Goto {
+            Request::Lsp(LspRequest::Goto {
                 seq,
                 kind,
                 position,
                 ..
-            } => Some((seq, kind, position)),
+            }) => Some((seq, kind, position)),
             _ => None,
         })
         .collect();
@@ -219,14 +220,14 @@ fn a_definition_in_a_closed_file_opens_it_and_lands_there() {
     let opens: Vec<_> = editor
         .take_requests()
         .into_iter()
-        .filter(|request| matches!(request, Request::Open { .. }))
+        .filter(|request| matches!(request, Request::File(FileRequest::Open { .. })))
         .collect();
     assert_eq!(
         opens,
-        [Request::Open {
+        [Request::File(FileRequest::Open {
             path: PathBuf::from("/w/c.rs"),
             place: Place::Focused
-        }]
+        })]
     );
     let c = editor.open_file(
         PathBuf::from("/w/c.rs"),
@@ -279,7 +280,7 @@ fn several_definitions_open_a_picker() {
     let opens: Vec<_> = editor
         .take_requests()
         .into_iter()
-        .filter(|request| matches!(request, Request::Open { .. }))
+        .filter(|request| matches!(request, Request::File(FileRequest::Open { .. })))
         .collect();
     assert_eq!(opens.len(), 1);
     let big = Rope::from_str(&"line\n".repeat(50));
@@ -398,7 +399,7 @@ fn done(editor: &mut Editor) -> Vec<(u64, Result<(), String>)> {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::EditDone { token, result } => Some((token, result)),
+            Request::Lsp(LspRequest::EditDone { token, result }) => Some((token, result)),
             _ => None,
         })
         .collect()
@@ -408,10 +409,10 @@ fn hidden_opens(requests: &[Request]) -> Vec<PathBuf> {
     requests
         .iter()
         .filter_map(|request| match request {
-            Request::Open {
+            Request::File(FileRequest::Open {
                 path,
                 place: Place::Hidden,
-            } => Some(path.clone()),
+            }) => Some(path.clone()),
             _ => None,
         })
         .collect()
@@ -624,7 +625,7 @@ fn rename_prepares_prompts_and_sends_the_name() {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::PrepareRename { seq, position, .. } => Some((seq, position)),
+            Request::Lsp(LspRequest::PrepareRename { seq, position, .. }) => Some((seq, position)),
             _ => None,
         })
         .collect();
@@ -661,12 +662,12 @@ fn rename_prepares_prompts_and_sends_the_name() {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::Rename {
+            Request::Lsp(LspRequest::Rename {
                 seq: asked,
                 new_name,
                 position,
                 ..
-            } => Some((asked, new_name, position)),
+            }) => Some((asked, new_name, position)),
             _ => None,
         })
         .collect();
@@ -692,7 +693,7 @@ fn prepared(editor: &mut Editor) -> u64 {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::PrepareRename { seq, .. } => Some(seq),
+            Request::Lsp(LspRequest::PrepareRename { seq, .. }) => Some(seq),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no prepare"))
@@ -726,7 +727,7 @@ fn rename_takes_the_placeholder_or_the_word_and_says_why_not() {
         editor
             .take_requests()
             .iter()
-            .all(|r| !matches!(r, Request::Rename { .. }))
+            .all(|r| !matches!(r, Request::Lsp(LspRequest::Rename { .. })))
     );
     let seq = prepared(&mut editor);
     editor.prepare_rename_result(seq, Ok(None));
@@ -759,7 +760,7 @@ fn rename_without_prepare_prompts_at_once_and_reports_errors() {
         editor
             .take_requests()
             .iter()
-            .all(|r| !matches!(r, Request::Rename { .. }))
+            .all(|r| !matches!(r, Request::Lsp(LspRequest::Rename { .. })))
     );
     keys(&mut editor, "space r");
     typed(&mut editor, "2");
@@ -768,7 +769,7 @@ fn rename_without_prepare_prompts_at_once_and_reports_errors() {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::Rename { seq, new_name, .. } => Some((seq, new_name)),
+            Request::Lsp(LspRequest::Rename { seq, new_name, .. }) => Some((seq, new_name)),
             _ => None,
         });
     let Some((seq, name)) = seq else {
@@ -785,7 +786,7 @@ fn rename_without_prepare_prompts_at_once_and_reports_errors() {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::Rename { seq, .. } => Some(seq),
+            Request::Lsp(LspRequest::Rename { seq, .. }) => Some(seq),
             _ => None,
         })
         .unwrap_or_default();
@@ -818,9 +819,9 @@ fn action_asked(editor: &mut Editor) -> (u64, LineCol, LineCol) {
         .take_requests()
         .into_iter()
         .find_map(|request| match request {
-            Request::CodeActions {
+            Request::Lsp(LspRequest::CodeActions {
                 seq, start, end, ..
-            } => Some((seq, start, end)),
+            }) => Some((seq, start, end)),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no code action request"))
@@ -871,7 +872,7 @@ fn code_actions_list_preferred_first_and_run_the_chosen_one() {
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::ChooseAction { seq, index, .. } => Some((seq, index)),
+            Request::Lsp(LspRequest::ChooseAction { seq, index, .. }) => Some((seq, index)),
             _ => None,
         })
         .collect();
@@ -919,12 +920,12 @@ fn saves(requests: &[Request]) -> Vec<(DocumentId, String, bool)> {
     requests
         .iter()
         .filter_map(|request| match request {
-            Request::Save {
+            Request::File(FileRequest::Save {
                 document,
                 text,
                 force,
                 ..
-            } => Some((*document, text.to_string(), *force)),
+            }) => Some((*document, text.to_string(), *force)),
             _ => None,
         })
         .collect()
@@ -973,13 +974,13 @@ fn format_asked(editor: &mut Editor) -> (DocumentId, u64, String, FormatSource) 
         .take_requests()
         .into_iter()
         .filter_map(|request| match request {
-            Request::Format {
+            Request::Lsp(LspRequest::Format {
                 document,
                 seq,
                 text,
                 source,
                 ..
-            } => Some((document, seq, text.to_string(), source)),
+            }) => Some((document, seq, text.to_string(), source)),
             _ => None,
         })
         .collect();
@@ -1130,13 +1131,13 @@ fn format_on_save_holds_the_save_until_the_format_lands() {
     let (_, seq, text, _) = requests
         .into_iter()
         .find_map(|request| match request {
-            Request::Format {
+            Request::Lsp(LspRequest::Format {
                 document,
                 seq,
                 text,
                 source,
                 ..
-            } => Some((document, seq, text.to_string(), source)),
+            }) => Some((document, seq, text.to_string(), source)),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no format"));
@@ -1208,17 +1209,21 @@ fn quitting_with_save_waits_for_held_saves() {
     editor.run_typed("quit-all", Instant::now()).ok();
     keys(&mut editor, "y");
     let requests = editor.take_requests();
-    assert!(!requests.iter().any(|r| matches!(r, Request::Quit { .. })));
+    assert!(
+        !requests
+            .iter()
+            .any(|r| matches!(r, Request::Ui(UiRequest::Quit { .. })))
+    );
     let (_, seq, text, _) = requests
         .into_iter()
         .find_map(|request| match request {
-            Request::Format {
+            Request::Lsp(LspRequest::Format {
                 document,
                 seq,
                 text,
                 source,
                 ..
-            } => Some((document, seq, text.to_string(), source)),
+            }) => Some((document, seq, text.to_string(), source)),
             _ => None,
         })
         .unwrap_or_else(|| panic!("no format"));
@@ -1227,10 +1232,10 @@ fn quitting_with_save_waits_for_held_saves() {
     assert_eq!(saves(&requests), [(a, "xfn a() {}\n".to_owned(), false)]);
     let save = requests
         .iter()
-        .position(|r| matches!(r, Request::Save { .. }));
+        .position(|r| matches!(r, Request::File(FileRequest::Save { .. })));
     let quit = requests
         .iter()
-        .position(|r| matches!(r, Request::Quit { force: false }));
+        .position(|r| matches!(r, Request::Ui(UiRequest::Quit { force: false })));
     assert!(save < quit && save.is_some(), "{requests:?}");
 }
 
@@ -1247,7 +1252,9 @@ fn auto_format_of_the_language_wins_over_the_global_setting() {
         editor.set_auto_format(global);
         keys(&mut editor, "C-s");
         let requests = editor.take_requests();
-        let formatted = requests.iter().any(|r| matches!(r, Request::Format { .. }));
+        let formatted = requests
+            .iter()
+            .any(|r| matches!(r, Request::Lsp(LspRequest::Format { .. })));
         assert_eq!(formatted, formats, "{entry:?} {global}");
         assert_eq!(saves(&requests).is_empty(), formats, "{entry:?} {global}");
     }
@@ -1303,7 +1310,7 @@ fn resumed_locations_are_kept_and_code_actions_are_not_resumed() {
         !editor
             .take_requests()
             .iter()
-            .any(|request| matches!(request, Request::Goto { .. }))
+            .any(|request| matches!(request, Request::Lsp(LspRequest::Goto { .. })))
     );
     keys(&mut editor, "esc space a");
     let (seq, _, _) = action_asked(&mut editor);

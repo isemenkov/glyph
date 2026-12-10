@@ -15,7 +15,7 @@ use crate::git::status::StatusAt;
 use crate::input::{KeyPress, has_command_modifier, printable};
 use crate::picker::{Cell, CellStyle, Item, PickerKind, Target};
 use crate::prompt::{Prompt, PromptKind};
-use crate::request::Request;
+use crate::request::{GitRequest, RemoteRequest, Request};
 
 pub(crate) const BUILTIN: [Command; 4] = [
     Command {
@@ -179,13 +179,13 @@ impl Editor {
         } else {
             Vec::new()
         };
-        self.requests.push(Request::GitSync {
+        self.requests.push(Request::Git(GitRequest::Sync {
             job,
             command,
             at,
             remote,
             modified,
-        });
+        }));
     }
 
     /// Whether a push, pull or fetch runs.
@@ -201,23 +201,24 @@ impl Editor {
             return;
         }
         let jobs = self.git.sync.running.keys().copied().collect();
-        self.requests.push(Request::GitSyncCancel { jobs });
+        self.requests
+            .push(Request::Git(GitRequest::SyncCancel { jobs }));
     }
 
     /// Git or ssh of job `job` asks `prompt`; the answer goes back as
-    /// `Request::GitSyncAnswer` with `ask`. It opens in the minibuffer at
+    /// `GitRequest::SyncAnswer` with `ask`. It opens in the minibuffer at
     /// once, or once the open prompt, picker or explorer closes.
     pub fn git_sync_ask(&mut self, job: u64, ask: u64, prompt: String) {
         if !self.git.sync.running.contains_key(&job) {
             self.requests
-                .push(Request::GitSyncAnswer { ask, answer: None });
+                .push(Request::Git(GitRequest::SyncAnswer { ask, answer: None }));
             return;
         }
         self.ask(Question::of_git(Asker::Sync { job, ask }, prompt));
     }
 
     /// The ssh of the connection asks `prompt`; the answer goes back as
-    /// `Request::RemoteAnswer` with `ask`, opened as `git_sync_ask`'s.
+    /// `RemoteRequest::RemoteAnswer` with `ask`, opened as `git_sync_ask`'s.
     pub fn ssh_ask(&mut self, ask: u64, prompt: String) {
         self.ask(Question::of_git(Asker::Ssh { ask }, prompt));
     }
@@ -354,15 +355,19 @@ impl Editor {
             return;
         };
         match question.asker {
-            Asker::Ssh { ask } => self.requests.push(Request::RemoteAnswer {
-                ask,
-                answer: answer.filter(|_| !stop),
-            }),
+            Asker::Ssh { ask } => {
+                self.requests
+                    .push(Request::Remote(RemoteRequest::RemoteAnswer {
+                        ask,
+                        answer: answer.filter(|_| !stop),
+                    }));
+            }
             Asker::Sync { job, ask } => {
-                self.requests.push(Request::GitSyncAnswer { ask, answer });
+                self.requests
+                    .push(Request::Git(GitRequest::SyncAnswer { ask, answer }));
                 if stop {
                     self.requests
-                        .push(Request::GitSyncCancel { jobs: vec![job] });
+                        .push(Request::Git(GitRequest::SyncCancel { jobs: vec![job] }));
                 }
             }
         }

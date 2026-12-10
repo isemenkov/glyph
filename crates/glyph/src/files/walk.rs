@@ -190,7 +190,7 @@ mod tests {
     use std::os::unix::fs::{PermissionsExt, symlink};
     use std::time::Instant;
 
-    use glyph_editor::{Editor, Request};
+    use glyph_editor::{Editor, Request, SearchRequest};
 
     use super::*;
     use crate::test_dir::TestDir;
@@ -213,7 +213,9 @@ mod tests {
             .take_requests()
             .into_iter()
             .find_map(|request| match request {
-                Request::ListFiles { picker, root } => Some(Walk::new(picker, root)),
+                Request::Search(SearchRequest::ListFiles { picker, root }) => {
+                    Some(Walk::new(picker, root))
+                }
                 _ => None,
             })
             .unwrap_or_else(|| panic!("no ListFiles"));
