@@ -280,7 +280,7 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [240](plans/changes/240-editor-module-folders.md) | Refactor 239 phase A: `glyph-editor` sources in `git/`, `lsp/`, `panels/`, `edit/` folders; `editor.rs` tests to `editor/tests.rs` | done | 0.13.3 (untagged) |
 | [241](plans/changes/241-app-module-folders.md) | Refactor 239 phase B: `glyph` sources in `git/` and `files/` folders; `app.rs` tests to `app/tests.rs` | done | 0.13.4 (untagged) |
 | [242](plans/changes/242-editor-state-substructs.md) | Refactor 239 phase C: `Editor` fields grouped into owned sub-structs (settings, project, histories, view caches, git states, serials) | done | 0.13.5 (untagged) |
-| [243](plans/changes/243-split-editor-rs.md) | Refactor 239 phase D: `editor.rs` methods split into `editor/` files by concern | planned | next patch (untagged) |
+| [243](plans/changes/243-split-editor-rs.md) | Refactor 239 phase D: `editor.rs` methods split into `editor/` files by concern | done | 0.13.6 (untagged) |
 | [244](plans/changes/244-split-lsp-rs.md) | Refactor 239 phase E: `lsp.rs` split into servers, documents, gather, answer, requests, roots, task, convert | planned | next patch (untagged) |
 | [245](plans/changes/245-requests-by-domain.md) | Refactor 239 phase F1: `Request` and `Outcome` nested by domain | planned | next patch (untagged) |
 | [246](plans/changes/246-app-domain-controllers.md) | Refactor 239 phase F2: one `app/` module per request domain owning its arms and `App` fields | planned | next patch (untagged) |

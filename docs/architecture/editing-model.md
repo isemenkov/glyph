@@ -79,6 +79,19 @@ commands. It builds on `glyph-core` for text and transactions,
     window and picker ids, find-all generation, hits, colors,
     diagnostics, popup, focus, shown order), each raised through a
     `next_*` method that returns the value given out.
+- **Methods by concern** (change
+  [243](../plans/changes/243-split-editor-rs.md)). `editor.rs` holds
+  the struct, its construction, the request queue and the project,
+  naming and theme accessors; its other methods are `impl Editor`
+  blocks in `editor/`: `documents.rs` (open, close, save state,
+  reload, server sync), `views.rs` (views, focus, size, scroll,
+  tabs), `rows.rs` (wrapping, blocks, inlays), `input.rs` (keys,
+  commands, edits, undo, pastes), `prompt.rs` (the `:` line,
+  questions, messages), `search.rs`, `spots.rs` (jumps, marks,
+  showing and landing) and `highlight.rs` (languages, parses,
+  highlights, diagnostics). Helpers shared between them are
+  `pub(super)`. Each feature keeps its own `impl Editor` in its
+  module.
 - **Ids.** `DocumentId`, `ViewId` (and `WindowId` since change
   [115](../plans/changes/115-linked-windows.md)): numbers from
   per-kind counters, never reused, so a stale request or worker result

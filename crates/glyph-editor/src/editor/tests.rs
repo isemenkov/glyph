@@ -1,10 +1,17 @@
 use std::num::NonZeroUsize;
 use std::time::Duration;
 
-use glyph_core::{Edit, HistoryError, Range};
+use glyph_config::Languages;
+use glyph_core::{ChangeSet, Edit, HistoryError, Range, Revision, Rope, Selection, Transaction};
+use glyph_syntax::{Grammar, HIGHLIGHT_LINE_LIMIT, Syntax, Tree};
 
+use super::views::{Scroll, scrolled_top};
 use super::*;
-use crate::rows::RowMap;
+use crate::command::{Context, Invocation, Scope};
+use crate::document::FileText;
+use crate::layout::{Axis, Direction};
+use crate::request::Place;
+use crate::rows::{Block, BlockSource, RowMap, ViewRows};
 
 const STEP: Duration = Duration::from_millis(10);
 

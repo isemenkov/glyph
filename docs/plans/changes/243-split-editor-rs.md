@@ -83,11 +83,19 @@ baseline. Full check left to `CI`.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| No file in `glyph-editor/src` over 2 000 lines | `popup.rs` (2 243), `explorer.rs` (2 203) and `code_block.rs` (2 062) still are | The plan named only `git/diff.rs`; these three are outside its scope (methods already outside `editor.rs`). Raised with the maintainer |
+| No test changes | `editor/tests.rs` gained `use` lines | It took its names from `editor.rs`'s imports through `use super::*`, which the split shortened; no test body changed |
+| Moves only, besides `impl` headers and `use` lines | Also `pub(super)` on 24 methods and functions and on `Scroll` with its fields, and `rustfmt` rewrapping | A private item is not visible to a sibling module |
+| Private helpers used by three or more groups stay in `editor.rs` | `after_command` (input, prompt, search), `document_mut` (documents, rows, highlight) and others are in the file of their group | The Decisions table names their groups; kept to one rule |
+| Methods the groups do not name | `restore`, `open_path`, `save_request` in `documents.rs`; `layout`, `set_selection` in `views.rs`; `soft_wrap` in `rows.rs`; `mode`, `keymap`, `pending`, `pairs_of`, `tell_unavailable`, `registers`, `set_selection_owned`, `set_clipboard_available` in `input.rs`; `show_hits`, `scan_limit`, `set_scan_limit` in `search.rs`; `landing` in `spots.rs`; `languages`, `language_names` in `highlight.rs` | By the state they use |
+| `document_*` methods in `documents.rs` | `document_name` and `document_label` stay in `editor.rs` | Naming accessors, which the plan keeps there |
+| `make bench` `typing` against a baseline | Not run | Maintainer decision (2026-12-09): benches run once the 239 program is done, as `glyph-bench` reads `editor.rs`, which this change shortens to 500 lines |
+| Each phase one commit | No commits | Commits wait for an explicit request |
 
 ## Status
 
-planned
+done (0.13.6, untagged)
 
 | Deferred | Why | Where it would go |
 |---|---|---|
-| None | | |
+| `popup.rs`, `explorer.rs`, `code_block.rs` under 2 000 lines | Outside this plan's scope | A follow-up change, if the maintainer wants the target kept |
