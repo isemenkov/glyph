@@ -36,7 +36,7 @@ Dependencies point downward:
 ```
 glyph         → glyph-ui, glyph-editor, glyph-core, glyph-lsp, glyph-git, glyph-laravel, glyph-remote, glyph-config, glyph-syntax, glyph-render
 glyph-laravel → glyph-config
-glyph-ui      → glyph-render, glyph-editor, glyph-core, glyph-config
+glyph-ui      → glyph-render, glyph-editor, glyph-core
 glyph-editor  → glyph-core, glyph-syntax, glyph-config, glyph-git, glyph-remote
 glyph-syntax  → glyph-core
 glyph-core    → (none)

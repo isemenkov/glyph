@@ -69,7 +69,10 @@ None: Markdown only, no build.
 
 ## Status
 
-planned
+done (docs-only, no version)
+
+Actuals: one line of `workspace.md`; it lists exactly the workspace
+crates under `[dependencies]` in `crates/glyph-ui/Cargo.toml`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
