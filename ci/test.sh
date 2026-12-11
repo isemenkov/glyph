@@ -65,12 +65,14 @@ glyph-editor" "$(printf '%s\n' crates/glyph-editor/src/state.rs crates/glyph/src
         "due: the last run is 14 days old and its commit is not recorded, so every pure crate counts as changed" \
         "$(decide 14 - "${crates[@]}")"
 
-    check "summary" '## Mutants
+    check "summary without a run record" '## Mutants
 
-| Crate | Missed | Timed out | Caught | Unviable |
-|---|---|---|---|---|
-| glyph-core | 0 | 0 | 1 | 1 |
-| glyph-editor | 1 | 0 | 1 | 0 |
+Unknown: the run left no record of its commit, seed and controls. Do not record it.
+
+| Crate | Missed | Timed out | Caught | Unviable | Untested | Controls caught |
+|---|---|---|---|---|---|---|
+| glyph-core | 0 | 0 | 1 | 1 | 0 | – |
+| glyph-editor | 1 | 0 | 1 | 0 | 0 | – |
 
 ### Missed in glyph-editor
 
@@ -78,6 +80,124 @@ glyph-editor" "$(printf '%s\n' crates/glyph-editor/src/state.rs crates/glyph/src
     check "summary of nothing" '## Mutants
 
 No mutants were tested.' "$(summary "$work/none")"
+
+    unset GITHUB_RUN_ID MUTANTS_SEED
+    commit=abcdef0123456789abcdef0123456789abcdef01
+    # A mutant's name by crate, file and line.
+    m() { echo "crates/glyph-$1/src/$2.rs:$3:1: replace + with -"; }
+    # run <dir> <scope> <mutants> <controls> <caught controls>: a complete
+    # run of glyph-core, its mutants caught in files f0 to f9.
+    run() {
+        local dir=$1 i
+        rm -rf "$dir"
+        mkdir -p "$dir/log"
+        for ((i = 0; i < $3; i++)); do m core f$((i % 10)) "$i"; done >"$dir/caught.txt"
+        for ((i = 0; i < $4; i++)); do m core same "$i"; done >"$dir/controls.txt"
+        sort "$dir/caught.txt" "$dir/controls.txt" >"$dir/all.txt"
+        head -n "$5" "$dir/controls.txt" >>"$dir/caught.txt"
+        tail -n +$(($5 + 1)) "$dir/controls.txt" >"$dir/missed.txt"
+        printf '{\n  "commit": "%s",\n  "seed": "%s",\n  "scope": "%s",\n  "date": "2026-12-11"\n}\n' \
+            "$commit" 2882400001 "$2" >"$dir/run.json"
+    }
+    run_line() { summary "$1" | sed -n 3p; }
+    recorded() { summary "$1" | grep -c '^`Last run: 2026-12-11 (abcdef0)`$'; }
+
+    check "seed of a commit" 2882400001 "$(seed_of "$commit")"
+    check "seed overridden" 7 "$(MUTANTS_SEED=7 seed_of "$commit")"
+
+    r=$work/run
+    run "$r" full 20 5 0
+    check "complete run" '## Mutants
+
+Holds and complete.
+
+| Crate | Missed | Timed out | Caught | Unviable | Untested | Controls caught |
+|---|---|---|---|---|---|---|
+| glyph-core | 0 | 0 | 20 | 0 | 0 | 0 of 5 |
+
+Record this run in docs/architecture/testing.md:
+`Last run: 2026-12-11 (abcdef0)`' "$(summary "$r")"
+    run "$r" partial 20 5 0
+    check "a complete run of a part" "Holds and complete. 0" "$(run_line "$r") $(recorded "$r")"
+    run "$r" changed 20 0 0
+    check "no controls in scope" "Holds and complete. 1" "$(run_line "$r") $(recorded "$r")"
+
+    run "$r" full 20 5 2
+    check "two caught controls hold" "Holds and complete. 1" "$(run_line "$r") $(recorded "$r")"
+    check "and are named" "- \`$(m core same 0)\`
+- \`$(m core same 1)\`" "$(summary "$r" | grep '^- ')"
+    run "$r" full 20 5 3
+    check "three caught controls void the run" \
+        "Does not hold: tests caught mutants known to change nothing (3 of 5 in glyph-core). Do not record this run. 0" \
+        "$(run_line "$r") $(recorded "$r")"
+    run "$r" full 20 30 3
+    check "three of thirty controls hold" "Holds and complete. 1" "$(run_line "$r") $(recorded "$r")"
+    run "$r" full 20 29 3
+    check "three of 29 controls do not" 0 "$(recorded "$r")"
+
+    run "$r" full 20 5 0
+    sed -i 11,20d "$r/caught.txt"
+    check "incomplete run" \
+        "Holds, incomplete: 15 of 25 tested, resume with the same arguments and \`--iterate\`. 0" \
+        "$(run_line "$r") $(recorded "$r")"
+    check "incomplete run on Actions" \
+        "Holds, incomplete: 15 of 25 tested, resume with \`resume\` 42 on commit abcdef0 and the same scope." \
+        "$(GITHUB_RUN_ID=42 GITHUB_SHA=$commit run_line "$r")"
+    check "untested per crate" "| glyph-core | 0 | 0 | 10 | 0 | 10 | 0 of 5 |" "$(summary "$r" | grep '^| glyph')"
+
+    (resumable "$r" "$commit" "$r/all.txt")
+    check "a cut-off run can be resumed" 0 $?
+    refused() { (resumable "$@" 2>&1); }
+    check "another commit" "mutants-due: cannot resume: the run tested commit abcdef0, not 1234567" \
+        "$(refused "$r" 1234567890)"
+    check "another seed" "mutants-due: cannot resume: the run's property tests used seed 2882400001, not 7" \
+        "$(MUTANTS_SEED=7 refused "$r" "$commit")"
+    head -n 3 "$r/all.txt" >"$work/other.txt"
+    check "other mutants" "mutants-due: cannot resume: the run had other mutants to test; use its scope (full) and arguments" \
+        "$(refused "$r" "$commit" "$work/other.txt")"
+    check "no run record" "mutants-due: cannot resume: the run left no record of its commit, seed and controls" \
+        "$(refused "$fixtures/mutants" "$commit")"
+
+    run "$work/rest" full 20 5 0
+    sed -i 1,9d "$work/rest/caught.txt"
+    mv "$r" "$work/rest/earlier"
+    m core f0 10 >>"$work/rest/earlier/missed.txt"
+    check "resumed and complete" "Holds and complete. 1" "$(run_line "$work/rest") $(recorded "$work/rest")"
+    check "a resumed run's verdict wins" "| glyph-core | 0 | 0 | 20 | 0 | 0 | 0 of 5 |" \
+        "$(summary "$work/rest" | grep '^| glyph')"
+
+    run "$r" full 20 5 3
+    check "a run that does not hold" \
+        "mutants-due: cannot resume: the run's verdicts do not hold, tests caught mutants known to change nothing" \
+        "$(refused "$r" "$commit")"
+
+    # lone <mutants> <kills> <files>: the tests to check when tests::bad
+    # alone catches that many mutants.
+    lone() {
+        local i
+        run "$r" full "$1" 0 0
+        for ((i = 0; i < $2; i++)); do
+            m core f$((i % $3)) $((i * 10 + i % $3)) >"$work/name"
+            printf '\n*** %s\n        FAIL [   0.1s] ( 1/9) glyph-core tests::bad\n        FAIL [   0.1s] ( 1/9) glyph-core tests::bad\n' \
+                "$(cat "$work/name")" >"$r/log/$i.log"
+        done
+        summary "$r" | grep 'tests::bad'
+    }
+    check "a lone test at 5 % in 4 files" "- \`glyph-core tests::bad\`: 5 of 100 in glyph-core, 4 files" "$(lone 100 5 4)"
+    check "a lone test in 3 files" "" "$(lone 100 5 3)"
+    check "a lone test at 4 %" "" "$(lone 100 4 4)"
+    lone 100 5 4 >/dev/null
+    echo '     SIGABRT [   0.1s] ( 2/9) glyph-core tests::other' >>"$r/log/0.log"
+    check "a mutant two tests catch does not count" "" "$(summary "$r" | grep 'tests::bad')"
+
+    check "run config keeps the Debug exclusion alone" 'exclude_re = [
+    "<impl (std::)?(fmt::)?Debug for ",
+]' "$(run_config | sed -n '/^exclude_re/,/^]/p')"
+    check "run config keeps the settings" "$(sed '/^exclude_re/,$d' "$top/.cargo/mutants.toml")" \
+        "$(run_config | sed '/^exclude_re/,$d')"
+    echo 'exclude_re = []' >"$work/plain.toml"
+    (run_config "$work/plain.toml" >/dev/null 2>&1)
+    check "a config without the marker is refused" 1 $?
 
     repo=$work/repo
     git init -q "$repo"

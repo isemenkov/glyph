@@ -109,8 +109,10 @@ No runs before tags, after bumps or inside plans. Once approved: the
 `diff` against a base), or locally in the background `make mutants`
 with `ARGS="--changed-since last"`, `ARGS="--in-diff mutants.diff"`
 (`git diff master > mutants.diff`) or none for full. Report missed
-mutants per crate, set the line to the run's date and commit
-(record-only edit, no plan). Missed mutants go to follow-up changes;
+mutants per crate. Only when the summary (`ci/mutants-due.sh summary`)
+says "Holds and complete", set the line to the one it prints
+(record-only edit, no plan); resuming a cut-off run (`resume`, or
+`--iterate`) needs approval too. Missed mutants go to follow-up changes;
 equivalent ones to `exclude_re` in `.cargo/mutants.toml` with a
 reason. One run at a time.
 

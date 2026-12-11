@@ -20,6 +20,9 @@ on:
       max-cost:
         description: Most one run may cost, EUR net; the run goes on until done or until this is spent
         default: "0.80"
+      resume:
+        description: Id of a cut-off run to go on with, on the same commit and with the same scope
+        default: ""
 
 concurrency:
   group: mutants
@@ -40,11 +43,23 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          sparse-checkout: ci
+          sparse-checkout: |
+            ci
+            docker
       - name: CI passed on the commit
         env:
           GH_TOKEN: ${{ github.token }}
         run: ci/hetzner.sh ci-passed "$GITHUB_SHA" 45
+      - uses: actions/download-artifact@v8
+        if: inputs.resume != ''
+        with:
+          name: mutants.out
+          path: mutants.out
+          run-id: ${{ inputs.resume }}
+          github-token: ${{ github.token }}
+      - name: The run can be resumed
+        if: inputs.resume != ''
+        run: ci/mutants-due.sh resumable mutants.out "$GITHUB_SHA"
 
   up:
     needs: ci-passed
@@ -101,10 +116,18 @@ jobs:
           load: true
           cache-from: type=gha,scope=glyph-dev-hetzner
           cache-to: type=gha,scope=glyph-dev-hetzner,mode=max,ignore-error=true
+      - uses: actions/download-artifact@v8
+        if: inputs.resume != ''
+        with:
+          name: mutants.out
+          path: mutants.out
+          run-id: ${{ inputs.resume }}
+          github-token: ${{ github.token }}
       - name: Mutation run
         env:
           SCOPE: ${{ inputs.scope }}
           BASE: ${{ inputs.base }}
+          RESUME: ${{ inputs.resume }}
         run: |
           case $SCOPE in
             changed) args="--changed-since last" ;;
@@ -114,11 +137,13 @@ jobs:
               args="--in-diff mutants.diff"
               ;;
           esac
+          if [ -n "$RESUME" ]; then
+            args="$args --iterate"
+          fi
           make mutants ARGS="$args"
       - name: Summary
         if: always()
         env:
-          SCOPE: ${{ inputs.scope }}
           SERVER_TYPE: ${{ needs.up.outputs.server-type }}
         run: |
           if [ -d mutants.out ]; then
@@ -127,11 +152,6 @@ jobs:
           {
             echo
             echo "Server type: $SERVER_TYPE."
-            if [ "$SCOPE" != diff ]; then
-              echo
-              echo "Record this run in docs/architecture/testing.md:"
-              echo "\`Last run: $(date -u +%F) ($(git rev-parse --short HEAD))\`"
-            fi
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()

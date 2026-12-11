@@ -277,8 +277,9 @@ worker's peak memory and copy size, measured 2026-11-04, plus 25 %.
 The run does not start unless every job's copy fits with 2 GiB spare,
 and is stopped with SIGINT (keeping `mutants.out/`) when `/tmp` falls
 under 1 GiB free. Afterwards it prints how many processes the memory
-limit killed and explains exit codes 2 (missed), 3 (timeout) and 4
-(baseline failed).
+limit killed, the verdict on the run, and explains exit codes 2
+(missed), 3 (timeout) and 4 (baseline failed). It exits 0 when only
+controls were missed and 1 when the run does not hold.
 
 Each test process also runs under its own data limit (`RLIMIT_DATA`,
 2 GiB), so a mutant that loops while allocating aborts with "memory
@@ -309,8 +310,58 @@ one test fails at once would still wait for a test leaking slowly in
 parallel, which reaches the limit only after cargo-mutants' 20 s
 timeout and turns the caught mutant into a timeout.
 
-Missed mutants are listed in `mutants.out/missed.txt`. Each one is
-either killed by a test that checks the behaviour it breaks, removed by
+A mutant counts as caught when its test run fails, whatever the reason,
+so its verdict is right only if the same tests pass on the same input
+and tree without it (change
+[253](../plans/changes/253-mutation-runs-without-replayed-seeds.md)):
+
+- **Isolation.** `docker/test-limit.sh` also starts each test under
+  Landlock (`setpriv --landlock-access`): it can write only to
+  `/dev/null` and to its own `TMPDIR`, one directory per crate, worker
+  and nextest slot, emptied before each test. So no test changes the
+  worker's tree for later mutants, as proptest did by saving a failing
+  seed in `proptest-regressions/`, where it failed every later mutant.
+  The script tries a forbidden write first and refuses to run when it
+  succeeds. A measuring run is not isolated.
+- **Seed.** `PROPTEST_RNG_SEED` is the first 8 hex digits of `HEAD`, or
+  `MUTANTS_SEED`: baseline and mutants run the same cases, and an input
+  that fails without a mutant stops the run at the baseline. Committed
+  regression files are still read. `CI`, `make test` and `make
+  test-health` keep random seeds.
+- **Controls.** The mutants excluded as equivalent (everything below
+  the `# Equivalent mutants:` line of `.cargo/mutants.toml`) run too and
+  must be missed; `ci/mutants-due.sh run-config` prints the
+  configuration without those exclusions. They run among the others
+  (`--shuffle`) and are not counted as missed or caught. One or two
+  caught in a crate are named, to check their exclusion; 3 or more and
+  over 10 % of a crate's controls void the run. `glyph-config` has none
+  and `glyph-lsp` one, so they cannot; `glyph-remote` has three.
+
+`ci/mutants-due.sh summary` starts with the verdict on the run:
+
+| Line | Meaning |
+|---|---|
+| `Holds and complete.` | Every mutant has a verdict. For the scopes full and `--changed-since last` the summary ends with the `Last run:` line to record |
+| `Holds, incomplete: N of M tested, …` | Cut off; resume it |
+| `Does not hold: …` | Tests caught controls: find the reason and run again |
+| `Unknown: …` | A run from before change 253: no record of commit, seed and controls |
+
+Then come the counts per crate with the untested mutants, the caught
+controls, the missed mutants and the tests to check: those that alone
+caught 5 % or more of a crate's mutants in 4 or more files, as a test
+that fails by itself does.
+
+The script saves `run.json` (commit, seed, scope, start date), `all.txt`
+and `controls.txt` in `mutants.out/` as soon as the run starts.
+`--iterate` in `ARGS` (the workflow's `resume`) goes on with the run in
+`mutants.out/`: caught and unviable mutants are skipped, missed ones
+tested again, the earlier run moves to `mutants.out/earlier/`, and the
+summary counts both. It is refused when the commit, the seed or the
+list of mutants differs, when the earlier run does not hold, or when it
+has no `run.json`.
+
+Missed mutants are listed in the summary (`mutants.out/missed.txt` also
+has the controls). Each one is either killed by a test that checks the behaviour it breaks, removed by
 simplifying code that has no effect, or, when it cannot change
 behaviour, excluded by an `exclude_re` entry in `.cargo/mutants.toml`
 with the reason above it. An exclusion names the function, not the line,
@@ -322,6 +373,12 @@ Records the date of the last run and the commit it tested,
 `Last run: YYYY-MM-DD (<commit>)`; `ci/mutants-due.sh due` reads it.
 
 Last run: 2026-11-30 (9c41789)
+
+Most of that run's `glyph-editor` kills (8 547 of 11 593) and up to 147
+of 724 in `glyph-syntax` are void: they came from saved seeds of failing
+property tests, so mutants missed there went unseen. The run of
+2026-12-10 was cut off and void in the same way (3 451 of 5 896 in
+`glyph-editor`); it is not recorded.
 
 ## Test health check
 
@@ -344,7 +401,7 @@ Locus's. Workflows in `.github/workflows/`:
 | Workflow | When | Where | What |
 |---|---|---|---|
 | `CI` (`ci.yml`) | Push to `master`, or manual on any branch; not on pull requests, so a commit pushed to a branch with a pull request and then to `master` runs once. A newer push waits for the running one | `ubicloud-standard-2`, 120 min | Frees the runner's preinstalled toolchains, builds the dev image with buildx (layer cache `type=gha`, scope `glyph-dev`), restores the cargo registry, git and target dir (bound through `ci/compose.yml` to `$CI_CACHE`), runs `docker/ci.sh --check`; on `master` pushes drops `incremental/` and saves the cache. No secrets |
-| `Mutants` (`mutants.yml`) | Manual: scope `changed` (default), `full` or `diff` (`--in-diff` against `base`), server type, `max-price` (0.05 EUR/h net), `max-cost` (0.80 EUR net per run) | `ubuntu-slim` for the gate, then a Hetzner server for the run | First `ci/hetzner.sh ci-passed` checks the newest `CI` run of the dispatched commit: it waits while that run is queued or in progress (up to 45 min, every 30 s) and stops the workflow before any server exists when it failed, was cancelled or never ran. Then `make mutants` with `--changed-since last`, nothing or `--in-diff`, until done or until `max-cost` is spent; `mutants.out/` as an artifact; the job summary lists mutants per crate (`ci/mutants-due.sh summary`), the server type, the `Last run:` line to record and the server's cost |
+| `Mutants` (`mutants.yml`) | Manual: scope `changed` (default), `full` or `diff` (`--in-diff` against `base`), server type, `max-price` (0.05 EUR/h net), `max-cost` (0.80 EUR net per run), `resume` (id of a cut-off run) | `ubuntu-slim` for the gate, then a Hetzner server for the run | First `ci/hetzner.sh ci-passed` checks the newest `CI` run of the dispatched commit: it waits while that run is queued or in progress (up to 45 min, every 30 s) and stops the workflow before any server exists when it failed, was cancelled or never ran. With `resume` it also loads that run's artifact and stops when it cannot be resumed (`ci/mutants-due.sh resumable`): start the workflow on the same commit with the same scope. Then `make mutants` with `--changed-since last`, nothing or `--in-diff`, plus `--iterate` when resuming, until done or until `max-cost` is spent; `mutants.out/` as an artifact; the job summary says whether the run holds and is complete, with the mutants per crate and the `Last run:` line when it can be recorded (`ci/mutants-due.sh summary`), the server type and the server's cost |
 | `Mutation run due` (`mutants-due.yml`) | Mondays 06:17 UTC, or manual | `ubuntu-slim` | `ci/mutants-due.sh due`; when due, opens or updates one issue "Mutation run due". Never starts a run |
 | `Profile` (`profile.yml`) | Manual: base (empty: the commit of the last successful `Profile` run on `master`, or head's parent when there is none or it is not an ancestor of head), head (the dispatched commit), one bench or all, server type, `max-price` (0.15 EUR/h net), hours | Hetzner server with dedicated vCPUs | `ci/profile-refs.sh` resolves base and head; when they are one commit or build the same code, head alone is profiled and timed and the summary says why. Otherwise both checked out side by side on one server, each profiled with head's compose file and `docker/bench-profile.sh --hot`; then per bench `timings` four times, base, head, head, base (change [224](../plans/changes/224-profile-same-commit-and-noise.md)), `confirm` for what `candidates` lists, four runs per tree in turns (change [252](../plans/changes/252-profile-fixed-inputs-confirmed-changes.md)), and `compare`; artifact and summary below |
 | `Hetzner reaper` (`hetzner-reaper.yml`) | Every 3 h, or manual with `dry-run` | `ubuntu-slim` | Deletes `glyph-ci` servers past their `deadline` label |

@@ -206,11 +206,37 @@ Controls are left out of the missed list and the counts.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| A test may write to its `TMPDIR` and `/dev` | Its `TMPDIR` and `/dev/null` | `/dev` holds `/dev/shm`, which all workers share. All 2 413 tests pass with `/dev/null` alone |
+| A new `TMPDIR` per test | One directory per crate, worker and nextest slot, emptied before each test | A killed test cannot clean up, and a new directory each time would leave them by the thousand |
+| 100 controls, `glyph-syntax` 50 | 97, `glyph-syntax` 47 | Changes 255 and 257 rewrote some of that code |
+| – | Removed the exclusion of `&&` in `highlights` | It matched nothing since change 255 moved that code into `overlap`, whose second use is not covered by the reason given |
+| – | Removed the exclusion of `*` with `/` in `COMPARED_LINES` (`code_block.rs`), which leaves 96 controls, 28 in `glyph-editor` | Phase E step 2 showed that it is not equivalent: `a_new_tree_drops_only_the_chunks_its_changes_meet` catches it |
+| `resume` checked when the run starts | Also in the first job, before a server is created | A refused resume costs nothing |
+| Refused on another commit, seed, failed controls or an old artifact | Also when the list of mutants differs | Another scope on the same commit would mix two runs |
+| – | `docker/mutants.sh` exits 0 when only controls were missed and 1 when the run does not hold | Controls are always missed, so every run would have ended as "some mutants were missed" |
 
 ## Status
 
-Planned; waiting for approval. Order: 254, 255 and 257, then this one,
-then 256, then a full run on request.
+Done 2026-12-11 in 0.13.17 (untagged); `CI` comes after the push, and
+the `resume` input of the workflow is first used by a real cut-off run.
+Next: 256, then a full run on request.
+
+- All 2 413 tests of the pure crates pass isolated and with a fixed seed.
+- Phase E step 1, in a clone in the container, 26 mutants of a temporary
+  module, 6 of them controls, and a test that leaves a file: isolated, 5
+  caught, no control among them, "Holds and complete". Without
+  isolation, 25 caught, all 6 controls among them, "Does not hold", and
+  resuming was refused. With the check in place the script refused to
+  start without isolation.
+- Phase E step 2, approved by the maintainer: the 97 controls alone, 30
+  minutes locally with one job. 96 missed, 1 caught: a wrong exclusion,
+  not a false kill (see `Deviations`). "Holds and complete".
+- Cut off by a kill and again by an interrupt, the same run went on with
+  `--iterate` to "Holds and complete" with the same counts. Another
+  seed, commit and file were refused.
+- On the artifacts of both full runs the summary names exactly the three
+  tests above.
+- `ci/test.sh`: 136 passed; `shellcheck` and `make lint` are clean.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

@@ -141,12 +141,18 @@ on a Hetzner server created for the run (scope `changed`, `full`, or
 `diff` against a base; [cloud runs](architecture/testing.md#cloud-runs)),
 or run `make mutants` locally in the background (`ARGS="--changed-since
 last"`, `ARGS="--in-diff mutants.diff"` after `git diff master >
-mutants.diff`, or none for full). Report missed mutants per crate, then
-set the line to the run's date and commit, which the workflow's summary
-prints (a record-only edit needs no plan).
+mutants.diff`, or none for full). The summary (`ci/mutants-due.sh
+summary`) starts with whether the run holds and is complete:
+
+- Holds and complete: report missed mutants per crate, then set the
+  line to the one the summary prints (a record-only edit needs no plan).
+- Incomplete: resume it (the workflow's `resume` with the run's id, or
+  `--iterate` in `ARGS`), which is a run and needs approval too.
+- Does not hold: never record it. Report the tests the summary names.
 
 Missed mutants go to follow-up changes. Equivalent mutants get an
-`exclude_re` entry in `.cargo/mutants.toml` with a one-line reason.
+`exclude_re` entry in `.cargo/mutants.toml` with a one-line reason,
+below its `# Equivalent mutants:` line, so that runs use it as a control.
 Never two runs at once; they share `mutants.out/`.
 
 ## Questioning decisions

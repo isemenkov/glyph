@@ -4,6 +4,23 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.17] - 2026-12-11 (untagged)
+
+### Added
+
+- A cut-off mutation run can be resumed: `resume` in the `Mutants`
+  workflow, `make mutants ARGS="--iterate"` locally.
+- The summary of a mutation run says whether its verdicts hold and
+  whether it is complete, and names tests that may fail without a
+  mutant. Mutants known to change nothing run as controls.
+
+### Fixed
+
+- Tests in a mutation run can no longer write to the tree that later
+  mutants are tested in, and property tests use one seed for the whole
+  run. Saved failing seeds had made most `glyph-editor` mutants count as
+  caught.
+
 ## [0.13.16] - 2026-12-11 (untagged)
 
 ### Fixed

@@ -2,7 +2,7 @@
 # Mutation run records: whether a run is due by the `Last run:` line of
 # docs/architecture/testing.md and the history since its commit, which
 # pure crates changed since a revision, and a Markdown summary of
-# mutants.out/. The pure crates are the list in docker/mutants.sh.
+# mutants.out/ that says whether the run's verdicts hold. The pure crates are the list in docker/mutants.sh.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -28,8 +28,16 @@ usage: ci/mutants-due.sh <command>
   changed <rev|last>   the pure crates changed since rev, one per line;
                        last: the last run's commit, every pure crate when
                        it is not recorded
-  summary [dir]        missed, timed out, caught and unviable mutants per
-                       crate from dir (mutants.out), as Markdown
+  summary [dir]        whether the run in dir (mutants.out) holds and is
+                       complete, its mutants per crate and, when it can be
+                       recorded, the `Last run:` line, as Markdown
+  run-config           .cargo/mutants.toml for a run: the equivalent
+                       mutants are not excluded, they run as controls
+  seed <commit>        the property tests' seed for a run of commit (full
+                       hash); MUTANTS_SEED overrides it
+  resumable <dir> <commit> [list]
+                       fail unless the run in dir can be resumed on commit,
+                       with the mutants in the file list
 EOF
 }
 
@@ -160,18 +168,52 @@ cmd_changed() {
     echo "$list"
 }
 
-summary() {
-    local dir=${1:-mutants.out} kind
-    local files=()
-    for kind in missed timeout caught unviable; do
-        [ ! -f "$dir/$kind.txt" ] || files+=("$dir/$kind.txt")
+# cargo-mutants' configuration without the equivalent mutants' exclusions,
+# so that they run as controls.
+run_config() {
+    awk '
+        /^[[:space:]]*# Equivalent mutants:/ { skip = found = 1 }
+        skip && /^\]/ { skip = 0 }
+        !skip
+        END { if (!found) exit 1 }
+    ' "${1:-$root/.cargo/mutants.toml}" ||
+        die "no \`# Equivalent mutants:\` line in .cargo/mutants.toml"
+}
+
+# The property tests' seed for a run of a commit, from its full hash.
+seed_of() {
+    echo "${MUTANTS_SEED:-$((16#${1:0:8}))}"
+}
+
+# A field of run.json, which docker/mutants.sh writes one per line.
+run_field() {
+    sed -n "s/^ *\"$2\": \"\(.*\)\",\{0,1\}\$/\1/p" "$1/run.json"
+}
+
+# The run in dir, then the ones it resumes.
+run_dirs() {
+    local dir=$1
+    while [ -d "$dir" ]; do
+        echo "$dir"
+        dir=$dir/earlier
     done
-    echo "## Mutants"
-    echo
-    if [ ${#files[@]} -eq 0 ]; then
-        echo "No mutants were tested."
-        return
-    fi
+}
+
+# "<crate>\t<verdict>\t<control: 0 or 1>\t<mutant>" per mutant of the run
+# in dir. A resumed run's own verdict wins over the earlier run's;
+# mutants without one are untested.
+verdicts() {
+    local dir kind
+    local files=()
+    for kind in all controls; do
+        [ ! -f "$1/$kind.txt" ] || files+=("$1/$kind.txt")
+    done
+    while read -r dir; do
+        for kind in missed timeout caught unviable; do
+            [ ! -f "$dir/$kind.txt" ] || files+=("$dir/$kind.txt")
+        done
+    done < <(run_dirs "$1")
+    [ ${#files[@]} -gt 0 ] || return 0
     awk '
         FNR == 1 {
             kind = FILENAME
@@ -179,44 +221,217 @@ summary() {
             sub(/\.txt$/, "", kind)
         }
         {
-            line = $0
-            gsub(/^[ \t]+|[ \t]+$/, "", line)
-            if (line == "") next
-            k = "other"
-            if (line ~ /^crates\//) {
-                k = line
-                sub(/^crates\//, "", k)
-                sub(/\/.*/, "", k)
+            gsub(/^[ \t]+|[ \t]+$/, "")
+            if ($0 == "") next
+            if (kind == "controls") {
+                control[$0] = 1
+                next
             }
-            if (!(k in seen)) {
-                seen[k] = 1
-                names[++n] = k
+            if (!($0 in verdict)) names[++n] = $0
+            if (!($0 in verdict) || verdict[$0] == "untested") {
+                verdict[$0] = kind == "all" ? "untested" : kind
             }
-            count[k, kind]++
-            if (kind == "missed") missed[k] = missed[k] "- `" line "`\n"
         }
         END {
-            if (n == 0) {
-                print "No mutants were tested."
-                exit
+            for (i = 1; i <= n; i++) {
+                name = names[i]
+                k = "other"
+                if (name ~ /^crates\//) {
+                    k = name
+                    sub(/^crates\//, "", k)
+                    sub(/\/.*/, "", k)
+                }
+                printf "%s\t%s\t%d\t%s\n", k, verdict[name], name in control, name
             }
+        }
+    ' "${files[@]}"
+}
+
+# "<caught> of <tested> in <crate>" per crate whose caught controls void
+# its verdicts, from verdicts on stdin. One or two may be wrong
+# exclusions.
+broken_crates() {
+    awk -F '\t' '
+        !$3 || $2 == "untested" || $2 == "unviable" { next }
+        { tested[$1]++ }
+        $2 != "missed" { caught[$1]++ }
+        END {
+            for (k in caught) {
+                if (caught[k] >= 3 && caught[k] * 10 > tested[k]) {
+                    printf "%d of %d in %s\n", caught[k], tested[k], k
+                }
+            }
+        }
+    ' | sort -k 5
+}
+
+# Tests that alone caught 5 % or more of a crate's mutants in 4 or more
+# files, from the logs of the run in dir and its verdicts in a file.
+lone_tests() {
+    local dir
+    local logs=()
+    while read -r dir; do
+        [ ! -d "$dir/log" ] || logs+=("$dir/log")
+    done < <(run_dirs "$1")
+    [ ${#logs[@]} -gt 0 ] || return 0
+    { grep -roE '^(\*\*\* crates/.*| +(FAIL|TIMEOUT|SIG(ABRT|SEGV|BUS|ILL|FPE|TRAP)) \[.*)' "${logs[@]}" || true; } |
+        awk '
+            NR == FNR {
+                split($0, field, "\t")
+                if (field[2] == "caught" && !field[3]) {
+                    crate[field[4]] = field[1]
+                    kills[field[1]]++
+                }
+                next
+            }
+            {
+                i = index($0, ".log:")
+                log_file = substr($0, 1, i)
+                line = substr($0, i + 5)
+            }
+            line ~ /^\*\*\* / {
+                name[log_file] = substr(line, 5)
+                next
+            }
+            {
+                sub(/^[^)]*\) /, "", line)
+                mutant = name[log_file]
+                if (!(mutant in crate) || (mutant, line) in seen) next
+                seen[mutant, line] = 1
+                failed[mutant]++
+                test[mutant] = line
+            }
+            END {
+                for (mutant in failed) {
+                    if (failed[mutant] > 1) continue
+                    key = crate[mutant] "\t" test[mutant]
+                    alone[key]++
+                    file = mutant
+                    sub(/:.*/, "", file)
+                    if (!((key, file) in in_file)) files[key]++
+                    in_file[key, file] = 1
+                }
+                for (key in alone) {
+                    split(key, part, "\t")
+                    if (files[key] >= 4 && alone[key] * 20 >= kills[part[1]]) {
+                        printf "- `%s`: %d of %d in %s, %d files\n", part[2], alone[key], kills[part[1]], part[1], files[key]
+                    }
+                }
+            }
+        ' "$2" - | sort
+}
+
+# Whether the run's verdicts hold and cover every mutant, from its
+# verdicts in a file.
+verdict_line() {
+    local dir=$1 broken tested total
+    if [ ! -f "$dir/run.json" ] || [ ! -f "$dir/all.txt" ]; then
+        echo "Unknown: the run left no record of its commit, seed and controls. Do not record it."
+        return
+    fi
+    broken=$(broken_crates <"$2")
+    if [ -n "$broken" ]; then
+        mapfile -t broken <<<"$broken"
+        echo "Does not hold: tests caught mutants known to change nothing ($(join "${broken[@]}")). Do not record this run."
+        return
+    fi
+    total=$(wc -l <"$2")
+    tested=$(awk -F '\t' '$2 != "untested"' "$2" | wc -l)
+    if [ "$tested" -eq "$total" ]; then
+        echo "Holds and complete."
+    elif [ -n "${GITHUB_RUN_ID:-}" ]; then
+        echo "Holds, incomplete: $tested of $total tested, resume with \`resume\` $GITHUB_RUN_ID on commit ${GITHUB_SHA:0:7} and the same scope."
+    else
+        echo "Holds, incomplete: $tested of $total tested, resume with the same arguments and \`--iterate\`."
+    fi
+}
+
+summary() {
+    local dir=${1:-mutants.out} all line lone commit
+    echo "## Mutants"
+    echo
+    all=$(mktemp)
+    # shellcheck disable=SC2064 # the path is fixed now
+    trap "rm -f '$all'" RETURN
+    verdicts "$dir" >"$all"
+    if ! awk -F '\t' '$2 != "untested" { found = 1 } END { exit !found }' "$all"; then
+        echo "No mutants were tested."
+        return
+    fi
+    line=$(verdict_line "$dir" "$all")
+    echo "$line"
+    echo
+    awk -F '\t' '
+        !($1 in seen) {
+            seen[$1] = 1
+            names[++n] = $1
+        }
+        $3 {
+            if ($2 == "untested" || $2 == "unviable") next
+            controls[$1]++
+            if ($2 != "missed") {
+                caught[$1]++
+                wrong = wrong "- `" $4 "`\n"
+            }
+            next
+        }
+        {
+            count[$1, $2]++
+            if ($2 == "missed") missed[$1] = missed[$1] "- `" $4 "`\n"
+        }
+        END {
             for (i = 2; i <= n; i++) {
                 v = names[i]
                 for (j = i - 1; j >= 1 && names[j] > v; j--) names[j + 1] = names[j]
                 names[j + 1] = v
             }
-            print "| Crate | Missed | Timed out | Caught | Unviable |"
-            print "|---|---|---|---|---|"
+            print "| Crate | Missed | Timed out | Caught | Unviable | Untested | Controls caught |"
+            print "|---|---|---|---|---|---|---|"
             for (i = 1; i <= n; i++) {
                 k = names[i]
-                printf "| %s | %d | %d | %d | %d |\n", k, count[k, "missed"], count[k, "timeout"], count[k, "caught"], count[k, "unviable"]
+                printf "| %s | %d | %d | %d | %d | %d | %s |\n", k, count[k, "missed"], count[k, "timeout"], count[k, "caught"], count[k, "unviable"], count[k, "untested"], controls[k] ? caught[k] + 0 " of " controls[k] : "–"
+            }
+            if (wrong != "") {
+                printf "\n### Caught controls\n\nExcluded as equivalent, yet a test failed: check that the exclusion is right.\n\n%s", wrong
             }
             for (i = 1; i <= n; i++) {
                 k = names[i]
                 if (k in missed) printf "\n### Missed in %s\n\n%s", k, missed[k]
             }
         }
-    ' "${files[@]}"
+    ' "$all"
+    lone=$(lone_tests "$dir" "$all")
+    if [ -n "$lone" ]; then
+        printf '\n### Tests to check\n\nEach alone caught 5 %% or more of a crate, across files. Check that it passes every time without a mutant.\n\n%s\n' "$lone"
+    fi
+    if [ "$line" = "Holds and complete." ] && [ "$(run_field "$dir" scope)" != partial ]; then
+        commit=$(run_field "$dir" commit)
+        # shellcheck disable=SC2016 # literal backticks
+        printf '\nRecord this run in docs/architecture/testing.md:\n`Last run: %s (%s)`\n' \
+            "$(run_field "$dir" date)" "${commit:0:7}"
+    fi
+}
+
+# Fails unless the run in dir can be resumed on commit; list is the file
+# of the mutants to test, when known.
+resumable() {
+    [ $# -ge 2 ] || die "resumable needs a directory and a commit"
+    local dir=$1 commit=$2 list=${3:-} ran seed broken
+    if [ ! -f "$dir/run.json" ] || [ ! -f "$dir/all.txt" ]; then
+        die "cannot resume: the run left no record of its commit, seed and controls"
+    fi
+    ran=$(run_field "$dir" commit)
+    [ "$ran" = "$commit" ] ||
+        die "cannot resume: the run tested commit ${ran:0:7}, not ${commit:0:7}"
+    ran=$(run_field "$dir" seed)
+    seed=$(seed_of "$commit")
+    [ "$ran" = "$seed" ] ||
+        die "cannot resume: the run's property tests used seed $ran, not $seed"
+    broken=$(verdicts "$dir" | broken_crates)
+    [ -z "$broken" ] ||
+        die "cannot resume: the run's verdicts do not hold, tests caught mutants known to change nothing"
+    [ -z "$list" ] || cmp -s "$dir/all.txt" "$list" ||
+        die "cannot resume: the run had other mutants to test; use its scope ($(run_field "$dir" scope)) and arguments"
 }
 
 main() {
@@ -230,6 +445,9 @@ main() {
         due) cmd_due "$@" ;;
         changed) cmd_changed "$@" ;;
         summary) summary "$@" ;;
+        run-config) run_config "$@" ;;
+        seed) seed_of "$@" ;;
+        resumable) resumable "$@" ;;
         -h | --help | help) usage ;;
         *)
             usage >&2

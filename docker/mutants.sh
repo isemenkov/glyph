@@ -3,6 +3,7 @@
 # mutants compose service. Arguments go to cargo mutants, except
 # --changed-since <rev|last>, which keeps the crates changed since rev
 # (last: the commit of the last run in docs/architecture/testing.md).
+# --iterate resumes the run in mutants.out/.
 set -euo pipefail
 
 # ci/mutants-due.sh reads the pure crates from this line.
@@ -34,6 +35,8 @@ user_jobs=""
 changed_since=""
 since_given=false
 lists=false
+resume=false
+partial=false
 args=()
 prev=""
 for arg in "$@"; do
@@ -46,8 +49,12 @@ for arg in "$@"; do
         --changed-since) since_given=true; prev=$arg; continue ;;
         --changed-since=*) since_given=true; changed_since=${arg#--changed-since=}; prev=$arg; continue ;;
         --list | --list-files) lists=true ;;
+        --iterate) resume=true; prev=$arg; continue ;;
         --jobs=*) user_jobs=${arg#--jobs=} ;;
         -j?*) user_jobs=${arg#-j} ;;
+        --shuffle) prev=$arg; continue ;;
+        --jobs | -j) ;;
+        *) case "$prev" in --jobs | -j) ;; *) partial=true ;; esac ;;
     esac
     args+=("$arg")
     prev=$arg
@@ -64,6 +71,16 @@ if [ -n "$changed_since" ]; then
         exit 0
     fi
     mapfile -t crates <<<"$changed"
+fi
+
+if [ "$partial" = true ]; then
+    scope=partial
+elif [ -z "$changed_since" ]; then
+    scope=full
+elif [ "$changed_since" = last ]; then
+    scope=changed
+else
+    scope=partial
 fi
 
 limit=$(cat "$cgroup/memory.max" 2>/dev/null || echo max)
@@ -123,22 +140,85 @@ esac
 test_data=$((test_memory * 1024 * mib))
 echo "data memory limit per test process: $test_memory GiB"
 
+packages=()
+for crate in "${crates[@]}"; do
+    packages+=(-p "$crate")
+done
+if [ "$lists" = true ]; then
+    exec cargo mutants "${packages[@]}" "${args[@]}"
+fi
+
+here=$(cd "$(dirname "$0")" && pwd)
+due=$here/../ci/mutants-due.sh
+stage=$(mktemp -d "$tmp/glyph-mutants.XXXXXX")
+trap 'rm -rf "$stage"' EXIT
+mkdir "$stage/tests" "$stage/run"
+
+isolated() {
+    GLYPH_TEST_DATA=$test_data GLYPH_TEST_TMP=$stage/tests "$here/test-limit.sh" "$@"
+}
+# shellcheck disable=SC2016 # the inner shell expands it
+if ! isolated sh -c 'echo x >"$TMPDIR/x"' || isolated sh -c 'echo x >"$0"' "$stage/outside" 2>/dev/null; then
+    echo "tests cannot be kept from writing to the mutants' trees: this needs setpriv and a kernel with Landlock" >&2
+    exit 1
+fi
+
+commit=$(git rev-parse HEAD)
+seed=$("$due" seed "$commit")
+case "$seed" in
+    '' | *[!0-9]*)
+        echo "MUTANTS_SEED must be a whole number, not $seed" >&2
+        exit 2
+        ;;
+esac
+echo "seed of the property tests: $seed"
+
+"$due" run-config >"$stage/mutants.toml"
+cargo mutants --list "${packages[@]}" "${args[@]}" | LC_ALL=C sort >"$stage/excluded.txt"
+cargo mutants --list --config "$stage/mutants.toml" "${packages[@]}" "${args[@]}" |
+    LC_ALL=C sort >"$stage/run/all.txt"
+LC_ALL=C comm -13 "$stage/excluded.txt" "$stage/run/all.txt" >"$stage/run/controls.txt"
+cat >"$stage/run/run.json" <<EOF
+{
+  "commit": "$commit",
+  "seed": "$seed",
+  "scope": "$scope",
+  "date": "$(date -u +%F)"
+}
+EOF
+echo "mutants: $(wc -l <"$stage/run/all.txt"), $(wc -l <"$stage/run/controls.txt") of them controls"
+if [ "$resume" = true ]; then
+    "$due" resumable mutants.out "$commit" "$stage/run/all.txt"
+    args+=(--iterate)
+fi
+
 threads=$((cpus / jobs > 1 ? cpus / jobs : 1))
 echo "$(gib "$free") free in $tmp; jobs: $jobs, test threads per job: $threads"
 
-command=(cargo mutants)
-for crate in "${crates[@]}"; do
-    command+=(-p "$crate")
-done
-command+=("${jobs_args[@]}" "${args[@]}")
+command=(cargo mutants --config "$stage/mutants.toml" --shuffle "${packages[@]}" "${jobs_args[@]}" "${args[@]}")
 echo "\$ ${command[*]}"
 
+before=$(stat -c %i mutants.out 2>/dev/null || true)
 # Parallel workers sharing one target dir test each other's builds: each
 # copy of the tree needs its own.
 env -u CARGO_TARGET_DIR NEXTEST_PROFILE=mutants NEXTEST_TEST_THREADS="$threads" \
-    "$runner_var=$(cd "$(dirname "$0")" && pwd)/test-limit.sh" GLYPH_TEST_DATA="$test_data" \
+    "$runner_var=$here/test-limit.sh" GLYPH_TEST_DATA="$test_data" GLYPH_TEST_TMP="$stage/tests" \
+    PROPTEST_RNG_SEED="$seed" \
     "${command[@]}" &
 pid=$!
+
+# A run that is cut off must leave these too, so they are added as soon as
+# cargo-mutants has moved the previous mutants.out/ away.
+keep_record() {
+    while [ ! -e mutants.out/lock.json ] || [ "$(stat -c %i mutants.out)" = "$before" ]; do
+        kill -0 "$pid" 2>/dev/null || return 0
+        sleep 0.2
+    done
+    if [ "$resume" = true ]; then
+        mv mutants.out.old mutants.out/earlier || return 1
+    fi
+    cp "$stage"/run/* mutants.out/
+}
 
 low_disk=false
 watch() {
@@ -156,6 +236,10 @@ rm -f "$tmp/glyph-mutants-low-disk"
 watch &
 watcher=$!
 trap 'kill -INT "$pid" 2>/dev/null || true' INT TERM
+if ! keep_record; then
+    echo "the run's commit, seed and controls cannot be saved in mutants.out/" >&2
+    kill -INT "$pid" 2>/dev/null || true
+fi
 
 status=0
 wait "$pid" || status=$?
@@ -181,15 +265,27 @@ done
 if [ "$aborts" -gt 0 ]; then
     echo "$aborts tests ran out of their $test_memory GiB; their mutants count as caught"
 fi
+verdict=""
+if [ -e mutants.out/run.json ]; then
+    verdict=$("$due" summary mutants.out | sed -n 3p)
+    echo "$verdict"
+    if [ "$status" -eq 2 ] &&
+        [ -z "$(LC_ALL=C sort mutants.out/missed.txt | LC_ALL=C comm -23 - mutants.out/controls.txt)" ]; then
+        status=0
+    fi
+fi
 if [ "$low_disk" = true ]; then
     echo "stopped: less than $(gib "$floor") free for the mutants' copies; mutants.out/ keeps the mutants tested so far" >&2
     exit 1
 fi
 case "$status" in
     0) ;;
-    2) echo "some mutants were missed; see mutants.out/missed.txt" >&2 ;;
+    2) echo "some mutants were missed; ci/mutants-due.sh summary lists them without the controls" >&2 ;;
     3) echo "some mutants timed out; see mutants.out/timeout.txt" >&2 ;;
     4) echo "the tests fail without mutations; see mutants.out/log/baseline.log" >&2 ;;
     *) echo "${command[*]} failed (exit $status)" >&2 ;;
+esac
+case "$status $verdict" in
+    "0 Does not hold"*) status=1 ;;
 esac
 exit "$status"
