@@ -29,7 +29,7 @@ use glyph_render::{
     Base, Gpu, Image, ImageDraw, Layer, OffscreenTarget, Quad, Rect, Renderer, Rgba, Scene, Shape,
     TextRun, TextSettings, TextSystem, Viewport,
 };
-use glyph_syntax::{Grammar, Syntax, changed_bytes, highlights, input_edits, parse};
+use glyph_syntax::{Changed, Grammar, Syntax, highlights, input_edits, parse};
 use glyph_ui::{
     Component, Compositor, Frame, FrameInput, Hit, Lines, Minibuffer, Panes, Picker, Shaped, Size,
     TabBar, Theme, Viewport as PaneViewport,
@@ -1177,7 +1177,7 @@ impl Session {
                 let (tree, changed, took) = thread::spawn(move || {
                     let start = Instant::now();
                     let tree = parse(grammar, &text, old.as_ref()).expect("a tree");
-                    let changed = old.as_ref().map(|old| changed_bytes(old, &tree));
+                    let changed = old.as_ref().map(|old| Changed::between(old, &tree, &text));
                     (tree, changed, start.elapsed())
                 })
                 .join()

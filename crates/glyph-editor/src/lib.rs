@@ -156,5 +156,5 @@ pub use window::WindowId;
 pub use wrap::{Measure, inlay_on_row};
 
 pub use glyph_syntax::{
-    Grammar, HIGHLIGHT_LINE_LIMIT, Highlight, LanguageNames, Span, Syntax, Tree,
+    Changed, Grammar, HIGHLIGHT_LINE_LIMIT, Highlight, LanguageNames, Span, Syntax, Tree,
 };

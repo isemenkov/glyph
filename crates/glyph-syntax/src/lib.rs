@@ -34,6 +34,8 @@ pub use imports::{
 pub use indent::{Indent, LineIndent, indent_for_line, indent_for_newline};
 pub use inject::LanguageNames;
 pub use object::{TextObject, expand, shrink, text_object};
-pub use parse::{Syntax, Tree, changed_bytes, parse, parse_until, parse_until_with, parse_with};
+pub use parse::{
+    Changed, Syntax, Tree, changed_bytes, parse, parse_until, parse_until_with, parse_with,
+};
 pub use symbol::{DETAIL_CHARS, SYMBOL_KINDS, SyntaxSymbol, folded, symbol_kind, symbols};
 pub use tree_sitter::{InputEdit, Point};

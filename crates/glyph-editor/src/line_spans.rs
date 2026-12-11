@@ -263,7 +263,7 @@ fn line_at(text: &Rope, pos: usize) -> usize {
 #[cfg(test)]
 mod tests {
     use glyph_core::Edit;
-    use glyph_syntax::{Grammar, input_edits, parse};
+    use glyph_syntax::{Changed, Grammar, input_edits, parse};
     use proptest::prelude::*;
 
     use super::*;
@@ -418,7 +418,8 @@ mod tests {
 
     fn piece() -> impl Strategy<Value = &'static str> {
         prop::sample::select(vec![
-            "a", "fn ", "x()", " ", "\n", "\r", "\r\n", "\"", "/*", "*/", "{", "}", ";", "//", "1",
+            "a", "fn ", "x()", " ", "\n", "\r", "\r\n", "\"", "/*", "/**", "*/", "*", "!", "{",
+            "}", ";", "//", "///", "#[", "]", "1",
         ])
     }
 
@@ -426,9 +427,12 @@ mod tests {
         prop::collection::vec(piece(), 0..40).prop_map(|pieces| pieces.concat())
     }
 
+    /// Edits `text`, with `drawn` queries the lines a frame before the new
+    /// tree does, and compares every kept line once the tree is there.
     fn kept_lines_match(
         text: &str,
         edits: Vec<(usize, usize, Option<String>)>,
+        drawn: bool,
     ) -> Result<(), TestCaseError> {
         let before = Rope::from_str(text);
         let (mut syntax, mut cache) = filled(&before);
@@ -453,6 +457,14 @@ mod tests {
         let (changes, after) = edit(&before, sorted);
         syntax.edit(&input_edits(&changes, &before, syntax.tree()));
         cache.edited(&changes, &before, &after);
+        if drawn {
+            cache.fill(&syntax, &after, 0..after.len_lines());
+        }
+        let tree = parse(Grammar::Rust, &after, syntax.tree()).unwrap_or_else(|| panic!("no tree"));
+        let old = syntax
+            .set_tree(tree.clone())
+            .unwrap_or_else(|| panic!("no tree"));
+        cache.drop_bytes(&after, &Changed::between(&old, &tree, &after).highlights);
         for line in cache.cached() {
             prop_assert!(line < after.len_lines());
             prop_assert_eq!(
@@ -468,17 +480,30 @@ mod tests {
 
     #[test]
     fn kept_lines_after_a_lone_cr_equal_a_fresh_query() {
-        kept_lines_match("\r*/\"fn fn */\n\" ", vec![(112, 2, None)])
-            .unwrap_or_else(|err| panic!("{err}"));
+        for drawn in [false, true] {
+            kept_lines_match("\r*/\"fn fn */\n\" ", vec![(112, 2, None)], drawn)
+                .unwrap_or_else(|err| panic!("{err}"));
+        }
     }
 
     proptest! {
         #[test]
-        fn kept_lines_equal_a_fresh_query_with_the_edited_tree(
+        fn kept_lines_equal_a_fresh_query_with_the_new_tree(
             text in source(),
             edits in prop::collection::vec((0usize..400, 0usize..4, prop::option::of(source())), 1..4),
+            drawn in any::<bool>(),
         ) {
-            kept_lines_match(&text, edits)?;
+            kept_lines_match(&text, edits, drawn)?;
+        }
+
+        #[test]
+        fn kept_lines_equal_a_fresh_query_after_one_typed_piece(
+            text in source(),
+            at in 0usize..400,
+            typed in piece(),
+            drawn in any::<bool>(),
+        ) {
+            kept_lines_match(&text, vec![(at, 0, Some(typed.to_owned()))], drawn)?;
         }
     }
 }

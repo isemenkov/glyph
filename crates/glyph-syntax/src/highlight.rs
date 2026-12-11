@@ -1,16 +1,25 @@
+use std::collections::HashSet;
 use std::ops::Range;
 
 use glyph_core::Rope;
 use streaming_iterator::StreamingIterator;
-use tree_sitter::{Node, QueryCursor};
+use tree_sitter::{Node, Query, QueryCursor};
 
 use crate::grammar::Grammar;
-use crate::parse::Syntax;
+use crate::parse::{Syntax, Tree, merged};
 
 /// Lines longer than this many bytes get no highlights: the query takes
 /// about 0.4 µs per byte of one dense line, 1.7 ms at 4 KiB, about what
 /// 200 lines of code take.
 pub const HIGHLIGHT_LINE_LIMIT: usize = 4 * 1024;
+
+/// Past this many changed ranges and edits apart from each other the
+/// whole text counts as changed: each costs the worker up to four
+/// queries, and the caller asks for a few screens of lines again at most.
+const WIDENED_RANGES: usize = 256;
+
+/// A captured node, the pattern that captured it and the capture's index.
+type Capture = (Range<usize>, usize, u32);
 
 /// A capture name of a grammar's highlight query.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -54,7 +63,7 @@ pub fn highlights(syntax: &Syntax, text: &Rope, bytes: Range<usize>) -> Vec<Span
         return Vec::new();
     }
     let mut painted: Vec<Option<Highlight>> = vec![None; bytes.len()];
-    let mut captures: Vec<(Range<usize>, usize, u32)> = Vec::new();
+    let mut captures: Vec<Capture> = Vec::new();
     let mut cursor = QueryCursor::new();
     for layer in tree.over(&bytes) {
         let Ok(query) = layer.grammar.highlight_query() else {
@@ -69,22 +78,12 @@ pub fn highlights(syntax: &Syntax, text: &Rope, bytes: Range<usize>) -> Vec<Span
             continue;
         };
         captures.clear();
-        cursor.set_byte_range(first.start..last.end);
-        let source = |node: Node<'_>| {
-            text.get_byte_slice(node.byte_range())
-                .into_iter()
-                .flat_map(|slice| slice.chunks())
-                .map(str::as_bytes)
-        };
-        let mut matches = cursor.matches(query, layer.root, source);
-        while let Some(found) = matches.next() {
-            for capture in found.captures() {
-                let node = capture.node.byte_range();
-                if node.start < last.end && first.start < node.end {
-                    captures.push((node, found.pattern_index, capture.index));
-                }
+        let range = first.start..last.end;
+        captured(&mut cursor, query, layer.root, text, &range, |capture| {
+            if overlap(&capture.0, &range) {
+                captures.push(capture);
             }
-        }
+        });
         captures.sort_unstable_by(|a, b| {
             (a.0.start.cmp(&b.0.start))
                 .then(b.0.end.cmp(&a.0.end))
@@ -111,6 +110,111 @@ pub fn highlights(syntax: &Syntax, text: &Rope, bytes: Range<usize>) -> Vec<Span
     spans(&painted, bytes.start)
 }
 
+fn overlap(a: &Range<usize>, b: &Range<usize>) -> bool {
+    a.start < b.end && b.start < a.end
+}
+
+/// Calls `each` with the captures of `query`'s matches that reach into
+/// `bytes`; a captured node of such a match may lie outside them.
+fn captured(
+    cursor: &mut QueryCursor,
+    query: &Query,
+    root: Node<'_>,
+    text: &Rope,
+    bytes: &Range<usize>,
+    mut each: impl FnMut(Capture),
+) {
+    cursor.set_byte_range(bytes.clone());
+    let source = |node: Node<'_>| {
+        text.get_byte_slice(node.byte_range())
+            .into_iter()
+            .flat_map(|slice| slice.chunks())
+            .map(str::as_bytes)
+    };
+    let mut matches = cursor.matches(query, root, source);
+    while let Some(found) = matches.next() {
+        for capture in found.captures() {
+            let node = capture.node.byte_range();
+            each((node, found.pattern_index, capture.index));
+        }
+    }
+}
+
+/// `changed`, the changed ranges of `new` against `old`, and whole every
+/// highlighted node whose highlight may differ outside them. It can
+/// depend on the node's children, text and siblings (a child makes a
+/// comment a doc comment, an info string takes a fence's color), while
+/// Tree-sitter's changed ranges cover the child or sibling alone. So
+/// where a changed range or an edit is, the nodes the two trees capture
+/// otherwise count, and every one crossing a line end: the text before
+/// the edit, which its lines were colored by, is not here to compare.
+pub(crate) fn widened(
+    old: &Tree,
+    new: &Tree,
+    text: &Rope,
+    changed: &[Range<usize>],
+) -> Vec<Range<usize>> {
+    let len = text.len_bytes();
+    let met = merged(
+        (changed.iter().chain(&old.edits))
+            .map(|range| range.start.min(len)..range.end.min(len))
+            .collect(),
+    );
+    if met.len() > WIDENED_RANGES {
+        return std::iter::once(0..len).collect();
+    }
+    let crosses_lines = |node: &Range<usize>| {
+        let last = node.end.saturating_sub(1).max(node.start);
+        text.byte_to_line(node.start.min(len)) != text.byte_to_line(last.min(len))
+    };
+    let mut widened = changed.to_vec();
+    let mut cursor = QueryCursor::new();
+    for end in met.iter().flat_map(ends) {
+        let before = nodes(&mut cursor, old, text, &end);
+        let after = nodes(&mut cursor, new, text, &end);
+        for (node, _) in before.symmetric_difference(&after) {
+            widened.push(node.clone());
+        }
+        for (node, _) in before.intersection(&after) {
+            if overlap(node, &end) && crosses_lines(node) {
+                widened.push(node.clone());
+            }
+        }
+    }
+    merged(widened)
+}
+
+/// The first and the last byte of `range`, not empty: a node sharing
+/// bytes with it and reaching past it holds one of them.
+fn ends(range: &Range<usize>) -> impl Iterator<Item = Range<usize>> + use<> {
+    let last = range.end - 1;
+    let first = (range.start < last).then_some(range.start);
+    first.into_iter().chain([last]).map(|byte| byte..byte + 1)
+}
+
+/// The nodes the matches reaching into `bytes` highlight, in every layer.
+fn nodes(
+    cursor: &mut QueryCursor,
+    tree: &Tree,
+    text: &Rope,
+    bytes: &Range<usize>,
+) -> HashSet<(Range<usize>, Highlight)> {
+    let mut nodes = HashSet::new();
+    for layer in tree.over(bytes) {
+        let Ok(query) = layer.grammar.highlight_query() else {
+            continue;
+        };
+        for clip in layer.clips(bytes) {
+            captured(cursor, query, layer.root, text, &clip, |capture| {
+                let (node, _, index) = capture;
+                let grammar = layer.grammar;
+                nodes.insert((node, Highlight { grammar, index }));
+            });
+        }
+    }
+    nodes
+}
+
 fn spans(painted: &[Option<Highlight>], offset: usize) -> Vec<Span> {
     let mut spans: Vec<Span> = Vec::new();
     let mut start = 0;
@@ -130,7 +234,7 @@ fn spans(painted: &[Option<Highlight>], offset: usize) -> Vec<Span> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parse::parse;
+    use crate::parse::{Changed, parse};
 
     const RUST_SAMPLE: &str = "fn main() {\n    let s = \"a\\n\"; // c\n    foo.bar(1);\n}\n";
     const TOML_SAMPLE: &str = "# c\n[a.b]\nk = \"v\"\nn = 1\nt = true\n";
@@ -356,6 +460,114 @@ mod tests {
     fn no_tree_no_highlights() {
         let text = Rope::from_str("fn a() {}");
         assert_eq!(highlights(&Syntax::new(Grammar::Rust), &text, 0..9), []);
+    }
+
+    /// `source` with `edits` made, each the bytes it replaces and their
+    /// text, and what the tree parsed from the old one changed.
+    fn changed(
+        grammar: Grammar,
+        source: &str,
+        edits: &[(Range<usize>, &str)],
+    ) -> (String, Changed) {
+        let before = Rope::from_str(source);
+        let edits = edits.iter().map(|(bytes, text)| {
+            let (from, to) = (
+                before.byte_to_char(bytes.start),
+                before.byte_to_char(bytes.end),
+            );
+            glyph_core::Edit::replace(from, to, *text)
+        });
+        let changes = glyph_core::ChangeSet::from_edits(before.len_chars(), edits)
+            .unwrap_or_else(|err| panic!("{err}"));
+        let mut syntax = syntax(grammar, &before);
+        syntax.edit(&crate::input_edits(&changes, &before, syntax.tree()));
+        let mut after = before.clone();
+        changes
+            .apply(&mut after)
+            .unwrap_or_else(|err| panic!("{err}"));
+        let old = syntax.tree().unwrap_or_else(|| panic!("no tree"));
+        let new = parse(grammar, &after, Some(old)).unwrap_or_else(|| panic!("no tree"));
+        (after.to_string(), Changed::between(old, &new, &after))
+    }
+
+    /// The lines of the text after that the highlight ranges reach.
+    fn changed_lines(grammar: Grammar, source: &str, edits: &[(Range<usize>, &str)]) -> Vec<usize> {
+        let (after, changed) = changed(grammar, source, edits);
+        let line = |byte: usize| after[..byte].matches('\n').count();
+        let mut lines: Vec<usize> = (changed.highlights.iter())
+            .flat_map(|range| line(range.start)..=line(range.end - 1))
+            .collect();
+        lines.dedup();
+        lines
+    }
+
+    #[test]
+    fn a_comment_turned_into_a_doc_comment_changes_whole() {
+        for source in [
+            "fn a() {}\n/* a\n b\n*/\nfn b() {}\n",
+            "fn a() {}\n/** a\n b\n*/\nfn b() {}\n",
+        ] {
+            assert_eq!(
+                changed_lines(Grammar::Rust, source, &[(12..12, "*")]),
+                [1, 2, 3],
+                "{source}"
+            );
+        }
+        assert_eq!(
+            changed_lines(Grammar::Rust, "fn a() {}\n/// a\n", &[(12..13, "")]),
+            [1]
+        );
+    }
+
+    #[test]
+    fn a_comment_in_an_injected_layer_changes_whole() {
+        let source = "text\n\n```rust\n/* a\n b\n*/\nfn a() {}\n```\n";
+        let at = source.find("/*").unwrap_or_default() + 2;
+        assert_eq!(
+            changed_lines(Grammar::Markdown, source, &[(at..at, "*")]),
+            [3, 4, 5]
+        );
+    }
+
+    #[test]
+    fn a_node_colored_by_its_sibling_changes_with_it() {
+        let source = "```\na\nb\n```\n\ntext\n";
+        assert_eq!(
+            changed_lines(Grammar::Markdown, source, &[(3..3, "x")]),
+            [0, 1, 2]
+        );
+    }
+
+    #[test]
+    fn a_multi_line_node_with_edited_text_changes_whole() {
+        let source = "fn a() {\n    b(\"x\ny\nz\");\n    c();\n}\n";
+        let at = source.find('y').unwrap_or_default();
+        assert_eq!(
+            changed_lines(Grammar::Rust, source, &[(at..at, "y")]),
+            [1, 2, 3]
+        );
+    }
+
+    #[test]
+    fn typing_outside_multi_line_highlights_adds_nothing() {
+        let source = "/* a\nb */\nfn a() {\n    bc(1); // d\n    e();\n}\n";
+        for needle in ["c(1)", "(1)", "d\n", "\n    e"] {
+            let at = source.find(needle).unwrap_or_default();
+            let (_, changed) = changed(Grammar::Rust, source, &[(at..at, "x")]);
+            assert_eq!(changed.highlights, changed.syntax, "{needle}");
+        }
+    }
+
+    #[test]
+    fn many_edits_apart_change_the_whole_text() {
+        let source = "a;\n\n\n\n".repeat(WIDENED_RANGES + 1);
+        let edits: Vec<(Range<usize>, &str)> = (0..=WIDENED_RANGES)
+            .map(|n| (n * 6 + 1..n * 6 + 1, "b"))
+            .collect();
+        let (after, all) = changed(Grammar::Rust, &source, &edits);
+        assert_eq!(all.highlights, std::slice::from_ref(&(0..after.len())));
+        let (_, fewer) = changed(Grammar::Rust, &source, &edits[1..]);
+        assert_eq!(fewer.highlights, fewer.syntax);
     }
 
     /// The highlight name on the `nth` `needle` of the source, which one

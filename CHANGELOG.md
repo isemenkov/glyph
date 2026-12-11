@@ -4,6 +4,16 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.16] - 2026-12-11 (untagged)
+
+### Fixed
+
+- A block comment of several lines changes color on all its lines when
+  an edit turns it into a doc comment or back (`/*` to `/**`), and so
+  does other code whose color depends on an edited part elsewhere: a
+  line comment cut from `///` to `//`, the text of a Markdown fence
+  when its first line gets a language.
+
 ## [0.13.15] - 2026-12-11 (untagged)
 
 ### Fixed

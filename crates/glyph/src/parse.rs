@@ -3,10 +3,9 @@
 //! the inline changes.
 
 use std::collections::BTreeMap;
-use std::ops::Range;
 
 use glyph_core::Rope;
-use glyph_editor::{ChangesBase, DocumentId, Grammar, LanguageNames, SyntaxRequest, Tree};
+use glyph_editor::{Changed, ChangesBase, DocumentId, Grammar, LanguageNames, SyntaxRequest, Tree};
 
 use crate::workers::Dropper;
 
@@ -34,9 +33,8 @@ pub(crate) struct ParseDone {
     pub(crate) grammar: Grammar,
     pub(crate) side: Option<ChangesBase>,
     pub(crate) tree: Result<Tree, String>,
-    /// The byte ranges whose syntax differs from the old tree; `None`
-    /// without one.
-    pub(crate) changed: Option<Vec<Range<usize>>>,
+    /// What differs from the old tree; `None` without one.
+    pub(crate) changed: Option<Changed>,
 }
 
 impl ParseJob {
@@ -82,7 +80,7 @@ impl ParseJob {
             glyph_syntax::parse_with(self.grammar, &self.text, self.old.as_ref(), &self.names)
                 .ok_or_else(|| format!("the {} parser gave up", self.grammar));
         let changed = match (&self.old, &tree) {
-            (Some(old), Ok(new)) => Some(glyph_syntax::changed_bytes(old, new)),
+            (Some(old), Ok(new)) => Some(Changed::between(old, new, &self.text)),
             _ => None,
         };
         ParseDone {
@@ -238,7 +236,7 @@ mod tests {
         }
         .run();
         assert!(again.tree.is_ok());
-        assert_eq!(again.changed, Some(Vec::new()));
+        assert_eq!(again.changed, Some(Changed::default()));
     }
 
     #[test]

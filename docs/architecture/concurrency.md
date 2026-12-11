@@ -227,10 +227,11 @@ The terminal blueprint's `tokio` is not used.
   runs per document (`parse::Parses`), a newer request waits in place
   of an older waiting one, and `Editor::parse_result` drops a tree for
   an old version; the UI thread only applies `Tree::edit`s. A job with
-  an old tree also returns `changed_bytes(old, new)`, the byte ranges
-  whose syntax changed, so the UI drops only those lines' kept
-  highlights (change
-  [100](../plans/changes/100-highlights-per-line.md)). The tree
+  an old tree also returns `Changed::between(old, new, text)`, the byte
+  ranges whose syntax and whose highlights changed, so the UI drops only
+  those lines' kept highlights (changes
+  [100](../plans/changes/100-highlights-per-line.md) and
+  [255](../plans/changes/255-kept-colors-of-multi-line-nodes.md)). The tree
   `parse_result` replaces, or a stale one it refuses, goes to the
   `glyph-drop` thread (`workers::Dropper`), since freeing a big tree
   takes 0.2–0.5 ms at 100 000 lines. Worker

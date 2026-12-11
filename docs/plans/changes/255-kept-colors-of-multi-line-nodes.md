@@ -113,10 +113,22 @@ Worker, outcome, `parse_result`, callers, docs.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Single-line nodes add nothing | One the old and new tree capture otherwise counts too | The rewritten property test found it: `///` cut to `//` and drawn before the new tree kept the doc color |
+| Nodes that meet a changed range or an edit | Also nodes elsewhere in a match that reaches one, when the two trees capture them otherwise | A throwaway run of 1 500 random edits on each of 19 samples of all grammars but the inline Markdown one found two nodes colored by a sibling: the text of a Markdown fence that gets an info string, and a Lua name whose function is on the next line. With it none differs |
+| The query runs over the changed ranges | Over the first and last byte of each changed range and edit | A node reaching past a range holds one of them; an opened comment would query the rest of the file twice |
+| — | Past 256 ranges apart the whole text counts | Each range costs the worker up to four queries |
+| A second list | `Changed { syntax, highlights }`, passed to `parse_result` | One value for the worker, the tests and the benches |
+| `crates/glyph-editor/tests/code_blocks.rs`, `docs/architecture/concurrency.md` not listed | Changed | Another caller of `parse_result`; it described the worker's answer |
 
 ## Status
 
-Planned; waiting for approval.
+Done in 0.13.16 (untagged). The two Rust cases, the fence case and the
+property test failed before and pass after; two property tests (random
+edits, one typed piece), each with and without a frame drawn before the
+new tree, pass with `PROPTEST_CASES=100000`. `highlight_type_char`
+before and after: highlights after the parse 106 and 97–109 µs, one line
+queried; the widening adds about 0.1–0.4 ms to the worker's 4.4 ms of
+`changed_bytes`. The full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

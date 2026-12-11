@@ -27,7 +27,7 @@ pub struct Tree {
     names: LanguageNames,
     /// The bytes the edits since the parse wrote and one either side,
     /// in the edited text.
-    edits: Vec<Range<usize>>,
+    pub(crate) edits: Vec<Range<usize>>,
     serial: u64,
 }
 
@@ -199,6 +199,28 @@ impl PartialEq for Tree {
 
 impl Eq for Tree {}
 
+/// What a new tree changed in the text, as sorted byte ranges apart from
+/// each other.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Changed {
+    /// Where the syntax differs, as `changed_bytes` gives it.
+    pub syntax: Vec<Range<usize>>,
+    /// Where `highlights` may differ: the same and every multi-line
+    /// highlighted node they or the edits meet, whole.
+    pub highlights: Vec<Range<usize>>,
+}
+
+impl Changed {
+    /// Between `old` and `new`, the tree of `text` parsed from `old` after
+    /// it was edited to that text.
+    #[must_use]
+    pub fn between(old: &Tree, new: &Tree, text: &Rope) -> Self {
+        let syntax = changed_bytes(old, new);
+        let highlights = crate::highlight::widened(old, new, text, &syntax);
+        Self { syntax, highlights }
+    }
+}
+
 /// The byte ranges of `new` whose syntax differs from `old`, the tree
 /// `new` was parsed from after it was edited to `new`'s text; sorted and
 /// apart. Tree-sitter compares the node structure, so a token whose text
@@ -226,10 +248,15 @@ pub fn changed_bytes(old: &Tree, new: &Tree) -> Vec<Range<usize>> {
     for kept in gone.values() {
         changed.extend(kept.ranges.iter().copied().map(span));
     }
-    changed.retain(|range| range.start < range.end);
-    changed.sort_unstable_by_key(|range| (range.start, range.end));
-    let mut merged: Vec<Range<usize>> = Vec::with_capacity(changed.len());
-    for range in changed {
+    merged(changed)
+}
+
+/// The bytes of `ranges` as sorted ranges apart from each other.
+pub(crate) fn merged(mut ranges: Vec<Range<usize>>) -> Vec<Range<usize>> {
+    ranges.retain(|range| range.start < range.end);
+    ranges.sort_unstable_by_key(|range| (range.start, range.end));
+    let mut merged: Vec<Range<usize>> = Vec::with_capacity(ranges.len());
+    for range in ranges {
         match merged.last_mut() {
             Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
             _ => merged.push(range),

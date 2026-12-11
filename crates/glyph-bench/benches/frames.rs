@@ -22,7 +22,7 @@ use glyph_editor::{
     ActivityId, Axis, Editor, Invocation, LOADER_SECONDS, Measure, Mode, Request, SyntaxRequest,
 };
 use glyph_render::{TextSettings, TextSystem};
-use glyph_syntax::Tree;
+use glyph_syntax::{Changed, Tree};
 use glyph_ui::{Compositor, FrameInput, Minibuffer, Panes, TabBar, Theme, Viewport};
 
 const SOURCE: &str = include_str!("../fixtures/editor.rs");
@@ -78,9 +78,7 @@ fn editor_at(text: &str, path: &str) -> Editor {
         }) = request
         {
             let tree = glyph_syntax::parse(grammar, &text, old.as_ref()).expect("a tree");
-            let changed = old
-                .as_ref()
-                .map(|old| glyph_syntax::changed_bytes(old, &tree));
+            let changed = old.as_ref().map(|old| Changed::between(old, &tree, &text));
             assert!(
                 editor
                     .parse_result(document, version, tree, changed)
@@ -561,8 +559,8 @@ fn code_blocks_edit_frame(bencher: Bencher, case: &str) {
 }
 
 /// `edit` through `Editor::apply` and the tree the parse it asks for
-/// gives, with the bytes that tree changed.
-fn parsed_after(editor: &mut Editor, edit: &Edit) -> (Tree, Vec<std::ops::Range<usize>>) {
+/// gives, with what that tree changed.
+fn parsed_after(editor: &mut Editor, edit: &Edit) -> (Tree, Changed) {
     let view = editor.focused();
     let len = editor.focused_document().text().len_chars();
     let edits = ChangeSet::from_edits(len, [edit.clone()]).expect("an edit");
@@ -585,7 +583,7 @@ fn parsed_after(editor: &mut Editor, edit: &Edit) -> (Tree, Vec<std::ops::Range<
         .expect("a parse");
     let old = old.expect("an old tree");
     let tree = glyph_syntax::parse(grammar, &text, Some(&old)).expect("a tree");
-    let changed = glyph_syntax::changed_bytes(&old, &tree);
+    let changed = Changed::between(&old, &tree, &text);
     let _ = editor.parse_result(document, version, tree.clone(), Some(changed.clone()));
     (tree, changed)
 }
@@ -600,11 +598,11 @@ fn code_blocks_edit_parse(bencher: Bencher, case: &str) {
     let (forward_tree, forward_changed) = parsed_after(&mut editor, &forward);
     let (back_tree, back_changed) = parsed_after(&mut editor, &back);
     black_box(compositor.frame(&editor, &mut text, INPUT));
-    let reparse = |editor: &mut Editor, tree: Tree, changed: &[std::ops::Range<usize>]| {
+    let reparse = |editor: &mut Editor, tree: Tree, changed: &Changed| {
         let document = editor.focused_view().document();
         let version = editor.focused_document().version();
         editor
-            .parse_result(document, version, tree, Some(changed.to_vec()))
+            .parse_result(document, version, tree, Some(changed.clone()))
             .expect("taken")
     };
     bencher

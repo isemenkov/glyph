@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use glyph_config::Languages;
 use glyph_core::Rope;
-use glyph_syntax::{Grammar, HIGHLIGHT_LINE_LIMIT, LanguageNames, Span, Syntax, Tree};
+use glyph_syntax::{Changed, Grammar, HIGHLIGHT_LINE_LIMIT, LanguageNames, Span, Syntax, Tree};
 
 use super::{Editor, Highlighted};
 use crate::cursor;
@@ -151,11 +151,11 @@ impl Editor {
 
     /// The answer to `SyntaxRequest::Parse`; dropped unless the document is
     /// still at `version` with the grammar it was asked for. `changed`
-    /// holds the byte ranges whose syntax differs from the request's old
-    /// tree, whose kept highlights are dropped; `None` drops all. `Ok`
-    /// when taken, with the tree it replaced; `Err` with the tree when
-    /// dropped. Freeing a big tree takes hundreds of microseconds, so the
-    /// caller frees them off the frame.
+    /// is what differs from the request's old tree, whose kept highlights
+    /// are dropped; `None` drops all. `Ok` when taken, with the tree it
+    /// replaced; `Err` with the tree when dropped. Freeing a big tree
+    /// takes hundreds of microseconds, so the caller frees them off the
+    /// frame.
     ///
     /// # Errors
     ///
@@ -165,7 +165,7 @@ impl Editor {
         document: DocumentId,
         version: u64,
         tree: Tree,
-        changed: Option<Vec<ops::Range<usize>>>,
+        changed: Option<Changed>,
     ) -> Result<Option<Tree>, Tree> {
         if !self.is_current(document, version) {
             return Err(tree);
@@ -184,11 +184,11 @@ impl Editor {
             self.settings.tab_width(),
             doc.version,
             before,
-            changed.as_deref(),
+            changed.as_ref().map(|changed| &changed.syntax[..]),
         );
         let line_spans = doc.line_spans.get_mut();
         match changed {
-            Some(changed) => line_spans.drop_bytes(&doc.rope, &changed),
+            Some(changed) => line_spans.drop_bytes(&doc.rope, &changed.highlights),
             None => line_spans.clear(),
         }
         Ok(replaced)

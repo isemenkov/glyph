@@ -854,7 +854,7 @@ fn parse_now(editor: &mut Editor) -> bool {
     let tree = tree.unwrap_or_else(|| panic!("no tree"));
     let changed = old
         .as_ref()
-        .map(|old| glyph_syntax::changed_bytes(old, &tree));
+        .map(|old| glyph_syntax::Changed::between(old, &tree, text));
     editor
         .parse_result(*document, *version, tree, changed)
         .is_ok()
@@ -1177,6 +1177,53 @@ fn kept_line_highlights_match_a_fresh_query_with_injected_layers() {
         assert_fresh(&editor, doc, view, "undo, parsed");
     }
     assert_eq!(text(&editor, doc), source);
+}
+
+#[test]
+fn a_comment_turned_into_a_doc_comment_and_back_changes_on_all_its_lines() {
+    for (path, source, typed, names) in [
+        (
+            "/a/main.rs",
+            "/* a\n b\n*/\nfn a() {}\n",
+            2,
+            ["comment", "comment.documentation"],
+        ),
+        (
+            "/a/main.rs",
+            "/** a\n b\n*/\nfn a() {}\n",
+            2,
+            ["comment.documentation", "comment"],
+        ),
+        (
+            "/a/notes.md",
+            "text\n\n```rust\n/* a\n b\n*/\nfn a() {}\n```\n",
+            "text\n\n```rust\n/*".len(),
+            ["comment", "comment.documentation"],
+        ),
+    ] {
+        let mut editor = Editor::new();
+        let doc = editor.open_document(Rope::from_str(source), Some(PathBuf::from(path)));
+        let view = editor.open_view(doc).unwrap_or_else(|err| panic!("{err}"));
+        let body = source.find(" b\n").unwrap_or_default();
+        let line = source[..body].lines().count();
+        let name = |editor: &Editor| {
+            let spans = editor.highlights(view, line..line + 1);
+            spans.first().map(|span| span.highlight.name())
+        };
+        assert!(parse_now(&mut editor));
+        assert_eq!(name(&editor), Some(names[0]), "{source}");
+        let tx = edit(&editor, doc, Edit::insert(typed, "*"));
+        assert_eq!(editor.apply(view, &tx, Instant::now()), Ok(()));
+        assert_fresh(&editor, doc, view, source);
+        assert!(parse_now(&mut editor));
+        assert_eq!(name(&editor), Some(names[1]), "{source}");
+        assert_fresh(&editor, doc, view, source);
+        assert_eq!(editor.undo(view), Ok(true));
+        let _ = editor.highlights(view, 0..40);
+        assert!(parse_now(&mut editor));
+        assert_eq!(name(&editor), Some(names[0]), "{source}");
+        assert_fresh(&editor, doc, view, source);
+    }
 }
 
 #[test]

@@ -557,7 +557,7 @@ fn parse_last(editor: &mut Editor) {
         glyph_syntax::parse(grammar, &text, old.as_ref()).unwrap_or_else(|| panic!("no tree"));
     let changed = old
         .as_ref()
-        .map(|old| glyph_syntax::changed_bytes(old, &tree));
+        .map(|old| glyph_syntax::Changed::between(old, &tree, &text));
     assert!(
         editor
             .parse_result(document, version, tree, changed)

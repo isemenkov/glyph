@@ -218,6 +218,20 @@ Pure: no threads, no I/O; the binary runs parses on workers.
   ranges: where the node structure of the re-parsed tree differs from
   the edited old one. A token whose text changed but whose kind stayed
   may be left out; its line was queried again at the edit already.
+- `Changed::between(old, new, text)` gives those ranges as `syntax` and,
+  as `highlights`, the ranges whose highlights may differ (change
+  [255](../plans/changes/255-kept-colors-of-multi-line-nodes.md)). A
+  node's highlight can depend on its children, text or siblings, which
+  the changed ranges cover alone: `/**` is a doc comment by its
+  `doc_comment` child, and a Markdown fence's content has a color only
+  without an info string. So the highlight query runs on both trees at
+  the first and last byte of each changed range and edit, and these
+  nodes count whole: every one the two trees capture otherwise, also
+  where a match has it outside those bytes, and every one sharing such a
+  byte and crossing a line end, as the text its kept lines were colored
+  by is gone. Past 256 ranges the whole text counts, since each costs up
+  to four queries. The worker computes both lists; block edges follow
+  `syntax`, which a long comment does not widen.
 
 ## Injections
 
@@ -340,8 +354,8 @@ language inside another parses as a layer of its own.
 - `changed_bytes` covers every layer: a kept layer's changed ranges
   (none for one kept as it was), all ranges of a new or dropped one;
   the document tree's ranges are computed once in the parse and kept
-  in the new tree. The per-line cache drops the lines they reach as
-  before.
+  in the new tree. The per-line cache drops the lines the widened
+  ranges (`Changed::highlights`) reach.
 
 ## Highlighting
 
@@ -381,7 +395,7 @@ language inside another parses as a layer of its own.
   joins the cached lines into the answer. `Document::edited` drops the
   lines each edit touched (and the line before a `\n` typed after a
   lone `\r`) and renumbers the lines after them; a taken parse drops
-  the lines its changed ranges reach, a parse without an old tree all
+  the lines its `Changed::highlights` reach, a parse without an old tree all
   of them. A grammar change, a replaced log text, or a text whose line
   count differs from the cache's starts it over. After each answer the
   cache keeps only the lines within one screen of what the document's
