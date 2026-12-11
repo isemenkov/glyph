@@ -54,10 +54,12 @@ exclude_re = [
     # The chunk is looked up again where it is still the right one, or at the text's end, where the iterator is done.
     'grapheme\.rs:\d+:35: replace && with \|\| in <impl Iterator for Graphemes<.a>>::next$',
     'grapheme\.rs:\d+:41: replace < with <= in <impl Iterator for Graphemes<.a>>::next$',
-    # More lines kept below, or the same in smaller steps: past SLIDE_REACH no hunk reads the trimmed edge below it. The line tells the step from the one above.
-    'glyph-core/src/diff\.rs:\d+:65: replace > with >= in lines$',
-    'glyph-core/src/diff\.rs:\d+:51: replace \+ with \* in lines$',
-    'glyph-core/src/diff\.rs:129:19: replace \*= with \+= in lines$',
+    # More lines kept below, or the same in smaller steps: past SLIDE_REACH no hunk reads the trimmed edge.
+    'glyph-core/src/diff\.rs:\d+:\d+: replace > with >= in lines$',
+    'glyph-core/src/diff\.rs:\d+:\d+: replace \+ with \* in lines$',
+    'glyph-core/src/diff\.rs:\d+:\d+: replace \*= with \+= in lines$',
+    # The first position is scored twice and stays the best one.
+    'diff/slide\.rs:\d+:\d+: replace \+ with \* in best_end$',
     # Compacting the framer's buffer more often reads the same packets and keeps it as small.
     'glyph-remote/src/framer\.rs:\d+:23: replace > with >= in Framer::next_packet$',
     'glyph-remote/src/framer\.rs:\d+:\d+: replace / with % in Framer::next_packet$',

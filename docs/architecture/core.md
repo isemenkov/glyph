@@ -93,30 +93,38 @@ diffs in about 3.4 ms (`glyph-bench`, `navigation`; 4.9 ms on 2.7.0).
 [060](../plans/changes/060-diff-hunks.md)): the changed lines of the
 git signs, `LineHunk { base, current }` in rope lines, sorted.
 `imara-diff` 0.2: lines with their breaks are the tokens (borrowed
-`&str` when in one chunk), Myers, then `postprocess_with_heuristic`
-with the indent heuristic (tab width 8, as git's), so hunk edges match
-`git diff`. Equal lines at both ends, but for `SLIDE_CONTEXT` (128),
-are found by comparing chunks and left out first. A hunk can slide
-through a run of equal lines past that edge, where the lines left out
-would move it (the heuristic slides a group as far as it goes, then
-picks one of the last 100 positions, scoring 20 lines around each):
-when the first or last hunk lands within `SLIDE_REACH` (122) lines of
-a trimmed edge, that end is diffed again with four times the context,
-until none does (change
-[233](../plans/changes/233-diff-trim-slide-edge.md)). Beyond that
-reach the trimmed hunks are the whole diff's; a group aligned with a
-removal lands as over the whole texts. `line_count` leaves out the
-empty line ropey counts after a final break, as git does.
-Tests: hunks recorded from `git diff --no-index -U0` for fixed pairs
-(sliders the indent heuristic moves included), a property that the
-base with each hunk's lines replaced is the current text, one that
-trimmed hunks equal the whole diff for edits over 128 lines from both
-ends, one that they do for edits in and next to runs of 100 to 400
-equal lines, the case of change 227 pinned to `git diff`'s lines,
-blank lines added at the end of a text and a slide that ends next to
-the trimmed edge against the whole diff, and `equal_ends` and `common`
-over hand-split chunks. Numbers in
-[git.md](git.md#diff-measurements).
+`&str` when in one chunk), Myers, then `postprocess_with` slides the
+hunks and `diff/slide.rs` picks where each lands, by the rules of git's
+indent heuristic (tab width 8, form feeds are text), so hunk edges match
+`git diff`. `imara-diff`'s own `IndentHeuristic` is not used: it
+miscounts blank lines that reach the end of the text (change
+[259](../plans/changes/259-hunks-in-trailing-blank-lines.md)). Equal
+lines at both ends, but for `SLIDE_CONTEXT` (128), are found by
+comparing chunks and left out first. A hunk can slide down through a run
+of equal lines past the edge below, where the lines left out would move
+it (a group slides as far as it goes, then lands on one of the last 100
+positions, scored by the 20 lines around each): when the last hunk lands
+within `SLIDE_REACH` (121) lines of that edge, the texts are diffed
+again with four times the context below, until it does not (change
+[233](../plans/changes/233-diff-trim-slide-edge.md)). Beyond that reach
+the trimmed hunks are the whole diff's; a group aligned with a removal
+lands as over the whole texts. Above, 128 lines are always enough: a
+group slid down starts at the first changed line or later, and at most
+120 lines above it are read. Some hunks still differ from git's:
+`imara-diff`'s Myers settles ties between equal lines differently, and
+it slides the added lines before the removed ones. `line_count` leaves
+out the empty line ropey counts after a final break, as git does. Tests:
+hunks recorded from `git diff --no-index -U0` for fixed pairs (sliders
+the indent heuristic moves included), a property that the base with each
+hunk's lines replaced is the current text, one that trimmed hunks equal
+the whole diff for edits over 128 lines from both ends, one that they do
+for edits in and next to runs of 100 to 400 equal lines, the case of
+change 227 pinned to `git diff`'s lines, blank lines added at the end of
+a text and a slide that ends next to the trimmed edge against the whole
+diff, blank lines added and removed at the end and a hunk exactly at
+`SLIDE_REACH` pinned to `git diff`'s lines, each rule and weight of
+`slide.rs`, and `equal_ends` and `common` over hand-split chunks.
+Numbers in [git.md](git.md#diff-measurements).
 
 ## Graphemes
 

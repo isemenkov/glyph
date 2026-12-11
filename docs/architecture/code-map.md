@@ -63,7 +63,7 @@ Domain `Git`; previews of diffs and commits are `File`. Topic:
 | `glyph-editor` | `git.rs` (repository and base texts per document), `git/diff.rs` (hunks, inline changes, staging), `git/status.rs` and `git/tree.rs` (status picker), `git/explorer.rs` (marks in the explorer), `git/log.rs`, `git/commit_files.rs`, `git/commit.rs`, `git/reword.rs`, `git/sync.rs` (push, pull, fetch), `git/branch.rs`, `git/conflict.rs` |
 | `glyph` | `git.rs` (repositories, base texts, git-dir watch), `git/` (jobs, files named as in `glyph-editor`), `askpass.rs` (git's and ssh's questions) |
 | `glyph-ui` | `gutter.rs` (diff signs), `graph.rs` (log graph and ref badges), `status_bar.rs` (branch, stopped merge or rebase) |
-| `glyph-core` | `diff.rs` |
+| `glyph-core` | `diff.rs`, `diff/slide.rs` (where a hunk that can slide lands) |
 
 ## LSP
 
@@ -163,7 +163,7 @@ server hears of go out as `Syntax` and `Lsp`, the system clipboard as
 
 | Crate | Files |
 |---|---|
-| `glyph-core` | All of it: `text.rs` (the rope), `change.rs`, `transaction.rs`, `selection.rs`, `history.rs`, `position.rs`, `line_table.rs`, `grapheme.rs`, `diff.rs`, `search.rs` |
+| `glyph-core` | All of it: `text.rs` (the rope), `change.rs`, `transaction.rs`, `selection.rs`, `history.rs`, `position.rs`, `line_table.rs`, `grapheme.rs`, `diff.rs`, `diff/slide.rs`, `search.rs` |
 | `glyph-editor` | `command.rs` (registry, `Context`), `commands.rs` (built-in commands), `keymap.rs`, `input.rs` and `editor/input.rs` (keys, counts, pending keys), `mode.rs`, `cursor.rs`, `register.rs`, `edit.rs`, `edit/` (motions, objects, surround, pairs, indentation, moving text, snippets, labels, jumps, selections), `tag.rs` (HTML and XML elements), `editor/spots.rs` (jump lists, marks) |
 | `glyph-config` | `keymap.rs` and `key.rs`, `default_keymap.toml` |
 

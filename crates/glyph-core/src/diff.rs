@@ -6,12 +6,14 @@ use std::iter::{Map, Take};
 use std::ops;
 use std::time::{Duration, Instant};
 
-use imara_diff::{IndentHeuristic, IndentLevel, InternedInput, TokenSource};
+use imara_diff::{InternedInput, Token, TokenSource};
 use ropey::iter::{Chunks, Lines};
 use similar::{Algorithm, DiffTag, TextDiff};
 
 use crate::change::{ChangeSet, Edit};
 use crate::text::{Rope, RopeSlice};
+
+mod slide;
 
 /// A changed run of lines longer than this, before or after, is
 /// replaced whole instead of diffed by chars.
@@ -72,18 +74,19 @@ fn concat(slices: &impl ops::Index<usize, Output = str>, range: ops::Range<usize
 
 /// Equal lines first kept around the changed part of two texts, more
 /// than `SLIDE_REACH`, so a hunk that does not slide is clear of the
-/// trimmed edges.
+/// trimmed edges. Above the change this is always enough: the first
+/// hunk, slid down as far as it goes, starts at the first changed line
+/// or later, and placing it reads at most 120 lines above its start.
 const SLIDE_CONTEXT: usize = 128;
 
-/// How close to a trimmed edge a hunk may land only because the lines
-/// past the edge were left out. imara-diff 0.2 slides a group as far
-/// down as the lines allow, then its indent heuristic picks one of the
-/// last 100 positions (`MAX_SLIDING`), scoring each by the line at it
-/// and the 20 lines before and after it (`MAX_BLANKS`), plus the one
-/// that tells 20 blanks from the start or end of the text. A group it
-/// aligns with a removal instead lands where it would over the whole
-/// texts, since no lines past the edges change.
-const SLIDE_REACH: usize = 122;
+/// How close to the trimmed edge below a hunk may land only because the
+/// lines past the edge were left out. A hunk is slid down as far as the
+/// lines allow, then `slide::best_end` picks one of the last 100
+/// positions (`MAX_SLIDE`), scoring each by the line at it and the 20
+/// lines before and after that one (`MAX_BLANKS`). A hunk aligned with
+/// a removal instead lands where it would over the whole texts, since
+/// no lines past the edges change.
+const SLIDE_REACH: usize = 121;
 
 /// Lines `base` of one text replaced by lines `current` of another;
 /// one side may be empty.
@@ -98,36 +101,27 @@ pub struct LineHunk {
 /// Lines are compared with their line breaks, so a changed ending is a
 /// change. Line numbers are the rope's. Equal lines at both ends, but
 /// for `SLIDE_CONTEXT`, are left out before the diff, so a few changes
-/// in a large text are quick. When a hunk lands within `SLIDE_REACH` of
-/// a trimmed edge, that end is diffed again with four times the context,
-/// until no hunk does, so the hunks are those of the whole texts.
+/// in a large text are quick. When the last hunk lands within
+/// `SLIDE_REACH` of the trimmed edge below, the texts are diffed again
+/// with four times the context there, until it does not, so the hunks
+/// are those of the whole texts.
 #[must_use]
 pub fn lines(base: &Rope, current: &Rope) -> Vec<LineHunk> {
     let (base, current) = (base.slice(..), current.slice(..));
     let (equal_head, equal_tail) = equal_ends(base, current);
     let end = line_count(base);
-    let (mut above, mut below) = (SLIDE_CONTEXT, SLIDE_CONTEXT);
+    let head = equal_head.saturating_sub(SLIDE_CONTEXT);
+    let mut below = SLIDE_CONTEXT;
     loop {
-        let head = equal_head.saturating_sub(above);
         let tail = equal_tail.saturating_sub(below);
         let hunks = middle_hunks(base, current, head, tail);
-        let top = head > 0
-            && hunks
-                .first()
-                .is_some_and(|hunk| hunk.base.start < head + SLIDE_REACH);
-        let bottom = tail > 0
-            && hunks
-                .last()
-                .is_some_and(|hunk| hunk.base.end + SLIDE_REACH > end - tail);
-        if !top && !bottom {
+        let near_edge = hunks
+            .last()
+            .is_some_and(|hunk| hunk.base.end + SLIDE_REACH > end - tail);
+        if tail == 0 || !near_edge {
             return hunks;
         }
-        if top {
-            above *= 4;
-        }
-        if bottom {
-            below *= 4;
-        }
+        below *= 4;
     }
 }
 
@@ -163,9 +157,14 @@ fn middle_hunks(
     let current_middle = current.slice(from..to);
     let input = InternedInput::new(TextLines(base_middle), TextLines(current_middle));
     let mut diff = imara_diff::Diff::compute(imara_diff::Algorithm::Myers, &input);
-    diff.postprocess_with_heuristic(
-        &input,
-        IndentHeuristic::new(|token| IndentLevel::for_line(input.interner[token].chars(), 8)),
+    diff.postprocess_with(
+        &input.before,
+        &input.after,
+        |lines: &[Token], hunk: ops::Range<u32>, earliest_end: u32| {
+            slide::best_end(lines, hunk, earliest_end, |line| {
+                slide::indent(&input.interner[line])
+            })
+        },
     );
     let at = |range: ops::Range<u32>| head + range.start as usize..head + range.end as usize;
     diff.hunks()
@@ -574,6 +573,34 @@ mod tests {
     }
 
     #[test]
+    fn hunks_in_blank_lines_at_the_end_match_git_diff() {
+        let text = |named: usize, blanks: usize| {
+            let mut lines = unique("line ", named);
+            lines.extend(vec![String::new(); blanks]);
+            rope_of_lines(&lines)
+        };
+        let cases = [
+            (50, 1, 2, hunk(51..51, 51..52)),
+            (50, 2, 1, hunk(51..52, 51..51)),
+            (50, 3, 5, hunk(53..53, 53..55)),
+            (50, 8, 9, hunk(58..58, 58..59)),
+            (300, 1, 2, hunk(301..301, 301..302)),
+            (300, 2, 1, hunk(301..302, 301..301)),
+            (300, 3, 5, hunk(303..303, 303..305)),
+            (300, 8, 9, hunk(308..308, 308..309)),
+            (364, 15, 150, hunk(379..379, 379..514)),
+            (0, 17, 29, hunk(9..9, 9..21)),
+        ];
+        for (named, before, after, expected) in cases {
+            assert_eq!(
+                lines(&text(named, before), &text(named, after)),
+                vec![expected],
+                "{before} blank lines made {after} after {named} others"
+            );
+        }
+    }
+
+    #[test]
     fn line_count_leaves_out_the_line_after_a_final_break() {
         for (text, count) in [
             ("", 0),
@@ -592,19 +619,7 @@ mod tests {
     }
 
     fn untrimmed(base: &Rope, current: &Rope) -> Vec<LineHunk> {
-        let input = InternedInput::new(TextLines(base.slice(..)), TextLines(current.slice(..)));
-        let mut diff = imara_diff::Diff::compute(imara_diff::Algorithm::Myers, &input);
-        diff.postprocess_with_heuristic(
-            &input,
-            IndentHeuristic::new(|token| IndentLevel::for_line(input.interner[token].chars(), 8)),
-        );
-        let at = |range: ops::Range<u32>| range.start as usize..range.end as usize;
-        diff.hunks()
-            .map(|hunk| LineHunk {
-                base: at(hunk.before),
-                current: at(hunk.after),
-            })
-            .collect()
+        middle_hunks(base.slice(..), current.slice(..), 0, 0)
     }
 
     fn rope_of_lines(lines: &[impl AsRef<str>]) -> Rope {
@@ -718,6 +733,27 @@ mod tests {
     }
 
     #[test]
+    fn a_hunk_moved_up_all_the_way_for_lack_of_one_blank_line_is_diffed_again() {
+        let mut block = vec![String::new(); 8];
+        block.extend(unique("in ", 100));
+        block.push("    last".to_owned());
+        let text = |first: &str, copies: usize| {
+            let mut lines = vec![first.to_owned()];
+            lines.extend(unique("    head ", 150));
+            lines.extend(vec![block.as_slice(); copies].concat());
+            lines.extend_from_slice(&block[..108]);
+            lines.extend(vec![String::new(); 30]);
+            lines.extend(unique("tail ", 50));
+            rope_of_lines(&lines)
+        };
+        assert_eq!(
+            lines(&text("old", 0), &text("new", 1)),
+            vec![hunk(0..1, 0..1), hunk(259..259, 259..368)],
+            "git diff puts it before the blank lines"
+        );
+    }
+
+    #[test]
     fn equal_ends_count_whole_equal_lines() {
         for (base, current, head, tail) in [
             (
@@ -826,6 +862,7 @@ mod tests {
                 300..360,
             ),
             edits in proptest::collection::vec((0usize..12, 0usize..3, "[ab{}]{0,2}"), 1..4),
+            blanks_at_end in prop::option::of((0usize..6, 0usize..6)),
         ) {
             let mut current: Vec<String> = base.iter().map(|line| (*line).to_owned()).collect();
             let mut at = SLIDE_CONTEXT + 1;
@@ -834,6 +871,11 @@ mod tests {
                 let removed = removed.min(current.len().saturating_sub(SLIDE_CONTEXT + 1 + at));
                 current.splice(at..at + removed, [inserted]);
                 at += 1;
+            }
+            let mut base = base;
+            if let Some((before, after)) = blanks_at_end {
+                base.extend(vec![""; before]);
+                current.extend(vec![String::new(); after]);
             }
             let (base, current) = (rope_of_lines(&base), rope_of_lines(&current));
             prop_assert!(base.chunks().count() > 1);
@@ -855,6 +897,7 @@ mod tests {
                 ),
                 1..4,
             ),
+            blanks_at_end in prop::option::of((0usize..200, 0usize..200)),
         ) {
             let (mut base, mut current) = (unique("head ", 150), unique("head ", 150));
             for (lead, line, len, change, edit_lead) in segments {
@@ -869,6 +912,10 @@ mod tests {
             }
             base.extend(unique("tail ", 150));
             current.extend(unique("tail ", 150));
+            if let Some((before, after)) = blanks_at_end {
+                base.extend(vec![String::new(); before]);
+                current.extend(vec![String::new(); after]);
+            }
             let (base, current) = (rope_of_lines(&base), rope_of_lines(&current));
             prop_assert_eq!(lines(&base, &current), untrimmed(&base, &current));
         }

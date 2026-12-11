@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.19] - 2026-12-11 (untagged)
+
+### Fixed
+
+- Git signs, and going to, reverting and staging hunks, use the lines
+  `git diff` gives when blank lines at the end of a file are added or
+  removed. The sign was often one or more lines too high.
+
 ## [0.13.18] - 2026-12-11 (untagged)
 
 ### Changed

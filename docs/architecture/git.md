@@ -158,10 +158,10 @@ stage }` in lines (`base` at `HEAD`, `current` in the text), sorted;
 staging; `version`, the document version they were computed at.
 Nothing draws them yet.
 
-- **Lines**: `diff::lines` (`imara-diff` Myers, then git's slider
-  rules with the indent heuristic, so hunk edges are those of `git
-  diff`); lines compared with their breaks, so a changed line ending
-  is a change.
+- **Lines**: `diff::lines` (`imara-diff` Myers, then git's slider rules
+  with our own scoring by git's indent heuristic, so hunk edges are
+  those of `git diff`, [core](core.md)); lines compared with their
+  breaks, so a changed line ending is a change.
 - **Kind**: `Added` (no `HEAD` lines), `Deleted` (no current lines,
   the hunk sits on a line boundary), else `Changed`.
 - **Stage**: `Staged` when no hunk of diff(index, text) is in the
