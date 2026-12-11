@@ -1,6 +1,7 @@
 mod action;
 mod filter;
 mod item;
+pub(crate) mod pattern;
 mod prefix;
 mod preview;
 mod rank;

@@ -9,12 +9,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use glyph_git::{ChangedFile, EntryKind, FileChange, StatusEntry};
-use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher};
 
 use crate::file_icon::FileIcon;
 use crate::git::commit_files::CommitFile;
-use crate::picker::tree::{FOLDED, Folds, NAME_CELL, Node, Tree, haystack};
+use crate::picker::pattern::WordPattern;
+use crate::picker::tree::{FOLDED, Folds, NAME_CELL, Node, Tree};
 use crate::picker::{Cell, CellChar, CellStyle, GIT_STATUS, Item, Parsed, Target, parse_filters};
 
 /// A group of the status picker's rows, in the order they show.
@@ -577,12 +577,14 @@ impl ChangeTree {
         }
         let mut patterns = Vec::new();
         if let Parsed::Words { rest, filters } = parse_filters(query, &GIT_STATUS) {
-            let pattern =
-                |text: &str| Pattern::parse(text, CaseMatching::Smart, Normalization::Smart);
             if !rest.trim().is_empty() {
-                patterns.push(pattern(&rest));
+                patterns.push(WordPattern::parse(&rest));
             }
-            patterns.extend(filters.iter().map(|filter| pattern(&filter.atom)));
+            patterns.extend(
+                filters
+                    .iter()
+                    .map(|filter| WordPattern::parse(&filter.atom)),
+            );
         } else {
             self.tree.show_matches(&[], |_| Vec::new());
             return;
@@ -597,7 +599,7 @@ impl ChangeTree {
             .map(|path| {
                 let path = path.as_deref()?;
                 patterns.iter().try_fold(0, |sum: u32, pattern| {
-                    let score = pattern.score(haystack(path, &mut chars), &mut matcher)?;
+                    let score = pattern.score(path, &mut chars, &mut matcher)?;
                     Some(sum.saturating_add(score))
                 })
             })
@@ -610,7 +612,7 @@ impl ChangeTree {
             };
             found.clear();
             for pattern in &patterns {
-                pattern.indices(haystack(path, &mut chars), &mut matcher, &mut found);
+                pattern.indices(path, &mut chars, &mut matcher, &mut found);
             }
             found.sort_unstable();
             found.dedup();
@@ -954,6 +956,35 @@ mod tests {
         assert_eq!(tree.tree().matched(), 1);
         tree.refresh("%nope:x");
         assert_eq!(tree.tree().rows(), 0);
+    }
+
+    #[test]
+    fn an_anchored_query_with_capitals_matches_a_prefix_or_suffix() {
+        let mut tree = tree(&[
+            entry(EntryKind::Changed, ".M", "README.md"),
+            entry(EntryKind::Changed, ".M", "docs/README.md"),
+            entry(EntryKind::Changed, ".M", "docs/MainRs"),
+        ]);
+        let shown = |tree: &ChangeTree| -> Vec<(String, Vec<usize>)> {
+            tree.items()
+                .iter()
+                .enumerate()
+                .filter(|&(row, _)| !tree.tree().is_context(row))
+                .map(|(row, item)| {
+                    (
+                        item.cells[3].text.to_string(),
+                        tree.tree().indices(row).iter().map(|at| at.index).collect(),
+                    )
+                })
+                .collect()
+        };
+        let readme = ("README.md".to_owned(), vec![0, 1, 2, 3, 4, 5]);
+        tree.refresh("^README");
+        assert_eq!(shown(&tree), std::slice::from_ref(&readme));
+        tree.refresh("%path:^README");
+        assert_eq!(shown(&tree), [readme]);
+        tree.refresh("Rs$");
+        assert_eq!(shown(&tree), [("MainRs".to_owned(), vec![4, 5])]);
     }
 
     fn commit_file(

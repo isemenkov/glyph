@@ -10,7 +10,6 @@ use std::time::{Duration, Instant};
 
 use glyph_core::{RopeSlice, Selection};
 use glyph_syntax::SyntaxSymbol;
-use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher};
 
 use crate::command::{Command, Context, Scope};
@@ -21,7 +20,8 @@ use crate::error::EditorError;
 use crate::lsp::server_messages::ServerFailure;
 use crate::mode::Mode;
 use crate::navigate::Location;
-use crate::picker::tree::{FOLDED, Folds, NAME_CELL, Node, Tree, haystack};
+use crate::picker::pattern::WordPattern;
+use crate::picker::tree::{FOLDED, Folds, NAME_CELL, Node, Tree};
 use crate::picker::{Cell, CellChar, CellStyle, Item, Items, Picker, PickerId, PickerKind, Target};
 use crate::request::{LspRequest, Request, SyntaxRequest};
 
@@ -334,8 +334,7 @@ impl Outline {
             self.tree.show_all();
             return;
         }
-        let pattern = (!parsed.text.is_empty())
-            .then(|| Pattern::parse(&parsed.text, CaseMatching::Smart, Normalization::Smart));
+        let pattern = (!parsed.text.is_empty()).then(|| WordPattern::parse(&parsed.text));
         let mut matcher = Matcher::new(Config::DEFAULT);
         let mut chars = Vec::new();
         let scores: Vec<Option<u32>> = self
@@ -347,9 +346,7 @@ impl Outline {
                 }
                 match &pattern {
                     None => Some(0),
-                    Some(pattern) => {
-                        pattern.score(haystack(&symbol.name, &mut chars), &mut matcher)
-                    }
+                    Some(pattern) => pattern.score(&symbol.name, &mut chars, &mut matcher),
                 }
             })
             .collect();
@@ -360,11 +357,7 @@ impl Outline {
                 return Vec::new();
             };
             indices.clear();
-            pattern.indices(
-                haystack(&symbols[n].name, &mut chars),
-                &mut matcher,
-                &mut indices,
-            );
+            pattern.indices(&symbols[n].name, &mut chars, &mut matcher, &mut indices);
             indices.sort_unstable();
             indices.dedup();
             indices
@@ -1366,6 +1359,28 @@ mod tests {
         query(&mut picker, "n");
         assert_eq!(picker.matched(), 3);
         assert_eq!(name(&picker), "new");
+    }
+
+    #[test]
+    fn an_anchored_query_with_capitals_matches_a_prefix_or_suffix() {
+        let mut picker = picker(
+            vec![
+                node("MainRs", 12, 0, 2, vec![]),
+                node("xMain", 12, 3, 2, vec![]),
+            ],
+            BTreeSet::new(),
+        );
+        let indices = |picker: &Picker| -> Vec<usize> {
+            picker
+                .row(0)
+                .map_or_default(|(_, indices)| indices.iter().map(|at| at.index).collect())
+        };
+        query(&mut picker, "^Main");
+        assert_eq!((picker.matched(), name(&picker).as_str()), (1, "MainRs"));
+        assert_eq!(indices(&picker), [0, 1, 2, 3]);
+        query(&mut picker, "Rs$");
+        assert_eq!((picker.matched(), name(&picker).as_str()), (1, "MainRs"));
+        assert_eq!(indices(&picker), [4, 5]);
     }
 
     #[test]

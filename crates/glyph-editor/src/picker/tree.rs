@@ -4,8 +4,6 @@
 //! before each row. The symbol outline and the git status picker are built on
 //! it.
 
-use nucleo_matcher::Utf32Str;
-
 use super::{Cell, CellChar, CellStyle, Item, Target};
 use crate::git::tree::ChangeTree;
 use crate::lsp::symbols::Outline;
@@ -297,17 +295,6 @@ impl Tree {
         }
         leads
     }
-}
-
-/// `name` as the matcher reads it, its chars kept in `chars` when it is
-/// not ASCII.
-pub(crate) fn haystack<'a>(name: &'a str, chars: &'a mut Vec<char>) -> Utf32Str<'a> {
-    if name.is_ascii() {
-        return Utf32Str::Ascii(name.as_bytes());
-    }
-    chars.clear();
-    chars.extend(name.chars());
-    Utf32Str::Unicode(chars)
 }
 
 /// The folds of a tree's owner, kept by the owner's own keys so they

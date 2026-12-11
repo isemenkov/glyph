@@ -4,12 +4,12 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::thread;
 
-use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
-use nucleo_matcher::{Config, Matcher, Utf32Str};
+use nucleo_matcher::{Config, Matcher};
 
 use super::PickerKind;
 use super::filter::{self, Parsed};
 use super::item::{GAP, Item, Items};
+use super::pattern::WordPattern;
 use super::prefix;
 
 /// Ranked rows kept at most; `Ranked::total` still counts every match.
@@ -216,8 +216,8 @@ fn ranked_on(
 /// each against its cell.
 #[derive(Debug, Clone)]
 struct Patterns {
-    words: Pattern,
-    filters: Vec<(usize, Pattern)>,
+    words: WordPattern,
+    filters: Vec<(usize, WordPattern)>,
 }
 
 impl Patterns {
@@ -231,12 +231,11 @@ impl Patterns {
         let Parsed::Words { rest, filters } = filter::parse(typed, kind.columns()) else {
             return None;
         };
-        let parse = |text: &str| Pattern::parse(text, CaseMatching::Smart, Normalization::Smart);
         Some(Self {
-            words: parse(&rest),
+            words: WordPattern::parse(&rest),
             filters: filters
                 .into_iter()
-                .map(|filter| (filter.cell, parse(&filter.atom)))
+                .map(|filter| (filter.cell, WordPattern::parse(&filter.atom)))
                 .collect(),
         })
     }
@@ -250,7 +249,8 @@ impl Patterns {
         indices: &mut Vec<u32>,
     ) -> Vec<CellChar> {
         indices.clear();
-        self.words.indices(hay.of(item), matcher, indices);
+        let text = joined(item, &mut hay.text);
+        self.words.indices(text, &mut hay.chars, matcher, indices);
         indices.sort_unstable();
         indices.dedup();
         let mut chars = cell_chars(item, indices);
@@ -259,7 +259,7 @@ impl Patterns {
                 continue;
             };
             indices.clear();
-            filter.indices(hay.cell(&text.text), matcher, indices);
+            filter.indices(&text.text, &mut hay.chars, matcher, indices);
             chars.extend(indices.iter().map(|&index| CellChar {
                 cell: *cell,
                 index: index as usize,
@@ -280,12 +280,11 @@ impl Patterns {
         item: &Item,
         matcher: &mut Matcher,
     ) -> Option<(u32, usize)> {
-        let text = hay.of(item);
-        let len = text.len();
-        let mut score = self.words.score(text, matcher)?;
+        let text = joined(item, &mut hay.text);
+        let (mut score, len) = self.words.score_and_len(text, &mut hay.chars, matcher)?;
         for (cell, filter) in &self.filters {
             let cell = item.cells.get(*cell).map_or("", |cell| &cell.text);
-            score = score.saturating_add(filter.score(hay.cell(cell), matcher)?);
+            score = score.saturating_add(filter.score(cell, &mut hay.chars, matcher)?);
         }
         Some((score, len))
     }
@@ -367,49 +366,29 @@ fn score(
     scored
 }
 
-/// The haystack of one item at a time, in buffers kept between items.
+/// The buffers of one item's haystack at a time, kept between items.
 #[derive(Debug, Default)]
 struct Haystack {
     text: String,
     chars: Vec<char>,
-    cell: Vec<char>,
 }
 
-impl Haystack {
-    /// As chars, so match indices are char indices. `Utf32Str::new`
-    /// folds each grapheme to its first char and keeps some non-ASCII
-    /// text as bytes, which would index neither chars nor bytes.
-    fn of<'a>(&'a mut self, item: &'a Item) -> Utf32Str<'a> {
-        let mut matched = item.cells.iter().filter(|cell| cell.matched);
-        let text: &str = match (matched.next(), matched.next()) {
-            (None, _) => "",
-            (Some(only), None) => &only.text,
-            (Some(first), Some(second)) => {
-                self.text.clear();
-                self.text.push_str(&first.text);
-                for cell in std::iter::once(second).chain(matched) {
-                    self.text.push_str(GAP);
-                    self.text.push_str(&cell.text);
-                }
-                &self.text
+/// The haystack of `item`: its matched cells joined by `GAP`, in `buf`
+/// when there are several.
+fn joined<'a>(item: &'a Item, buf: &'a mut String) -> &'a str {
+    let mut matched = item.cells.iter().filter(|cell| cell.matched);
+    match (matched.next(), matched.next()) {
+        (None, _) => "",
+        (Some(only), None) => &only.text,
+        (Some(first), Some(second)) => {
+            buf.clear();
+            buf.push_str(&first.text);
+            for cell in std::iter::once(second).chain(matched) {
+                buf.push_str(GAP);
+                buf.push_str(&cell.text);
             }
-        };
-        if text.is_ascii() {
-            return Utf32Str::Ascii(text.as_bytes());
+            buf
         }
-        self.chars.clear();
-        self.chars.extend(text.chars());
-        Utf32Str::Unicode(&self.chars)
-    }
-
-    /// One cell's text, as `of` gives a haystack.
-    fn cell<'a>(&'a mut self, text: &'a str) -> Utf32Str<'a> {
-        if text.is_ascii() {
-            return Utf32Str::Ascii(text.as_bytes());
-        }
-        self.cell.clear();
-        self.cell.extend(text.chars());
-        Utf32Str::Unicode(&self.cell)
     }
 }
 
@@ -521,6 +500,56 @@ mod tests {
         );
         assert_eq!(ranked(&all, "'xap"), ["lib/xapp.rs"]);
         assert_eq!(ranked(&all, "app md"), ["docs/app.md", "app/readme.md"]);
+    }
+
+    #[test]
+    fn anchors_with_capitals_match_a_prefix_or_suffix() {
+        let all = ["README.md", "docs/README.md", "Main", "MainRs", "xMain"];
+        assert_eq!(ranked(&all, "^README"), ["README.md"]);
+        assert_eq!(ranked(&all, "Rs$"), ["MainRs"]);
+        assert_eq!(ranked(&all, "^Main$"), ["Main"]);
+        assert_eq!(ranked(&all, "^Main"), ["Main", "MainRs"]);
+        assert_eq!(
+            ranked(&all, "!^README"),
+            ["Main", "xMain", "MainRs", "docs/README.md"]
+        );
+        assert_eq!(ranked(&all, "!Rs$ ^Main"), ["Main"]);
+        assert_eq!(ranked(&all, "^readme"), ["README.md"]);
+        let items = files(&["MainRs"]);
+        let rows = rank(&items, "Rs$", &paths(), RANK_CAP).rows;
+        assert_eq!(rows[0].indices, [at(0, 4), at(0, 5)]);
+        let rows = rank(&items, "^Main", &paths(), RANK_CAP).rows;
+        assert_eq!(rows[0].indices, [at(0, 0), at(0, 1), at(0, 2), at(0, 3)]);
+    }
+
+    #[test]
+    fn a_field_filter_anchor_with_a_capital_matches_its_cell() {
+        let items = spots(&[
+            ("a", "Src/a.rs:1:1", "let x"),
+            ("b", "lib/Src.rs:2:1", "let y"),
+        ]);
+        let found = rank(&items, "%path:^Src let", &PickerKind::Marks, RANK_CAP);
+        assert_eq!(found.total, 1);
+        assert_eq!(found.rows[0].item, 0);
+        assert_eq!(
+            found.rows[0].indices,
+            [at(2, 0), at(2, 1), at(2, 2), at(3, 0), at(3, 1), at(3, 2)]
+        );
+    }
+
+    #[test]
+    fn typing_an_anchored_word_with_capitals_keeps_its_match() {
+        let items = files(&["BB"]);
+        for kind in kinds() {
+            let mut shown: Option<Ranked> = None;
+            for query in ["^", "^B", "^BB"] {
+                let before = shown.as_ref().map(|shown| &shown.narrow);
+                let narrowed = rank_after(&items, query, &kind, RANK_CAP, before);
+                assert_eq!(narrowed.total, 1, "{query}");
+                assert_eq!(rank(&items, query, &kind, RANK_CAP).total, 1, "{query}");
+                shown = Some(narrowed);
+            }
+        }
     }
 
     #[test]
@@ -685,15 +714,16 @@ mod tests {
             PickerKind::Files { .. } => prefix::unescape(query),
             _ => query,
         };
-        let pattern = Pattern::parse(query, CaseMatching::Smart, Normalization::Smart);
+        let pattern = WordPattern::parse(query);
         let mut hay = Haystack::default();
         let mut scored: Vec<Scored> = items
             .iter()
             .enumerate()
             .filter_map(|(n, item)| {
-                let text = hay.of(item);
-                let score = pattern.score(text, &mut matcher)?;
-                Some((Reverse(score.saturating_add(item.bonus)), text.len(), n))
+                let text = joined(item, &mut hay.text);
+                let score = pattern.score(text, &mut hay.chars, &mut matcher)?;
+                let len = text.chars().count();
+                Some((Reverse(score.saturating_add(item.bonus)), len, n))
             })
             .collect();
         let total = scored.len();
@@ -705,7 +735,8 @@ mod tests {
             .filter_map(|(_, _, n)| {
                 let item = items.get(n)?;
                 indices.clear();
-                pattern.indices(hay.of(item), &mut matcher, &mut indices);
+                let text = joined(item, &mut hay.text);
+                pattern.indices(text, &mut hay.chars, &mut matcher, &mut indices);
                 indices.sort_unstable();
                 indices.dedup();
                 Some(Row {

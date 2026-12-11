@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.14] - 2026-12-11 (untagged)
+
+### Fixed
+
+- `^` and `$` words with a capital letter in pickers, the explorer
+  filter, the symbol outline and the git tree match the start or end of
+  the text, not only the whole text: `^README` finds `README.md`.
+
 ## [0.13.13] - 2026-12-11 (untagged)
 
 ### Changed

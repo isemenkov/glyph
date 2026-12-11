@@ -107,10 +107,20 @@ crate's defect.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| A pattern with such a word gets the text as chars | Only the affected words get chars, the others keep the bytes | The 100 000 cases found `a\u{301} ^B` on `BA`: the first word matches the text's chars but not its bytes, so adding `^B` brought a match back |
+| A helper that `Haystack` and `picker::tree::haystack` call | A type, `WordPattern` in the new `picker/pattern.rs`, which parses, scores and gives indices; `picker::tree::haystack` is gone | Splitting the words needs two patterns; the three callers cannot forget it |
 
 ## Status
 
-Planned; waiting for approval.
+Done 2026-12-11 in 0.13.14 (untagged); `CI` comes after the push.
+
+- The five tests of phase A failed before and pass after; every row of
+  the table reads 1. `cargo nextest run -p glyph-editor`: 1823 passed.
+- The property test passes 100 000 cases; the input the first run found
+  is kept in `proptest-regressions/picker/rank.txt`.
+- `picker` bench, median over 100 000 items, before and after:
+  one cell `file` 6.17 and 6.47 ms (+5 %), `mod5fil` 7.43 and 7.60 ms;
+  two cells `file` 33.0 and 32.9 ms, `mod5fil` 13.8 and 13.8 ms.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

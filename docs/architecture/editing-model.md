@@ -2325,6 +2325,13 @@ do nothing.
   `RANK_CAP` (1000) are kept in order of score, then shorter label,
   then item order, each with the char indices of its label the query
   matched (labels are matched as chars, not graphemes).
+  Since change 254 the words are a `picker::pattern::WordPattern`, which
+  the symbol outline's and the git tree's filters score with too. It
+  gives `nucleo_matcher` an ASCII text as bytes, but as chars for a `^`
+  or `$` word with a capital letter: on bytes the crate compares such a
+  word with the whole text. The choice is per word, since a non-ASCII
+  word can match the chars of a text whose bytes it does not match, and
+  adding a word would then bring matches back.
   `Ranked { rows, total, narrow }`. An empty query shows the items in order
   without a ranking. Since change 081 the haystack is the item's
   `matched` cells joined by two spaces (one cell is used as it is),

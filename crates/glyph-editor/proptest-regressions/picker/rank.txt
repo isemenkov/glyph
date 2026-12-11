@@ -5,3 +5,4 @@
 # It is recommended to check this file in to source control so that
 # everyone who runs the test benefits from these saved cases.
 cc c697f742b7ca45bdc280e132be0ec62e4da37a47e08d1a038d41c8ae20d3e3a7 # shrinks to start = [], steps = [Type('\\'), Type('/'), Append([Item { cells: [Cell { text: "/", style: Normal, matched: true, hits: [] }], target: Path("/x"), bonus: 0 }])], cap = 0
+cc 1212e59d244e39de4f110020b82e65dadf13ea81e2160f2731926e69249753ef # shrinks to start = [], steps = [Type('a'), Type('\u{301}'), Type(' '), Type(' '), Type('^'), Append([Item { cells: [Cell { text: "BA", style: Normal, matched: true, hits: [], guides: [] }], target: Path("/x"), bonus: 0 }]), Type('a'), Erase, Type('B')], cap = 0
