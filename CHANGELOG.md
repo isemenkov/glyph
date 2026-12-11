@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.20] - 2026-12-11 (untagged)
+
+### Changed
+
+- Mutation runs take only a server that may run at least 12 hours within
+  the cost cap (`min-hours` in the `Mutants` workflow), and fail before
+  creating one when none can. The default `max-cost` rises from 0.80 to
+  1.20 EUR net.
+
 ## [0.13.19] - 2026-12-11 (untagged)
 
 ### Fixed

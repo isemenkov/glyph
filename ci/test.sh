@@ -532,6 +532,46 @@ ccx23 fsn1 0.048 4 16" "$(printf '%s\n' "cx53 fsn1 0.04 16" "cx43 fsn1 0.0256 8"
     check "exact hours from the cost cap" "x a 0.1 8 8" "$(echo "x a 0.1 8" | MAX_COST=0.80 with_hours "")"
     check "under one hour skipped" "x a 0.5 8 1" "$(printf '%s\n' "y a 0.9 8" "x a 0.5 8" | MAX_COST=0.80 with_hours "")"
 
+    prices="cx53 fsn1 0.0473 16
+cx43 fsn1 0.0256 8
+cpx42 fsn1 0.0945 8"
+    check "types under the least hours dropped" "cx53 fsn1 0.0473 16 16
+cx43 fsn1 0.0256 8 24" "$(MAX_COST=0.80 MIN_HOURS=12 with_hours "" <<<"$prices")"
+    check "a higher cost cap keeps the dear type" "cx53 fsn1 0.0473 16 24
+cx43 fsn1 0.0256 8 24
+cpx42 fsn1 0.0945 8 12" "$(MAX_COST=1.20 MIN_HOURS=12 with_hours "" <<<"$prices")"
+    check "exactly the least hours stays" "x a 0.1 8 12" "$(echo "x a 0.1 8" | MAX_COST=1.20 MIN_HOURS=12 with_hours "")"
+    check "cost needed, rounded up" 0.31 "$(MIN_HOURS=12 cost_needed <<<"$prices")"
+    check "cost needed, whole cents" 1.20 "$(echo "x a 0.1 8" | MIN_HOURS=12 cost_needed)"
+    check "cost needed buys the hours" "cx43 fsn1 0.0256 8 12" "$(MAX_COST=0.31 MIN_HOURS=12 with_hours "" <<<"$prices")"
+
+    # A fake hcloud and gh that list the server types and log every
+    # other call to $work/up-calls.
+    hcloud() {
+        if [ "$1 $2" = "server-type list" ]; then
+            cat "$types"
+        else
+            echo "hcloud $*" >>"$work/up-calls"
+        fi
+    }
+    gh() { echo "gh $*" >>"$work/up-calls"; }
+    up() {
+        (HCLOUD_TOKEN=t GH_TOKEN=t GITHUB_REPOSITORY=o/r MAX_PRICE='' MAX_COST=$1 MIN_HOURS=$2 \
+            cmd_up name mutants "${@:3}" 2>&1)
+    }
+    : >"$work/up-calls"
+    for bad in 0 25 012 1.5 twelve; do
+        check "least hours $bad refused" "hetzner: MIN_HOURS must be a whole number from 1 to 24, not $bad" "$(up 1.20 "$bad")"
+    done
+    check "least hours without a cost cap refused" "hetzner: MIN_HOURS needs MAX_COST" "$(up "" 12 3)"
+    check "no type runs the least hours" \
+        "hetzner: no x86 server type of mutants at 0.05 EUR/h net or less runs 12 h for 0.30 EUR; the cheapest needs MAX_COST 0.31" \
+        "$(up 0.30 12)"
+    up 0.30 12 >/dev/null
+    check "no type runs the least hours, exit" 1 $?
+    check "nothing created when refused" "" "$(cat "$work/up-calls")"
+    unset -f hcloud gh up
+
     check "billed, under an hour" "Server cost: 1 h × 0.0256 EUR/h = 0.0256 EUR net" "$(billed 3180 0.0256)"
     check "billed, started hours" "Server cost: 3 h × 0.04 EUR/h = 0.1200 EUR net" "$(billed 7201 0.04)"
     check "billed, exact hours" "Server cost: 2 h × 0.04 EUR/h = 0.0800 EUR net" "$(billed 7200 0.04)"
