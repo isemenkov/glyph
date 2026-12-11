@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.18] - 2026-12-11 (untagged)
+
+### Changed
+
+- Tests for 24 mutants the mutation run of 2026-12-10 missed, in line
+  diffs, code blocks, breadcrumbs, page motions, the explorer and the
+  dashboard; 17 that change nothing are excluded with their reasons.
+
 ## [0.13.17] - 2026-12-11 (untagged)
 
 ### Added

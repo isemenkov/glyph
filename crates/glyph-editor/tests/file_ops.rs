@@ -501,6 +501,42 @@ fn a_failed_batch_says_what_was_done() {
     );
 }
 
+/// The names of the marked rows.
+fn marked(editor: &Editor) -> Vec<String> {
+    let explorer = explorer(editor);
+    names(editor)
+        .into_iter()
+        .enumerate()
+        .filter(|&(n, _)| {
+            explorer
+                .item_of(n)
+                .is_some_and(|item| explorer.is_marked(item))
+        })
+        .map(|(_, name)| name)
+        .collect()
+}
+
+#[test]
+fn rows_a_batch_failed_on_stay_marked_and_the_done_ones_do_not() {
+    let mut editor = on();
+    open_at(&mut editor, &["a.rs", "b.rs", "c.rs"]);
+    keys(&mut editor, "space space");
+    assert_eq!(marked(&editor), ["a.rs", "b.rs"]);
+    keys(&mut editor, "d y");
+    let (op, ops) = batch(&mut editor);
+    editor.file_ops_done(
+        op,
+        FileOpsOutcome {
+            done: ops[..1].to_vec(),
+            skipped: Vec::new(),
+            failed: Some(FileOpFailure::new("permission denied")),
+        },
+    );
+    answer(&mut editor, &["b.rs", "c.rs"]);
+    assert_eq!(marked(&editor), ["b.rs"]);
+    assert_eq!(explorer(&editor).marked_count(), 1);
+}
+
 #[test]
 fn move_and_copy_resolve_relative_paths_and_directories() {
     let mut editor = editor();

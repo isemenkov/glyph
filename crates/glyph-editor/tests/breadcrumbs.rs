@@ -583,3 +583,37 @@ fn file_and_directory_clicks_open_the_explorer_on_the_next_part() {
         Some(PathBuf::from("/home/u/p/src/ui/x/b.rs"))
     );
 }
+
+#[test]
+fn a_symbol_with_an_empty_range_stays_after_an_edit_elsewhere() {
+    let pos = at("f: u8");
+    let (mut editor, doc) = editor(pos);
+    served(&mut editor, doc, true);
+    let request = ask(&mut editor);
+    let mut nodes = server_nodes();
+    nodes[0].children[0].range = (pos, pos);
+    assert!(editor.document_symbols_result(seq_of(&request), Ok(nodes)));
+    assert_eq!(chain(&editor), ["a", "S"]);
+    insert(&mut editor, doc, SOURCE.len(), "// end\n");
+    assert_eq!(chain(&editor), ["a", "S"]);
+}
+
+#[test]
+fn the_pause_counts_from_the_last_edit() {
+    let (mut editor, doc) = editor(at("f: u8"));
+    let request = ask(&mut editor);
+    answer_tree(&mut editor, request);
+    insert(&mut editor, doc, 0, "// one\n");
+    asks(&mut editor);
+    let first = editor
+        .deadline()
+        .unwrap_or_else(|| panic!("nothing is due"));
+    asks(&mut editor);
+    assert_eq!(editor.deadline(), Some(first));
+    insert(&mut editor, doc, 0, "// two\n");
+    assert_eq!(asks(&mut editor).len(), 0);
+    editor.tick(first);
+    assert_eq!(asks(&mut editor).len(), 0);
+    pause(&mut editor);
+    ask(&mut editor);
+}

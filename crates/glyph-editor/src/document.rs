@@ -424,8 +424,8 @@ mod tests {
     #[test]
     fn whole_file_limit_is_inclusive() {
         assert!(fits_whole_file(0));
-        assert!(fits_whole_file(WHOLE_FILE_LIMIT));
-        assert!(!fits_whole_file(WHOLE_FILE_LIMIT + 1));
+        assert!(fits_whole_file(268_435_456));
+        assert!(!fits_whole_file(268_435_457));
     }
 
     #[test]

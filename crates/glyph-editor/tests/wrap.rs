@@ -234,3 +234,17 @@ fn pages_and_screen_motions_count_wrapped_rows() {
     assert_eq!(cursor(&editor), line(7) + 10);
     assert_eq!(editor.focused_view().anchor(), Top { line: 4, skip: 1 });
 }
+
+#[test]
+fn a_page_over_a_short_row_keeps_the_wanted_x() {
+    let mut text = vec!["aaaaaaaa"; 60];
+    text[15] = "b";
+    let mut editor = editor_with(&text.join("\n"), 10, 10);
+    let start = |editor: &Editor, line| editor.focused_document().text().line_to_char(line);
+    let from = start(&editor, 10) + 7;
+    place(&mut editor, from);
+    run(&mut editor, "page_cursor_half_down", 1);
+    assert_eq!(cursor(&editor), start(&editor, 15));
+    run(&mut editor, "page_cursor_half_down", 1);
+    assert_eq!(cursor(&editor), start(&editor, 20) + 7);
+}

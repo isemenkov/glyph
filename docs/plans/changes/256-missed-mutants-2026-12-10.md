@@ -146,11 +146,30 @@ mutants fewer.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `lines` without `top` (**R**) | **T** for the seven mutants, no change of `src`: `blank_lines_added_at_the_end_land_as_in_the_whole_diff` | `top` matters. In 2 of 100 000 random pairs of texts ending in blank lines only growing the context above gave the whole diff's hunks. `imara-diff` 0.2 scores a split with only blank lines after it by the split's line number modulo 256, which depends on how many lines are left out above |
+| `diff.rs:121` `-` → `/` as **E** | **T**: `a_hunk_sliding_to_blank_lines_before_one_trimmed_line_lands_as_in_the_whole_diff` | With one line left out below, the mutant does not grow the context for a hunk 121 lines above the edge |
+| `code_block.rs:663` as **T** | **E** | By indentation the scan of a chunk cuts an open block at the first line past the chunk, which the edit leaves alone: the mutant keeps the range a new scan gives |
+| `breadcrumbs.rs:330`, `:335` as **T**, else **E** | **E** | Setting or dropping the server's features forgets what was asked and the request out, so the two guards never differ |
+| `explorer.rs:465`: after moving marked rows | After trashing them | Taking rows to move them clears the marks already |
+| `command.rs:297`, `commands.rs:751`: moving down | Half pages, the two-cursor cases in `tests/pages.rs` | Only the page motions use these functions |
+| `docs/architecture/core.md` only if `lines` is simplified | The two new tests named | It lists the tests of `lines` |
 
 ## Status
 
-Planned; waiting for approval.
+Done 2026-12-11 in 0.13.18 (untagged): 24 mutants killed by tests, 17
+excluded, no `src` change outside test modules.
+
+- Each of the 24, applied alone with the run's own diff, fails only new
+  or extended tests.
+- The 17 excluded ones pass the tests: the three of `diff.rs` one at a
+  time on the `diff` tests, the other 14 in two batches on both crates'
+  full suites.
+- `cargo mutants --list`: `glyph-core` 921 → 916, `glyph-editor` 12 220
+  → 12 208, exactly the 17.
+- All 2 008 tests of the two crates pass; `make lint` is clean. The full
+  check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
 | Mutants with a void kill (3 451) and untested ones (7 335) | Need a run with change 253 | A full run on request, then follow-up changes |
+| Hunks in blank lines at the end of a text differ from `git diff`, and sometimes from the whole diff | Found here, a change of behaviour: 1 → 2 blank lines after 50 others gives 50, `git diff` 51. About 300 of 100 000 random texts ending in blank lines also differ between `lines` and the whole diff, so `core.md` and the doc comment of `lines` promise too much | Its own change |

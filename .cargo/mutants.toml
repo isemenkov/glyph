@@ -51,6 +51,13 @@ exclude_re = [
     'grapheme\.rs:\d+:20: replace < with <= in grid_points$',
     # A reach of 0 or 1 is only in the text's first chunk, which ends before the first grid point.
     'replace \+ with \* in prev_boundary_before$',
+    # The chunk is looked up again where it is still the right one, or at the text's end, where the iterator is done.
+    'grapheme\.rs:\d+:35: replace && with \|\| in <impl Iterator for Graphemes<.a>>::next$',
+    'grapheme\.rs:\d+:41: replace < with <= in <impl Iterator for Graphemes<.a>>::next$',
+    # More lines kept below, or the same in smaller steps: past SLIDE_REACH no hunk reads the trimmed edge below it. The line tells the step from the one above.
+    'glyph-core/src/diff\.rs:\d+:65: replace > with >= in lines$',
+    'glyph-core/src/diff\.rs:\d+:51: replace \+ with \* in lines$',
+    'glyph-core/src/diff\.rs:129:19: replace \*= with \+= in lines$',
     # Compacting the framer's buffer more often reads the same packets and keeps it as small.
     'glyph-remote/src/framer\.rs:\d+:23: replace > with >= in Framer::next_packet$',
     'glyph-remote/src/framer\.rs:\d+:\d+: replace / with % in Framer::next_packet$',
@@ -113,6 +120,9 @@ exclude_re = [
     'breadcrumbs\.rs:\d+:36: replace \|\| with && in SymbolCache::edited$',
     # A new server forgets the request out, and an answer for an older text asks again, so marking the version asked while one is out changes nothing.
     'breadcrumbs\.rs:\d+:25: replace && with \|\| in Editor::queue_breadcrumb_symbols$',
+    # What the server offers changes only together with forgetting what was asked and the request out: an ask always has the current source, and none asked means none out.
+    'replace match guard was == lsp with true in Editor::queue_breadcrumb_symbols$',
+    'replace match guard cache\.asking\.is_none\(\) with true in Editor::queue_breadcrumb_symbols$',
     # Without a tree, asking the tree asks nothing.
     'replace match guard tree with true in Editor::breadcrumbs_server_result$',
     # Every version raise follows an edit, which moves or drops the scanned lines; dropped or stale-marked ones are only scanned again.
@@ -131,6 +141,18 @@ exclude_re = [
     'code_block\.rs:\d+:34: replace \|\| with && in Edges::edited$',
     # The line signatures are spliced with every edit, so they always have the text's lines; the mutant only drops them to be measured again.
     'code_block\.rs:\d+:44: replace != with == in Edges::edit_by_indent$',
+    # Kept signatures are dropped or not read, and measured again from the same text; a splice never fails, as the signatures have the text's lines.
+    'replace != with == in Edges::reader$',
+    'code_block\.rs:\d+:16: delete ! in Edges::edit_by_indent$',
+    'replace match guard packed != UNKNOWN with false in (Edges::map_by_indent|Reader<.a>::sig)$',
+    # Blank then reads as not measured, so blank lines are measured again.
+    'code_block\.rs:\d+:29: replace - with /$',
+    # A range ending at `low` in a chunk that does not read it was cut there by the scan, at the first line past the chunk, which the edit leaves as it is.
+    'code_block\.rs:\d+:24: replace < with <= in Edges::map_by_indent$',
+    # A block starting at `high` reads only lines from there on, which the edit moves as they are.
+    'code_block\.rs:\d+:33: replace > with >= in Edges::map_by_indent$',
+    # Touching ranges left apart cover and compare the same lines.
+    'code_block\.rs:\d+:60: replace \+ with \* in Edges::drop_changed$',
     # Past the last line is blank either way. A block from `low`, or one ending at `high`, whose start is shallower than every line between keeps them through the edit.
     'code_block\.rs:\d+:(27|33): replace < with <= in Edges::map_by_indent$',
     'code_block\.rs:\d+:28: replace > with >= in Edges::map_by_indent$',
@@ -139,11 +161,13 @@ exclude_re = [
     'code_block\.rs:\d+:74: replace < with <= in Edges::map_by_indent$',
     # The shifted indent's lowest bit is zero; only an indent past 2^31 cells reaches the fallback.
     'replace \| with \^ in Sig::packed$',
-    'replace - with \+ in Sig::packed$',
+    'replace - with [+/] in Sig::packed$',
     # Blocks end after a non-space byte, so their last byte and their end are on one line.
     'code_block\.rs:\d+:95: replace - with / in scan$',
     # Both scans give blocks of two or more lines, and edits move ends only past their starts.
     'replace match guard lines\.start\(\) == lines\.end\(\) with false in drawn_end$',
+    # The scan starts at the top instead of the nearest top-level line: the same blocks, only slower.
+    'replace anchor -> usize with 0$',
     # The line past the text reads as blank.
     'code_block\.rs:\d+:16: replace < with <= in indent_blocks$',
 ]

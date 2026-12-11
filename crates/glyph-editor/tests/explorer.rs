@@ -254,6 +254,16 @@ fn letters_in_the_filter_are_typed_not_commands() {
 }
 
 #[test]
+fn the_filter_cursor_follows_typing_and_moves() {
+    let mut editor = on();
+    open_at(&mut editor, &["a", "b"]);
+    keys(&mut editor, "/ a b");
+    assert_eq!(explorer(&editor).filter_cursor(), 2);
+    keys(&mut editor, "left");
+    assert_eq!(explorer(&editor).filter_cursor(), 1);
+}
+
+#[test]
 fn tab_searches_every_file_below_and_h_leaves() {
     let mut editor = on();
     open_at(&mut editor, &["src/", "a.rs"]);

@@ -19,7 +19,12 @@ fn pos(editor: &Editor, line: usize, column: usize) -> usize {
 /// An editor on 100 numbered lines, 10 rows tall, cursors at the
 /// `(line, column)`s of `at`, the first primary.
 fn lines_at(mode: Mode, at: &[(usize, usize)]) -> Editor {
-    let mut editor = file_editor(Mode::Normal, &format!("#[|]#{}", numbered()), "a.txt");
+    text_at(&numbered(), mode, at)
+}
+
+/// `lines_at` on `text`.
+fn text_at(text: &str, mode: Mode, at: &[(usize, usize)]) -> Editor {
+    let mut editor = file_editor(Mode::Normal, &format!("#[|]#{text}"), "a.txt");
     let view = editor.focused();
     assert_eq!(editor.set_view_size(view, 10, 80), Ok(()));
     let ranges = at
@@ -106,6 +111,26 @@ fn pages_move_every_cursor() {
     let mut editor = lines_at(Mode::Normal, &[(10, 2), (12, 4)]);
     keys(&mut editor, "C-d");
     assert_eq!(cursors(&editor), (vec![(15, 2), (17, 4)], 9));
+}
+
+#[test]
+fn pages_over_short_lines_keep_the_column_of_every_cursor() {
+    let text = numbered().replace("line 15", "x").replace("line 17", "x");
+    let mut editor = text_at(&text, Mode::Normal, &[(10, 5), (12, 6)]);
+    keys(&mut editor, "C-d");
+    assert_eq!(cursors(&editor).0, [(15, 0), (17, 0)]);
+    keys(&mut editor, "C-d");
+    assert_eq!(cursors(&editor).0, [(20, 5), (22, 6)]);
+}
+
+#[test]
+fn cursors_a_page_merges_forget_their_columns() {
+    let text = numbered().replace("line 99", "x");
+    let mut editor = text_at(&text, Mode::Normal, &[(97, 2), (98, 5)]);
+    keys(&mut editor, "C-d");
+    assert_eq!(cursors(&editor).0, [(99, 0)]);
+    keys(&mut editor, "C-u");
+    assert_eq!(cursors(&editor).0, [(94, 0)]);
 }
 
 #[test]

@@ -73,6 +73,7 @@ fn crossing_the_anchor_keeps_its_grapheme() {
     check("a#[b|]#cde", "v l l h h h", "#[|ab]#cde", S);
     check("a#[b|]#cde", "v h l l", "a#[bc|]#de", S);
     check("ab#[|cd]#e", "v l l", "abc#[de|]#", S);
+    check("ab#[|cd]#e\n", "v l l", "abc#[de|]#\n", S);
 }
 
 #[test]

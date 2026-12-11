@@ -402,6 +402,17 @@ fn c_o_opens_the_selected_project_in_a_new_window() {
 }
 
 #[test]
+fn o_on_a_project_opens_the_recent_projects_not_a_window() {
+    let mut editor = shown();
+    keys(&mut editor, "j j j j j j o");
+    assert!(!taken(&mut editor).iter().any(|request| matches!(
+        request,
+        Request::Session(SessionRequest::OpenProject { .. })
+    )));
+    assert!(editor.picker().is_some());
+}
+
+#[test]
 fn a_digit_without_a_project_is_a_count() {
     let mut editor = shown();
     open(&mut editor, "/w/a.rs", "one two three four\n");

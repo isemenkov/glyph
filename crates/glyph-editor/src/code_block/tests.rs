@@ -553,6 +553,16 @@ fn a_splice_merges_a_small_leaf_with_a_neighbour() {
     let mut sigs = filled(1536);
     assert!(sigs.splice(0..=1023, &[7; 512]));
     assert_eq!(sigs.leaves.len(), 2, "half a leaf stays its own");
+    let mut sigs = filled(1536);
+    assert!(sigs.splice(0..=499, &[7]));
+    assert_eq!(sigs.leaves.len(), 2, "over half a leaf stays its own");
+    let last = sigs.len() - 512;
+    assert!(sigs.splice(last..=sigs.len() - 1, &[8; 10]));
+    assert_eq!(sigs.leaves.len(), 1, "a small last leaf merges too");
+    let mut want = vec![7];
+    want.extend(500..1024);
+    want.extend([8; 10]);
+    assert_eq!(all(&sigs), want);
     let mut sigs = filled(1500);
     assert!(sigs.splice(5..=6, &[1]));
     let mut want: Vec<u32> = (0..1500).collect();
@@ -784,4 +794,53 @@ fn an_indent_change_keeps_chunks_of_blocks_around_and_beside_it() {
     fixture.edit(vec![Edit::insert(at, "    ")]);
     assert_eq!(chunk_lines(&fixture), [0..64, 256..320, 384..448]);
     fixture.assert_fresh("line 200 deeper");
+}
+
+#[test]
+fn a_tab_typed_over_spaces_keeps_its_width() {
+    let source = format!("a:\n{}c\n", "    b\n".repeat(20));
+    let mut fixture = Fixture::new(&source, false);
+    fixture.touch(0..22);
+    let at = fixture.text.line_to_char(10);
+    fixture.edit(vec![Edit::replace(at, at + 4, "\t")]);
+    fixture.assert_fresh("line 10 indented by a tab");
+}
+
+#[test]
+fn a_block_opened_on_the_last_changed_line_drops_the_chunk_it_ends_in() {
+    let mut fixture = Fixture::new(&"const A: u8 = 1;\n".repeat(200), true);
+    let (open, close) = (
+        fixture.text.line_to_char(50),
+        fixture.text.line_to_char(100),
+    );
+    fixture.edit(vec![
+        Edit::insert(open, "mod m {\n"),
+        Edit::insert(close, "}\n"),
+    ]);
+    fixture.touch(0..200);
+    fixture.renew(&[(50, 50)]);
+    fixture.assert_fresh("the module of lines 50 to 101");
+}
+
+#[test]
+fn a_splice_of_another_length_moves_the_lines_after_it() {
+    let mut sigs = Sigs::new(10);
+    for line in 0..10 {
+        sigs.set(line, u32::try_from(line).unwrap_or(0));
+    }
+    assert!(sigs.splice(2..=3, &[20, 21, 22, 23, 24, 25]));
+    let all: Vec<u32> = (0..sigs.len()).filter_map(|line| sigs.get(line)).collect();
+    assert_eq!(all, [0, 1, 20, 21, 22, 23, 24, 25, 4, 5, 6, 7, 8, 9]);
+}
+
+#[test]
+fn a_block_ending_where_a_deeper_one_starts_has_no_drawn_end() {
+    assert_eq!(drawn_end(&(0..=3), 1, Some(2)), None);
+    assert_eq!(drawn_end(&(0..=3), 1, Some(1)), Some(2));
+    assert_eq!(drawn_end(&(0..=3), 1, None), Some(3));
+}
+
+#[test]
+fn a_bracket_closed_on_the_next_line_is_no_block() {
+    assert_eq!(scan("f() {\n}\n", 4), []);
 }

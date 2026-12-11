@@ -682,6 +682,42 @@ mod tests {
     }
 
     #[test]
+    fn blank_lines_added_at_the_end_land_as_in_the_whole_diff() {
+        let text = |blanks: usize, named: usize| {
+            let mut lines = unique("line ", named);
+            lines.extend(vec![String::new(); blanks]);
+            rope_of_lines(&lines)
+        };
+        for (named, before, after) in [(364, 15, 150), (361, 154, 156), (628, 12, 145)] {
+            let (base, current) = (text(before, named), text(after, named));
+            assert_eq!(
+                lines(&base, &current),
+                untrimmed(&base, &current),
+                "{before} blank lines made {after} after {named} others"
+            );
+        }
+    }
+
+    #[test]
+    fn a_hunk_sliding_to_blank_lines_before_one_trimmed_line_lands_as_in_the_whole_diff() {
+        let mut block = unique("    in ", 101);
+        block[7] = "out".to_owned();
+        let text = |changed: Vec<String>, copies: usize| {
+            let mut lines = unique("head ", 150);
+            lines.extend(changed);
+            lines.push("near".to_owned());
+            lines.extend(vec![block.as_slice(); copies].concat());
+            lines.extend_from_slice(&block[..6]);
+            lines.extend(vec![String::new(); 21]);
+            lines.push("last".to_owned());
+            rope_of_lines(&lines)
+        };
+        let base = text(vec!["old".to_owned()], 1);
+        let current = text(unique("new ", 175), 2);
+        assert_eq!(lines(&base, &current), untrimmed(&base, &current));
+    }
+
+    #[test]
     fn equal_ends_count_whole_equal_lines() {
         for (base, current, head, tail) in [
             (

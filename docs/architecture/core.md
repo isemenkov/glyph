@@ -112,8 +112,10 @@ Tests: hunks recorded from `git diff --no-index -U0` for fixed pairs
 base with each hunk's lines replaced is the current text, one that
 trimmed hunks equal the whole diff for edits over 128 lines from both
 ends, one that they do for edits in and next to runs of 100 to 400
-equal lines, the case of change 227 pinned to `git diff`'s lines, and
-`equal_ends` and `common` over hand-split chunks. Numbers in
+equal lines, the case of change 227 pinned to `git diff`'s lines,
+blank lines added at the end of a text and a slide that ends next to
+the trimmed edge against the whole diff, and `equal_ends` and `common`
+over hand-split chunks. Numbers in
 [git.md](git.md#diff-measurements).
 
 ## Graphemes
