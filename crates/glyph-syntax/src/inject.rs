@@ -1724,7 +1724,7 @@ mod tests {
         at.reverse();
         let inside = keys(&|layer| {
             let extent = layer.extent();
-            bytes.start <= extent.start && extent.end <= bytes.end
+            !layer.ranges.is_empty() && bytes.start <= extent.start && extent.end <= bytes.end
         });
         let clips = |layer: &Layer| layer.clips(bytes).iter().any(|clip| !clip.is_empty());
         [
@@ -1797,6 +1797,31 @@ mod tests {
     }
 
     #[test]
+    fn a_layer_an_edit_emptied_is_inside_nothing() {
+        let mut text = Rope::from_str("*");
+        let mut syntax = crate::parse::Syntax::new(Grammar::Markdown);
+        syntax.set_tree(parsed(Grammar::Markdown, &text, None));
+        for (edit, all) in [
+            (Edit::delete(0, 1), 0..0),
+            (Edit::insert(0, "# A *b*\n"), 0..8),
+        ] {
+            let changes = ChangeSet::from_edits(text.len_chars(), [edit])
+                .unwrap_or_else(|err| panic!("{err}"));
+            let fresh = parsed(Grammar::Markdown, &text, None);
+            syntax.edit(&crate::input_edits(&changes, &text, Some(&fresh)));
+            changes
+                .apply(&mut text)
+                .unwrap_or_else(|err| panic!("{err}"));
+            let Some(tree) = syntax.tree() else {
+                panic!("no tree");
+            };
+            assert_eq!(tree.injected().len(), 1);
+            assert!(lazy_keys(tree.inside(&(0..0))).is_empty(), "{text:?}");
+            assert!(lazy_keys(tree.inside(&all)).is_empty(), "{text:?}");
+        }
+    }
+
+    #[test]
     fn copies_of_an_edited_tree_share_the_layers_brought_up() {
         let at = find(PHP_PAGE, "<h1>", 0);
         let (_, old, _) = edited(Grammar::Php, PHP_PAGE, at..at, "<hr>\n");
@@ -1824,7 +1849,13 @@ mod tests {
             batches in proptest::collection::vec(
                 (
                     proptest::collection::vec(
-                        (proptest::prelude::any::<proptest::sample::Index>(), 0usize..6, 0..=PIECES.len()),
+                        (
+                            proptest::prelude::any::<proptest::sample::Index>(),
+                            0usize..6,
+                            0..=PIECES.len(),
+                            0u8..8,
+                            proptest::prelude::any::<proptest::sample::Index>(),
+                        ),
                         1..3,
                     ),
                     proptest::prelude::any::<proptest::sample::Index>(),
@@ -1844,10 +1875,13 @@ mod tests {
             syntax.set_tree(tree);
             for (edits, at, len, read) in batches {
                 let mut changes = Vec::new();
-                for (at, deleted, inserted) in edits {
+                let ranges: Vec<Vec<ops::Range<usize>>> = layers.iter().map(byte_ranges).collect();
+                for (at, deleted, inserted, mode, pick) in edits {
                     let count = text.len_chars();
-                    let from = at.index(count + 1);
-                    let to = (from + deleted).min(count);
+                    let (from, to) = place(&ranges, &text, mode, pick, deleted).unwrap_or_else(|| {
+                        let from = at.index(count + 1);
+                        (from, (from + deleted).min(count))
+                    });
                     let with = table.get(inserted).copied().unwrap_or_default();
                     changes.push(Edit::replace(from, to, with));
                     changes.sort_by_key(|edit| edit.from);

@@ -294,4 +294,4 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [254](plans/changes/254-picker-anchors-with-capitals.md) | `^` and `$` picker words with a capital letter match a prefix or suffix again, not only the whole text (a defect of `nucleo-matcher` 0.3.1) | done | 0.13.14 (untagged) |
 | [255](plans/changes/255-kept-colors-of-multi-line-nodes.md) | A multi-line node whose highlight changes, such as `/*` becoming `/**`, changes color on all its lines | planned | next patch (untagged) |
 | [256](plans/changes/256-missed-mutants-2026-12-10.md) | The 41 missed mutants of the partial 2026-12-10 run (`glyph-core` 13, `glyph-editor` 28): 19 planned as tests, 7 as a simplification, 15 as exclusions | planned | next patch (untagged) |
-| [257](plans/changes/257-layers-an-edit-emptied.md) | An injected layer whose whole text was deleted is no longer found at the top of the file until the next parse | planned | next patch (untagged) |
+| [257](plans/changes/257-layers-an-edit-emptied.md) | An injected layer whose whole text was deleted is no longer found at the top of the file until the next parse | done | 0.13.15 (untagged) |

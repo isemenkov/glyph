@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.15] - 2026-12-11 (untagged)
+
+### Fixed
+
+- An injected block whose whole text was just deleted, such as the code
+  of a Markdown fence, no longer counts as lying at the top of the file
+  when a selection there shrinks.
+
 ## [0.13.14] - 2026-12-11 (untagged)
 
 ### Fixed

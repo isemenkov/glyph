@@ -93,10 +93,20 @@ step. The wider generator and its seeds.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| The three seeds of change 230 | Those and a fourth, `49b62bf2` | The three fail only with the old model of `inside`: there the lazy side already found nothing. The fourth, found in phase A, fails with the corrected model and without the fix |
+| The 20 000 values of `PROPTEST_RNG_SEED` | Run on a test build with `opt-level` 2 | About an hour instead of several |
 
 ## Status
 
-Planned; waiting for approval.
+Done 2026-12-11 in 0.13.15 (untagged); `CI` comes after the push.
+
+- The unit test and the property test failed before the fix and pass
+  after. `cargo nextest run -p glyph-syntax -p glyph-editor`: 1977
+  passed; `make lint` is clean.
+- None of the 20 000 seeds fails. With the fix taken out, 132 of the
+  first 200 do.
+- No second cause: the three seeds of change 230 fail in `inside`, not
+  in `at` as its `Deviations` say.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

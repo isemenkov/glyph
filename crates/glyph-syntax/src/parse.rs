@@ -161,7 +161,8 @@ impl Tree {
         found
     }
 
-    /// The layers lying inside `bytes`, shallow ones first.
+    /// The layers lying inside `bytes`, shallow ones first; one whose
+    /// ranges edits deleted lies nowhere.
     pub(crate) fn inside(&self, bytes: &Range<usize>) -> impl Iterator<Item = LayerRef<'_>> {
         let slots = self.layers.over(bytes.end.saturating_add(1), bytes.start);
         slots
@@ -170,7 +171,9 @@ impl Tree {
             .filter(move |layer| {
                 layer.layer.is_some_and(|layer| {
                     let extent = layer.extent();
-                    bytes.start <= extent.start && extent.end <= bytes.end
+                    !layer.ranges.is_empty()
+                        && bytes.start <= extent.start
+                        && extent.end <= bytes.end
                 })
             })
     }

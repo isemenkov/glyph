@@ -304,9 +304,13 @@ language inside another parses as a layer of its own.
   the bound or past it, exact for layers no edit reached), and the
   few moved layers carry their bounds; highlights, `at`, `inside`,
   text objects, expand and shrink, indentation and imports go through
-  it. `all` brings every layer up, for the worker's readers (symbols,
+  it. A layer whose ranges edits deleted whole stays until the next
+  parse, which needs it, but lies nowhere: no lookup finds it (change
+  [257](../plans/changes/257-layers-an-edit-emptied.md)). `all` brings
+  every layer up, for the worker's readers (symbols,
   `changed_bytes`, the next parse's reuse of old layers). A proptest
-  checks random batches of edits with lookups between them against
+  checks random batches of edits, some at the bounds of a layer's
+  ranges or over a range whole, with lookups between them against
   layers moved eagerly: every layer's ranges, span, tree and points,
   and the layers `at`, `inside` and the highlights find.
 - With an old tree, the injections query runs only over the bytes
