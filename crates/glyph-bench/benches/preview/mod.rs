@@ -6,8 +6,8 @@ use std::ops::Range;
 use glyph_core::Rope;
 use glyph_syntax::Grammar;
 
-const RUST: &str = include_str!("../../../glyph-editor/src/editor.rs");
-const TOML: &str = include_str!("../../../../Cargo.lock");
+const RUST: &str = include_str!("../../fixtures/editor.rs");
+const TOML: &str = include_str!("../../fixtures/cargo-lock.toml");
 const KIB: usize = 1024;
 /// Lines the preview's first frame highlights around the row's line.
 const FRAME_LINES: usize = 30;

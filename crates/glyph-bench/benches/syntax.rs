@@ -9,7 +9,7 @@ use glyph_core::{ChangeSet, Edit, Rope};
 use glyph_syntax::{Grammar, HIGHLIGHT_LINE_LIMIT, Syntax, Tree, highlights, input_edits, parse};
 
 /// Rust source repeated to the input sizes; every copy is valid Rust.
-const SOURCE: &str = include_str!("../../glyph-editor/src/editor.rs");
+const SOURCE: &str = include_str!("../fixtures/editor.rs");
 const INPUTS: [&str; 2] = ["rust_1m", "rust_100m"];
 const VISIBLE_LINES: usize = 200;
 
@@ -301,7 +301,7 @@ fn php_highlight_visible_lines(bencher: Bencher, input: &str) {
 
 /// `CHANGELOG.md` (headings, lists, code spans, links) with a piece of
 /// fenced code in two languages and a table after each copy.
-const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
+const CHANGELOG: &str = include_str!("../fixtures/CHANGELOG.md");
 
 const MARKDOWN_FENCES: &str = r#"
 ## Example

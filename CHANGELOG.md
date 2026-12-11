@@ -4,6 +4,21 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.13] - 2026-12-11 (untagged)
+
+### Changed
+
+- Internal: `Profile` runs compare with the last profiled commit, time a
+  change again before calling it one, and list the confirmed changes
+  first.
+
+### Fixed
+
+- Internal: benches read fixed copies of their input files, so their
+  results no longer move with unrelated edits.
+- Internal: `Profile` runs no longer profile the same code twice when
+  base and head differ only in docs, tooling or the version.
+
 ## [0.13.12] - 2026-12-10 (untagged)
 
 ### Fixed

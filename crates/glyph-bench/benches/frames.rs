@@ -25,7 +25,7 @@ use glyph_render::{TextSettings, TextSystem};
 use glyph_syntax::Tree;
 use glyph_ui::{Compositor, FrameInput, Minibuffer, Panes, TabBar, Theme, Viewport};
 
-const SOURCE: &str = include_str!("../../glyph-editor/src/editor.rs");
+const SOURCE: &str = include_str!("../fixtures/editor.rs");
 const DOCUMENT_LINES: usize = 20_000;
 const SECOND_TOP: usize = 2_000;
 const OFF_SCREEN: usize = 1_000;

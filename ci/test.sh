@@ -129,22 +129,54 @@ scroll/100	50000.000000" "$(divan_medians "$fixtures/divan.txt")"
     divan_medians "$fixtures/divan-2.txt" >"$work/head2"
     divan_medians "$fixtures/divan-base.txt" >"$work/base1"
     divan_medians "$fixtures/divan-base-2.txt" >"$work/base2"
+    two_runs=("$work/head1" "$work/head2" "$work/base1" "$work/base2")
     check "timing table, two runs per tree" '
 ### typing: divan median
 
 | Benchmark | Base | Head | Change | Noise |
 |---|---|---|---|---|
-| `cursor_move_1080p` | 1.600 ms | 1.400 ms | -12.5% | ±0.0% |
+| `cursor_move_1080p` | 1.600 ms | 1.400 ms | -12.5% (not confirmed) | ±0.0% |
 | `full_4k/backspace` | – | 3.300 ms | – | – |
 | `full_4k/char` | – | 980.000 µs | – | ±0.0% |
 | `open` | 50.000 ns | 50.000 ns | +0.0% (noise) | ±7.0% |
 | `scroll/10` | 4.000 µs | 5.000 µs | +25.0% (noise) | ±12.5% |
-| `scroll/100` | 40.000 µs | 50.000 µs | +25.0% | ±12.4% |' \
-        "$(timing_table typing "$work/head1" "$work/head2" "$work/base1" "$work/base2")"
+| `scroll/100` | 40.000 µs | 50.000 µs | +25.0% (not confirmed) | ±12.4% |' \
+        "$(timing_rows "${two_runs[@]}" | timing_table typing 1)"
 
     : >"$work/none"
-    check "timing table, one run per tree" '| `open` | 48.250 ns | 48.250 ns | +0.0% | – |' \
-        "$(timing_table typing "$work/head1" "$work/none" "$work/head1" "$work/none" | grep open)"
+    check "timing table, one run per tree" '| `open` | 48.250 ns | 48.250 ns | +0.0% (small) | – |' \
+        "$(timing_rows "$work/head1" "$work/none" "$work/head1" "$work/none" | timing_table typing 1 | grep open)"
+
+    # Marks of one benchmark, 100 ns in base, with its confirming runs.
+    marks() {
+        local head=$1 tree run=0 value
+        rm -rf "$work/again"
+        mkdir "$work/again"
+        for tree in base head; do
+            shift
+            run=0
+            for value in $1; do
+                run=$((run + 1))
+                printf 'x\t%s\n' "$value" >"$work/again/$tree.$run"
+            done
+        done
+        printf 'x\t100\n' >"$work/x_base"
+        printf 'x\t%s\n' "$head" >"$work/x_head"
+        timing_rows "$work/x_head" "$work/x_head" "$work/x_base" "$work/x_base" "$work/again" | cut -f 6
+    }
+    check "a change of 5 % is small" small "$(marks 105 "" "")"
+    check "a change over 5 % needs confirming" unconfirmed "$(marks 105.2 "" "")"
+    check "separated runs confirm" confirmed "$(marks 120 "100 101 99 100" "118 121 119 130")"
+    check "separated runs confirm a faster head" confirmed "$(marks 80 "100 101 99 100" "81 80 79 80")"
+    check "one overlapping run does not confirm" unconfirmed "$(marks 120 "100 119 99 100" "118 121 119 130")"
+    check "runs apart by under 5 % do not confirm" unconfirmed "$(marks 120 "100 101 99 100" "102 103 102 103")"
+    check "the opposite change does not confirm" unconfirmed "$(marks 120 "100 101 99 100" "81 80 79 80")"
+    check "three runs do not confirm" unconfirmed "$(marks 120 "100 101 99 100" "118 121 119")"
+
+    check "filter of a benchmark" '^text(::|/)a\.b(::|/)c\|\[d\](::|/)4k$' "$(exact_filter text 'a.b/c|[d]/4k')"
+    check "filter matches its benchmark alone" "typing::full/char/1k" \
+        "$(printf '%s\n' typing::full/char/1k typing::full/char/1k0 typing::xfull/char/1k |
+            grep -E -e "$(exact_filter typing full/char/1k)")"
 
     mkdir -p "$work/cmp/base" "$work/cmp/head"
     cp "$fixtures/divan.txt" "$work/cmp/head/typing.divan.txt"
@@ -162,11 +194,47 @@ scroll/100	50000.000000" "$(divan_medians "$fixtures/divan.txt")"
 | `scroll/10` | 5.000 µs | ±0.0% |
 | `scroll/100` | 50.000 µs | ±0.0% |' \
         "$(cmd_compare "$work/cmp/base" "$work/cmp/head" --out "$work/cmp/out")"
+    check "no candidates without base timings" "" "$(cmd_candidates "$work/cmp/base" "$work/cmp/head")"
 
     cp "$fixtures/divan-base.txt" "$work/cmp/base/typing.divan.txt"
     cp "$fixtures/divan-base-2.txt" "$work/cmp/base/typing.divan.2.txt"
-    check "compare with base timings" "## Benchmarks, base against head|| \`scroll/10\` | 4.000 µs | 5.000 µs | +25.0% (noise) | ±12.5% |" \
-        "$(cmd_compare "$work/cmp/base" "$work/cmp/head" --out "$work/cmp/out" | sed -n '1p;/scroll\/10`/p' | paste -sd '|')"
+    check "candidates" "typing	cursor_move_1080p
+typing	scroll/100" "$(cmd_candidates "$work/cmp/base" "$work/cmp/head")"
+    check "compare without confirming runs" '## Benchmarks, base against head
+
+### Confirmed changes
+
+No confirmed changes.
+
+2 of 2 candidate changes were not timed again in full.' \
+        "$(cmd_compare "$work/cmp/base" "$work/cmp/head" --out "$work/cmp/out" | sed '/divan median/,$d')"
+
+    for run in 1 2 3 4; do
+        cp "$fixtures/divan.txt" "$work/cmp/head/typing.confirm.$run.txt"
+        cp "$fixtures/divan-base.txt" "$work/cmp/base/typing.confirm.$run.txt"
+    done
+    grep -v cursor_move "$fixtures/divan.txt" >"$work/cmp/head/typing.confirm.3.txt"
+    check "compare with confirming runs" '## Benchmarks, base against head
+
+### Confirmed changes
+
+| Bench | Benchmark | Base | Head | Change |
+|---|---|---|---|---|
+| typing | `scroll/100` | 37.520 µs | 50.000 µs | +33.3% |
+
+1 of 2 candidate changes were not timed again in full.
+
+### typing: divan median
+
+| Benchmark | Base | Head | Change | Noise |
+|---|---|---|---|---|
+| `cursor_move_1080p` | 1.600 ms | 1.400 ms | -12.5% (not confirmed) | ±0.0% |
+| `full_4k/backspace` | – | 3.300 ms | – | – |
+| `full_4k/char` | – | 980.000 µs | – | ±0.0% |
+| `open` | 50.000 ns | 50.000 ns | +0.0% (noise) | ±7.0% |
+| `scroll/10` | 4.000 µs | 5.000 µs | +25.0% (noise) | ±12.5% |
+| `scroll/100` | 40.000 µs | 50.000 µs | +25.0% | ±12.4% |' \
+        "$(cmd_compare "$work/cmp/base" "$work/cmp/head" --out "$work/cmp/out")"
 
     check "hot table" '### typing: hot functions by self time
 
@@ -186,6 +254,113 @@ scroll/100	50000.000000" "$(divan_medians "$fixtures/divan.txt")"
     hot_table large "$work/large.folded" >"$work/large.md"
     check "hot table of a large profile exits 0" 0 $?
     check "hot table of a large profile keeps its rows" 15 "$(grep -c '^| [0-9]' "$work/large.md")"
+
+) || { echo "FAIL: a block stopped early"; echo fail >>"$results"; }
+
+(
+    set +e
+    bench_crate=$top/crates/glyph-bench
+
+    # Files a Rust file under dir includes from outside dir/fixtures, as
+    # "<file>: <path>"; a path that is not one literal counts as outside.
+    outside_inputs() {
+        local dir=$1 file path
+        find "$dir" -name '*.rs' -not -path "$dir/fixtures/*" | sort | while read -r file; do
+            grep -ozP 'include(_str|_bytes)?!\s*[(\[{]\s*\K("[^"]*"|[^)\]}]*)' "$file" | tr '\0' '\n' |
+                while read -r path; do
+                    case $path in
+                        \"*\") path=${path//\"/} ;;
+                        *) echo "${file#"$dir"/}: $path"; continue ;;
+                    esac
+                    case $(realpath -m "$(dirname "$file")/$path") in
+                        "$(realpath "$dir")"/fixtures/*) ;;
+                        *) echo "${file#"$dir"/}: $path" ;;
+                    esac
+                done
+        done
+    }
+    check "benches include only files of glyph-bench/fixtures" "" "$(outside_inputs "$bench_crate")"
+    check "the fixtures are included" 0 "$(grep -rq 'include_str!("../fixtures/' "$bench_crate/benches"; echo $?)"
+
+    mkdir -p "$work/crate/benches/sub" "$work/crate/fixtures"
+    cat >"$work/crate/benches/a.rs" <<'RS'
+const GOOD: &str = include_str!("../fixtures/a.rs");
+const LIVE: &str = include_str!("../../glyph-editor/src/editor.rs");
+const WRAPPED: &[u8] = include_bytes!(
+    "../../../Cargo.lock"
+);
+const BUILT: &str = include_str!(concat!("../fixtures/", "a.rs"));
+RS
+    echo 'const GOOD: &str = include_str!("../../fixtures/a.rs");' >"$work/crate/benches/sub/mod.rs"
+    echo 'const ANY: &str = include_str!("../../../x.rs");' >"$work/crate/fixtures/a.rs"
+    check "live bench inputs are found" 'benches/a.rs: ../../glyph-editor/src/editor.rs
+benches/a.rs: ../../../Cargo.lock
+benches/a.rs: concat!("../fixtures/", "a.rs"' "$(outside_inputs "$work/crate")"
+
+) || { echo "FAIL: a block stopped early"; echo fail >>"$results"; }
+
+(
+    set +e
+    repo=$work/refs
+    git init -q -b master "$repo"
+    g() { git -C "$repo" -c user.name=t -c user.email=t@t "$@"; }
+    commit() { g add -A && g commit -qm "$1" && g rev-parse HEAD; }
+    refs() { "$top/ci/profile-refs.sh" "$repo" "$@" 2>&1; }
+    field() { sed -n "s/^$1=//p"; }
+    version() {
+        printf '[workspace.package]\nversion = "%s"\nedition = "2024"\n\n[workspace.dependencies]\ndep = { version = "1" }\n' \
+            "$1" >"$repo/Cargo.toml"
+        printf 'version = 4\n\n[[package]]\nname = "glyph-core"\nversion = "%s"\n\n[[package]]\nname = "dep"\nversion = "%s"\nsource = "registry"\n' \
+            "$1" "$2" >"$repo/Cargo.lock"
+    }
+
+    mkdir -p "$repo/crates/a" "$repo/docs" "$repo/.cargo"
+    echo 1 >"$repo/crates/a/lib.rs"
+    version 0.1.0 1.0.0
+    one=$(commit one)
+    check "no parent" "profile-refs: head $one has no parent to compare with" "$(refs)"
+
+    echo 2 >"$repo/crates/a/lib.rs"
+    two=$(commit two)
+    check "source differs" "head=$two
+base=$one
+same=false
+reason=Base \`${one:0:7}\` (head's parent: no earlier successful run), head \`${two:0:7}\`." "$(refs)"
+
+    version 0.1.1 1.0.0
+    echo 1 >"$repo/docs/a.md"
+    echo 1 >"$repo/.cargo/mutants.toml"
+    three=$(commit three)
+    check "version, docs and mutants.toml leave the code the same" "head=$three
+base=$two
+same=true
+reason=Base \`${two:0:7}\` (the last profiled commit) and head \`${three:0:7}\` build the same code: head profiled alone, no change column." \
+        "$(refs "" "$two")"
+    check "the last profiled commit is the base" "$one false" \
+        "$(refs "" "$one" | sed -n 's/^base=//p;s/^same=//p' | paste -sd ' ')"
+    check "head profiled before" "Base (the last profiled commit) and head are one commit, \`${three:0:7}\`: head profiled alone, no change column." \
+        "$(refs "" "$three" | field reason)"
+    check "a named base wins over the last run" "$one" "$(refs "$one" "$two" | field base)"
+    check "an unknown base is refused" "profile-refs: no commit named nothing" "$(refs nothing)"
+
+    version 0.1.1 1.0.1
+    four=$(commit four)
+    check "a dependency in Cargo.lock differs" false "$(refs "" "$three" | field same)"
+    sed -i 's/dep = .*/dep = { version = "2" }/' "$repo/Cargo.toml"
+    commit five >/dev/null
+    check "a dependency in Cargo.toml differs" false "$(refs "" "$four" | field same)"
+    echo '[build]' >"$repo/.cargo/config.toml"
+    commit six >/dev/null
+    check "cargo's config differs" false "$(refs | field same)"
+
+    g checkout -q -b side "$two"
+    echo 3 >"$repo/crates/a/lib.rs"
+    commit side >/dev/null
+    check "a last commit that is no ancestor gives the parent" "$two" "$(refs "" "$four" | field base)"
+    check "and says so" "Base \`${two:0:7}\` (head's parent: the last profiled commit, \`${four:0:7}\`, is not an ancestor of head), head \`$(g rev-parse HEAD | cut -c 1-7)\`." \
+        "$(refs "" "$four" | field reason)"
+    g update-ref refs/remotes/origin/topic "$one"
+    check "a named base can be a remote branch" "$one" "$(refs topic | field base)"
 
 ) || { echo "FAIL: a block stopped early"; echo fail >>"$results"; }
 

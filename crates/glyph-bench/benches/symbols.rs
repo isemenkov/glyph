@@ -10,7 +10,7 @@ use glyph_editor::lsp::symbols::{Outline, SymbolNode, SymbolSource};
 use glyph_syntax::{Grammar, parse, symbols};
 
 /// Valid Rust, repeated to `LINES` lines.
-const SOURCE: &str = include_str!("../../glyph-editor/src/editor.rs");
+const SOURCE: &str = include_str!("../fixtures/editor.rs");
 const LINES: usize = 10_000;
 const SYMBOLS: usize = 5_000;
 

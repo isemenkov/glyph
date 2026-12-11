@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       base:
-        description: Base ref (empty for head's parent)
+        description: "Base ref (empty: the commit of the last successful Profile run on master, or head's parent)"
         default: ""
       head:
         description: Head ref (empty for the dispatched commit)
@@ -30,6 +30,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: read
 
 env:
   SERVER: glyph-ci-${{ github.run_id }}-${{ github.run_attempt }}
@@ -40,11 +41,21 @@ jobs:
     timeout-minutes: 20
     outputs:
       server-type: ${{ steps.up.outputs.server-type }}
+      last: ${{ steps.last.outputs.commit }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
           sparse-checkout: ci
+      - name: Last profiled commit
+        id: last
+        if: inputs.base == ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow profile.yml --branch master \
+            --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
+          echo "commit=$commit" | tee -a "$GITHUB_OUTPUT"
       - run: ci/hetzner.sh install
       - id: up
         env:
@@ -60,6 +71,12 @@ jobs:
     runs-on: [self-hosted, "glyph-ci-${{ github.run_id }}-${{ github.run_attempt }}"]
     timeout-minutes: ${{ fromJSON('{"1":50,"2":110,"3":170,"4":230}')[inputs.hours] }}
     steps:
+      # 10 minutes before the job's timeout above, to leave time for the
+      # comparison and the artifact.
+      - name: Set the time to stop confirming
+        env:
+          HOURS: ${{ inputs.hours }}
+        run: echo "CONFIRM_UNTIL=$(($(date +%s) + (HOURS * 60 - 20) * 60))" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -70,19 +87,10 @@ jobs:
         id: refs
         env:
           BASE: ${{ inputs.base }}
+          LAST: ${{ needs.up.outputs.last }}
         run: |
-          head=$(git -C head rev-parse HEAD)
-          if [ -z "$BASE" ]; then
-            base=$(git -C head rev-parse --verify "$head~1^{commit}")
-          else
-            base=$(git -C head rev-parse --verify -q "refs/remotes/origin/$BASE^{commit}" ||
-              git -C head rev-parse --verify "$BASE^{commit}")
-          fi
-          {
-            echo "head=$head"
-            echo "base=$base"
-            if [ "$base" = "$head" ]; then echo same=true; else echo same=false; fi
-          } >> "$GITHUB_OUTPUT"
+          head/ci/profile-refs.sh head "$BASE" "$LAST" > refs.txt
+          tee -a "$GITHUB_OUTPUT" < refs.txt
       - uses: actions/checkout@v7
         if: steps.refs.outputs.same == 'false'
         with:
@@ -167,21 +175,41 @@ jobs:
             done
             unset runs
           done
+      - name: Confirm changes
+        if: steps.refs.outputs.same == 'false'
+        run: |
+          [ "${BASE_FAILED:-false}" = false ] || exit 0
+          script="$GITHUB_WORKSPACE/head/docker/bench-profile.sh"
+          (cd head && docker compose -p glyph-head run --rm -T -v "$GITHUB_WORKSPACE/base/profile:/base:ro" dev \
+            docker/bench-profile.sh candidates /base profile) > candidates.tsv
+          cat candidates.tsv
+          for bench in $(cut -f 1 candidates.tsv | uniq); do
+            mapfile -t names < <(awk -F '\t' -v bench="$bench" '$1 == bench { print $2 }' candidates.tsv)
+            for run in 1 2 3 4; do
+              order="base head"
+              [ $((run % 2)) = 1 ] || order="head base"
+              for tree in $order; do
+                if [ "$(date +%s)" -ge "$CONFIRM_UNTIL" ]; then
+                  echo "::warning::no time left to confirm every change; the rest is marked (not confirmed)"
+                  exit 0
+                fi
+                docker compose -f head/docker-compose.yml --project-directory "$tree" -p "glyph-$tree" \
+                  run --rm -T -v "$script:/usr/local/bin/bench-profile:ro" bench-profile \
+                  bench-profile confirm "$bench" profile "$run" "${names[@]}" ||
+                  echo "::warning::confirming $bench in $tree failed; its changes may show as (not confirmed)"
+              done
+            done
+          done
       - name: Compare
         env:
-          BASE: ${{ steps.refs.outputs.base }}
-          HEAD: ${{ steps.refs.outputs.head }}
+          REASON: ${{ steps.refs.outputs.reason }}
         run: |
           mkdir -p base/profile
           cd head
           docker compose -p glyph-head run --rm -T -v "$GITHUB_WORKSPACE/base/profile:/base:ro" dev \
             docker/bench-profile.sh compare /base profile --out profile/compare
           {
-            if [ "$BASE" = "$HEAD" ]; then
-              echo "Base and head are one commit, \`${HEAD:0:7}\`: head profiled once, no change column."
-            else
-              echo "Base \`${BASE:0:7}\`, head \`${HEAD:0:7}\`."
-            fi
+            echo "$REASON"
             echo
             cat profile/compare/summary.md
           } >> "$GITHUB_STEP_SUMMARY"
@@ -193,10 +221,12 @@ jobs:
             head/profile/*.svg
             head/profile/*.hot.md
             head/profile/*.divan*.txt
+            head/profile/*.confirm.*.txt
             head/profile/compare/*.svg
             head/profile/compare/summary.md
             base/profile/*.svg
             base/profile/*.divan*.txt
+            base/profile/*.confirm.*.txt
           if-no-files-found: ignore
 
   down:

@@ -44,12 +44,12 @@ use wgpu::{
 };
 
 const SOURCES: [&str; 6] = [
-    include_str!("../../glyph-core/src/text.rs"),
-    include_str!("../../glyph-core/src/position.rs"),
-    include_str!("../../glyph-core/src/history.rs"),
-    include_str!("../../glyph-editor/src/commands.rs"),
-    include_str!("../../glyph-editor/src/editor.rs"),
-    include_str!("../../glyph-render/src/text.rs"),
+    include_str!("../fixtures/text.rs"),
+    include_str!("../fixtures/position.rs"),
+    include_str!("../fixtures/history.rs"),
+    include_str!("../fixtures/commands.rs"),
+    include_str!("../fixtures/editor.rs"),
+    include_str!("../fixtures/render_text.rs"),
 ];
 const DOCUMENT_LINES: usize = 100_000;
 const FAMILY: &str = "JetBrains Mono";

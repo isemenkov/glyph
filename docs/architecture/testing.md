@@ -346,7 +346,7 @@ Locus's. Workflows in `.github/workflows/`:
 | `CI` (`ci.yml`) | Push to `master`, or manual on any branch; not on pull requests, so a commit pushed to a branch with a pull request and then to `master` runs once. A newer push waits for the running one | `ubicloud-standard-2`, 120 min | Frees the runner's preinstalled toolchains, builds the dev image with buildx (layer cache `type=gha`, scope `glyph-dev`), restores the cargo registry, git and target dir (bound through `ci/compose.yml` to `$CI_CACHE`), runs `docker/ci.sh --check`; on `master` pushes drops `incremental/` and saves the cache. No secrets |
 | `Mutants` (`mutants.yml`) | Manual: scope `changed` (default), `full` or `diff` (`--in-diff` against `base`), server type, `max-price` (0.05 EUR/h net), `max-cost` (0.80 EUR net per run) | `ubuntu-slim` for the gate, then a Hetzner server for the run | First `ci/hetzner.sh ci-passed` checks the newest `CI` run of the dispatched commit: it waits while that run is queued or in progress (up to 45 min, every 30 s) and stops the workflow before any server exists when it failed, was cancelled or never ran. Then `make mutants` with `--changed-since last`, nothing or `--in-diff`, until done or until `max-cost` is spent; `mutants.out/` as an artifact; the job summary lists mutants per crate (`ci/mutants-due.sh summary`), the server type, the `Last run:` line to record and the server's cost |
 | `Mutation run due` (`mutants-due.yml`) | Mondays 06:17 UTC, or manual | `ubuntu-slim` | `ci/mutants-due.sh due`; when due, opens or updates one issue "Mutation run due". Never starts a run |
-| `Profile` (`profile.yml`) | Manual: base (empty: head's parent), head (the dispatched commit), one bench or all, server type, `max-price` (0.15 EUR/h net), hours | Hetzner server with dedicated vCPUs | Base and head resolved to commits; when they are one commit, head alone is profiled and timed. Otherwise both checked out side by side on one server, each profiled with head's compose file and `docker/bench-profile.sh --hot`; then per bench `timings` four times, base, head, head, base (change [224](../plans/changes/224-profile-same-commit-and-noise.md)), and `compare`; artifact and summary below |
+| `Profile` (`profile.yml`) | Manual: base (empty: the commit of the last successful `Profile` run on `master`, or head's parent when there is none or it is not an ancestor of head), head (the dispatched commit), one bench or all, server type, `max-price` (0.15 EUR/h net), hours | Hetzner server with dedicated vCPUs | `ci/profile-refs.sh` resolves base and head; when they are one commit or build the same code, head alone is profiled and timed and the summary says why. Otherwise both checked out side by side on one server, each profiled with head's compose file and `docker/bench-profile.sh --hot`; then per bench `timings` four times, base, head, head, base (change [224](../plans/changes/224-profile-same-commit-and-noise.md)), `confirm` for what `candidates` lists, four runs per tree in turns (change [252](../plans/changes/252-profile-fixed-inputs-confirmed-changes.md)), and `compare`; artifact and summary below |
 | `Hetzner reaper` (`hetzner-reaper.yml`) | Every 3 h, or manual with `dry-run` | `ubuntu-slim` | Deletes `glyph-ci` servers past their `deadline` label |
 
 Hetzner servers (`ci/hetzner.sh`): `install` fetches the pinned
@@ -419,10 +419,36 @@ writes a differential flamegraph per bench (`inferno-diff-folded`, red
 where head spends more) and `summary.md`: divan medians base against
 head, each the mean of the tree's two runs, with the change and a noise
 column (the larger gap between a tree's two runs, relative to their
-mean; `–` with one run), a change within twice the noise marked
-`(noise)`; a bench without base timings gets head's medians and noise
-alone; then head's hot tables. Cloud timings report;
+mean; `–` with one run); a bench without base timings gets head's
+medians and noise alone; then head's hot tables. Cloud timings report;
 they do not fail a run.
+
+Some benches have two speeds and flip between them from one process to
+the next, so two quiet runs per tree do not prove a change (change
+[252](../plans/changes/252-profile-fixed-inputs-confirmed-changes.md)).
+A change is marked `(noise)` within twice the noise and `(small)` at
+5 % or less. The rest are candidates: `candidates <base> <head>` lists
+them as bench and benchmark, `confirm <bench> <dir> <run>
+<benchmark>...` times just those into `<bench>.confirm.<run>.txt`, and
+fails when one did not run. A change is confirmed when all four
+confirming runs of head are on the same side of all four of base, in
+the direction of the first timings, and the means differ by over 5 %;
+otherwise it is marked `(not confirmed)`. `summary.md` opens with the
+confirmed changes, by the confirming runs, or "No confirmed changes.",
+and says how many candidates were not timed again in full: the
+workflow stops confirming 10 min before the job's timeout.
+
+Same code (`ci/profile-refs.sh`) means equal `crates/`,
+`.cargo/config.toml`, `rust-toolchain.toml`, `docker/dev/`,
+`Cargo.toml` and `Cargo.lock`, the version of Glyph's own crates
+ignored. The last run's commit is the one it was dispatched on, also
+when it was given another `head`.
+
+Benches read their input files from `crates/glyph-bench/fixtures/`,
+copies of this repository's files as of `9c41789` that are never
+updated, so results of different commits compare; `ci/test.sh` fails on
+a bench that includes a file from elsewhere. Runs of commits before
+change 252 used the files as they were then.
 
 `make deps-check` also runs `ci/pins.sh`, which sets each `uses:` pin
 of the workflows and `HCLOUD_VERSION` / `RUNNER_VERSION` of

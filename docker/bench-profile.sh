@@ -5,7 +5,9 @@
 # flamegraph (.svg), with --hot the functions with the most self time
 # (.hot.md), with --timings divan's table from a run without perf
 # (.divan.txt). timings runs divan alone, the profile workflow's second
-# pass; compare sets two such directories against each other.
+# pass; candidates lists what changed between two such directories,
+# confirm times those benchmarks again, and compare sets the directories
+# against each other.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -14,6 +16,11 @@ bench_dir=crates/glyph-bench
 hot_rows=15
 hot_chars=160
 no_perf_events=3
+# A change of this many percent or less is not worth a second look.
+small_change=5
+# With two equally likely speeds, 4 runs per tree separate by chance once
+# in 128 times, the 2 of the first pass once in 8.
+confirm_runs=4
 record=(-F 999 --all-user --call-graph dwarf --user-callchains)
 event=()
 
@@ -22,12 +29,19 @@ usage() {
 usage: docker/bench-profile.sh [--hot] [--timings] [--keep-data] <bench> [filter] [-- perf args]
        docker/bench-profile.sh [--hot] [--timings] [--keep-data] --all [-- perf args]
        docker/bench-profile.sh timings <bench> <out-dir> <run>
+       docker/bench-profile.sh candidates <base-dir> <head-dir>
+       docker/bench-profile.sh confirm <bench> <out-dir> <run> <benchmark>...
        docker/bench-profile.sh compare <base-dir> <head-dir> [--out <dir>]
        docker/bench-profile.sh list
 
 timings writes divan's table of run 1 to <bench>.divan.txt, of run 2 to
 <bench>.divan.2.txt. compare takes each tree's two runs where both
 exist; a base without timings gives head's table alone.
+
+candidates prints "<bench><TAB><benchmark>" for every change over twice
+the noise and over 5 %, named as in compare's tables. confirm times only
+the named benchmarks, run 1 to 4, into <bench>.confirm.<run>.txt; compare
+calls a change confirmed when those runs separate the trees.
 
 Exits 3 when perf cannot open perf events here.
 EOF
@@ -181,34 +195,36 @@ divan_medians() {
     '
 }
 
-# Divan medians ("<name>\t<ns>" files) as a Markdown table: head's
-# two runs, then base's two when there is a base. Empty files stand for
-# missing runs. Each tree shows the mean of its runs; noise is the larger
-# gap between a tree's two runs, relative to their mean, and a change
-# within twice the noise (as shown, to 0.1 %) is marked.
-timing_table() {
-    local stem=$1 based=0
-    local files=(tree=head run=1 "$2" run=2 "$3")
-    if [ $# -ge 5 ]; then
-        based=1
-        files+=(tree=base run=1 "$4" run=2 "$5")
+# What became of each benchmark of head, from divan medians ("<name>\t<ns>"
+# files): head's two runs, base's two, then a directory with the
+# confirming runs, <tree>.<run>. Empty or missing files stand for missing
+# runs. Prints, tab-separated with "-" for what is not known: name, base
+# and head (means of the two runs, ns), change (%), noise (%), mark, and
+# base and head again as means of the confirming runs. Noise is the larger
+# gap between a tree's two runs, relative to their mean. The mark:
+#   new          base has no such benchmark
+#   noise        within twice the noise (as shown, to 0.1 %)
+#   small        over the noise, not over small_change
+#   unconfirmed  over both; the confirming runs are missing, overlap, or
+#                show no such change
+#   confirmed    over both; every confirming run of one tree is on the
+#                same side of every run of the other, as far apart
+timing_rows() {
+    local files=(tree=head run=1 "$1" run=2 "$2" tree=base run=1 "$3" run=2 "$4")
+    local dir=${5:-} tree run
+    if [ -n "$dir" ]; then
+        for tree in head base; do
+            files+=("tree=again_$tree")
+            for ((run = 1; run <= confirm_runs; run++)); do
+                [ ! -f "$dir/$tree.$run" ] || files+=("run=$run" "$dir/$tree.$run")
+            done
+        done
     fi
-    if [ "$based" = 1 ]; then
-        printf '\n### %s: divan median\n\n| Benchmark | Base | Head | Change | Noise |\n|---|---|---|---|---|\n' "$stem"
-    else
-        printf '\n### %s: divan median\n\n| Benchmark | Head | Noise |\n|---|---|---|\n' "$stem"
-    fi
-    awk -F '\t' -v based="$based" '
-        function show(x) {
-            if (x >= 1e9) return sprintf("%.3f s", x / 1e9)
-            if (x >= 1e6) return sprintf("%.3f ms", x / 1e6)
-            if (x >= 1e3) return sprintf("%.3f µs", x / 1e3)
-            return sprintf("%.3f ns", x)
-        }
+    awk -F '\t' -v small="$small_change" -v runs="$confirm_runs" '
         function abs(x) { return x < 0 ? -x : x }
-        function both(t, name) {
-            return ((t SUBSEP 1 SUBSEP name) in v) && ((t SUBSEP 2 SUBSEP name) in v)
-        }
+        function shown(x) { return sprintf("%.1f", abs(x)) + 0 }
+        function has(t, run, name) { return (t SUBSEP run SUBSEP name) in v }
+        function both(t, name) { return has(t, 1, name) && has(t, 2, name) }
         function mean(t, name) {
             if (both(t, name)) return (v[t, 1, name] + v[t, 2, name]) / 2
             return v[t, 1, name]
@@ -217,6 +233,18 @@ timing_table() {
             if (!both(t, name)) return -1
             m = mean(t, name)
             return m > 0 ? abs(v[t, 1, name] - v[t, 2, name]) / m * 100 : -1
+        }
+        # Sets low, high and again of the tree; 0 unless every run is there.
+        function confirming(t, name,    i, x, sum) {
+            for (i = 1; i <= runs; i++) {
+                if (!has(t, i, name)) return 0
+                x = v[t, i, name]
+                sum += x
+                if (i == 1 || x < low[t]) low[t] = x
+                if (i == 1 || x > high[t]) high[t] = x
+            }
+            again[t] = sum / runs
+            return again[t] > 0
         }
         {
             v[tree, run, $1] = $2
@@ -227,34 +255,104 @@ timing_table() {
                 name = order[r]
                 h = mean("head", name)
                 noise = gap("head", name)
-                has_base = (("base" SUBSEP 1 SUBSEP name) in v) && v["base", 1, name] > 0
-                if (has_base && gap("base", name) > noise) noise = gap("base", name)
-                shown = noise < 0 ? "–" : sprintf("±%.1f%%", noise)
-                if (!based) {
-                    printf "| `%s` | %s | %s |\n", name, show(h), shown
-                    continue
-                }
-                if (has_base) {
+                b = change = again_b = again_h = "-"
+                mark = "new"
+                if (has("base", 1, name) && v["base", 1, name] > 0) {
+                    if (gap("base", name) > noise) noise = gap("base", name)
                     b = mean("base", name)
-                    pct = (h - b) / b * 100
-                    change = sprintf("%+.1f%%", pct)
-                    if (noise >= 0 && sprintf("%.1f", abs(pct)) + 0 <= 2 * sprintf("%.1f", noise)) change = change " (noise)"
-                    before = show(b)
-                } else {
-                    before = "–"
-                    change = "–"
+                    change = (h - b) / b * 100
+                    if (noise >= 0 && shown(change) <= 2 * shown(noise)) mark = "noise"
+                    else if (shown(change) <= small) mark = "small"
+                    else mark = "unconfirmed"
                 }
-                printf "| `%s` | %s | %s | %s | %s |\n", name, before, show(h), change, shown
+                if (mark == "unconfirmed" && confirming("again_base", name) && confirming("again_head", name)) {
+                    again_b = again["again_base"]
+                    again_h = again["again_head"]
+                    moved = (again_h - again_b) / again_b * 100
+                    if (change > 0) apart = low["again_head"] > high["again_base"]
+                    else apart = high["again_head"] < low["again_base"]
+                    if (apart && shown(moved) > small) mark = "confirmed"
+                }
+                printf "%s", name
+                printf b == "-" ? "\t-" : "\t%.6f", b
+                printf "\t%.6f", h
+                printf change == "-" ? "\t-" : "\t%.6f", change
+                printf noise < 0 ? "\t-" : "\t%.6f", noise
+                printf "\t%s", mark
+                printf again_b == "-" ? "\t-\t-\n" : "\t%.6f\t%.6f\n", again_b, again_h
             }
         }
     ' "${files[@]}"
 }
 
-# Divan's table of one run without perf into a file.
+show_time='
+    function show(x) {
+        if (x == "-") return "–"
+        if (x >= 1e9) return sprintf("%.3f s", x / 1e9)
+        if (x >= 1e6) return sprintf("%.3f ms", x / 1e6)
+        if (x >= 1e3) return sprintf("%.3f µs", x / 1e3)
+        return sprintf("%.3f ns", x)
+    }
+'
+
+# timing_rows on stdin as a Markdown table; based is 0 without a base.
+timing_table() {
+    local stem=$1 based=$2
+    if [ "$based" = 1 ]; then
+        printf '\n### %s: divan median\n\n| Benchmark | Base | Head | Change | Noise |\n|---|---|---|---|---|\n' "$stem"
+    else
+        printf '\n### %s: divan median\n\n| Benchmark | Head | Noise |\n|---|---|---|\n' "$stem"
+    fi
+    awk -F '\t' -v based="$based" "$show_time"'
+        BEGIN {
+            note["noise"] = " (noise)"
+            note["small"] = " (small)"
+            note["unconfirmed"] = " (not confirmed)"
+        }
+        {
+            noise = $5 == "-" ? "–" : sprintf("±%.1f%%", $5)
+            if (!based) {
+                printf "| `%s` | %s | %s |\n", $1, show($3), noise
+                next
+            }
+            change = $4 == "-" ? "–" : sprintf("%+.1f%%", $4) note[$6]
+            printf "| `%s` | %s | %s | %s | %s |\n", $1, show($2), show($3), change, noise
+        }
+    '
+}
+
+# timing_rows of every bench, each row after "<bench>\t", as the section
+# that opens the summary.
+confirmed_section() {
+    awk -F '\t' "$show_time"'
+        { key = $1 SUBSEP $2 }
+        ($7 == "confirmed" || $7 == "unconfirmed") && !(key in seen) {
+            seen[key] = 1
+            found++
+            if ($8 == "-") untimed++
+        }
+        $7 == "confirmed" && !(key in listed) {
+            listed[key] = 1
+            rows = rows sprintf("| %s | `%s` | %s | %s | %+.1f%% |\n", $1, $2, show($8), show($9), ($9 - $8) / $8 * 100)
+        }
+        END {
+            printf "\n### Confirmed changes\n\n"
+            if (rows == "") print "No confirmed changes."
+            else printf "| Bench | Benchmark | Base | Head | Change |\n|---|---|---|---|---|\n%s", rows
+            if (untimed) printf "\n%d of %d candidate changes were not timed again in full.\n", untimed, found
+        }
+    '
+}
+
+# Divan's table of one run without perf into a file; with filters, of
+# the benchmarks that match one.
 divan_run() {
-    local exe=$1 file=$2 filter=${3:-}
+    local exe=$1 file=$2 filter
     local args=(--bench --color never)
-    [ -z "$filter" ] || args+=("$filter")
+    shift 2
+    for filter in "$@"; do
+        [ -z "$filter" ] || args+=("$filter")
+    done
     echo "\$ $exe ${args[*]}"
     "$exe" "${args[@]}" | tee "$file"
 }
@@ -340,6 +438,41 @@ cmd_timings() {
     divan_run "$exe" "$file"
 }
 
+# A benchmark named as in the tables, "group/case", as a divan filter.
+# Divan joins the bench, its modules, functions and arguments with "::",
+# and an argument may hold a "/" itself.
+exact_filter() {
+    sed -e 's/[][\\.*^$+?(){}|]/\\&/g' -e 's#/#(::|/)#g' -e "s/^/^$1(::|\/)/" -e 's/$/$/' <<<"$2"
+}
+
+cmd_confirm() {
+    [ $# -ge 4 ] || {
+        usage >&2
+        exit 2
+    }
+    local bench=$1 dest=$2 run=$3 file exe name ran missing=0
+    local filters=()
+    shift 3
+    grep -qx -e "$bench" <<<"$(benches)" ||
+        die "unknown bench $bench; divan benches: $(benches | tr '\n' ' ')"
+    grep -qx -e "$run" <<<"$(seq "$confirm_runs")" || die "run is 1 to $confirm_runs, not $run"
+    for name in "$@"; do
+        filters+=("$(exact_filter "$bench" "$name")")
+    done
+    mkdir -p "$dest"
+    file=$dest/$bench.confirm.$run.txt
+    exe=$(build "$bench")
+    divan_run "$exe" "$file" "${filters[@]}"
+    ran=$(divan_medians "$file" | cut -f 1)
+    for name in "$@"; do
+        grep -qxF -e "$name" <<<"$ran" || {
+            echo "bench-profile: $bench has no benchmark $name" >&2
+            missing=1
+        }
+    done
+    [ "$missing" = 0 ] || exit 1
+}
+
 # Medians of a divan table into a file; empty when the table is missing.
 medians_to() {
     if [ -f "$1" ]; then
@@ -355,6 +488,36 @@ stems() {
         [ -e "$file" ] || continue
         file=${file##*/}
         echo "${file%"$2"}"
+    done
+}
+
+# timing_rows of one bench from two directories of divan tables.
+bench_rows() {
+    local base=$1 head=$2 stem=$3 dir run
+    dir=$(mktemp -d)
+    medians_to "$head/$stem.divan.txt" "$dir/head1"
+    medians_to "$head/$stem.divan.2.txt" "$dir/head2"
+    medians_to "$base/$stem.divan.txt" "$dir/base1"
+    medians_to "$base/$stem.divan.2.txt" "$dir/base2"
+    for ((run = 1; run <= confirm_runs; run++)); do
+        medians_to "$head/$stem.confirm.$run.txt" "$dir/head.$run"
+        medians_to "$base/$stem.confirm.$run.txt" "$dir/base.$run"
+    done
+    timing_rows "$dir/head1" "$dir/head2" "$dir/base1" "$dir/base2" "$dir"
+    rm -rf "$dir"
+}
+
+cmd_candidates() {
+    [ $# -eq 2 ] || {
+        usage >&2
+        exit 2
+    }
+    local stem
+    for stem in $(stems "$2" .divan.txt); do
+        bench_rows "$1" "$2" "$stem" |
+            awk -F '\t' -v bench="$stem" '
+                ($6 == "unconfirmed" || $6 == "confirmed") && !seen[$1]++ { print bench "\t" $1 }
+            '
     done
 }
 
@@ -376,24 +539,22 @@ cmd_compare() {
     mkdir -p "$dest"
     work=$(mktemp -d)
     report=$dest/summary.md
+    local timed=false based
+    for stem in $(stems "$head" .divan.txt); do
+        bench_rows "$base" "$head" "$stem" >"$work/rows"
+        awk -v bench="$stem" '{ print bench "\t" $0 }' "$work/rows" >>"$work/all"
+        based=0
+        [ ! -f "$base/$stem.divan.txt" ] || based=1
+        timing_table "$stem" "$based" <"$work/rows" >>"$work/tables"
+        timed=true
+    done
     if [ -n "$(stems "$base" .divan.txt)" ]; then
         echo "## Benchmarks, base against head" >"$report"
+        [ "$timed" = false ] || confirmed_section <"$work/all" >>"$report"
     else
         echo "## Benchmarks, head" >"$report"
     fi
-    local timed=false
-    for stem in $(stems "$head" .divan.txt); do
-        medians_to "$head/$stem.divan.txt" "$work/head1"
-        medians_to "$head/$stem.divan.2.txt" "$work/head2"
-        if [ -f "$base/$stem.divan.txt" ]; then
-            medians_to "$base/$stem.divan.txt" "$work/base1"
-            medians_to "$base/$stem.divan.2.txt" "$work/base2"
-            timing_table "$stem" "$work/head1" "$work/head2" "$work/base1" "$work/base2" >>"$report"
-        else
-            timing_table "$stem" "$work/head1" "$work/head2" >>"$report"
-        fi
-        timed=true
-    done
+    [ "$timed" = false ] || cat "$work/tables" >>"$report"
     [ "$timed" = true ] || printf '\nNo divan timings in head.\n' >>"$report"
     for stem in $(stems "$head" .folded); do
         [ -f "$base/$stem.folded" ] || continue
@@ -413,6 +574,8 @@ main() {
     case "${1:-}" in
         compare) shift; cmd_compare "$@" ;;
         timings) shift; cmd_timings "$@" ;;
+        candidates) shift; cmd_candidates "$@" ;;
+        confirm) shift; cmd_confirm "$@" ;;
         list) benches ;;
         -h | --help | help) usage ;;
         '') usage >&2; exit 2 ;;
