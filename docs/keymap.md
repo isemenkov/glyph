@@ -486,6 +486,7 @@ marked *many* applies to all of them):
 | Commit files (log `d`) | `ret` open (a folder: fold); `A-h` / `A-l` fold / unfold the folder, `A-H` / `A-L` fold / unfold all; `A-J` / `A-K` next / previous file |
 | Branches (`space g b`, log `p`, `P`) | `ret` switch / go to / show |
 | Remotes (`space g P` without upstream) | `ret` push |
+| Language servers (`space L`) | `ret` copy the row's text |
 | Line, prefixes | `ret` go to / type |
 
 ### Explorer
@@ -597,7 +598,7 @@ argument.
 | `new-window` | | Open another window on this project |
 | `goto` *number* | `g` | Go to that line; past the end, the last line |
 | `replace` `/pattern/replacement/` | `s` | Replace each regex match inside each selection; any delimiter, `$1` and `${name}` for groups |
-| `grep` *text* | | Search the text of the files under the project root |
+| `grep` [*text*] | | Search the text of the files under the project root |
 | `format` | `fmt` | Format the document with its formatter or language server |
 | `copy-location` | | Copy each selection as `path:line` or `path:start-end` |
 | `picker-resume` | | Open the last closed picker again |
@@ -609,6 +610,7 @@ argument.
 | `git-add` *glob* | | Stage the changed files the glob matches from the repository root |
 | `git-unstage` *glob* | | Unstage the staged files the glob matches |
 | `lsp-restart` | | Start the file's language server again |
+| `lsp-messages` | | List the language servers, their states and their messages |
 | `config-reload` | | Read `config.toml`, the theme, `keymap.toml` and `languages.toml` again |
 | `theme` [*name*] | | Use a theme until the next reload; without a name show the one in use |
 | `recover` | | Look for unsaved documents a crash left and offer to restore them |
