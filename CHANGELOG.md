@@ -4,6 +4,16 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.21] - 2026-12-12 (untagged)
+
+### Fixed
+
+- A language server started again on the same project, after a
+  configuration reload or a project switch stopped it, is no longer
+  taken for stopped when the old process exits.
+- Language servers started together show as one `starting a, b` entry
+  in the loader even when one is ready before the next starts.
+
 ## [0.13.20] - 2026-12-11 (untagged)
 
 ### Changed

@@ -210,6 +210,7 @@ impl Lsp {
         );
         self.stale = true;
         let starting = self.loader.group(activity::starting);
+        let _together = starting.hold();
         for (key, config) in configs {
             self.serve(editor, workers, &key, config, &starting);
         }

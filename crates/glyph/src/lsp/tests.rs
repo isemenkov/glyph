@@ -2264,6 +2264,49 @@ impl Fixture {
 }
 
 #[test]
+fn the_end_of_a_stopped_server_does_not_reach_the_next_on_its_key() {
+    let dir = TestDir::new("lsp-stale-end");
+    let server = script_server(dir.path(), "a.sh", r#"{"textDocumentSync":2}"#, ROOTED);
+    let mut fixture = Fixture::with_servers(dir, &[(&server, "a", "")]);
+    let doc = fixture.open("a.rs", "fn a() {}\n");
+    fixture.until("the server", |f| f.all_ready(1));
+    fixture.lsp.stop_all(&mut fixture.editor);
+    let deadline = Instant::now() + LIMIT;
+    let mut held = Vec::new();
+    while !held
+        .iter()
+        .any(|done| matches!(done, LspDone::Ended { .. }))
+    {
+        assert!(Instant::now() < deadline, "timed out waiting for the end");
+        held.extend(fixture.workers.take());
+        thread::sleep(Duration::from_millis(5));
+    }
+    let language = fixture
+        .editor
+        .languages()
+        .iter()
+        .find(|language| language.name == "rust")
+        .cloned()
+        .unwrap_or_else(|| panic!("no rust"));
+    let request = LspRequest::LanguageServer {
+        document: doc,
+        path: fixture.dir.path().join("a.rs"),
+        language: Box::new(language),
+    };
+    fixture
+        .lsp
+        .request(&mut fixture.editor, &fixture.workers, request);
+    fixture.until("the next server", |f| f.all_ready(1));
+    for done in held {
+        fixture
+            .lsp
+            .finished(&mut fixture.editor, &fixture.workers, done);
+    }
+    assert!(fixture.all_ready(1), "the next server still runs");
+    assert_eq!(fixture.starts(), 2);
+}
+
+#[test]
 fn a_server_with_markers_starts_in_the_nested_app_and_moves_on_reload() {
     let dir = TestDir::new("lsp-server-roots");
     for sub in ["repo/.git", "repo/app/src"] {

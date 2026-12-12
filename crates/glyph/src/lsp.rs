@@ -131,6 +131,9 @@ pub(crate) struct Lsp {
     follows: BTreeMap<u64, Follow>,
     next_token: u64,
     next_server: u64,
+    /// Numbers every start across keys, so the last messages of a
+    /// stopped server never reach a later one on its key.
+    next_generation: u64,
     renames: Option<RenameWait>,
     /// Whether servers start told completion items may be snippets.
     snippets: bool,
@@ -337,6 +340,7 @@ impl Lsp {
             .map(|(key, _)| key.clone())
             .collect();
         let starting = self.loader.group(activity::starting);
+        let _together = starting.hold();
         for key in due {
             self.start(editor, workers, &key, &starting);
         }
@@ -502,6 +506,7 @@ impl Lsp {
         }
         let mut restarted = Vec::new();
         let starting = self.loader.group(activity::starting);
+        let _together = starting.hold();
         for (key, config) in moved {
             if !self.servers.contains_key(&key) {
                 restarted.push(config.command.clone());

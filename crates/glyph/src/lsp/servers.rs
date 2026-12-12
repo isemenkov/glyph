@@ -326,7 +326,8 @@ impl Lsp {
         let Some(server) = self.servers.get_mut(key) else {
             return;
         };
-        server.generation += 1;
+        self.next_generation += 1;
+        server.generation = self.next_generation;
         server.halt = ServerState::Stopped { crashes: 0 };
         server.bridge = Bridge::default();
         self.stale = true;
@@ -375,6 +376,7 @@ impl Lsp {
         T: From<LspDone> + Send + 'static,
     {
         let starting = self.loader.group(activity::starting);
+        let _together = starting.hold();
         keys.iter()
             .filter_map(|key| self.start_again(editor, workers, key, &starting))
             .collect()

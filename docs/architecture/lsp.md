@@ -251,7 +251,10 @@ owns no sockets and depends on no Glyph crate; `serde` and
   encoding and decoding happens there; `didOpen` of a large file is
   serialised from the rope on the worker. Events go to the UI thread
   on the results channel, tagged with the server's generation so those
-  of a replaced process are dropped.
+  of a replaced process are dropped. Generations count every start of
+  the `Lsp` (`next_generation`), not per server, so a stopped server's
+  late end or answer never reaches a later server on its key (change
+  [289](../plans/changes/289-flaky-lsp-tests.md)).
 - The UI thread keeps the documents of each server with their LSP
   version (an `i32` counted per document, not the editor version). On
   `Ready` it calls `Editor::sync(document, encoding)` and sends `Open`
@@ -434,7 +437,9 @@ owns no sockets and depends on no Glyph crate; `serde` and
 - **Shown** (change [192](../plans/changes/192-activity-loader.md),
   [ui.md](ui.md#loader)): a starting server is `starting <server>` until
   it is ready, fails or ends, those started together for one document
-  one entry. A hover, go-to, references, rename, code actions and
+  one entry: the starting `Group` is held (`Group::hold`) while its
+  servers start, so one ready before the next is added still shows in
+  `starting a, b` (change [289](../plans/changes/289-flaky-lsp-tests.md)). A hover, go-to, references, rename, code actions and
   format show as `<server>: definition` (format as `formatting <name>`):
   the command carries a `Part` into the task (`Sent`), kept in
   `Waiting`, so the answer, a newer ask, a cancel and the server's end

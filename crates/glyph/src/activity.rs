@@ -216,6 +216,11 @@ struct Parts {
     guard: Option<Guard>,
     /// Ended as a whole: later parts show nothing.
     over: bool,
+    /// How many holds are alive.
+    held: usize,
+    /// The parts that ended while held, still shown until the last hold
+    /// goes.
+    ended: Vec<usize>,
 }
 
 impl Parts {
@@ -223,6 +228,21 @@ impl Parts {
     fn label(&self, join: &Join) -> Option<String> {
         let running: Vec<&str> = self.texts.iter().flatten().map(String::as_str).collect();
         (!running.is_empty()).then(|| join(&running, self.texts.len()))
+    }
+
+    /// Shows the parts still running, or ends the activity without one.
+    fn relabel(&mut self, join: &Join) {
+        match self.label(join) {
+            None => {
+                self.texts.clear();
+                self.guard = None;
+            }
+            Some(label) => {
+                if let Some(guard) = &self.guard {
+                    guard.progress(label);
+                }
+            }
+        }
     }
 }
 
@@ -255,6 +275,36 @@ impl Group {
         state.over = true;
         state.guard = None;
     }
+
+    /// Keeps the parts added while it lives showing together: one that
+    /// ends meanwhile, on another thread, stays in the label until the
+    /// hold goes.
+    #[must_use]
+    pub(crate) fn hold(&self) -> Hold {
+        self.shared.lock().held += 1;
+        Hold {
+            shared: Arc::clone(&self.shared),
+        }
+    }
+}
+
+/// Holds a `Group`'s ended parts in its label, until dropped.
+#[derive(Debug)]
+pub(crate) struct Hold {
+    shared: Arc<Shared>,
+}
+
+impl Drop for Hold {
+    fn drop(&mut self) {
+        let mut state = self.shared.lock();
+        state.held -= 1;
+        if state.held == 0 && !state.ended.is_empty() {
+            for index in std::mem::take(&mut state.ended) {
+                state.texts[index] = None;
+            }
+            state.relabel(&self.shared.join);
+        }
+    }
 }
 
 impl Shared {
@@ -273,18 +323,12 @@ pub(crate) struct Part {
 impl Drop for Part {
     fn drop(&mut self) {
         let mut state = self.shared.lock();
-        state.texts[self.index] = None;
-        match state.label(&self.shared.join) {
-            None => {
-                state.texts.clear();
-                state.guard = None;
-            }
-            Some(label) => {
-                if let Some(guard) = &state.guard {
-                    guard.progress(label);
-                }
-            }
+        if state.held > 0 {
+            state.ended.push(self.index);
+            return;
         }
+        state.texts[self.index] = None;
+        state.relabel(&self.shared.join);
     }
 }
 
@@ -608,6 +652,28 @@ pub(crate) mod tests {
         group.end();
         assert_eq!(recorder.running(), Vec::<String>::new());
         drop((part, group.part("late")));
+        assert_eq!(recorder.running(), Vec::<String>::new());
+    }
+
+    #[test]
+    fn parts_added_under_a_hold_show_together_though_one_ended() {
+        let (loader, recorder) = Recorder::new();
+        let group = loader.group(starting);
+        let hold = group.hold();
+        drop(group.part("a"));
+        assert_eq!(recorder.running(), ["starting a"]);
+        let two = group.part("b");
+        assert_eq!(recorder.running(), ["starting a, b"]);
+        drop(hold);
+        assert_eq!(recorder.running(), ["starting b"]);
+        drop(two);
+        assert_eq!(recorder.running(), Vec::<String>::new());
+        assert_eq!(recorder.started(), 1);
+
+        let hold = group.hold();
+        drop(group.part("c"));
+        assert_eq!(recorder.running(), ["starting c"]);
+        drop(hold);
         assert_eq!(recorder.running(), Vec::<String>::new());
     }
 
