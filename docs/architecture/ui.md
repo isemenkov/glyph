@@ -1089,6 +1089,7 @@ It runs per row (grep can list tens of thousands) without allocating.
 | `.go`, `go.mod`, `go.sum` | `seti-go` U+E627 | `file-icon-go` |
 | `.lua` | `seti-lua` U+E620 | `file-icon-lua` |
 | `.php` | `seti-php` U+E608 | `file-icon-php` |
+| `.pas`, `.pp`, `.p`, `.lpr`, `.dpr`, `.dpk`, `.inc` | `dev-delphi` U+E904 (Seti has no Pascal icon) | `file-icon-c` |
 | `.sql`, `.psql`, `.mysql`, `.pgsql`, `.ddl`, `.dml` | `seti-db` U+E64D | `file-icon-config` |
 | `.git`, `.gitignore`, `.gitattributes`, `.gitmodules` | `seti-git` U+E65D | `file-icon-git` |
 | `Dockerfile`, `Containerfile`, `.dockerignore`, `*.dockerfile`, compose files | `seti-docker` U+E650 | `file-icon-docker` |

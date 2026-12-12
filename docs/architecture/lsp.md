@@ -194,7 +194,9 @@ owns no sockets and depends on no Glyph crate; `serde` and
 | `component.rs`, `fault.rs`, `progress.rs` | Vue component tags, failures, `$/progress` |
 
 - One server per (server settings, root): `ServerKey { command, args,
-  options, root }`, the options as JSON with object keys sorted. Since
+  env, options, root }`, the options as JSON with object keys sorted
+  and `env` (change [294](../plans/changes/294-pascal-language.md))
+  as its pairs sorted by name. Since
   change [120](../plans/changes/120-go-python-lua-php-js-ts.md) the
   language is not part of it, so languages with equal settings share
   one process in a root (`javascript`, `javascriptreact`, `typescript`
@@ -239,7 +241,9 @@ owns no sockets and depends on no Glyph crate; `serde` and
   `workspace/configuration` for `intelephense`, which Glyph answers
   with `null` (its defaults).
 - Started on the first `LspRequest::LanguageServer` for its key:
-  `std::process::Command` in the root with `process_group(0)`, turned
+  `std::process::Command` in the root with `process_group(0)` and the
+  entry's `env` added to the inherited environment (`Command::envs`,
+  change [294](../plans/changes/294-pascal-language.md)), turned
   into a `smol::process::Command` with piped stdin, stdout and stderr.
   Its process group id goes into `Groups`, a shared list.
 - Each server is one async task on the workers owning its `Client`: it
@@ -418,7 +422,7 @@ owns no sockets and depends on no Glyph crate; `serde` and
 - Config reload (change [117](../plans/changes/117-config-reload.md)):
   after `languages.toml` changes, `Lsp::reconfigure` moves each
   document whose language's `[language.language-server]` (`command`,
-  `args`, `initialization-options`) changed to a server with the new
+  `args`, `env`, `initialization-options`) changed to a server with the new
   settings, opened again there, forgets documents whose language is
   gone or has no server any more, and shuts down for good a server left
   without documents (since change

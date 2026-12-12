@@ -433,15 +433,17 @@ color-formats = ["hex", "functions"]   # forms that get a color swatch
 [language.language-server]  # the server of the [[language]] above
 command = "vscode-json-language-server"   # in PATH, or a path
 args = ["--stdio"]                         # default empty
+env = { NODE_OPTIONS = "--max-old-space-size=4096" }   # default empty
 [language.language-server.initialization-options]   # any table, sent as JSON
 provideFormatter = false
 ```
 
 - Grammars: `css`, `go`, `html`, `javascript` (parses JSX too),
-  `json`, `lua`, `markdown`, `php` (HTML around `<?php` as plain
-  text), `python`, `rust`, `scss`, `sql`, `toml`, `tsx`, `typescript`,
-  `vue` ([syntax.md](syntax.md#grammars)). `markdown_inline`, which only
-  Markdown injects, is refused as a language's grammar.
+  `json`, `lua`, `markdown`, `pascal`, `php` (HTML around `<?php` as
+  plain text), `python`, `rust`, `scss`, `sql`, `toml`, `tsx`,
+  `typescript`, `vue` ([syntax.md](syntax.md#grammars)).
+  `markdown_inline`, which only Markdown injects, is refused as a
+  language's grammar.
 - Built in (`crates/glyph-config/src/default_languages.toml`), names
   being the LSP `languageId`s Glyph sends; the servers are installed by
   the user, Glyph ships none:
@@ -456,6 +458,7 @@ provideFormatter = false
   | `json` | `json` | `json` | | |
   | `lua` | `lua` | `lua` | `.luarc.json`, `.luarc.jsonc`, `.stylua.toml`, `stylua.toml` | `lua-language-server` |
   | `markdown` | `markdown` | `md`, `markdown` | `.marksman.toml` | `marksman server` |
+  | `pascal` | `pascal` | `pas`, `pp`, `p`, `lpr`, `dpr`, `dpk`, `inc` | | `pasls`, with `FPCDIR`, `LAZARUSDIR` and `PP` set |
   | `php` | `php` | `php`, `phtml` | `composer.json` | `intelephense --stdio` |
   | `python` | `python` | `py`, `pyi` | `pyproject.toml`, `setup.py`, `setup.cfg`, `pyrightconfig.json`, `requirements.txt` | `pyright-langserver --stdio` |
   | `rust` | `rust` | `rs` | `Cargo.toml` | `rust-analyzer` |
@@ -531,7 +534,8 @@ provideFormatter = false
   `roots` default to empty. Every unknown grammar, repeated `name` and
   empty server `command` is reported with its line (`py: no built-in
   grammar "cobol", use one of css, go, html, javascript, json, lua,
-  markdown, php, python, rust, scss, sql, toml, tsx, typescript, vue`), a
+  markdown, pascal, php, python, rust, scss, sql, toml, tsx, typescript,
+  vue`), a
   syntax error
   or unknown key alone.
 - `glyph-config` takes the list of grammar names from the caller and
@@ -544,6 +548,35 @@ provideFormatter = false
   to JSON converter); a TOML date or time in it has no JSON form and is
   an error at the table's line (`a date or time cannot be sent to a
   language server`). How servers run: [lsp.md](lsp.md).
+- Since change [294](../plans/changes/294-pascal-language.md) a server
+  entry takes `env`, a table of variable name to string set in the
+  server's process environment on top of Glyph's own: no `${VAR}`
+  expansion, an empty string sets the variable empty. Not a table
+  (`language.language-server.env: invalid type: …, expected a map`)
+  or a value not a string (`language.language-server.env.A: invalid
+  type: integer `1`, expected a string`) is an error at its line, as
+  is an empty name, a name holding `=` or NUL (`a: "A=B" is not an
+  environment variable name`) and a value holding NUL. A changed
+  `env` restarts the server on reload, as changed `args` do. The
+  built-in `pascal` language's `pasls` (the
+  `genericptr/pascal-language-server` build of Pascal's language
+  server, which the user builds with `lazbuild`) reads the Free
+  Pascal and Lazarus sources from its environment; its entry sets
+  them to Arch's `fpc`, `fpc-src` and `lazarus` paths:
+
+  ```toml
+  [language.language-server.env]
+  FPCDIR = "/usr/lib/fpc/src"
+  LAZARUSDIR = "/usr/lib/lazarus"
+  PP = "/usr/bin/fpc"
+  ```
+
+  Elsewhere a user entry for `pascal` with its own paths replaces it.
+  `FPCTARGET` and `FPCTARGETCPU` are left out: CodeTools takes the
+  host's. Without the three variables `pasls` starts but answers
+  nothing. It reads a project's unit paths from its Lazarus `.lpi`, so
+  `libpascurl` needs no `fpcOptions`; a project without one can pass
+  them as `initialization-options` (`fpcOptions = ["-Fu…", "-Fi…"]`).
 - Since change [122](../plans/changes/122-vue.md) a language may list
   several servers as `[[language.language-server]]`, in priority order;
   the single table stays valid and is a list of one. Each entry takes
@@ -617,7 +650,8 @@ provideFormatter = false
   an opener given twice. The built-in `rust` entry has the default
   pairs without `'`, so lifetimes (`&'a`) do not get a closer; `python`
   and `lua` have them without the backticks, which neither language
-  uses.
+  uses; `pascal` without `""` and the backticks, its strings being
+  `'…'`.
   `Language::auto_pairs` is `None` (default pairs), `Some(empty)` (off)
   or the pairs in file order; the toml crate reads tables sorted, so
   the entries are put back in order by their spans.

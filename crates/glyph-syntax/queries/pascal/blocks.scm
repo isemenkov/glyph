@@ -1,0 +1,17 @@
+[
+  (block)
+  (asm)
+  (try)
+  (case)
+  (repeat)
+  (declClass)
+  (declIntf)
+  (declHelper)
+  (declArgs)
+  (declPropArgs)
+  (declEnum)
+  (exprArgs)
+  (exprBrackets)
+  (recInitializer)
+  (arrInitializer)
+] @block

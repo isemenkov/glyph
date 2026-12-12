@@ -4,6 +4,20 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.22] - 2026-12-12 (untagged)
+
+### Added
+
+- Pascal: Free Pascal, Lazarus and Delphi files (`.pas`, `.pp`, `.p`,
+  `.lpr`, `.dpr`, `.dpk`, `.inc`) highlight, indent (dedenting on
+  `end`, `until`, `except`, `finally` and a `case`'s `else`), outline
+  units, types, members and routines, select routines, types,
+  arguments and comments as text objects, show code blocks and get a
+  file icon. `pasls` is their language server, started with the Free
+  Pascal and Lazarus source paths of Arch's packages.
+- `env` for a language server in `languages.toml`: variables set in
+  its environment; changing them restarts it on reload.
+
 ## [0.13.21] - 2026-12-12 (untagged)
 
 ### Fixed

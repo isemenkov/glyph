@@ -96,6 +96,8 @@ pub(super) fn kill_group(pid: i32) {
 pub(crate) struct ServerKey {
     pub(super) command: String,
     pub(super) args: Vec<String>,
+    /// The variables set in its environment, sorted by name.
+    pub(super) env: Vec<(String, String)>,
     /// `initializationOptions` as JSON with object keys sorted.
     pub(super) options: Option<String>,
     pub(super) root: PathBuf,
@@ -109,6 +111,11 @@ impl ServerKey {
             snippets,
             command: config.command.clone(),
             args: config.args.clone(),
+            env: config
+                .env
+                .iter()
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect(),
             options: config
                 .initialization_options
                 .as_ref()
@@ -124,6 +131,7 @@ impl ServerKey {
         Self {
             command: String::new(),
             args: Vec::new(),
+            env: Vec::new(),
             options: None,
             root: PathBuf::new(),
             snippets: false,

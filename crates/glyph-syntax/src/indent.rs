@@ -120,6 +120,7 @@ fn indent_in(grammar: Grammar, root: Node<'_>, text: &Rope, byte: usize) -> Deci
     let indent = query.capture_index_for_name("indent");
     let tag = query.capture_index_for_name("indent.tag");
     let ignore = query.capture_index_for_name("indent.ignore");
+    let close = query.capture_index_for_name("indent.close");
     let mut cursor = QueryCursor::new();
     cursor.set_max_start_depth(Some(0));
     let after_index = query.capture_index_for_name("indent.after");
@@ -150,7 +151,13 @@ fn indent_in(grammar: Grammar, root: Node<'_>, text: &Rope, byte: usize) -> Deci
         }
         let tagged = has(tag);
         if (tagged || has(indent))
-            && let Some((found, closer)) = delimited(text, node, byte, tagged)
+            && let Some((found, closer)) = delimited(
+                text,
+                node,
+                byte,
+                tagged,
+                &closers(&mut cursor, query, close, node, text),
+            )
         {
             let header_inside = header.is_some_and(|(statement, _)| {
                 statement.id() != node.id()
@@ -257,24 +264,65 @@ fn captures_in(
     found
 }
 
-/// The indentation inside `node` between its first and last children,
-/// which are tokens, or with `tag` any nodes, and the byte range of the
-/// last child unless the parser made it up.
+/// The children of `node` the `@indent.close` captures of the patterns
+/// matching at it mark.
+fn closers<'tree>(
+    cursor: &mut QueryCursor,
+    query: &Query,
+    close: Option<u32>,
+    node: Node<'tree>,
+    text: &Rope,
+) -> Vec<Node<'tree>> {
+    let Some(close) = close else {
+        return Vec::new();
+    };
+    let source = |node: Node<'_>| {
+        text.get_byte_slice(node.byte_range())
+            .into_iter()
+            .flat_map(|slice| slice.chunks())
+            .map(str::as_bytes)
+    };
+    let mut found = Vec::new();
+    let mut matches = cursor.matches(query, node, source);
+    while let Some(m) = matches.next() {
+        found.extend(
+            m.captures()
+                .iter()
+                .filter(|capture| capture.index == close && capture.node.parent() == Some(node))
+                .map(|capture| capture.node),
+        );
+    }
+    found
+}
+
+/// The indentation inside `node` between its first child and its last,
+/// which are tokens, or with `tag` any nodes, and the byte range of that
+/// closing child unless the parser made it up. With `closers` the
+/// closing child is the first of them starting at or after `byte`.
 fn delimited(
     text: &Rope,
     node: Node<'_>,
     byte: usize,
     tag: bool,
+    closers: &[Node<'_>],
 ) -> Option<(Indent, Option<std::ops::Range<usize>>)> {
     let count = node.child_count();
     if count < 2 {
         return None;
     }
     let open = node.child(0)?;
-    let close = node.child(count - 1)?;
+    let close = if closers.is_empty() {
+        node.child(count - 1)?
+    } else {
+        *closers
+            .iter()
+            .filter(|close| close.start_byte() >= byte)
+            .min_by_key(|close| close.start_byte())?
+    };
     if (!tag && (open.is_named() || close.is_named()))
         || open.end_byte() > byte
         || close.start_byte() < byte
+        || open.id() == close.id()
     {
         return None;
     }
@@ -494,6 +542,79 @@ mod tests {
         assert_eq!(sql("SELECT 1;|\n"), None);
         assert_eq!(sql("-- (|\n"), None);
         assert_eq!(sql("SELECT '(|';\n"), None);
+    }
+
+    #[test]
+    fn pascal_keyword_blocks_sections_and_parens() {
+        let pascal = |marked: &str| indent(Grammar::Pascal, marked);
+        let body = |marked: &str| pascal(&format!("procedure P;\nbegin\n{marked}\nend;\n"));
+        assert_eq!(pascal("procedure P;\nbegin|\n  A;\nend;\n"), at(1, false));
+        assert_eq!(pascal("procedure P;\nbegin\n  A;|\nend;\n"), at(1, false));
+        assert_eq!(pascal("procedure P;\nbegin\n  A;\n|end;\n"), closing(1));
+        assert_eq!(pascal("procedure P;\nbegin| end;\n"), at(1, true));
+        assert_eq!(pascal("procedure P;\nbegin|\n"), at(1, false));
+        assert_eq!(pascal("program P;\nbegin|\nend.\n"), at(1, false));
+        assert_eq!(body("  if A then begin|\n    B;\n  end;"), at(2, false));
+        assert_eq!(body("  if A then|\n    B;"), at(2, false));
+        assert_eq!(body("  if A then\n    B\n  else|\n    C;"), at(2, false));
+        assert_eq!(body("  while A do|\n    B;"), at(2, false));
+        assert_eq!(body("  for I := 1 to 2 do|\n    B;"), at(2, false));
+        assert_eq!(body("  with A do|\n    B;"), at(2, false));
+        assert_eq!(
+            body("  try|\n    A;\n  except\n    B;\n  end;"),
+            at(2, false)
+        );
+        assert_eq!(body("  try\n    A;\n|except\n    B;\n  end;"), closing(2));
+        assert_eq!(body("  try\n    A;\n|finally\n    B;\n  end;"), closing(2));
+        assert_eq!(
+            body("  try\n    A;\n  except|\n    B;\n  end;"),
+            at(2, false)
+        );
+        assert_eq!(
+            body("  try\n    A;\n  except\n    on E: Exception do|\n      B;\n  end;"),
+            at(5, false)
+        );
+        assert_eq!(body("  try\n    A;\n  finally\n    B;\n|end;"), closing(2));
+        assert_eq!(body("  repeat|\n    A;\n  until B;"), at(2, false));
+        assert_eq!(body("  repeat\n    A;\n|until B;"), closing(2));
+        assert_eq!(body("  case A of|\n    1: B;\n  end;"), at(2, false));
+        assert_eq!(
+            body("  case A of\n    1: B;\n|else\n    C;\n  end;"),
+            closing(2)
+        );
+        assert_eq!(body("  case A of\n    1:|\n  end;"), at(3, false));
+        assert_eq!(pascal("procedure P;\nbegin\n  try|\n"), at(2, false));
+        assert_eq!(pascal("procedure P;\nbegin\n  repeat|\n"), at(2, false));
+        assert_eq!(pascal("procedure P;\nbegin\n  A;\n  B;|\n"), None);
+        assert_eq!(
+            pascal("type\n  T = record|\n    A: Integer;\n  end;\n"),
+            at(1, false)
+        );
+        assert_eq!(
+            pascal("type\n  T = record\n    A: Integer;\n|end;\n"),
+            closing(1)
+        );
+        assert_eq!(
+            pascal("type\n  T = class\n  private|\n    A: Integer;\n  end;\n"),
+            at(2, false)
+        );
+        assert_eq!(pascal("type\n  T = class(TObject)|\n"), at(1, false));
+        assert_eq!(pascal("type\n  I = interface|\n"), at(1, false));
+        assert_eq!(
+            pascal("unit U;\ninterface\ntype\n  T = record|\n\nimplementation\nend.\n"),
+            at(3, false)
+        );
+        assert_eq!(pascal("type|\n  T = Integer;\n"), at(0, false));
+        assert_eq!(pascal("var|\n  I: Integer;\n"), at(0, false));
+        assert_eq!(pascal("var\n  I: Integer;|\n"), None);
+        assert_eq!(pascal("uses|\n  A;\n"), at(0, false));
+        assert_eq!(pascal("procedure P(|A: Integer);\n"), at(0, false));
+        assert_eq!(pascal("begin\n  F(|A, B);\nend.\n"), at(1, false));
+        assert_eq!(pascal("begin\n  F(A,\n    B\n|);\nend.\n"), closing(1));
+        assert_eq!(pascal("begin\n  F(|\n"), at(1, false));
+        assert_eq!(pascal("begin\n  A := '(|';\nend.\n"), None);
+        assert_eq!(pascal("// begin|\n"), None);
+        assert_eq!(pascal("{ begin|\n}\n"), None);
     }
 
     #[test]

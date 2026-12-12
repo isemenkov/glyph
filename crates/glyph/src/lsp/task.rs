@@ -95,6 +95,7 @@ impl<T: From<LspDone> + Send + 'static> Task<T> {
         let mut command = std::process::Command::new(&self.config.command);
         command
             .args(&self.config.args)
+            .envs(&self.config.env)
             .current_dir(&self.key.root)
             .process_group(0);
         let mut command = smol::process::Command::from(command);

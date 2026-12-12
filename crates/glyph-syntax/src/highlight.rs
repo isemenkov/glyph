@@ -1161,6 +1161,120 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)]
+    fn pascal_captures_its_tokens() {
+        use crate::fixtures::{PASCAL, PASCAL_DELPHI};
+        const GAPS: &str = include_str!("../tests/fixtures/pascal/gaps.pas");
+        let cases: [Tokens; 4] = [
+            (
+                Grammar::Pascal,
+                PASCAL,
+                &[
+                    ("{ Shapes unit }", 0, "comment"),
+                    ("(* Shape methods *)", 0, "comment"),
+                    ("// sum the areas", 0, "comment"),
+                    ("unit", 1, "keyword"),
+                    ("Shapes", 1, "module"),
+                    ("{$mode objfpc}", 0, "keyword.directive"),
+                    ("SysUtils", 0, "module"),
+                    ("MaxSides", 0, "constant"),
+                    ("12", 0, "number"),
+                    ("$FF", 0, "number"),
+                    ("'it''s '", 0, "string"),
+                    ("#13#10", 0, "string"),
+                    ("TColor", 0, "type"),
+                    ("clRed", 0, "constant"),
+                    ("record", 0, "keyword"),
+                    ("X", 0, "property"),
+                    ("Integer", 0, "type"),
+                    ("Area", 0, "function"),
+                    ("TInterfacedObject", 0, "type"),
+                    ("private", 0, "keyword"),
+                    ("string", 0, "type.builtin"),
+                    ("SetName", 0, "function"),
+                    ("AValue", 0, "variable.parameter"),
+                    ("virtual", 0, "keyword"),
+                    ("Name", 0, "property"),
+                    ("FName", 1, "function.method.call"),
+                    ("T", 0, "type.parameter"),
+                    ("specialize", 0, "keyword"),
+                    ("TShape", 3, "type"),
+                    ("Create", 1, "function.method"),
+                    ("inherited", 0, "keyword"),
+                    ("Create", 2, "function.method.call"),
+                    (":=", 0, "operator"),
+                    ("<=", 0, "operator"),
+                    ("''", 0, "string"),
+                    ("raise", 0, "keyword"),
+                    ("Exception", 1, "type"),
+                    ("Create", 3, "function.method.call"),
+                    ("Result", 0, "variable.builtin"),
+                    ("1.5", 0, "number"),
+                    ("Scaled", 1, "function.call"),
+                    ("Exit", 0, "keyword"),
+                    ("Inc", 0, "function.call"),
+                    ("..", 0, "operator"),
+                    ("until", 0, "keyword"),
+                    ("on", 0, "keyword"),
+                    ("E", 0, "variable.parameter"),
+                    ("WriteLn", 0, "function.call"),
+                ],
+            ),
+            (
+                Grammar::Pascal,
+                PASCAL_DELPHI,
+                &[
+                    ("program", 0, "keyword"),
+                    ("{$APPTYPE CONSOLE}", 0, "keyword.directive"),
+                    ("TNumbers", 0, "type"),
+                    ("strict", 0, "keyword"),
+                    ("TArray", 0, "type"),
+                    ("Volatile", 0, "attribute"),
+                    ("reference", 0, "keyword"),
+                    ("First", 1, "function.method"),
+                    ("procedure", 1, "keyword"),
+                    ("TNumbers", 3, "type"),
+                    ("Integer", 2, "type"),
+                    ("Free", 0, "function.method.call"),
+                ],
+            ),
+            (
+                Grammar::Pascal,
+                GAPS,
+                &[
+                    ("unit", 0, "keyword"),
+                    ("'x'", 0, "string"),
+                    ("WriteLn", 0, "function.call"),
+                    ("{$IFDEF FPC}", 0, "keyword.directive"),
+                ],
+            ),
+            (
+                Grammar::Pascal,
+                "procedure P;\nBEGIN\n  IF X THEN Begin End;\nasm\n  mov eax, 1\nend;\nEnd;\n",
+                &[
+                    ("BEGIN", 0, "keyword"),
+                    ("IF", 0, "keyword"),
+                    ("Begin", 0, "keyword"),
+                    ("End", 1, "keyword"),
+                    ("asm", 0, "keyword"),
+                    ("mov", 0, ""),
+                    ("eax", 0, ""),
+                ],
+            ),
+        ];
+        let wrong: Vec<String> = cases
+            .iter()
+            .flat_map(|&(grammar, source, expected)| {
+                expected.iter().filter_map(move |&(needle, nth, name)| {
+                    let found = on(grammar, source, needle, nth);
+                    (found != name).then(|| format!("{grammar}: {needle} #{nth} is {found:?}"))
+                })
+            })
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
     fn style_sheets_capture_their_tokens() {
         use crate::fixtures::{CSS, SCSS};
         let cases: [Tokens; 2] = [

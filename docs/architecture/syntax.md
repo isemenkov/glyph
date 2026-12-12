@@ -18,6 +18,7 @@ Pure: no threads, no I/O; the binary runs parses on workers.
 | `lua` | `tree-sitter-lua` 0.5.0 | 15 | Glyph's own | Glyph's own |
 | `markdown` | `tree-sitter-md` 0.5.4 (`LANGUAGE`) | 15 | Glyph's own | Glyph's own; no indents |
 | `markdown_inline` | `tree-sitter-md` 0.5.4 (`INLINE_LANGUAGE`) | 15 | Glyph's own | injections only |
+| `pascal` | `tree-sitter-pascal` 0.10.2 (`LANGUAGE`) | 14 | Glyph's own | Glyph's own |
 | `php` | `tree-sitter-php` 0.25.1 (`LANGUAGE_PHP`) | 15 | the crate's, then Glyph's | Glyph's own |
 | `python` | `tree-sitter-python` 0.25.0 | 15 | Glyph's own | Glyph's own |
 | `rust` | `tree-sitter-rust` 0.24.2 | 15 | the crate's | Glyph's own |
@@ -166,6 +167,35 @@ Pure: no threads, no I/O; the binary runs parses on workers.
   after them into the same `ERROR` node. No error marks are drawn.
   Fixtures for the three dialects in `tests/fixtures/sql/`, with
   `gaps.sql` holding statements it does not parse.
+- Change [294](../plans/changes/294-pascal-language.md) added `pascal`
+  from `tree-sitter-pascal` (Isopod's, MIT): Pascal, Free Pascal
+  (`generic`/`specialize`, `{$mode}`) and Delphi (`<T>` generics,
+  `reference to`, anonymous routines, attributes) in one grammar,
+  keywords case-insensitive, each a named `k*` node (`kBegin`,
+  `kEnd`, …), directives `{$…}` a `pp` node. The crate's
+  `highlights.scm` is not exported (its `HIGHLIGHTS_QUERY` is
+  commented out) and ends with `(identifier) @identifier`, a name no
+  theme knows, and colors identifiers by spelling, so Glyph has its
+  own: keywords and the word operators (`and`, `div`, `is`, …)
+  `keyword`, `True`, `False`, `nil` `constant.builtin`, directives
+  `keyword.directive`, unit names `module`, type references and
+  declared types `type`, `string` as a type `type.builtin`, generic
+  parameters `type.parameter`, constants and enum values `constant`,
+  fields and properties `property` (a property's reader and writer
+  `function.method.call`), parameters and `on E:` `variable.parameter`,
+  attributes `attribute`, routine names `function` (`function.method`
+  after `TClass.`), calls with parentheses and statements that are a
+  name alone `function.call` (`function.method.call` after a `.`),
+  `Self` and `Result` `variable.builtin`, `Exit`, `Break` and
+  `Continue` as statements `keyword`; `asm` bodies stay plain. Literal
+  strings (`'it''s'`, `#13#10`) are `string`, numbers (`12`, `$FF`,
+  `1.5`) `number`. Subrange types (`0..9`), binary and octal numbers
+  (`%101`, `&17`) and code split by `{$IFDEF}` inside a declaration
+  (`{$IFDEF FPC}generic{$ENDIF}`) give `ERROR` nodes: 80 of the 141
+  sources of `libpascurl` have one; what parses keeps its colors and
+  no error marks are drawn. Fixtures in `tests/fixtures/pascal/` (an
+  FPC unit, a Delphi program), with `gaps.pas` holding what it does
+  not parse.
 - Grammars as `.so` files at run time, user query files and shebang or
   modeline detection are deferred (change 032's deferral table).
 
@@ -482,7 +512,8 @@ ranges in and out, the editor converts to chars
     into one comment. `Grammar::line_comments` gives the markers: `//`
     (Go, JavaScript, JSON, Rust, TypeScript, TSX), `#` (Python, TOML),
     both (PHP), `--` (Lua, where a long comment `--[[` or `--[==[` is
-    not one, and SQL), `//` for SCSS, none for CSS and HTML.
+    not one, and SQL), `//` for SCSS and Pascal, none for CSS and
+    HTML.
   - HTML, CSS, SCSS (change 121): HTML elements, scripts and styles
     as types (around only), attributes as arguments and as key and
     value; CSS rule sets, `@media`, `@supports`, other at-rules,
@@ -499,6 +530,19 @@ ranges in and out, the editor converts to chars
     arguments, value lists, column lists, index fields, select terms
     and enum values as arguments; `SET a = 1` and a column's name and
     type as key and value; `--` and `/* */` comments.
+  - Pascal (change [294](../plans/changes/294-pascal-language.md)):
+    routines with a body, routine declarations and anonymous routines
+    as functions, inside the statements between `begin` and `end`;
+    classes, records, objects, interfaces and helpers as types, inside
+    their members up to `end`, an enumeration inside its parentheses;
+    parameters, call, set and generic arguments, enum values, record
+    initializer fields and parent types as arguments; assignments,
+    constants (name and value), variables, fields and parameters (name
+    and type) as key and value; all three comment forms, adjacent `//`
+    lines joined. An inside of several nodes, the statements of a
+    `begin … end` that has no node of its own around them, is a
+    quantified capture (`[(_) ";"]+ @function.inside`) and gives the
+    text from the first to the last.
   - Markdown (change [123](../plans/changes/123-markdown.md)): an ATX
     heading's section (heading and body) as a function, around only;
     HTML comments as comments, from the HTML layer of the block or
@@ -533,6 +577,18 @@ ranges in and out, the editor converts to chars
   bodies as `@indent.tag` (its keywords are named nodes); column
   lists and definitions, subqueries, value and argument lists, index
   fields, enum values and window specifications as `@indent`.
+- `@indent.close` (change
+  [294](../plans/changes/294-pascal-language.md)) marks children of an
+  `@indent.tag` node as its closing delimiters in place of its last
+  child: the first of them starting at or after `byte` closes it, so
+  a line break before it dedents and its text is `closer`. Pascal:
+  `begin … end` (whose last child is the `;`), `asm … end`, `try`
+  closed by `except`, `finally` and `end`, `case … of` by its `else`
+  and `end`, `repeat … until`, classes, records, interfaces and
+  helpers by `end`, a call's `(` … `)` and an index's `[` … `]` (the
+  first child is the callee); declared argument lists, enumerations,
+  parentheses, set brackets and record and array initializers as
+  `@indent`.
 - `@indent.after` (change
   [120](../plans/changes/120-go-python-lua-php-js-ts.md)) is for
   blocks without a closing delimiter and blocks not closed yet: a line
@@ -551,7 +607,15 @@ ranges in and out, the editor converts to chars
   SQL (change 185): `BEGIN` of a dollar-quoted function body (whose
   node runs from `AS` to the closing `$$`, so the body indents one
   level from the `CREATE` line), the `(` of a call and of a CTE, and
-  in `ERROR` nodes `(`, `BEGIN` and `CASE`.
+  in `ERROR` nodes `(`, `BEGIN` and `CASE`. Pascal (change
+  [294](../plans/changes/294-pascal-language.md)): `uses`, `var`,
+  `const`, `type`, `label`, a visibility section's keyword, `then`,
+  `else`, `do` (`while`, `for`, `with`, `on … do`), a case label's
+  `:`, the `class`, `record`, `object` or `interface` keyword and a
+  parent list's `)` (a class without `end` yet parses as a forward
+  declaration), and in `ERROR` nodes `begin`, `asm`, `try`,
+  `except`, `finally`, `repeat`, `case`, `record`, `class`, `then`,
+  `else`, `do`, `(` and `[`.
   Python dedent after `return` or on a typed `else` is change 033's
   deferral.
 - `indent_for_line(syntax, text, byte) -> Option<LineIndent>` (change
@@ -563,7 +627,7 @@ ranges in and out, the editor converts to chars
   every indent node of the innermost layer and the ones around it;
   `None` inside an `@indent.ignore` node, without a tree, and outside
   every indent node of a grammar with `@indent.after` captures (Python,
-  Lua, SQL), whose blocks indentation alone may end.
+  Lua, SQL, Pascal), whose blocks indentation alone may end.
 - The queries are compiled once per grammar and kind, like the
   highlight query. An edited tree not yet re-parsed is used as it is:
   its byte ranges follow the edits, text typed since the parse has no
@@ -646,6 +710,22 @@ definitions that parsed.
     (`event`), indexes (`key`), each named as written (backquotes
     kept); the name is the object after `TABLE`, `FUNCTION` … or `IF
     NOT EXISTS`, not a custom return type or a trigger's table.
+  - `pascal` (change [294](../plans/changes/294-pascal-language.md)),
+    not checked against `pasls`: the unit, program or library
+    (`module`) holding everything; classes, objects and helpers
+    (`class`), records (`struct`), interfaces, enumerations (`enum`)
+    with their values (`enum_member`), other types (`type_parameter`),
+    each named with its generic parameters (`TList<T>`); fields,
+    properties, methods (`method`, constructors and destructors
+    `constructor`) and operators in a type; routines declared in the
+    interface section or forward (`function`), defined routines
+    (`function`, or `method` when named `TClass.Name`, kept whole, as
+    the implementation section lists them apart from their class) with
+    their nested routines; constants and variables of a unit, program
+    or library (not a routine's locals). Fields declared together
+    (`X, Y: Integer`) are one symbol named by the first. Details: the
+    text after the name on its line (`= class(TObject)`, `(const A:
+    string): Boolean`, `: string read FName`).
   - `markdown` (change [123](../plans/changes/123-markdown.md)): ATX
     headings by their text, each over its section, so `##` nests
     under `#`; setext headings, which open no section in the grammar,
@@ -722,7 +802,13 @@ Since change [123](../plans/changes/123-markdown.md): Markdown fenced
 code, block quotes, tables and HTML blocks. Since change
 [185](../plans/changes/185-sql-language.md): SQL column lists,
 argument lists, function and procedure bodies, `BEGIN … END` blocks,
-`CASE`, subqueries, value lists and parenthesized expressions.
+`CASE`, subqueries, value lists and parenthesized expressions. Since
+change [294](../plans/changes/294-pascal-language.md): Pascal
+`begin … end`, `asm`, `try`, `case` and `repeat` blocks, classes,
+records, interfaces and helpers, argument and parameter lists,
+enumerations, set brackets and initializers (the test of
+`blocks.scm` takes node kinds in camel case, as this grammar names
+them).
 Code blocks come from the document's own tree only, not its layers
 (the plan's deferral table).
 
@@ -895,6 +981,27 @@ middle statement, or the middle row of the long line.
   loaded at run time as `.so` files: the same tables on disk, the same
   lazily mapped pages, plus `unsafe` loading, ABI checks and
   packaging, for no smaller download or install.
+
+Pascal (change [294](../plans/changes/294-pascal-language.md),
+`--bench syntax -- pascal`), 1 MiB each: a unit of routines (`for`,
+`if`, `try … except`, nested `begin … end`), and one of subrange types
+and `%` literals the grammar does not parse, repeated. The char goes
+after the middle `WriteLn(` or `SetLength(`. Medians; the host was
+under other load, so the slowest samples run far above them.
+
+| Bench | unit | not parsed |
+|---|---|---|
+| First parse | 302 ms (3.5 MB/s) | 2.2 s (0.47 MB/s) |
+| Re-parse after one typed char | 12.1 ms | 1.1 s |
+| The char, then the highlights of the 200 lines around it | 5.4 ms | 4.7 ms |
+
+- As for SQL, a re-parse in text full of `ERROR` nodes costs a whole
+  parse, on the parse worker; real sources hold few (`libpascurl`'s
+  largest file is far below 1 MiB), so no size cap.
+- Release binary 50 785 328 to 51 570 176 bytes (+0.75 MiB; the
+  grammar's static library is 757 KB). A clean `glyph-syntax` build
+  with every grammar: 31.8 s before, 26.8 s after, within the noise of
+  a loaded host.
 
 Symbols (change [079](../plans/changes/079-symbol-picker.md),
 `make bench ARGS="--bench symbols"`): the outline of `editor.rs`

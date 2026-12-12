@@ -29,6 +29,7 @@ pub enum FileIcon {
     Go,
     Lua,
     Php,
+    Pascal,
     Sql,
     Git,
     Docker,
@@ -176,7 +177,7 @@ impl FileIcon {
             Self::Vue => FileColor::Vue,
             Self::Html => FileColor::Html,
             Self::Css | Self::Sass => FileColor::Css,
-            Self::C | Self::Cpp => FileColor::C,
+            Self::C | Self::Cpp | Self::Pascal => FileColor::C,
             Self::Go => FileColor::Go,
             Self::Lua => FileColor::Lua,
             Self::Php => FileColor::Php,
@@ -228,6 +229,7 @@ fn by_extension(extension: &str) -> Option<FileIcon> {
         b"go" => FileIcon::Go,
         b"lua" => FileIcon::Lua,
         b"php" => FileIcon::Php,
+        b"pas" | b"pp" | b"p" | b"lpr" | b"dpr" | b"dpk" | b"inc" => FileIcon::Pascal,
         b"sql" | b"psql" | b"mysql" | b"pgsql" | b"ddl" | b"dml" => FileIcon::Sql,
         b"dockerfile" => FileIcon::Docker,
         b"mk" => FileIcon::Make,
@@ -281,6 +283,10 @@ mod tests {
         assert_eq!(icon("schema.sql"), FileIcon::Sql);
         assert_eq!(icon("dump.PGSQL"), FileIcon::Sql);
         assert_eq!(FileIcon::Sql.color(), Some(FileColor::Config));
+        assert_eq!(icon("Shapes.pas"), FileIcon::Pascal);
+        assert_eq!(icon("Remote.DPR"), FileIcon::Pascal);
+        assert_eq!(icon("defines.inc"), FileIcon::Pascal);
+        assert_eq!(FileIcon::Pascal.color(), Some(FileColor::C));
     }
 
     #[test]

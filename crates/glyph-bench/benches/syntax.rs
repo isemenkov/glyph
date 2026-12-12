@@ -549,3 +549,115 @@ fn sql_edit_then_highlight(bencher: Bencher, input: &str) {
     let changes = sql_one_char(input, &rope);
     edit_then_highlight(bencher, Grammar::Sql, &rope, &tree, &changes);
 }
+
+const PASCAL_INPUTS: [&str; 2] = ["pascal_unit_1m", "pascal_gaps_1m"];
+
+const PASCAL_ROUTINE: &str = "
+procedure TShape.Resize(const AFactor: Double; var ACount: Integer);
+var
+  I: Integer;
+begin
+  for I := 0 to FCount - 1 do
+  begin
+    if FItems[I].Area > MaxArea then
+      FItems[I].Scale(AFactor)
+    else
+      Inc(ACount);
+  end;
+  try
+    WriteLn('resized ', ACount, ' shapes');
+  except
+    on E: Exception do
+      raise EShapeError.Create(E.Message);
+  end;
+end;
+";
+
+const PASCAL_GAPS: &str = "
+type
+  TPort = 0 .. 65535;
+  TMask = set of 0 .. 31;
+
+const
+  Bits = %1010;
+
+procedure Open(APort: TPort);
+begin
+  SetLength(FBuffer, BufferSize);
+  FPort := APort;
+end;
+";
+
+/// A unit of routines, or of subrange types and binary literals, which
+/// the grammar does not parse, to 1 MiB.
+fn pascal_rope_of(name: &str) -> Rope {
+    let body = match name {
+        "pascal_unit_1m" => PASCAL_ROUTINE,
+        "pascal_gaps_1m" => PASCAL_GAPS,
+        _ => panic!("unknown input {name}"),
+    };
+    let mut source = String::from("unit Shapes;\n\ninterface\n\nimplementation\n");
+    while source.len() < 1 << 20 {
+        source.push_str(body);
+    }
+    source.push_str("\nend.\n");
+    Rope::from_str(&source)
+}
+
+fn pascal_parsed(name: &str) -> (Rope, Tree) {
+    let rope = pascal_rope_of(name);
+    let tree = parse(Grammar::Pascal, &rope, None).expect("a tree");
+    assert_eq!(tree.has_error(), name == "pascal_gaps_1m", "{name}");
+    (rope, tree)
+}
+
+/// One `x` typed after the middle `SetLength(` or `WriteLn(`.
+fn pascal_one_char(name: &str, rope: &Rope) -> ChangeSet {
+    let needle = if name == "pascal_gaps_1m" {
+        "SetLength("
+    } else {
+        "WriteLn("
+    };
+    let middle = rope.len_lines() / 2;
+    let line = (middle..rope.len_lines())
+        .find(|&line| rope.line(line).to_string().contains(needle))
+        .expect("a line");
+    let at = rope.line_to_char(line)
+        + rope.line(line).to_string().find(needle).expect("needle")
+        + needle.len();
+    ChangeSet::from_edits(rope.len_chars(), [Edit::insert(at, "x")]).expect("an edit")
+}
+
+#[divan::bench(args = PASCAL_INPUTS, sample_count = 5, sample_size = 1)]
+fn pascal_first_parse(bencher: Bencher, input: &str) {
+    let rope = pascal_rope_of(input);
+    bencher
+        .counter(BytesCount::new(rope.len_bytes()))
+        .bench(|| parse(Grammar::Pascal, black_box(&rope), None));
+}
+
+#[divan::bench(args = PASCAL_INPUTS, sample_count = 20, sample_size = 1)]
+fn pascal_reparse_after_one_char(bencher: Bencher, input: &str) {
+    let (rope, tree) = pascal_parsed(input);
+    let changes = pascal_one_char(input, &rope);
+    let mut after = rope.clone();
+    changes.apply(&mut after).expect("applies");
+    let edits = input_edits(&changes, &rope, Some(&tree));
+    bencher
+        .with_inputs(|| {
+            let mut syntax = Syntax::new(Grammar::Pascal);
+            syntax.set_tree(tree.clone());
+            syntax.edit(&edits);
+            syntax
+        })
+        .bench_values(|syntax| parse(Grammar::Pascal, black_box(&after), syntax.tree()));
+}
+
+/// A typed char, then the highlights of the 200 lines around it, as the
+/// key's frame draws them.
+#[divan::bench(args = PASCAL_INPUTS, sample_count = 20, sample_size = 1)]
+fn pascal_edit_then_highlight(bencher: Bencher, input: &str) {
+    let (rope, tree) = pascal_parsed(input);
+    let changes = pascal_one_char(input, &rope);
+    edit_then_highlight(bencher, Grammar::Pascal, &rope, &tree, &changes);
+}

@@ -424,6 +424,48 @@ fn a_missing_command_says_so_and_stays_stopped() {
 }
 
 #[test]
+fn a_server_starts_with_its_env_on_top_of_glyphs() {
+    let rest = r#"
+printf '%s|%s|%s\n' "$GLYPH_TEST_ONE" "${GLYPH_TEST_EMPTY-unset}" "$PATH" > "$(dirname "$0")/env"
+while recv; do :; done
+"#;
+    let dir = TestDir::new("lsp-env");
+    let script = dir.path().join("server.sh");
+    fs::write(&script, format!("{PRELUDE}{rest}")).unwrap_or_else(|e| panic!("{e}"));
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755))
+        .unwrap_or_else(|e| panic!("{e}"));
+    let mut fixture = Fixture::with_server(
+        dir,
+        &script.display().to_string(),
+        "",
+        "env = { GLYPH_TEST_ONE = \"a b\", GLYPH_TEST_EMPTY = \"\" }\n",
+    );
+    fixture.open("a.rs", "fn a() {}\n");
+    fixture.until("the env file", |f| f.file("env").ends_with('\n'));
+    let path = std::env::var("PATH").unwrap_or_default();
+    assert_eq!(fixture.file("env"), format!("a b||{path}\n"));
+}
+
+#[test]
+fn a_server_key_differs_by_env() {
+    let config = |env: &[(&str, &str)]| LanguageServer {
+        env: env
+            .iter()
+            .map(|&(name, value)| (name.to_owned(), value.to_owned()))
+            .collect(),
+        ..LanguageServer::new("s".to_owned(), Vec::new())
+    };
+    let key = |env: &[(&str, &str)]| ServerKey::new(&config(env), PathBuf::from("/p"), false);
+    assert_eq!(
+        key(&[("A", "1"), ("B", "2")]),
+        key(&[("B", "2"), ("A", "1")])
+    );
+    assert_ne!(key(&[("A", "1")]), key(&[("A", "2")]));
+    assert_ne!(key(&[("A", "1")]), key(&[]));
+    assert_ne!(key(&[("A", "")]), key(&[]));
+}
+
+#[test]
 fn shutdown_ends_the_server_and_kill_takes_its_children() {
     let rest = r#"
 sleep 1000 &

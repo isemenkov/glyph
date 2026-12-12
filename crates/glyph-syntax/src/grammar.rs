@@ -14,6 +14,7 @@ pub enum Grammar {
     Lua,
     Markdown,
     MarkdownInline,
+    Pascal,
     Php,
     Python,
     Rust,
@@ -25,7 +26,7 @@ pub enum Grammar {
     Vue,
 }
 
-pub const GRAMMARS: [Grammar; 17] = [
+pub const GRAMMARS: [Grammar; 18] = [
     Grammar::Css,
     Grammar::Go,
     Grammar::Html,
@@ -34,6 +35,7 @@ pub const GRAMMARS: [Grammar; 17] = [
     Grammar::Lua,
     Grammar::Markdown,
     Grammar::MarkdownInline,
+    Grammar::Pascal,
     Grammar::Php,
     Grammar::Python,
     Grammar::Rust,
@@ -123,6 +125,7 @@ const MARKDOWN_INLINE: Queries = Queries {
     blocks: &[],
     injections: &[scm!("markdown_inline", "injections")],
 };
+const PASCAL: Queries = queries!("pascal");
 const PHP: Queries = Queries {
     highlights: &[tree_sitter_php::HIGHLIGHTS_QUERY, scm!("php", "highlights")],
     injections: &[scm!("php", "injections")],
@@ -222,6 +225,7 @@ impl Grammar {
             Self::Lua => "lua",
             Self::Markdown => "markdown",
             Self::MarkdownInline => "markdown_inline",
+            Self::Pascal => "pascal",
             Self::Php => "php",
             Self::Python => "python",
             Self::Rust => "rust",
@@ -263,6 +267,7 @@ impl Grammar {
             Self::Lua => tree_sitter_lua::LANGUAGE.into(),
             Self::Markdown => tree_sitter_md::LANGUAGE.into(),
             Self::MarkdownInline => tree_sitter_md::INLINE_LANGUAGE.into(),
+            Self::Pascal => tree_sitter_pascal::LANGUAGE.into(),
             Self::Php => tree_sitter_php::LANGUAGE_PHP.into(),
             Self::Python => tree_sitter_python::LANGUAGE.into(),
             Self::Rust => tree_sitter_rust::LANGUAGE.into(),
@@ -282,6 +287,7 @@ impl Grammar {
             Self::Go
             | Self::Javascript
             | Self::Json
+            | Self::Pascal
             | Self::Rust
             | Self::Scss
             | Self::Tsx
@@ -303,6 +309,7 @@ impl Grammar {
             Self::Lua => &LUA,
             Self::Markdown => &MARKDOWN,
             Self::MarkdownInline => &MARKDOWN_INLINE,
+            Self::Pascal => &PASCAL,
             Self::Php => &PHP,
             Self::Python => &PYTHON,
             Self::Rust => &RUST,
@@ -545,7 +552,14 @@ mod tests {
             );
             for name in indents {
                 assert!(
-                    ["indent", "indent.tag", "indent.ignore", "indent.after"].contains(name),
+                    [
+                        "indent",
+                        "indent.tag",
+                        "indent.close",
+                        "indent.ignore",
+                        "indent.after"
+                    ]
+                    .contains(name),
                     "{grammar}: {name}"
                 );
             }
@@ -558,7 +572,7 @@ mod tests {
                 assert!(!kinds.is_empty(), "{grammar}");
                 for kind in &kinds {
                     assert!(
-                        kind.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+                        kind.bytes().all(|b| b.is_ascii_alphabetic() || b == b'_')
                             && grammar.language().id_for_node_kind(kind, true) != 0,
                         "{grammar}: {kind}"
                     );

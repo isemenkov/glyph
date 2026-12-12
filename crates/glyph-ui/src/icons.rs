@@ -169,7 +169,8 @@ const fn group_glyph(group: ChangeGroup) -> &'static str {
     }
 }
 
-/// A file type's Seti-UI icon, `dev-rust` for Cargo's files, the
+/// A file type's Seti-UI icon, `dev-rust` for Cargo's files and
+/// `dev-delphi` for Pascal ones (Seti has none), the
 /// codicons `folder` and `file` for a directory and any other file.
 const fn file_glyph(icon: FileIcon) -> &'static str {
     match icon {
@@ -196,6 +197,7 @@ const fn file_glyph(icon: FileIcon) -> &'static str {
         FileIcon::Go => "\u{e627}",
         FileIcon::Lua => "\u{e620}",
         FileIcon::Php => "\u{e608}",
+        FileIcon::Pascal => "\u{e904}",
         FileIcon::Sql => "\u{e64d}",
         FileIcon::Git => "\u{e65d}",
         FileIcon::Docker => "\u{e650}",
@@ -271,7 +273,7 @@ mod tests {
         icons
     }
 
-    const FILE_ICONS: [FileIcon; 32] = [
+    const FILE_ICONS: [FileIcon; 33] = [
         FileIcon::Folder,
         FileIcon::File,
         FileIcon::Rust,
@@ -295,6 +297,7 @@ mod tests {
         FileIcon::Go,
         FileIcon::Lua,
         FileIcon::Php,
+        FileIcon::Pascal,
         FileIcon::Sql,
         FileIcon::Git,
         FileIcon::Docker,

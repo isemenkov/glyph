@@ -6,6 +6,8 @@ pub(crate) const HTML: &str = include_str!("../tests/fixtures/html/sample.html")
 pub(crate) const JAVASCRIPT: &str = include_str!("../tests/fixtures/javascript/sample.jsx");
 pub(crate) const LUA: &str = include_str!("../tests/fixtures/lua/sample.lua");
 pub(crate) const MARKDOWN: &str = include_str!("../tests/fixtures/markdown/sample.md");
+pub(crate) const PASCAL: &str = include_str!("../tests/fixtures/pascal/shapes.pas");
+pub(crate) const PASCAL_DELPHI: &str = include_str!("../tests/fixtures/pascal/remote.dpr");
 pub(crate) const PHP: &str = include_str!("../tests/fixtures/php/sample.php");
 pub(crate) const PHP_PAGE: &str = include_str!("../tests/fixtures/php/page.php");
 pub(crate) const PYTHON: &str = include_str!("../tests/fixtures/python/sample.py");
@@ -21,13 +23,15 @@ pub(crate) const VUE_COMPONENTS: &str = include_str!("../tests/fixtures/vue/comp
 pub(crate) const BARREL: &str = include_str!("../tests/fixtures/javascript/barrel.js");
 
 /// The fixture of each grammar that has one.
-pub(crate) const SAMPLES: [(Grammar, &str); 17] = [
+pub(crate) const SAMPLES: [(Grammar, &str); 19] = [
     (Grammar::Css, CSS),
     (Grammar::Go, GO),
     (Grammar::Html, HTML),
     (Grammar::Javascript, JAVASCRIPT),
     (Grammar::Lua, LUA),
     (Grammar::Markdown, MARKDOWN),
+    (Grammar::Pascal, PASCAL),
+    (Grammar::Pascal, PASCAL_DELPHI),
     (Grammar::Php, PHP),
     (Grammar::Php, PHP_PAGE),
     (Grammar::Python, PYTHON),

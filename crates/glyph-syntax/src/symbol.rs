@@ -779,4 +779,57 @@ when = 1979-05-27
             ]
         );
     }
+
+    #[test]
+    fn pascal_outlines_units_types_members_and_routines() {
+        assert_eq!(
+            outline(Grammar::Pascal, crate::fixtures::PASCAL),
+            [
+                "2 Shapes",
+                "  14 MaxSides | = 12",
+                "  14 Mask | = $FF",
+                "  14 Greeting | = 'it''s ' + #13#10",
+                "  10 TColor | = (clRed, clGreen, clBlue)",
+                "    22 clRed",
+                "    22 clGreen",
+                "    22 clBlue",
+                "  23 TPoint | = record",
+                "    8 X | , Y: Integer",
+                "  11 IShape | = interface",
+                "    6 Area | : Double",
+                "  5 TShape | = class(TInterfacedObject, IShape)",
+                "    8 FName | : string",
+                "    8 FColor | : TColor",
+                "    6 SetName | (const AValue: string); virtual",
+                "    9 Create | (const AName: string)",
+                "    9 Destroy | ; override",
+                "    6 Area | : Double; virtual; abstract",
+                "    7 Name | : string read FName write SetName",
+                "  5 TList<T> | = class",
+                "    6 Add | (const AItem: T)",
+                "  26 TShapes | = specialize TList<TShape>",
+                "  12 Draw | (AShape: TShape; var ACount: Integer)",
+                "  9 TShape.Create | (const AName: string)",
+                "  9 TShape.Destroy",
+                "  6 TShape.SetName | (const AValue: string)",
+                "  6 TList.Add | (const AItem: T)",
+                "  12 Draw | (AShape: TShape; var ACount: Integer)",
+                "    12 Scaled | (AValue: Double): Double",
+            ]
+        );
+        assert_eq!(
+            outline(Grammar::Pascal, crate::fixtures::PASCAL_DELPHI),
+            [
+                "2 Remote",
+                "  5 TNumbers<T> | = class",
+                "    8 FItems | : TArray<T>",
+                "    8 Count | : Integer",
+                "    6 First | : T",
+                "  26 TCallback | = reference to procedure(const AText: string)",
+                "  6 TNumbers<T>.First | : T",
+                "  13 Print | : TCallback",
+                "  13 Numbers | : TNumbers<Integer>",
+            ]
+        );
+    }
 }

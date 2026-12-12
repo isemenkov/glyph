@@ -123,6 +123,8 @@ pub struct LanguageServer {
     /// A program name looked up in `PATH`, or a path.
     pub command: String,
     pub args: Vec<String>,
+    /// Variables set in its environment on top of Glyph's own.
+    pub env: BTreeMap<String, String>,
     /// Sent as `initializationOptions`.
     pub initialization_options: Option<Value>,
     /// The features it is used for; `None` for every one.
@@ -150,6 +152,7 @@ impl LanguageServer {
         Self {
             command,
             args,
+            env: BTreeMap::new(),
             initialization_options: None,
             features: None,
             except_features: Vec::new(),
@@ -456,6 +459,8 @@ struct ServerEntry {
     command: Spanned<String>,
     #[serde(default)]
     args: Vec<String>,
+    #[serde(default)]
+    env: BTreeMap<String, Spanned<String>>,
     initialization_options: Option<Options>,
     features: Option<Spanned<Vec<ServerFeature>>>,
     #[serde(default)]
@@ -551,12 +556,31 @@ fn checked_server(
     };
     let when_package = packages(entry.when_package);
     let unless_package = packages(entry.unless_package);
+    let mut env = BTreeMap::new();
+    for (variable, value) in entry.env {
+        let at = locate(value.span().start);
+        let value = value.into_inner();
+        if variable.is_empty() || variable.contains(['=', '\0']) {
+            errors.push(ConfigError::at(
+                &at,
+                format!("{name}: {variable:?} is not an environment variable name"),
+            ));
+        } else if value.contains('\0') {
+            errors.push(ConfigError::at(
+                &at,
+                format!("{name}: the value of {variable} holds a NUL character"),
+            ));
+        } else {
+            env.insert(variable, value);
+        }
+    }
     if !errors.is_empty() {
         return Err(errors);
     }
     Ok(LanguageServer {
         command,
         args: entry.args,
+        env,
         initialization_options: entry.initialization_options.map(|o| o.0),
         features,
         except_features: entry.except_features,
@@ -769,7 +793,7 @@ mod tests {
     use super::*;
 
     const FILE: &str = "/c/glyph/languages.toml";
-    const GRAMMARS: [&str; 16] = [
+    const GRAMMARS: [&str; 17] = [
         "css",
         "go",
         "html",
@@ -777,6 +801,7 @@ mod tests {
         "json",
         "lua",
         "markdown",
+        "pascal",
         "php",
         "python",
         "rust",
@@ -814,6 +839,7 @@ mod tests {
                 "json",
                 "lua",
                 "markdown",
+                "pascal",
                 "php",
                 "python",
                 "rust",
@@ -875,6 +901,13 @@ mod tests {
             ("init.pgsql", "sql"),
             ("tables.ddl", "sql"),
             ("rows.dml", "sql"),
+            ("Shapes.pas", "pascal"),
+            ("unit.pp", "pascal"),
+            ("old.p", "pascal"),
+            ("demo.lpr", "pascal"),
+            ("Demo.dpr", "pascal"),
+            ("Package.dpk", "pascal"),
+            ("defines.inc", "pascal"),
             ("App.vue", "vue"),
         ] {
             assert_eq!(name_of(path), Some(name), "{path}");
@@ -889,6 +922,37 @@ mod tests {
         assert_eq!(server("javascriptreact"), server("typescript"));
         assert_eq!(server("css"), server("scss"));
         assert!(server("html").is_some_and(|server| server.initialization_options.is_some()));
+    }
+
+    #[test]
+    fn builtin_pascal_runs_pasls_with_the_arch_paths() {
+        let builtin = Languages::builtin();
+        let server = |name: &str| {
+            builtin
+                .iter()
+                .find(|language| language.name == name)
+                .and_then(|language| language.language_servers.first().cloned())
+        };
+        let pasls = server("pascal");
+        assert_eq!(
+            pasls.as_ref().map(|server| server.command.as_str()),
+            Some("pasls")
+        );
+        let env: Vec<(&str, &str)> = pasls.as_ref().map_or_default(|server| {
+            server
+                .env
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.as_str()))
+                .collect()
+        });
+        assert_eq!(
+            env,
+            [
+                ("FPCDIR", "/usr/lib/fpc/src"),
+                ("LAZARUSDIR", "/usr/lib/lazarus"),
+                ("PP", "/usr/bin/fpc"),
+            ]
+        );
     }
 
     #[test]
@@ -1022,7 +1086,7 @@ mod tests {
             ),
             Err(vec![
                 format!(
-                    "{FILE}:3: py: no built-in grammar \"cobol\", use one of css, go, html, javascript, json, lua, markdown, php, python, rust, scss, sql, toml, tsx, typescript, vue"
+                    "{FILE}:3: py: no built-in grammar \"cobol\", use one of css, go, html, javascript, json, lua, markdown, pascal, php, python, rust, scss, sql, toml, tsx, typescript, vue"
                 ),
                 format!("{FILE}:10: language rust is already on line 6"),
             ])
@@ -1316,10 +1380,74 @@ mod tests {
         );
         assert_eq!(
             parse(
-                "[[language]]\nname = \"a\"\ngrammar = \"rust\"\n[language.language-server]\ncommand = \"x\"\nenv = {}\n"
+                "[[language]]\nname = \"a\"\ngrammar = \"rust\"\n[language.language-server]\ncommand = \"x\"\nenviron = {}\n"
             ),
             Err(vec![format!(
-                "{FILE}:6: language.language-server: unknown field `env`, expected one of `command`, `args`, `initialization-options`, `features`, `except-features`, `when-package`, `unless-package`, `roots`, `roots-required`"
+                "{FILE}:6: language.language-server: unknown field `environ`, expected one of `command`, `args`, `env`, `initialization-options`, `features`, `except-features`, `when-package`, `unless-package`, `roots`, `roots-required`"
+            )])
+        );
+    }
+
+    #[test]
+    fn server_env_takes_a_table_of_strings() {
+        let languages = parse(
+            "[[language]]\nname = \"pascal\"\ngrammar = \"rust\"\n[language.language-server]\ncommand = \"pasls\"\nenv = { PP = \"/usr/bin/fpc\", FPCDIR = \"/usr/lib/fpc/src\", EMPTY = \"\" }\n",
+        );
+        let Ok(languages) = languages else {
+            panic!("{languages:?}");
+        };
+        let env: Vec<(&str, &str)> = server_of(&languages, "pascal").map_or_default(|server| {
+            server
+                .env
+                .iter()
+                .map(|(key, value)| (key.as_str(), value.as_str()))
+                .collect()
+        });
+        assert_eq!(
+            env,
+            [
+                ("EMPTY", ""),
+                ("FPCDIR", "/usr/lib/fpc/src"),
+                ("PP", "/usr/bin/fpc")
+            ]
+        );
+        let none = parse(
+            "[[language]]\nname = \"a\"\ngrammar = \"rust\"\n[language.language-server]\ncommand = \"x\"\n",
+        );
+        assert!(none.is_ok_and(|languages| {
+            server_of(&languages, "a").is_some_and(|server| server.env.is_empty())
+        }));
+        for (value, problem) in [
+            ("1", "invalid type: integer `1`, expected a string"),
+            ("true", "invalid type: boolean `true`, expected a string"),
+            ("[\"a\"]", "invalid type: sequence, expected a string"),
+        ] {
+            assert_eq!(
+                parse(&format!(
+                    "[[language]]\nname = \"a\"\ngrammar = \"rust\"\n[language.language-server]\ncommand = \"x\"\nenv = {{ A = {value} }}\n"
+                )),
+                Err(vec![format!(
+                    "{FILE}:6: language.language-server.env.A: {problem}"
+                )]),
+                "{value}"
+            );
+        }
+        assert_eq!(
+            parse(
+                "[[language]]\nname = \"a\"\ngrammar = \"rust\"\n[language.language-server]\ncommand = \"x\"\n[language.language-server.env]\n\"\" = \"1\"\n\"A=B\" = \"2\"\nC = \"x\\u0000y\"\n"
+            ),
+            Err(vec![
+                format!("{FILE}:7: a: \"\" is not an environment variable name"),
+                format!("{FILE}:8: a: \"A=B\" is not an environment variable name"),
+                format!("{FILE}:9: a: the value of C holds a NUL character"),
+            ])
+        );
+        assert_eq!(
+            parse(
+                "[[language]]\nname = \"a\"\ngrammar = \"rust\"\n[language.language-server]\ncommand = \"x\"\nenv = \"A=1\"\n"
+            ),
+            Err(vec![format!(
+                "{FILE}:6: language.language-server.env: invalid type: string \"A=1\", expected a map"
             )])
         );
     }

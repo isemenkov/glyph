@@ -130,9 +130,10 @@ fn named_parent(node: Node<'_>) -> Option<Node<'_>> {
 /// when it has none).
 ///
 /// A bracketed inside node (a block, a field list) gives the text between
-/// its brackets without the whitespace at either end. An argument's
-/// around range adds the comma and the whitespace after it, or before it
-/// for the last argument. Line comments on adjacent lines, each alone on
+/// its brackets without the whitespace at either end; several inside
+/// nodes of one match (a quantified capture) give the text from the
+/// first to the last. An argument's around range adds the comma and the
+/// whitespace after it, or before it for the last argument. Line comments on adjacent lines, each alone on
 /// its line, are one comment. A key's around range runs up to its value
 /// and a value's adds the `,` or `;` after it, so for them the around
 /// range need not contain `bytes`; the match is chosen by the pair or
@@ -185,7 +186,8 @@ fn text_object_in(
             let mut nodes = Captured::default();
             for capture in found.captures() {
                 if Some(capture.index) == inside_index {
-                    nodes.inside = Some(capture.node);
+                    nodes.inside.get_or_insert(capture.node);
+                    nodes.inside_last = Some(capture.node);
                 } else if Some(capture.index) == around_index {
                     nodes.outer = Some(capture.node);
                 } else if Some(capture.index) == partner_index {
@@ -214,6 +216,8 @@ fn text_object_in(
 #[derive(Default)]
 struct Captured<'tree> {
     inside: Option<Node<'tree>>,
+    /// The last inside node when a quantified capture took several.
+    inside_last: Option<Node<'tree>>,
     outer: Option<Node<'tree>>,
     partner: Option<Node<'tree>>,
 }
@@ -229,6 +233,7 @@ fn candidate(
 ) -> Option<(Range<usize>, Option<Range<usize>>)> {
     let Captured {
         inside,
+        inside_last,
         outer,
         partner,
     } = *nodes;
@@ -252,7 +257,10 @@ fn candidate(
             let result = if around {
                 Some(outer.clone())
             } else {
-                inside.map(|inside| between_brackets(text, inside))
+                inside.map(|inside| match inside_last {
+                    Some(last) if last.id() != inside.id() => inside.start_byte()..last.end_byte(),
+                    _ => between_brackets(text, inside),
+                })
             };
             Some((outer, result))
         }
@@ -1249,6 +1257,114 @@ mod tests {
                 let found = object(grammar, marked, which, around);
                 (found.as_deref() != Some(expected))
                     .then(|| format!("{grammar} {which:?} around={around} {marked:?}: {found:?}"))
+            })
+            .collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn pascal_selects_its_objects() {
+        use TextObject::{Argument, Comment, Function, Key, Type, Value};
+        let cases: [(&str, TextObject, bool, &str); 16] = [
+            (
+                "procedure P;\nbegin\n  A := 1;\n  ^B;\nend;\n",
+                Function,
+                false,
+                "procedure P;\nbegin\n  [A := 1;\n  B;]\nend;\n",
+            ),
+            (
+                "procedure P;\nbegin\n  A := 1;\n  ^B;\nend;\n",
+                Function,
+                true,
+                "[procedure P;\nbegin\n  A := 1;\n  B;\nend;]\n",
+            ),
+            (
+                "procedure P;\nvar\n  ^I: Integer;\nbegin\n  A;\nend;\n",
+                Function,
+                false,
+                "procedure P;\nvar\n  I: Integer;\nbegin\n  [A;]\nend;\n",
+            ),
+            (
+                "begin\n  F := procedure\n    begin\n      ^G;\n    end;\nend.\n",
+                Function,
+                false,
+                "begin\n  F := procedure\n    begin\n      [G;]\n    end;\nend.\n",
+            ),
+            (
+                "type\n  T = class\n  public\n    ^A: Integer;\n  end;\n",
+                Type,
+                false,
+                "type\n  T = class\n  [public\n    A: Integer;]\n  end;\n",
+            ),
+            (
+                "type\n  T = class\n  public\n    ^A: Integer;\n  end;\n",
+                Type,
+                true,
+                "type\n  [T = class\n  public\n    A: Integer;\n  end;]\n",
+            ),
+            (
+                "type\n  C = (^Red, Green);\n",
+                Type,
+                false,
+                "type\n  C = ([Red, Green]);\n",
+            ),
+            (
+                "procedure P(A: Integer; ^B: string);\n",
+                Argument,
+                false,
+                "procedure P(A: Integer; [B: string]);\n",
+            ),
+            (
+                "begin\n  F(A, ^B);\nend.\n",
+                Argument,
+                false,
+                "begin\n  F(A, [B]);\nend.\n",
+            ),
+            (
+                "begin\n  F(A, ^B);\nend.\n",
+                Argument,
+                true,
+                "begin\n  F(A[, B]);\nend.\n",
+            ),
+            (
+                "type\n  T = specialize TList<^A>;\n",
+                Argument,
+                false,
+                "type\n  T = specialize TList<[A]>;\n",
+            ),
+            (
+                "// a\n// ^b\nunit U;\n",
+                Comment,
+                false,
+                "[// a\n// b]\nunit U;\n",
+            ),
+            (
+                "{ ^a } (* b *)\nunit U;\n",
+                Comment,
+                true,
+                "[{ a }] (* b *)\nunit U;\n",
+            ),
+            (
+                "begin\n  ^A := 1;\nend.\n",
+                Key,
+                false,
+                "begin\n  [A] := 1;\nend.\n",
+            ),
+            ("const\n  N = ^5;\n", Value, false, "const\n  N = [5];\n"),
+            (
+                "var\n  I: ^Integer;\n",
+                Value,
+                false,
+                "var\n  I: [Integer];\n",
+            ),
+        ];
+        let wrong: Vec<String> = cases
+            .iter()
+            .filter_map(|&(marked, which, around, expected)| {
+                let found = object(Grammar::Pascal, marked, which, around);
+                (found.as_deref() != Some(expected))
+                    .then(|| format!("{marked:?} {which:?} {around}: {found:?}"))
             })
             .collect();
         assert!(wrong.is_empty(), "{wrong:#?}");

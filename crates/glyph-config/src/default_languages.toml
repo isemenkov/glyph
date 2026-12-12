@@ -95,6 +95,20 @@ command = "marksman"
 args = ["server"]
 
 [[language]]
+name = "pascal"
+grammar = "pascal"
+file-types = ["pas", "pp", "p", "lpr", "dpr", "dpk", "inc"]
+auto-pairs = { "(" = ")", "[" = "]", "{" = "}", "'" = "'" }
+
+[language.language-server]
+command = "pasls"
+
+[language.language-server.env]
+FPCDIR = "/usr/lib/fpc/src"
+LAZARUSDIR = "/usr/lib/lazarus"
+PP = "/usr/bin/fpc"
+
+[[language]]
 name = "php"
 grammar = "php"
 file-types = ["php", "phtml"]

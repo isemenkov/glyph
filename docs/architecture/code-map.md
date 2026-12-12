@@ -112,7 +112,7 @@ Domain `Syntax`. Topic: [syntax.md](syntax.md).
 
 | Crate | Files |
 |---|---|
-| `glyph-syntax` | All of it: `grammar.rs` (grammars), `parse.rs`, `edit.rs`, `inject.rs` and `layers.rs` (injections), `highlight.rs`, `indent.rs`, `object.rs` (text objects), `block.rs`, `symbol.rs`, `imports.rs`; queries in `../queries/` |
+| `glyph-syntax` | All of it: `grammar.rs` (grammars), `parse.rs`, `edit.rs`, `inject.rs` and `layers.rs` (injections), `highlight.rs`, `indent.rs`, `object.rs` (text objects), `block.rs`, `symbol.rs`, `imports.rs`; queries in `../queries/<grammar>/` (`pascal/` since change 294), sample sources in `../tests/fixtures/<grammar>/` |
 | `glyph-editor` | `editor/highlight.rs` (languages, parses, highlights), `line_spans.rs` (spans per line), `code_block.rs`, `breadcrumbs.rs`, `lsp/symbols.rs` (outline), `edit/indent.rs`, `edit/object.rs` |
 | `glyph` | `parse.rs` |
 | `glyph-config` | `languages.rs` |
