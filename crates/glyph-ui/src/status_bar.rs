@@ -32,7 +32,8 @@ pub enum HostState {
 /// stopped there (`MERGING`, `REBASING 2/5`, `CHERRY-PICKING`,
 /// `REVERTING`) in `conflict` on the left; on the right a mark in
 /// `diagnostic-error` while a language server of the file is in trouble
-/// or has an error not seen yet, error and warning counts (`E2 W1`), pending
+/// or has an error not seen yet, error and warning counts (`E2 W1`),
+/// `recording @` while a macro is recorded into that register, pending
 /// keys (with a prompt's `C-r` waiting for a register name), the search hit count (`3/12` on a hit, `12` off one, `100000+`
 /// when capped, `…` while stale), the primary range and the range count
 /// (`2/5`) when there is more than one range, cursor position, the
@@ -104,6 +105,9 @@ impl StatusBar {
         let mut parts = Vec::with_capacity(8);
         if let Some(counts) = counts(document.diagnostics()) {
             parts.push(counts);
+        }
+        if let Some(register) = editor.recording_macro() {
+            parts.push(format!("recording {register}"));
         }
         if !pending.is_empty() {
             parts.push(pending.to_string());

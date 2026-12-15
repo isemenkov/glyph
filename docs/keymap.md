@@ -175,6 +175,8 @@ Not in `keymap.toml`; no binding may start with them.
 | `u` | `undo` | Undo the last change |
 | `U` | `redo` | Redo the last undone change |
 | `.` | `repeat_last_change` | Repeat the last change at the selections, with the text typed in the insert it started; a count replaces its own |
+| `Q` | `record_macro` | Record the keys pressed into a register (`@` unless one is named, `"a Q`) until `Q` again |
+| `q` | `replay_macro` | Replay the keys of a register (`@` unless one is named) count times, each time one undo step |
 | `esc` | `normal_mode` | Return to normal mode |
 
 ### Search
@@ -662,7 +664,6 @@ Each moves into the tables above when its change lands.
 | `C-w =` | `[normal]` | `equalize_views` | [274](plans/changes/274-resize-and-move-splits.md) |
 | `C-w H` `C-w J` `C-w K` `C-w L` | `[normal]` | `move_view_far_left` `_down` `_up` `_right` | [274](plans/changes/274-resize-and-move-splits.md) |
 | `\|` / `A-\|` / `!` / `A-!` | `[normal]` | `shell_pipe` / `shell_pipe_to` / `shell_insert_output` / `shell_append_output` | [275](plans/changes/275-pipe-to-shell.md) |
-| `Q` / `q` | `[normal]` | `record_macro` / `replay_macro` | [276](plans/changes/276-macros.md) |
 | `space g a` | `[normal]` | `git_blame_line` | [277](plans/changes/277-git-blame.md) |
 | `space t a` | `[normal]` | `toggle_inline_blame` | [277](plans/changes/277-git-blame.md) |
 | `space g z` / `space g Z` | `[normal]` | `git_stash` / `git_stash_list` | [278](plans/changes/278-git-stash.md) |

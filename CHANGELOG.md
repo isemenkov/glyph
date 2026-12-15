@@ -4,6 +4,18 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.33] - 2026-12-15 (untagged)
+
+### Added
+
+- `Q` starts recording the keys pressed into a register (`@` unless one
+  is named, `"a Q`) and `Q` again stops; the status bar shows
+  `recording @` meanwhile. `q` replays them, a count times, each time
+  one undo step, and stops at the first key that fails. The register
+  holds the keys as text (`w d i f o o esc`), so it can be pasted,
+  edited and yanked back. The jump label that needs no second key is
+  now only `z`, as `q` is bound.
+
 ## [0.13.32] - 2026-12-15 (untagged)
 
 ### Added

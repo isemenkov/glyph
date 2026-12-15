@@ -22,6 +22,7 @@ mod layout;
 mod line;
 mod line_spans;
 pub mod lsp;
+mod macros;
 pub mod markup;
 mod mode;
 mod mouse;
@@ -133,8 +134,8 @@ pub use popup::{
 pub use projects::{Project, ProjectAt, RECENT_PROJECTS, RecentProjects, RunProjects};
 pub use prompt::{HISTORY_LEN, Prompt, PromptKind, SearchKind, TagAction};
 pub use register::{
-    BLACK_HOLE, CLIPBOARD, ClipText, DEFAULT_REGISTER, PRIMARY, Registers, SEARCH_REGISTER,
-    SelectionTarget, is_register,
+    BLACK_HOLE, CLIPBOARD, ClipText, DEFAULT_REGISTER, MACRO_REGISTER, PRIMARY, Registers,
+    SEARCH_REGISTER, SelectionTarget, is_register,
 };
 pub use request::{
     FileRequest, GitRequest, LspRequest, PasteError, Place, ProjectOpen, RemoteRequest, Request,

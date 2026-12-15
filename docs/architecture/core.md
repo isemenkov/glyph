@@ -312,6 +312,15 @@ rejects a selection past the new length.
   `seal()` after every normal- and select-mode command, on mode change
   and on save. Only insert-mode edits therefore merge, and a saved
   revision is never changed in place. Undo, redo and jumps seal too.
+- Explicit groups (change [276](../plans/changes/276-macros.md), a
+  macro replay): between `start_group()` and `end_group()` the first
+  edit makes a revision and every later one merges into it while it is
+  current, whatever the seal, the pause and the selection;
+  `apply_joined` composes only into it. After an undo or redo the next
+  edit starts the group's revision anew; `restart_group()` does that on
+  demand (the editor calls it when the current revision is the saved
+  one, so a saved revision still never changes); outside a group it
+  does nothing. `end_group()` seals.
 - Undo applies the inverse and restores the selection before; redo
   re-applies the change set with the selection after and follows the
   child last undone from (or the newest after an edit).

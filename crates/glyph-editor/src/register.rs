@@ -13,6 +13,8 @@ pub const CLIPBOARD: char = '+';
 pub const PRIMARY: char = '*';
 /// The last search pattern.
 pub const SEARCH_REGISTER: char = '/';
+/// The register `record_macro` and `replay_macro` use when none is named.
+pub const MACRO_REGISTER: char = '@';
 
 /// A selection other apps share with Glyph.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -91,12 +93,14 @@ impl fmt::Display for ClipText {
     }
 }
 
-/// Whether `name` names a register: `"`, `a`–`z`, `_`, `+`, `*` or `/`.
+/// Whether `name` names a register: `"`, `a`–`z`, `_`, `+`, `*`, `/` or
+/// `@`.
 #[must_use]
 pub const fn is_register(name: char) -> bool {
     matches!(
         name,
-        DEFAULT_REGISTER | 'a'..='z' | BLACK_HOLE | CLIPBOARD | PRIMARY | SEARCH_REGISTER
+        DEFAULT_REGISTER | 'a'
+            ..='z' | BLACK_HOLE | CLIPBOARD | PRIMARY | SEARCH_REGISTER | MACRO_REGISTER
     )
 }
 
@@ -194,7 +198,7 @@ mod tests {
 
     #[test]
     fn names() {
-        for name in ['"', 'a', 'm', 'z', '_', '+', '*', '/'] {
+        for name in ['"', 'a', 'm', 'z', '_', '+', '*', '/', '@'] {
             assert!(is_register(name), "{name}");
         }
         for name in ['A', '0', '-', ' ', 'é', '`'] {

@@ -1499,7 +1499,8 @@ key bindings are in the [keymap](#keymap) section.
 | `find_prev_char`, `till_prev_char` | The same backwards (`F`, `T`) | hits |
 | `goto_label` | Wait for two characters, then jump to a visible pair by its label ([label jump](#label-jump)) | |
 | `repeat_last_motion` | Run the last `find_*` / `till_*`, paragraph or `select_textobject_*` again from the present selections with its character and count (Helix); the editor keeps one, set when such a command runs with its character. Nothing before the first. Its errors are the motion's | times |
-| `repeat_last_change` | Run the last change again at the present selections, with its register and characters and the count given to `.` (which then stays its count), else its own; when it entered insert mode, type the text its insert produced at every cursor as typed, with no pair closed, and return to normal mode; one undo step. A change is a command run from a key in normal or select mode that changed the focused document or started a system paste, or entered insert mode; one that entered insert mode is kept when insert mode ends, with the text it typed, unless neither changed anything. That text is followed as a span mapped through every edit, so backspace, auto-pairs, completions and register insertions give the text they left; when the cursor leaves the span, the text so far is kept and a new span starts at the cursor (text typed, moved, then typed again is joined). A command run marks itself not a change with `Context::not_a_change` (`undo`, `redo`, git conflict and hunk commands, `repeat_last_change`); motions, yanks, typed `:` commands, the palette, pickers and language server edits change nothing at the run or do not come from a key. Nothing before the first change | replaces the change's |
+| `repeat_last_change` | Run the last change again at the present selections, with its register and characters and the count given to `.` (which then stays its count), else its own; when it entered insert mode, type the text its insert produced at every cursor as typed, with no pair closed, and return to normal mode; one undo step. A change is a command run from a key in normal or select mode that changed the focused document or started a system paste, or entered insert mode; one that entered insert mode is kept when insert mode ends, with the text it typed, unless neither changed anything. That text is followed as a span mapped through every edit, so backspace, auto-pairs, completions and register insertions give the text they left; when the cursor leaves the span, the text so far is kept and a new span starts at the cursor (text typed, moved, then typed again is joined). A command run marks itself not a change with `Context::not_a_change` (`undo`, `redo`, git conflict and hunk commands, `repeat_last_change`, `record_macro`, `replay_macro`); motions, yanks, typed `:` commands, the palette, pickers and language server edits change nothing at the run or do not come from a key. Nothing before the first change | replaces the change's |
+| `record_macro`, `replay_macro` | Start or stop recording the keys pressed into the register (`@` by default) / replay them; see [macros](#macros) | ignored / times |
 | `goto_next_diagnostic`, `goto_prev_diagnostic` | Select the next diagnostic starting after the cursor / the previous one starting before the selection, wrapping; an empty one selects the grapheme at it; without diagnostics the message `no diagnostics` (change [034](../plans/changes/034-lsp-foundation.md)) | diagnostics |
 | `goto_next_paragraph`, `goto_prev_paragraph` | Select to the start of the next paragraph / back to the start of this one (or of the one before on its first grapheme); a paragraph is a run of non-blank lines and the blank lines after it, a blank line one with no content (Helix) | paragraphs |
 | `goto_file_start` | First grapheme of the first line, or of line `count` | line |
@@ -1579,7 +1580,7 @@ most one label.
   focused view first, then the others by view. The **safe labels** are
   the `jump-labels` characters with no single-key binding in the mode
   (a prefix such as `g` counts as bound, as do digits and `"`), read
-  from the live keymap: `q`, `z` with the default keymap. With
+  from the live keymap: `z` with the default keymap. With
   one target Glyph jumps to it. When every target but the nearest fits
   in the safe labels, Glyph **auto-jumps** to the nearest, which gets
   no label, and labels the rest with safe labels; otherwise every
@@ -2113,7 +2114,8 @@ their code hiding it; this avoids that.
 per range (`Rope::from(slice)` shares the text, so `%y` on a big file
 copies nothing). Names: `"` default, `a`–`z`, `_` black hole (reads
 empty, writes dropped), `+` system clipboard, `*` primary selection, `/`
-the last search pattern ([search](#search)); `is_register`. A command reads `Invocation::register`.
+the last search pattern ([search](#search)), `@` the default
+[macro](#macros) register; `is_register`. A command reads `Invocation::register`.
 
 - **Paste.** When the register holds as many values as the selection
   has ranges (more than one), each range gets its own value, in range
@@ -2172,7 +2174,42 @@ the last search pattern ([search](#search)); `is_register`. A command reads `Inv
 - **Across runs** (change [045](../plans/changes/045-sessions.md)).
   `"` and `a`–`z` are kept in the history file
   ([files.md](files.md#sessions)) and seeded at start, values over 64
-  KiB in all left out; `_`, `+`, `*` and `/` never.
+  KiB in all left out; `_`, `+`, `*`, `/` and `@` never.
+
+## Macros
+
+`macros` module (change [276](../plans/changes/276-macros.md)); Helix's
+`Q` / `q`. `record_macro` (`Q`) starts recording into the named
+register, `@` by default; `Q` again stops and stores the keys in the
+register recorded into as one value of key notation, the keys separated
+by single spaces (`w d i f o o esc`), so `"a p` pastes it and `"a y` of
+edited text loads it. The status bar shows `recording a` meanwhile
+(`Editor::recording_macro`). State is per window (`WindowState::macros`).
+
+- **Recording.** `Editor::key` records each key after handling it, in
+  every mode and in prompts, pickers, panels and labels alike;
+  `insert_text` records input method text that went in as the keys of
+  its characters. Keys pressed while a system paste is read are
+  recorded when the held input runs. The count and register prefix of
+  the stopping `Q` are dropped (the keys after the last one that left
+  nothing pending). A key the notation cannot spell (whitespace other
+  than space) is left out. Keys a replay feeds are not recorded; the
+  `q` that started it is. Nothing while a macro replays.
+- **Replay.** `replay_macro` (`q`) parses the register's first value,
+  any whitespace between keys (`register a holds no macro: foo is not a
+  key` on a bad one, `register a is empty`), and feeds the keys to
+  `Editor::key` `count` times. Each time is one undo step in every open
+  document (`History::start_group` / `end_group`, see
+  [core.md](core.md)); an edit right after a save starts a new step.
+  It stops at the first key that returns an error and shows it. A
+  replayed key types its character unless it has `C-` or `A-`, and gets
+  the US-layout fallback the same key had when last pressed in the
+  window, so macros recorded on another layout replay. A register
+  already being replayed fails (`the macro in register a replays
+  itself`); others nest, grouped by the outermost. `.` after a replay
+  repeats the last change inside it. Replay does not wait for work that
+  finishes later: a picker filled asynchronously gets the keys before
+  its items, and keys after a system paste are held until it arrives.
 
 ## Prompt
 

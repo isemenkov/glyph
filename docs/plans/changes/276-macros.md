@@ -87,10 +87,19 @@ Feeding keys, counts, failure stop, undo grouping.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Key notation `w d i foo esc` | One key per token, `w d i f o o esc` (any whitespace between keys when read) | The keymap's `KeySequence` notation; a multi-character token would be ambiguous with named keys such as `ret` or `f1` |
+| Undo grouping in `editor/input.rs` | `History::start_group` / `restart_group` / `end_group` in `glyph-core`, called for every open document per replay; `docs/architecture/core.md` updated | Commands seal and cursor moves split revisions, so one step per replay needs the history to merge on purpose; `restart_group` keeps a saved revision unchanged |
+| Replay waits for pending jobs a key depends on | No waiting: a picker filled asynchronously gets the keys before its items; keys after a system paste are held until it arrives and run outside the replay's undo step | Synchronous replay inside a key press has nothing to wait on; recorded in `editing-model.md` |
+| — | Replayed keys get the US-layout fallback the same key had when last pressed in the window | Macros recorded on a non-US layout would otherwise lose every binding found through the fallback |
+| — | Binding `q` leaves `z` as the only safe jump label; label tests moved to two targets | `q` was a safe label because it was unbound, as `r` was before change 263 |
+| — | Status bar indicator `recording <register>` lives in `status_bar.rs`, `Editor::recording_macro` | The plan named only `crates/glyph-ui/src/` |
+| — | Macro state per window (`WindowState::macros`) | Keys and pending state are per window |
 
 ## Status
 
-Planned.
+Done in 0.13.33 (untagged). `cargo nextest run -p glyph-core -p
+glyph-editor -p glyph-ui -p glyph-config` passes in the dev container;
+`make lint` clean; the full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

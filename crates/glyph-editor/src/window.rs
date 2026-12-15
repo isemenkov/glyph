@@ -14,6 +14,7 @@ use crate::explorer::{Explorer, ExplorerState};
 use crate::git::log::GitLog;
 use crate::input::Pending;
 use crate::layout::Layout;
+use crate::macros::Macros;
 use crate::mode::Mode;
 use crate::mouse::Drag;
 use crate::panels::dock::{DockSide, Docks};
@@ -88,6 +89,8 @@ pub(crate) struct WindowState {
     pub(crate) snippet: Option<SnippetSession>,
     /// What `repeat_last_change` is learning from the keys typed.
     pub(crate) recording: Recording,
+    /// The macro being recorded and the ones being replayed.
+    pub(crate) macros: Macros,
 }
 
 impl WindowState {
@@ -132,6 +135,7 @@ impl WindowState {
             labels: None,
             snippet: None,
             recording: Recording::default(),
+            macros: Macros::default(),
         }
     }
 }

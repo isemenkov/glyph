@@ -85,13 +85,25 @@ struct Node {
 ///
 /// Nodes are never removed, so a `Revision` stays valid for the life of the
 /// history. Edits merge into the current revision while the group is open:
-/// `seal` closes it, and so does every move through the tree.
+/// `seal` closes it, and so does every move through the tree. Between
+/// `start_group` and `end_group` every edit merges into the revision the
+/// first one made, whatever the seal, the pause and the selection.
 #[derive(Debug, Clone)]
 pub struct History {
     nodes: Vec<Node>,
     current: usize,
     open: bool,
     pause: Duration,
+    group: Group,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Group {
+    Off,
+    /// Started; the next edit makes its revision.
+    Starting,
+    /// The revision the group's edits merge into while it is current.
+    At(usize),
 }
 
 impl History {
@@ -119,6 +131,7 @@ impl History {
             current: 0,
             open: false,
             pause,
+            group: Group::Off,
         }
     }
 
@@ -153,10 +166,32 @@ impl History {
         self.open = false;
     }
 
+    /// Starts a group: the next edit makes a new revision and the edits
+    /// after it merge into that one while it stays current.
+    pub fn start_group(&mut self) {
+        self.group = Group::Starting;
+        self.open = false;
+    }
+
+    /// Within a group, makes the next edit start a new revision that the
+    /// group's later edits merge into; nothing outside one.
+    pub fn restart_group(&mut self) {
+        if self.group != Group::Off {
+            self.group = Group::Starting;
+        }
+    }
+
+    /// Ends the group and seals.
+    pub fn end_group(&mut self) {
+        self.group = Group::Off;
+        self.open = false;
+    }
+
     /// Applies `tx` to `rope` and records it. The edit merges into the
     /// current revision when the group is open, less than the pause has
     /// passed since the last edit and `selection_before` is the selection
-    /// that edit left. A change set that changes nothing is not recorded.
+    /// that edit left; within a group, when that revision is the group's.
+    /// A change set that changes nothing is not recorded.
     ///
     /// # Errors
     ///
@@ -170,14 +205,19 @@ impl History {
         rope: &mut Rope,
         now: Instant,
     ) -> Result<(), HistoryError> {
-        let merge = self.merges(selection_before, now);
+        let merge = match self.group {
+            Group::Off => self.merges(selection_before, now),
+            Group::Starting => false,
+            Group::At(id) => id == self.current,
+        };
         self.record(tx, selection_before, rope, now, merge)
     }
 
     /// As `apply`, but the edit composes into the current revision
     /// whatever the pause, the seal and the selection, unless that
     /// revision is the root, has children or is `saved`; then it starts a
-    /// new one. Returns whether it composed. A composed revision stays
+    /// new one; within a group it composes only into the group's
+    /// revision. Returns whether it composed. A composed revision stays
     /// one even when its change set becomes the identity.
     ///
     /// # Errors
@@ -191,7 +231,13 @@ impl History {
         now: Instant,
         saved: Option<Revision>,
     ) -> Result<bool, HistoryError> {
-        let joins = !self.at_root()
+        let grouped = match self.group {
+            Group::Off => true,
+            Group::Starting => false,
+            Group::At(id) => id == self.current,
+        };
+        let joins = grouped
+            && !self.at_root()
             && self.nodes[self.current].last_child.is_none()
             && saved != Some(self.current());
         self.record(tx, selection_before, rope, now, joins)?;
@@ -251,6 +297,9 @@ impl History {
             });
             self.nodes[self.current].last_child = Some(id);
             self.current = id;
+        }
+        if self.group != Group::Off {
+            self.group = Group::At(self.current);
         }
         self.open = true;
         Ok(())
@@ -634,6 +683,52 @@ mod tests {
         doc.history.seal();
         doc.edit(Edit::insert(1, "b"));
         assert_eq!(doc.rev(), 2);
+    }
+
+    #[test]
+    fn a_group_merges_whatever_the_seal_pause_and_cursor() {
+        let mut doc = Doc::new("");
+        doc.type_at(0, "a");
+        doc.history.start_group();
+        doc.type_at(1, "b");
+        doc.history.seal();
+        doc.edit_after(Edit::insert(0, "c"), DEFAULT_PAUSE * 10);
+        doc.type_at(0, "d");
+        assert!(doc.join(Edit::insert(0, "e"), None));
+        doc.history.end_group();
+        assert_eq!((doc.rope.to_string(), doc.rev()), ("edcab".into(), 2));
+        doc.type_at(5, "f");
+        assert_eq!(doc.rev(), 3);
+        doc.undo();
+        doc.undo();
+        assert_eq!(doc.rope, "a");
+    }
+
+    #[test]
+    fn a_group_restarts_after_an_undo_and_when_asked() {
+        let mut doc = Doc::new("");
+        doc.history.start_group();
+        doc.type_at(0, "a");
+        doc.history.restart_group();
+        doc.type_at(1, "b");
+        doc.type_at(2, "c");
+        assert_eq!(doc.rev(), 2);
+        doc.undo();
+        doc.type_at(1, "x");
+        doc.type_at(2, "y");
+        doc.history.end_group();
+        assert_eq!((doc.rope.to_string(), doc.rev()), ("axy".into(), 3));
+        doc.undo();
+        assert_eq!(doc.rope, "a");
+    }
+
+    #[test]
+    fn restart_outside_a_group_changes_nothing() {
+        let mut doc = Doc::new("");
+        doc.type_at(0, "a");
+        doc.history.restart_group();
+        doc.type_at(1, "b");
+        assert_eq!(doc.rev(), 1);
     }
 
     #[test]

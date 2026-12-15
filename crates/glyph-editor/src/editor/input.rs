@@ -143,7 +143,8 @@ impl Editor {
     /// next key. An unbound key types its text in insert mode when it is
     /// the first key and has no `C-` or `A-`; otherwise its fallback is
     /// tried, and if that is unbound too the key and the pending input
-    /// are dropped.
+    /// are dropped. While a macro is recorded, the key is recorded after
+    /// it is handled.
     ///
     /// # Errors
     ///
@@ -155,6 +156,8 @@ impl Editor {
             }
             return waiting.hold(Held::Key(press.clone(), now));
         }
+        self.window.macros.learn(press);
+        let recorded = self.window.macros.records_input();
         self.follow_inserting();
         let result = self.dispatch_key(press, now);
         self.settle_snippet();
@@ -164,6 +167,10 @@ impl Editor {
         self.settle_popups();
         self.offer_primary();
         self.open_offer();
+        if recorded {
+            let idle = self.window.pending.is_empty();
+            self.window.macros.record(press.key, idle);
+        }
         result
     }
 
@@ -359,6 +366,9 @@ impl Editor {
             kept = Transaction::new(changes).with_selection(after);
             &kept
         };
+        if doc.saved == Some(doc.history.current()) {
+            doc.history.restart_group();
+        }
         let text_before = doc.before_edit();
         match record {
             Record::Grouped => doc.history.apply(tx, &before, &mut doc.rope, now)?,
@@ -473,10 +483,14 @@ impl Editor {
                 .map(|()| true);
         }
         self.follow_inserting();
+        let recorded = self.window.macros.records_input();
         let typed = self.type_text(text, now);
         self.settle_snippet();
         self.settle_popups();
         self.offer_primary();
+        if recorded && matches!(typed, Ok(true)) {
+            self.window.macros.record_text(text);
+        }
         typed
     }
 

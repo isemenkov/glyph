@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
+use glyph_config::KeyError;
 use glyph_core::search::SearchError;
 use glyph_core::{ChangeError, HistoryError};
 
@@ -34,6 +35,13 @@ pub enum EditorError {
     },
     UnknownRegister(char),
     EmptyRegister(char),
+    /// The register's text is not keys a macro can replay.
+    NotAMacro {
+        register: char,
+        error: KeyError,
+    },
+    /// A macro replaying the register it is replayed from.
+    MacroReplaysItself(char),
     PasteTooLarge,
     Paste(PasteError),
     /// Input that came while a paste was read, beyond what is held.
@@ -94,6 +102,12 @@ impl fmt::Display for EditorError {
             Self::MissingArgument { command, what } => write!(f, "{command} needs a {what}"),
             Self::UnknownRegister(name) => write!(f, "no register named {name}"),
             Self::EmptyRegister(name) => write!(f, "register {name} is empty"),
+            Self::NotAMacro { register, error } => {
+                write!(f, "register {register} holds no macro: {error}")
+            }
+            Self::MacroReplaysItself(name) => {
+                write!(f, "the macro in register {name} replays itself")
+            }
             Self::PasteTooLarge => write!(f, "the paste is too large"),
             Self::Paste(err) => write!(f, "{err}"),
             Self::InputDropped => write!(f, "input dropped while waiting for the clipboard"),
@@ -170,6 +184,22 @@ mod tests {
         assert_eq!(
             EditorError::LastWindow.to_string(),
             "the last window cannot be closed"
+        );
+    }
+
+    #[test]
+    fn macro_errors_name_the_register() {
+        let not_keys = EditorError::NotAMacro {
+            register: 'a',
+            error: KeyError::UnknownKey("foo".into()),
+        };
+        assert_eq!(
+            not_keys.to_string(),
+            "register a holds no macro: foo is not a key"
+        );
+        assert_eq!(
+            EditorError::MacroReplaysItself('@').to_string(),
+            "the macro in register @ replays itself"
         );
     }
 

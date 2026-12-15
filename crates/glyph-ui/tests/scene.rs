@@ -239,6 +239,16 @@ fn status_bar_shows_a_prompts_register_prefix() {
 }
 
 #[test]
+fn status_bar_shows_the_register_a_macro_records_into() {
+    let case = Case::new(CODE, Some("main.rs")).keys("\" a Q 2");
+    let (_, right) = StatusBar::texts(&case.editor, case.editor.focused(), false);
+    assert!(right.starts_with("recording a  2  "), "{right}");
+    let case = case.keys("Q");
+    let (_, right) = StatusBar::texts(&case.editor, case.editor.focused(), false);
+    assert!(!right.contains("recording"), "{right}");
+}
+
+#[test]
 fn caret_is_the_block_in_normal_mode() {
     let mut case = Case::new(CODE, None).select(Selection::single(16, 17));
     assert_eq!(case.caret(), Some("104.40 24.00 8.40 20.00".to_owned()));
