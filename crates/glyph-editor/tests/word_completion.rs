@@ -309,3 +309,18 @@ fn an_incomplete_list_asked_again_keeps_the_words() {
     assert!(editor.completion_result(doc, seq, false, vec![item("gamut")], now));
     assert_eq!(labels(&editor), ["gamut", "gamma"]);
 }
+
+#[test]
+fn a_repeated_insert_gives_the_completed_word_without_asking() {
+    let now = Instant::now();
+    let (mut editor, _) = worded("alpha beta\n\n", 11, no_server(), false);
+    keys(&mut editor, "i", now);
+    typed(&mut editor, "be", now);
+    keys(&mut editor, "C-x tab esc", now);
+    assert_eq!(text(&editor), "alpha beta\nbeta\n");
+    asked(&mut editor);
+    keys(&mut editor, ".", now);
+    assert_eq!(text(&editor), "alpha beta\nbetbetaa\n");
+    assert!(editor.popups().menu().is_none());
+    assert_eq!(asked(&mut editor), []);
+}

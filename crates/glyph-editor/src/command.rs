@@ -326,6 +326,12 @@ impl<'a> Context<'a> {
         }
     }
 
+    /// Keeps this run out of what `repeat_last_change` repeats, though it
+    /// may change the text.
+    pub(crate) const fn not_a_change(&mut self) {
+        self.editor.window.recording.not_a_change = true;
+    }
+
     /// Remembers the selections expands replaced to reach `selection`;
     /// `None` forgets them.
     pub(crate) fn set_expansions(&mut self, expansions: Option<(Selection, Vec<Selection>)>) {

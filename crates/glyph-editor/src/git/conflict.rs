@@ -591,6 +591,7 @@ fn line_start(text: RopeSlice<'_>, line: usize) -> usize {
 /// Replaces each conflict the selections touch by the lines `take`
 /// keeps, in one undo step; the kept lines are selected after.
 fn resolve(ctx: &mut Context<'_>, take: Take) -> Result<(), EditorError> {
+    ctx.not_a_change();
     ctx.check_writable()?;
     let conflicts = match focused_conflicts(ctx) {
         Ok(conflicts) => conflicts,

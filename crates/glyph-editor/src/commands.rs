@@ -441,6 +441,7 @@ pub fn builtin() -> impl Iterator<Item = Command> {
         .chain(crate::lsp::symbols::BUILTIN)
         .chain(crate::grep::BUILTIN)
         .chain(crate::lsp::server_messages::BUILTIN)
+        .chain(crate::repeat::BUILTIN)
 }
 
 /// One edit at the cursor position of every range, at most one per
@@ -1332,6 +1333,7 @@ fn insert_newline(ctx: &mut Context<'_>) -> Result<(), EditorError> {
 }
 
 fn undo(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    ctx.not_a_change();
     for _ in 0..ctx.count() {
         if !ctx.undo()? {
             break;
@@ -1341,6 +1343,7 @@ fn undo(ctx: &mut Context<'_>) -> Result<(), EditorError> {
 }
 
 fn redo(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    ctx.not_a_change();
     for _ in 0..ctx.count() {
         if !ctx.redo()? {
             break;

@@ -4,6 +4,16 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.25] - 2026-12-15 (untagged)
+
+### Added
+
+- `.` repeats the last change at the selections: the editing command
+  run from a key, with its count, register and characters, and the
+  text typed in the insert it started (completions, auto-pairs and
+  register insertions as the text they left). A count given to `.`
+  replaces the change's own. One undo step per repeat.
+
 ## [0.13.24] - 2026-12-15 (untagged)
 
 ### Fixed

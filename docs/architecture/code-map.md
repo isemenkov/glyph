@@ -164,7 +164,7 @@ server hears of go out as `Syntax` and `Lsp`, the system clipboard as
 | Crate | Files |
 |---|---|
 | `glyph-core` | All of it: `text.rs` (the rope), `change.rs`, `transaction.rs`, `selection.rs`, `history.rs`, `position.rs`, `line_table.rs`, `grapheme.rs`, `diff.rs`, `diff/slide.rs`, `search.rs` |
-| `glyph-editor` | `command.rs` (registry, `Context`), `commands.rs` (built-in commands), `keymap.rs`, `input.rs` and `editor/input.rs` (keys, counts, pending keys), `mode.rs`, `cursor.rs`, `register.rs`, `edit.rs`, `edit/` (motions, objects, surround, pairs, indentation, moving text, snippets, labels, jumps, selections), `tag.rs` (HTML and XML elements), `editor/spots.rs` (jump lists, marks) |
+| `glyph-editor` | `command.rs` (registry, `Context`), `commands.rs` (built-in commands), `keymap.rs`, `input.rs` and `editor/input.rs` (keys, counts, pending keys), `mode.rs`, `cursor.rs`, `register.rs`, `edit.rs`, `edit/` (motions, objects, surround, pairs, indentation, moving text, snippets, labels, jumps, selections), `tag.rs` (HTML and XML elements), `editor/spots.rs` (jump lists, marks), `repeat.rs` (`.`: recording and repeating the last change) |
 | `glyph-config` | `keymap.rs` and `key.rs`, `default_keymap.toml` |
 
 ## Panels

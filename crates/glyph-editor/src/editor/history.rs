@@ -7,10 +7,11 @@ use crate::document::DocumentId;
 use crate::edit::jump::Marks;
 use crate::prompt::{self, HISTORY_LEN};
 use crate::register::Registers;
+use crate::repeat::Change;
 use crate::session::{History, RECENT_COMMANDS};
 
 /// What the editor recalls later: typed lines, registers, marks and the
-/// last motion and label jump.
+/// last motion, change and label jump.
 #[derive(Debug, Default)]
 pub(crate) struct Histories {
     commands: VecDeque<String>,
@@ -25,6 +26,8 @@ pub(crate) struct Histories {
     /// The motion `repeat_last_motion` runs again, with what it was run
     /// with.
     last_motion: Option<(&'static str, Invocation)>,
+    /// The change `repeat_last_change` makes again.
+    last_change: Option<Change>,
     /// The pair the last label jump was given, for `g w ret`.
     last_label_pair: Option<(char, char)>,
     marks: Marks,
@@ -114,6 +117,14 @@ impl Histories {
 
     pub(crate) const fn set_last_motion(&mut self, name: &'static str, invocation: Invocation) {
         self.last_motion = Some((name, invocation));
+    }
+
+    pub(crate) const fn last_change(&self) -> Option<&Change> {
+        self.last_change.as_ref()
+    }
+
+    pub(crate) fn set_last_change(&mut self, change: Change) {
+        self.last_change = Some(change);
     }
 
     pub(crate) const fn last_label_pair(&self) -> Option<(char, char)> {

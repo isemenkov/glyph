@@ -99,10 +99,18 @@ cursor; one undo step.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `command.rs` marks a run as a change | A run that changed the focused document counts; `Context::not_a_change` marks the exceptions (`undo`, `redo`, git conflict and hunk commands, `.` itself) | Matches the decision "a command that changed the text" and covers editing commands later changes add without each marking itself |
+| Recorded state on the editor | `Recording` on each window (the insert being followed, the not-a-change mark), the last change in `Histories` | The mode and the insert belong to the window, the last change is shared as `A-.`'s motion is |
+| Text changes only | A `p` / `P` from `+` or `*` that starts a system paste counts too | The paste lands after the run; repeating it asks for the clipboard again |
+| Test `r x` then `.` | `m r ( [` then `.` for two characters | `r` (change 263) has not landed; its plan can add the case |
+| Files listed | Also `window.rs`, `editor/history.rs`, `editor/spots.rs`, `git/conflict.rs`, `git/diff.rs`, `tests/repeat.rs`, the completion test in `tests/word_completion.rs` and the counts in `tests/commands.rs`, `tests/keymap.rs` | Where the state, the mapping, the exceptions and the tests live |
 
 ## Status
 
-Planned.
+Done in 0.13.25 (untagged). A count given to `.` stays the change's
+count for the next `.`, as in Vim. Text typed, the cursor moved and
+typed again is joined, as the open risk expected.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| `.` after `r` | `r` is change 263 | 263 |

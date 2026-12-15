@@ -40,9 +40,13 @@ impl Editor {
     }
 
     /// Changing the mode seals the focused document's history and drops
-    /// the pending keys.
+    /// the pending keys; leaving insert mode ends the insert a change
+    /// started.
     pub fn set_mode(&mut self, mode: Mode) {
         if mode != self.window.mode {
+            if self.window.mode == Mode::Insert {
+                self.finish_inserting();
+            }
             self.seal_focused();
             let view = self.window.focused;
             if let Some(v) = self.views.get_mut(&view) {
@@ -151,6 +155,7 @@ impl Editor {
             }
             return waiting.hold(Held::Key(press.clone(), now));
         }
+        self.follow_inserting();
         let result = self.dispatch_key(press, now);
         self.settle_snippet();
         self.settle_labels();
@@ -224,17 +229,25 @@ impl Editor {
                 char,
                 second_char,
             } => {
-                let result = self.run(
-                    name,
-                    Invocation {
-                        count,
-                        register,
-                        char,
-                        second_char,
-                        now,
-                    },
-                );
+                let invocation = Invocation {
+                    count,
+                    register,
+                    char,
+                    second_char,
+                    now,
+                };
+                let mode_before = self.window.mode;
+                let waited = self.window.waiting.is_some();
+                self.window.recording.not_a_change = false;
+                let result = self.run(name, invocation);
                 self.window.pending.forget_ran();
+                if result.is_ok() {
+                    let pasting = !waited
+                        && self.window.waiting.as_ref().is_some_and(|waiting| {
+                            matches!(waiting.into, PasteInto::Selection { .. })
+                        });
+                    self.note_change(name, invocation, mode_before, before, pasting);
+                }
                 let after = (
                     self.focused_view().document(),
                     self.focused_document().version(),
@@ -459,6 +472,7 @@ impl Editor {
                 .hold(Held::Text(text.to_owned(), now))
                 .map(|()| true);
         }
+        self.follow_inserting();
         let typed = self.type_text(text, now);
         self.settle_snippet();
         self.settle_popups();

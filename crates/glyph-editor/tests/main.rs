@@ -52,6 +52,7 @@ mod prompt;
 mod recovery;
 mod registers;
 mod remote;
+mod repeat;
 mod rows;
 mod scroll;
 mod search;

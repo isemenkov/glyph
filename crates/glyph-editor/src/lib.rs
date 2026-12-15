@@ -37,6 +37,7 @@ mod projects;
 mod prompt;
 mod register;
 pub mod remote;
+mod repeat;
 mod request;
 mod route;
 mod rows;

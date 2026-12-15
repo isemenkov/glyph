@@ -21,6 +21,7 @@ use crate::panels::panel::{Panel, PanelId, PanelKind};
 use crate::picker::{Picker, PickerId};
 use crate::popup::Popups;
 use crate::prompt::Prompt;
+use crate::repeat::Recording;
 use crate::request::{Request, UiRequest};
 use crate::search::Hits;
 use crate::view::{View, ViewId};
@@ -85,6 +86,8 @@ pub(crate) struct WindowState {
     pub(crate) labels: Option<Labels>,
     /// The tabstops of the snippet being filled in.
     pub(crate) snippet: Option<SnippetSession>,
+    /// What `repeat_last_change` is learning from the keys typed.
+    pub(crate) recording: Recording,
 }
 
 impl WindowState {
@@ -128,6 +131,7 @@ impl WindowState {
             locations_built: 0,
             labels: None,
             snippet: None,
+            recording: Recording::default(),
         }
     }
 }

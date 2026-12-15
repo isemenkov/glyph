@@ -169,6 +169,7 @@ Not in `keymap.toml`; no binding may start with them.
 | `A-l` | `move_text_right` | Move a selection right inside its line; for a cursor or selected lines, indent them |
 | `u` | `undo` | Undo the last change |
 | `U` | `redo` | Redo the last undone change |
+| `.` | `repeat_last_change` | Repeat the last change at the selections, with the text typed in the insert it started; a count replaces its own |
 | `esc` | `normal_mode` | Return to normal mode |
 
 ### Search
@@ -647,7 +648,6 @@ Each moves into the tables above when its change lands.
 | `C-u` | `[insert]` | `delete_to_line_start` | [262](plans/changes/262-insert-delete-word-and-line.md) |
 | `r` | `[normal]` | `replace_char` | [263](plans/changes/263-replace-characters.md) |
 | `X` | `[normal]` | `extend_line_above` | [264](plans/changes/264-extend-line-above.md) |
-| `.` | `[normal]` | `repeat_last_change` | [266](plans/changes/266-repeat-last-change.md) |
 | `>` / `<` | `[normal]` | `indent` / `unindent` | [267](plans/changes/267-indent-and-dedent.md) |
 | `S-tab` | `[insert]` | `unindent` | [267](plans/changes/267-indent-and-dedent.md) |
 | `J` / `A-J` | `[normal]` | `join_selections` / `join_selections_space` | [268](plans/changes/268-join-lines.md) |

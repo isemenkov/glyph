@@ -131,6 +131,7 @@ impl Editor {
         if changes.is_identity() {
             return;
         }
+        self.map_inserting(document, changes);
         if let Some((selection, _)) = self
             .documents
             .get_mut(&document)

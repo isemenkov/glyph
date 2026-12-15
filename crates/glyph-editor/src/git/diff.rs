@@ -950,6 +950,7 @@ fn reverts<'a>(
 /// Reverts the hunks the selections touch in one undo step; each
 /// reverted span is selected after.
 fn git_revert_hunk(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    ctx.not_a_change();
     ctx.check_writable()?;
     let doc = ctx.document();
     let (Some(changes), Some(base)) = (doc.git_changes(), doc.git_base()) else {
