@@ -5,6 +5,7 @@ mod breadcrumbs;
 mod code_blocks;
 mod colors;
 mod commands;
+mod comment;
 mod completion_style;
 mod dashboard;
 mod editor;

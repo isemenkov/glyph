@@ -53,6 +53,9 @@ pub enum EditorError {
     NoTextObject(&'static str),
     UnknownTextObject(char),
     NoLanguageServer,
+    /// The language at a selection has neither a line nor a block
+    /// comment marker.
+    NoCommentMarker,
     UnknownSurround(char),
     /// No range of the selection has the named pair around it.
     NoSurround(String),
@@ -108,6 +111,7 @@ impl fmt::Display for EditorError {
             Self::NoTextObject(name) => write!(f, "no {name} here"),
             Self::UnknownTextObject(c) => write!(f, "unknown text object: {c}"),
             Self::NoLanguageServer => write!(f, "no language server for this file"),
+            Self::NoCommentMarker => write!(f, "this file's language has no comment marker"),
             Self::UnknownSurround(c) => write!(f, "unknown surround character: {c}"),
             Self::NoSurround(name) => write!(f, "no surrounding {name} here"),
             Self::SurroundOverlap => write!(f, "surround pairs overlap"),
@@ -286,6 +290,10 @@ mod tests {
             (
                 EditorError::NoLanguageServer,
                 "no language server for this file",
+            ),
+            (
+                EditorError::NoCommentMarker,
+                "this file's language has no comment marker",
             ),
             (
                 EditorError::UnknownSurround('w'),

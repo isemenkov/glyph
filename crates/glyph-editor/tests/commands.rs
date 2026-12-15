@@ -13,7 +13,7 @@ use proptest::prelude::*;
 const N: Mode = Mode::Normal;
 const I: Mode = Mode::Insert;
 
-const NAMES: [&str; 214] = [
+const NAMES: [&str; 215] = [
     "move_char_left",
     "move_char_right",
     "move_line_down",
@@ -55,6 +55,7 @@ const NAMES: [&str; 214] = [
     "insert_tab",
     "indent",
     "unindent",
+    "toggle_comments",
     "undo",
     "redo",
     "write",
@@ -1105,6 +1106,7 @@ fn apply(editor: &mut Editor, step: &Step, now: Instant) -> Result<(), TestCaseE
                     | EditorError::NoMatchingBracket
                     | EditorError::NoTextObject(_)
                     | EditorError::NoSyntax
+                    | EditorError::NoCommentMarker
                     | EditorError::LastView,
                 ) => {}
                 result => result?,

@@ -1480,6 +1480,7 @@ key bindings are in the [keymap](#keymap) section.
 | `insert_newline` | The document's line ending at each cursor and the new line's [indentation](#indentation) | |
 | `insert_tab` | Insert mode: one indent step at each cursor, a tab or spaces to the next stop ([indentation](#indentation)); elsewhere nothing | |
 | `indent`, `unindent` | Indent the non-blank lines of each range by one unit / take up to one unit of leading whitespace off them; in insert mode the line of each cursor ([indentation](#indentation)) | units |
+| `toggle_comments` | Comment out the non-blank lines of each range with the marker of the language there, or uncomment them when all are comments ([comments](#comments)) | |
 | `undo`, `redo` | Steps through the history, stopping at the root / a leaf, then settle the restored cursors | steps |
 | `write` | Seal the history and queue `FileRequest::Save` of the focused document; fails without a path (`the document has no file to save to`) or when read-only | |
 | `command_mode` | Open the `:` prompt | |
@@ -1896,6 +1897,43 @@ Change [131](../plans/changes/131-move-text.md), module
   revision. Any other edit, selection change, undo, save or mode change
   between moves (a mode change also clears `move_run`) starts a new
   step. Read-only documents refuse the move.
+
+### Comments
+
+`toggle_comments` (`space c`, change
+[261](../plans/changes/261-toggle-comments.md), after Helix
+`toggle_comments`) comments lines out and back in:
+
+- Every line a range touches counts (as for [moving text](#moving-text):
+  a range ending right after a line break does not touch the next
+  line), blank lines aside. Ranges sharing a line form one group.
+- The markers of a group are those of the innermost syntax layer at
+  the first non-blank character of its first counted line
+  (`Syntax::grammar_at`): JavaScript in an HTML `<script>`, Rust in a
+  Markdown code block. Before the first parse, the document's own
+  grammar. A group's lines all use its markers.
+- Line comments (`Grammar::line_comments`): if every counted line of
+  every group starts, after its indentation, with a marker of its
+  group, the marker and one space after it go. Otherwise each counted
+  line gets the group's first marker and a space at the smallest
+  indentation of the group's counted lines, so a commented block stays
+  aligned; a mixed set is commented, so lines already comments get a
+  second marker.
+- Block comments, for a language with no line marker
+  (`Grammar::block_comment`: CSS, HTML, Markdown, Vue): the open marker
+  and a space go before the first counted line's text, a space and the
+  close marker after the last one's text, trailing whitespace kept
+  after it. A group whose text starts with the open marker and ends
+  with the close marker is wrapped; when all groups are, each loses
+  both markers and one space inside each. In a mixed set a wrapped
+  group is left as it is, not nested.
+- Ranges keep covering the same text: a range holding whole lines from
+  a line start takes in the marker added there, and nothing added at a
+  range's end joins it (`comment::kept_selection`, with
+  `move_text::kept`). One undo step; refused on a read-only document;
+  no count. Nothing to change records nothing. No markers (no grammar,
+  so plain text) fails with `this file's language has no comment
+  marker` and changes nothing.
 
 ### Auto-pairs
 

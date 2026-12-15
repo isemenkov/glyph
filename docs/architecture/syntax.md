@@ -514,6 +514,13 @@ ranges in and out, the editor converts to chars
     both (PHP), `--` (Lua, where a long comment `--[[` or `--[==[` is
     not one, and SQL), `//` for SCSS and Pascal, none for CSS and
     HTML.
+    `Grammar::block_comment` gives the block comment markers, which
+    `toggle_comments` uses where there is no line marker (change
+    [261](../plans/changes/261-toggle-comments.md)): `/*` `*/` (CSS,
+    Go, JavaScript, JSON, PHP, Rust, SCSS, SQL, TypeScript, TSX),
+    `<!--` `-->` (HTML, Markdown and its inline grammar, Vue), `--[[`
+    `]]` (Lua), `(*` `*)` (Pascal), none for Python and TOML.
+    `Syntax::grammar_at` names the innermost layer at a byte range.
   - HTML, CSS, SCSS (change 121): HTML elements, scripts and styles
     as types (around only), attributes as arguments and as key and
     value; CSS rule sets, `@media`, `@supports`, other at-rules,

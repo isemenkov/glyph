@@ -399,6 +399,17 @@ impl Syntax {
         self.edited = true;
     }
 
+    /// The grammar of the innermost tree holding all of `bytes`: an
+    /// injected language's, else the document's own, also before the
+    /// first parse.
+    #[must_use]
+    pub fn grammar_at(&self, bytes: &Range<usize>) -> Grammar {
+        self.tree
+            .as_ref()
+            .and_then(|tree| tree.at(bytes).first().map(|layer| layer.grammar))
+            .unwrap_or(self.grammar)
+    }
+
     /// A tree parsed from the current text; gives back the tree it
     /// replaces.
     pub fn set_tree(&mut self, tree: Tree) -> Option<Tree> {
@@ -449,6 +460,20 @@ mod tests {
                 "(source_file (function_item name: (identifier) parameters: (parameters) body: (block)))"
             )
         );
+    }
+
+    #[test]
+    fn grammar_at_names_the_innermost_layer() {
+        let source = "<p>a</p>\n<script>\nlet x = 1;\n</script>\n";
+        let text = Rope::from_str(source);
+        let mut syntax = Syntax::new(Grammar::Html);
+        let at = source.find("let").unwrap_or_default();
+        assert_eq!(syntax.grammar_at(&(at..at + 1)), Grammar::Html);
+        if let Some(tree) = parse(Grammar::Html, &text, None) {
+            syntax.set_tree(tree);
+        }
+        assert_eq!(syntax.grammar_at(&(at..at + 1)), Grammar::Javascript);
+        assert_eq!(syntax.grammar_at(&(0..1)), Grammar::Html);
     }
 
     #[test]

@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.28] - 2026-12-15 (untagged)
+
+### Added
+
+- `space c` comments out the lines of each selection, or uncomments
+  them when all are comments already, with the comment marker of the
+  language at the selection, injected languages included. CSS, HTML,
+  Markdown and Vue get a block comment around the lines.
+
 ## [0.13.27] - 2026-12-15 (untagged)
 
 ### Added

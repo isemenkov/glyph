@@ -113,7 +113,7 @@ Domain `Syntax`. Topic: [syntax.md](syntax.md).
 | Crate | Files |
 |---|---|
 | `glyph-syntax` | All of it: `grammar.rs` (grammars), `parse.rs`, `edit.rs`, `inject.rs` and `layers.rs` (injections), `highlight.rs`, `indent.rs`, `object.rs` (text objects), `block.rs`, `symbol.rs`, `imports.rs`; queries in `../queries/<grammar>/` (`pascal/` since change 294), sample sources in `../tests/fixtures/<grammar>/` |
-| `glyph-editor` | `editor/highlight.rs` (languages, parses, highlights), `line_spans.rs` (spans per line), `code_block.rs`, `breadcrumbs.rs`, `lsp/symbols.rs` (outline), `edit/indent.rs`, `edit/object.rs` |
+| `glyph-editor` | `editor/highlight.rs` (languages, parses, highlights), `line_spans.rs` (spans per line), `code_block.rs`, `breadcrumbs.rs`, `lsp/symbols.rs` (outline), `edit/indent.rs`, `edit/object.rs`, `edit/comment.rs` (toggle comments) |
 | `glyph` | `parse.rs` |
 | `glyph-config` | `languages.rs` |
 | `glyph-ui` | `code_block.rs`, `breadcrumbs.rs` |
@@ -164,7 +164,7 @@ server hears of go out as `Syntax` and `Lsp`, the system clipboard as
 | Crate | Files |
 |---|---|
 | `glyph-core` | All of it: `text.rs` (the rope), `change.rs`, `transaction.rs`, `selection.rs`, `history.rs`, `position.rs`, `line_table.rs`, `grapheme.rs`, `diff.rs`, `diff/slide.rs`, `search.rs` |
-| `glyph-editor` | `command.rs` (registry, `Context`), `commands.rs` (built-in commands), `keymap.rs`, `input.rs` and `editor/input.rs` (keys, counts, pending keys), `mode.rs`, `cursor.rs`, `register.rs`, `edit.rs`, `edit/` (motions, objects, surround, pairs, indentation, moving text, snippets, labels, jumps, selections), `tag.rs` (HTML and XML elements), `editor/spots.rs` (jump lists, marks), `repeat.rs` (`.`: recording and repeating the last change) |
+| `glyph-editor` | `command.rs` (registry, `Context`), `commands.rs` (built-in commands), `keymap.rs`, `input.rs` and `editor/input.rs` (keys, counts, pending keys), `mode.rs`, `cursor.rs`, `register.rs`, `edit.rs`, `edit/` (motions, objects, surround, pairs, indentation, moving text, comments, snippets, labels, jumps, selections), `tag.rs` (HTML and XML elements), `editor/spots.rs` (jump lists, marks), `repeat.rs` (`.`: recording and repeating the last change) |
 | `glyph-config` | `keymap.rs` and `key.rs`, `default_keymap.toml` |
 
 ## Panels

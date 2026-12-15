@@ -61,7 +61,7 @@ fn move_text_right(ctx: &mut Context<'_>) -> Result<(), EditorError> {
 
 /// Lines with text or a break: the empty line after a final break is not
 /// one.
-fn real_lines(text: RopeSlice<'_>) -> usize {
+pub(crate) fn real_lines(text: RopeSlice<'_>) -> usize {
     let lines = text.len_lines();
     if lines > 1 && text.line(lines - 1).len_chars() == 0 {
         lines - 1
@@ -73,7 +73,7 @@ fn real_lines(text: RopeSlice<'_>) -> usize {
 /// The first and last line `range` touches; a range ending right after a
 /// line break does not touch the next line. `None` on the empty line
 /// after a final break.
-fn line_span(text: RopeSlice<'_>, range: Range, lines: usize) -> Option<(usize, usize)> {
+pub(crate) fn line_span(text: RopeSlice<'_>, range: Range, lines: usize) -> Option<(usize, usize)> {
     let first = cursor::line_of(text, range.from());
     let end_line = cursor::line_of(text, range.to());
     let last = if range.to() > range.from() && range.to() == cursor::line_start(text, end_line) {
@@ -93,7 +93,7 @@ fn line_end(text: RopeSlice<'_>, line: usize) -> usize {
     }
 }
 
-fn is_blank(text: RopeSlice<'_>, line: usize) -> bool {
+pub(crate) fn is_blank(text: RopeSlice<'_>, line: usize) -> bool {
     let start = cursor::line_start(text, line);
     let end = cursor::line_content_end(text, line);
     text.slice(start..end)
@@ -101,7 +101,7 @@ fn is_blank(text: RopeSlice<'_>, line: usize) -> bool {
         .all(|c| matches!(c, ' ' | '\t'))
 }
 
-fn leading_whitespace(text: RopeSlice<'_>, line: usize) -> usize {
+pub(crate) fn leading_whitespace(text: RopeSlice<'_>, line: usize) -> usize {
     let start = cursor::line_start(text, line);
     let end = cursor::line_content_end(text, line);
     text.slice(start..end)
@@ -141,7 +141,7 @@ const fn unit_width(unit: IndentUnit, tab: usize) -> usize {
 /// a gap and other ranges grow to whole graphemes. A range left over one
 /// grapheme is a block cursor, placed as one: a moved empty last line can
 /// leave only a line break of it.
-fn kept(
+pub(crate) fn kept(
     old_text: RopeSlice<'_>,
     new: RopeSlice<'_>,
     old: Range,
@@ -180,7 +180,10 @@ fn kept(
 }
 
 /// The text after `changes`.
-fn changed(text: RopeSlice<'_>, changes: &ChangeSet) -> Result<glyph_core::Rope, EditorError> {
+pub(crate) fn changed(
+    text: RopeSlice<'_>,
+    changes: &ChangeSet,
+) -> Result<glyph_core::Rope, EditorError> {
     let mut rope = glyph_core::Rope::from(text);
     changes.apply(&mut rope)?;
     Ok(rope)

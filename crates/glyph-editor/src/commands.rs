@@ -11,6 +11,7 @@ use glyph_core::{
 use crate::command::{Command, Context, Scope};
 use crate::cursor;
 use crate::document::{LineEnding, fits_whole_file};
+use crate::edit::comment;
 use crate::edit::indent;
 use crate::edit::jump;
 use crate::edit::motion;
@@ -46,7 +47,7 @@ pub(crate) enum Placement {
     Replace,
 }
 
-const BUILTIN: [Command; 64] = [
+const BUILTIN: [Command; 65] = [
     Command {
         name: "move_char_left",
         doc: "Move each cursor one grapheme left within its line.",
@@ -243,6 +244,12 @@ const BUILTIN: [Command; 64] = [
         name: "unindent",
         doc: "Dedent the lines of each selection by one unit; in insert mode the line of each cursor.",
         run: indent::unindent,
+        scope: Scope::Text,
+    },
+    Command {
+        name: "toggle_comments",
+        doc: "Comment out the lines of each selection, or uncomment them when all are comments.",
+        run: comment::toggle_comments,
         scope: Scope::Text,
     },
     Command {

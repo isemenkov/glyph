@@ -299,6 +299,27 @@ impl Grammar {
         }
     }
 
+    /// The markers that open and close a block comment.
+    #[must_use]
+    pub const fn block_comment(self) -> Option<(&'static str, &'static str)> {
+        match self {
+            Self::Css
+            | Self::Go
+            | Self::Javascript
+            | Self::Json
+            | Self::Php
+            | Self::Rust
+            | Self::Scss
+            | Self::Sql
+            | Self::Tsx
+            | Self::Typescript => Some(("/*", "*/")),
+            Self::Html | Self::Markdown | Self::MarkdownInline | Self::Vue => Some(("<!--", "-->")),
+            Self::Lua => Some(("--[[", "]]")),
+            Self::Pascal => Some(("(*", "*)")),
+            Self::Python | Self::Toml => None,
+        }
+    }
+
     const fn queries(self) -> &'static Queries {
         match self {
             Self::Css => &CSS,
@@ -437,6 +458,18 @@ mod tests {
         assert!(!Grammar::MarkdownInline.reparses_from_old());
         assert!(!Grammar::Rust.injected_only());
         assert!(Grammar::Rust.reparses_from_old());
+    }
+
+    #[test]
+    fn every_grammar_has_a_comment_marker() {
+        for grammar in GRAMMARS {
+            let none = matches!(grammar, Grammar::Python | Grammar::Toml);
+            assert_eq!(grammar.block_comment().is_none(), none, "{grammar}");
+            assert!(
+                !grammar.line_comments().is_empty() || grammar.block_comment().is_some(),
+                "{grammar}"
+            );
+        }
     }
 
     #[test]

@@ -223,6 +223,7 @@ Not in `keymap.toml`; no binding may start with them.
 | `space K` | `open_diagnostic_docs` | Open the documentation link of the diagnostic under the cursor |
 | `space r` | `rename_symbol` | Rename the symbol under the cursor in every file |
 | `space a` | `code_action` | Pick from the language server's code actions at the selection |
+| `space c` | `toggle_comments` | Comment out the lines of each selection, or uncomment them when all are comments |
 | `space =` | `format` | Format the whole document with its formatter or language server |
 | `space y` | `yank_to_clipboard` | Copy each selection to the system clipboard |
 | `space Y` | `copy_location` | Copy where each selection is as `path:line` or `path:start-end` |
@@ -648,7 +649,6 @@ Each moves into the tables above when its change lands.
 
 | Keys | Table | Command | Change |
 |---|---|---|---|
-| `space c` | `[normal]` | `toggle_comments` | [261](plans/changes/261-toggle-comments.md) |
 | `r` | `[normal]` | `replace_char` | [263](plans/changes/263-replace-characters.md) |
 | `X` | `[normal]` | `extend_line_above` | [264](plans/changes/264-extend-line-above.md) |
 | `>` / `<` | `[normal]` | `indent` / `unindent` | [267](plans/changes/267-indent-and-dedent.md) |

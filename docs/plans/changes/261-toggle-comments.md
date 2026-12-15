@@ -126,10 +126,19 @@ docs.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Block markers `/* */` only where the language has them | Lua `--[[ ]]` and Pascal `(* *)` too; the inline Markdown grammar `<!-- -->` | The data complete for every grammar but Python and TOML; a Markdown paragraph is in the inline layer, so it needs the HTML markers |
+| Files: `grammar.rs` only in `glyph-syntax` | Also `parse.rs`: `Syntax::grammar_at`, the innermost layer's grammar at a byte range | `Tree::at` is crate-private; the lookup belongs beside it |
+| Files: no change to `move_text.rs` | Its line helpers, `kept` and `changed` made `pub(crate)` | Shared, not copied |
+| "A line two selections touch changes once" | Ranges sharing a line form one group: one language, one smallest indentation, one block comment | A block comment cannot be added twice to one line |
+| Commenting a mixed set comments every group | A block group already wrapped is left alone | Nested block comments break CSS and HTML |
+| Selections keep covering the same text | A range holding whole lines from a line start takes in the marker added there | Same as `indent`: a whole-line selection stays whole lines |
+| Message: the language has no comment marker | `EditorError::NoCommentMarker`: `this file's language has no comment marker`; tolerated by the command property test | Only a document without a grammar reaches it |
 
 ## Status
 
-Planned.
+Done in 0.13.28 (untagged). `cargo nextest run -p glyph-syntax -p
+glyph-editor -p glyph-config` and `make lint` pass in the dev
+container; the full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
