@@ -640,14 +640,41 @@ same table. Keys outside the tables above are fixed.
 Keys that planned changes bind, so later changes do not take them.
 Each moves into the tables above when its change lands.
 
-None now: changes 131 and 134 landed theirs above.
+| Keys | Table | Command | Change |
+|---|---|---|---|
+| `space c` | `[normal]` | `toggle_comments` | [261](plans/changes/261-toggle-comments.md) |
+| `C-w` | `[insert]` | `delete_word_backward` | [262](plans/changes/262-insert-delete-word-and-line.md) |
+| `C-u` | `[insert]` | `delete_to_line_start` | [262](plans/changes/262-insert-delete-word-and-line.md) |
+| `r` | `[normal]` | `replace_char` | [263](plans/changes/263-replace-characters.md) |
+| `X` | `[normal]` | `extend_line_above` | [264](plans/changes/264-extend-line-above.md) |
+| `.` | `[normal]` | `repeat_last_change` | [266](plans/changes/266-repeat-last-change.md) |
+| `>` / `<` | `[normal]` | `indent` / `unindent` | [267](plans/changes/267-indent-and-dedent.md) |
+| `S-tab` | `[insert]` | `unindent` | [267](plans/changes/267-indent-and-dedent.md) |
+| `J` / `A-J` | `[normal]` | `join_selections` / `join_selections_space` | [268](plans/changes/268-join-lines.md) |
+| `~` / `` ` `` / `` A-` `` | `[normal]` | `switch_case` / `switch_to_lowercase` / `switch_to_uppercase` | [269](plans/changes/269-change-case.md) |
+| `C-a` / `C-x` | `[normal]` | `increment` / `decrement` | [270](plans/changes/270-increment-numbers.md) |
+| `] f` `[ f` `] F` `[ F`, same with `t` `a` `c` | `[normal]` | `goto_next_function` … `goto_first_comment` | [271](plans/changes/271-object-motions.md) |
+| `[ i` / `] i` | `[normal]` | `goto_block_start` / `goto_block_end` | [271](plans/changes/271-object-motions.md) |
+| `A-u` / `A-U` | `[normal]` | `earlier` / `later` | [272](plans/changes/272-earlier-and-later.md) |
+| `C-w A-h` `C-w A-l` `C-w A-k` `C-w A-j` | `[normal]` | `shrink_view_width` `grow_view_width` `shrink_view_height` `grow_view_height` | [274](plans/changes/274-resize-and-move-splits.md) |
+| `C-w =` | `[normal]` | `equalize_views` | [274](plans/changes/274-resize-and-move-splits.md) |
+| `C-w H` `C-w J` `C-w K` `C-w L` | `[normal]` | `move_view_far_left` `_down` `_up` `_right` | [274](plans/changes/274-resize-and-move-splits.md) |
+| `\|` / `A-\|` / `!` / `A-!` | `[normal]` | `shell_pipe` / `shell_pipe_to` / `shell_insert_output` / `shell_append_output` | [275](plans/changes/275-pipe-to-shell.md) |
+| `Q` / `q` | `[normal]` | `record_macro` / `replay_macro` | [276](plans/changes/276-macros.md) |
+| `space g a` | `[normal]` | `git_blame_line` | [277](plans/changes/277-git-blame.md) |
+| `space t a` | `[normal]` | `toggle_inline_blame` | [277](plans/changes/277-git-blame.md) |
+| `space g z` / `space g Z` | `[normal]` | `git_stash` / `git_stash_list` | [278](plans/changes/278-git-stash.md) |
+| `space g D` | `[normal]` | `git_diff_split` | [280](plans/changes/280-side-by-side-diff.md) |
+| `space g L` | `[normal]` | `git_log_file` | [281](plans/changes/281-file-history.md) |
+| `space t i` | `[normal]` | `toggle_inlay_hints` | [286](plans/changes/286-lsp-inlay-hints.md) |
+| `space C` / `space T` | `[normal]` | `call_hierarchy` / `type_hierarchy` | [287](plans/changes/287-call-and-type-hierarchy.md) |
+| `space A` | `[normal]` | `code_lens` | [288](plans/changes/288-code-lens.md) |
+| `A-d` / `A-r` | branch picker | delete / rename branch | [279](plans/changes/279-delete-and-rename-branches.md) |
+| `A-r` | grep picker | replace across files | [282](plans/changes/282-replace-across-files.md) |
 
 ## Not yet a command
 
 Useful keys other editors have that wait for a command first; each
-would be its own change:
+would be its own change.
 
-- Insert mode: delete the word before the cursor (`C-w`).
-- Replace each selected character with the one typed next (`r`).
-- Toggle line comments (`space c`, Helix's key).
-- Extend the selection by the line above.
+None now: the last ones are planned above.

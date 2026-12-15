@@ -298,6 +298,37 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [258](plans/changes/258-mutation-server-for-12-hours.md) | Mutation runs take only a server that may run at least 12 hours (`min-hours`) within `max-cost`, whose default rises from 0.80 to 1.20 EUR net; the 2026-12-10 run got 8 hours and was cut off | done | 0.13.20 (untagged) |
 | [259](plans/changes/259-hunks-in-trailing-blank-lines.md) | Hunks in blank lines at the end of a text land where `git diff` puts them: git's slider scoring of our own instead of `imara-diff`'s, which miscounts those lines | done | 0.13.19 (untagged) |
 | [260](plans/changes/260-keymap-doc-gaps.md) | `keymap.md` lists `:lsp-messages`, `grep`'s optional argument and the `space L` picker's `ret` copy | done | none (docs-only) |
+| [261](plans/changes/261-toggle-comments.md) | `space c` toggles comments on the lines of each selection with the marker of the language there, injected ones included; a block comment where the language has no line comment | planned | next patch (untagged) |
+| [262](plans/changes/262-insert-delete-word-and-line.md) | Insert mode `C-w` deletes the word before each cursor, `C-u` back to the indentation, then the line start | planned | next patch (untagged) |
+| [263](plans/changes/263-replace-characters.md) | `r` then a character replaces each character of each selection with it | planned | next patch (untagged) |
+| [264](plans/changes/264-extend-line-above.md) | `X` selects the whole line and extends the selection by the line above, as `x` does below | planned | next patch (untagged) |
+| [265](plans/changes/265-ideas-not-wanted.md) | DAP, embedded terminal, theme picker and middle-click paste listed as not wanted in `scope.md`; phase 4 drops DAP | planned | none (docs-only) |
+| [266](plans/changes/266-repeat-last-change.md) | `.` repeats the last change: the editing command with its count, register and characters, and the text typed in the insert it started | planned | next patch (untagged) |
+| [267](plans/changes/267-indent-and-dedent.md) | `>` / `<` indent and dedent the lines of each selection, insert `S-tab` dedents the cursor's line | planned | next patch (untagged) |
+| [268](plans/changes/268-join-lines.md) | `J` joins lines with one space, `A-J` also selects the spaces | planned | next patch (untagged) |
+| [269](plans/changes/269-change-case.md) | `~` switches case, `` ` `` lower case, `` A-` `` upper case, with full Unicode mappings | planned | next patch (untagged) |
+| [270](plans/changes/270-increment-numbers.md) | `C-a` / `C-x` add or subtract the count from the number at each range, keeping hex, octal, binary, leading zeros and separators | planned | next patch (untagged) |
+| [271](plans/changes/271-object-motions.md) | `] f` `[ f` `] t` `[ t` `] a` `[ a` `] c` `[ c` select the next / previous function, type, argument, comment (upper case last / first); `[ i` / `] i` to the code block's first / last line | planned | next patch (untagged) |
+| [272](plans/changes/272-earlier-and-later.md) | `A-u` / `A-U` step through undo history in time order, `:earlier` / `:later` by steps or time | planned | next patch (untagged) |
+| [273](plans/changes/273-persistent-undo.md) | Undo history saved per file and restored when the file is unchanged on reopen (`undo-history`, on by default, capped) | planned | next patch (untagged) |
+| [274](plans/changes/274-resize-and-move-splits.md) | Split sizes: `C-w A-h/j/k/l` resize, `C-w =` equalize, separators dragged with the mouse; `C-w H J K L` move a view to an edge | planned | next patch (untagged) |
+| [275](plans/changes/275-pipe-to-shell.md) | `\|` / `A-\|` / `!` / `A-!` pipe selections through a shell command, run it, insert its output before or after | planned | next patch (untagged) |
+| [276](plans/changes/276-macros.md) | `Q` records keys into a register (`@` by default), `q` replays them | planned | next patch (untagged) |
+| [277](plans/changes/277-git-blame.md) | `space g a` blame popup for the cursor's line, `space t a` blame note after the cursor's line | planned | next patch (untagged) |
+| [278](plans/changes/278-git-stash.md) | `space g z` stash with untracked files, `space g Z` stash picker to apply, pop or drop | planned | next patch (untagged) |
+| [279](plans/changes/279-delete-and-rename-branches.md) | Branch picker `A-d` deletes (asks again before losing commits), `A-r` renames | planned | next patch (untagged) |
+| [280](plans/changes/280-side-by-side-diff.md) | `space g D` shows the base text read-only beside the document, aligned with filler rows and scrolled together | planned | next patch (untagged) |
+| [281](plans/changes/281-file-history.md) | `space g L` git log of the focused file, following renames, with that file's diff per commit | planned | next patch (untagged) |
+| [282](plans/changes/282-replace-across-files.md) | Grep picker `A-r`: replace across files with a review list, applied unsaved with one undo step per document | planned | next patch (untagged) |
+| [283](plans/changes/283-user-snippets.md) | Snippet files in VS Code's JSON format under `~/.config/glyph/snippets/` in the completion menu | planned | next patch (untagged) |
+| [284](plans/changes/284-set-command.md) | `:set <key> <value>` changes a setting for this run, `:set <key>` shows it, `:set!` drops the override | planned | next patch (untagged) |
+| [285](plans/changes/285-semantic-tokens.md) | Language server semantic tokens color over Tree-sitter's where the theme has a key (`[lsp] semantic-tokens`) | planned | next patch (untagged) |
+| [286](plans/changes/286-lsp-inlay-hints.md) | Language server inlay hints inside lines, `space t i` toggles them (off by default) | planned | next patch (untagged) |
+| [287](plans/changes/287-call-and-type-hierarchy.md) | `space C` call hierarchy, `space T` type hierarchy as lazy tree pickers | planned | next patch (untagged) |
+| [288](plans/changes/288-code-lens.md) | Code lenses as rows above their lines, `space A` runs one | planned | next patch (untagged) |
 | [289](plans/changes/289-flaky-lsp-tests.md) | The two flaky language server tests left by changes 204 and 217: a stopped server's end reaching the next on its key, and the starting group splitting; both fixed in the product | done | 0.13.21 (untagged) |
+| [290](plans/changes/290-keymap-doc-tables-test.md) | Tests that the keymap doc's typed-command and picker-action tables match the code | planned | next patch (untagged) |
+| [291](plans/changes/291-code-map-paths-check.md) | `ci/code-map-paths.sh` in `CI` checks that `code-map.md` paths exist | planned | next patch (untagged) |
+| [292](plans/changes/292-bounded-indentation-scan.md) | Code-block indentation scan in files with no line at indent zero measured, bounded if over budget | planned | next patch (untagged) |
 | [293](plans/changes/293-line-spans-recorded-case.md) | The `line_spans` failure recorded by change 112 as a fixed test, fixed if it fails | done | 0.13.23 (untagged) |
 | [294](plans/changes/294-pascal-language.md) | Pascal language (Free Pascal, Lazarus, Delphi): `tree-sitter-pascal`, queries, `pasls` as its server; `env` table for language servers | done | 0.13.22 (untagged) |

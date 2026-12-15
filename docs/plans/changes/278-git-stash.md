@@ -1,0 +1,91 @@
+# Change 278 Implementation Plan — Git stash
+
+`space g z` stashes the working tree's changes with an optional
+message; `space g Z` opens a stash picker with each stash's files
+previewed, to apply, pop or drop one.
+
+Deferred in changes [059](059-git-log-view.md) and
+[070](070-git-branches.md). Roadmap row:
+[roadmap.md](../../roadmap.md#change-requests). Builds on
+[git.md](../../architecture/git.md) and the pickers of
+[editing-model.md](../../architecture/editing-model.md#pickers).
+
+## Scope recap
+
+- `git_stash` (`space g z`): a prompt for the message (empty allowed),
+  then `git stash push [--include-untracked] -m <message>`; untracked
+  files included, as a toggle in the prompt hint (`A-u`). Open
+  documents reload from disk as after a switch.
+- `git_stash_list` (`space g Z`): picker of `git stash list` rows
+  (index, branch, message, age), preview of the stash's diff;
+  actions `ret` apply, `A-p` pop, `A-d` drop (asks first).
+- Conflicts on apply go through the conflict flow of change 071.
+- Before switching branches with changes that block the switch, the
+  error offers `space g z` in its text.
+
+Out of scope: stashing selected hunks or files, `stash branch`.
+
+## Sources of truth
+
+- `git stash push`, `list --format`, `show -p`, `apply`, `pop`, `drop`.
+- `crates/glyph-git/src/operation.rs`, `branch.rs`;
+  `crates/glyph-editor/src/git/`.
+
+## Decisions
+
+| Decision | Proposal | Why |
+|---|---|---|
+| Kind | Core functionality | Maintainer's answer |
+| Keys | `space g z`, `space g Z` | Free; `z` for stash as in lazygit; upper case is the stronger form (list) |
+| Untracked | Included by default, toggle in the prompt | New files left behind surprise users |
+| Drop | Asks first | Repository writes behind confirmation where data is lost |
+| Version | Next patch, untagged | A new feature |
+
+## Files created / modified
+
+- `crates/glyph-git/src/stash.rs` (new), `src/lib.rs`;
+  `crates/glyph-editor/src/git/stash.rs` (new), picker kind and
+  actions, `src/commands.rs`; `crates/glyph/src/` git jobs;
+  `crates/glyph-config/src/default_keymap.toml`.
+- `docs/keymap.md`, `docs/architecture/git.md`, `editing-model.md`,
+  `code-map.md`; `docs/roadmap.md`, `CHANGELOG.md`, `Cargo.toml`,
+  `Cargo.lock`.
+
+## Phase A — Commands and parsing
+
+Args and list parser with tests.
+
+## Phase B — Stash and picker
+
+Prompt, picker, preview, actions, reload of open documents.
+
+## Tests
+
+- Temp repository: stash with and without untracked files; list shows
+  it; apply restores; pop removes it; drop asks then removes.
+- Apply with a conflict enters the conflict flow.
+- `cargo nextest run -p glyph-git -p glyph-editor -p glyph` in the dev
+  container, then `make lint`. The full check is left to `CI`.
+
+## Definition of done
+
+- Stash, list, apply, pop, drop work as above.
+- `CHANGELOG.md` Added entry; `Cargo.toml` at the next patch,
+  untagged; docs, roadmap row and status filled; `CI` green.
+
+## Open risks to watch during implementation
+
+- Modified open documents not saved: stash takes the disk state; the
+  prompt says unsaved changes are not stashed, or asks to save first.
+
+## Deviations
+
+| Planned | Implemented | Why |
+|---|---|---|
+
+## Status
+
+Planned.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
