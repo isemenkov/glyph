@@ -299,7 +299,7 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [259](plans/changes/259-hunks-in-trailing-blank-lines.md) | Hunks in blank lines at the end of a text land where `git diff` puts them: git's slider scoring of our own instead of `imara-diff`'s, which miscounts those lines | done | 0.13.19 (untagged) |
 | [260](plans/changes/260-keymap-doc-gaps.md) | `keymap.md` lists `:lsp-messages`, `grep`'s optional argument and the `space L` picker's `ret` copy | done | none (docs-only) |
 | [261](plans/changes/261-toggle-comments.md) | `space c` toggles comments on the lines of each selection with the marker of the language there, injected ones included; a block comment where the language has no line comment | planned | next patch (untagged) |
-| [262](plans/changes/262-insert-delete-word-and-line.md) | Insert mode `C-w` deletes the word before each cursor, `C-u` back to the indentation, then the line start | planned | next patch (untagged) |
+| [262](plans/changes/262-insert-delete-word-and-line.md) | Insert mode `C-w` deletes the word before each cursor, `C-u` back to the indentation, then the line start | done | 0.13.27 (untagged) |
 | [263](plans/changes/263-replace-characters.md) | `r` then a character replaces each character of each selection with it | planned | next patch (untagged) |
 | [264](plans/changes/264-extend-line-above.md) | `X` selects the whole line and extends the selection by the line above, as `x` does below | planned | next patch (untagged) |
 | [265](plans/changes/265-ideas-not-wanted.md) | DAP, embedded terminal, theme picker and middle-click paste listed as not wanted in `scope.md`; phase 4 drops DAP | planned | none (docs-only) |

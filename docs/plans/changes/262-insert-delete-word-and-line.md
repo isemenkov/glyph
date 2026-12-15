@@ -99,7 +99,12 @@ The two commands with unit tests, registry entries, keys, docs.
 
 ## Status
 
-Planned.
+Done in 0.13.27 (untagged). Both commands share one helper in
+`commands.rs` that merges overlapping deletions; the word scan uses
+`motion::step` and `motion::first_nonwhitespace`. Popups pass `C-w` and
+`C-u` on to the keymap in insert mode (hover, which takes `C-u`, closes
+on the key that enters insert mode). Whether a GUI layer or window
+manager catches `C-w` was not checked outside the tests.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

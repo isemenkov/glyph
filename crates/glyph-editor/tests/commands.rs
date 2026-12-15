@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
-use crate::common::{case, case_n, file_editor, parse, print, run, setup, state};
+use crate::common::{case, case_n, file_editor, keys, parse, print, run, setup, setup_keys, state};
 use glyph_config::{Key, KeyCode, Modifiers};
 use glyph_core::grapheme::{is_grapheme_boundary, next_grapheme_boundary, snap_to_grapheme_prev};
 use glyph_core::position::line_content_len;
@@ -13,7 +13,7 @@ use proptest::prelude::*;
 const N: Mode = Mode::Normal;
 const I: Mode = Mode::Insert;
 
-const NAMES: [&str; 212] = [
+const NAMES: [&str; 214] = [
     "move_char_left",
     "move_char_right",
     "move_line_down",
@@ -49,6 +49,8 @@ const NAMES: [&str; 212] = [
     "hex_toggle",
     "delete_char_backward",
     "delete_char_forward",
+    "delete_word_backward",
+    "delete_to_line_start",
     "insert_newline",
     "insert_tab",
     "indent",
@@ -731,6 +733,78 @@ fn backspace_and_delete() {
         let editor = case(I, unchanged, command, unchanged);
         assert_eq!(revisions(&editor), 1);
     }
+}
+
+#[test]
+fn delete_word_backward_takes_one_word_class() {
+    let cases = [
+        ("foo.bar#[|]#", "foo.#[|]#"),
+        ("foo.#[|]#", "foo#[|]#"),
+        ("foo#[|]#", "#[|]#"),
+        ("x foo   #[|]#", "x #[|]#"),
+        ("a foo_9#[|]#b", "a #[|]#b"),
+        ("x ->#[|]#", "x #[|]#"),
+        ("x\t \t#[|]#", "#[|]#"),
+        ("a\n    #[|]#", "a\n#[|]#"),
+        ("a\n  b#[|]#", "a\n  #[|]#"),
+        ("a\n#[|]#b", "a#[|]#b"),
+        ("a\r\n#[|]#b", "a#[|]#b"),
+        ("a.e\u{301}#[|]#", "a.#[|]#"),
+        ("ab cd#[|]# ef#(|)#", "ab #[|]# #(|)#"),
+    ];
+    for (before, after) in cases {
+        let editor = case(I, before, "delete_word_backward", after);
+        assert_eq!(revisions(&editor), 2, "{before:?}");
+    }
+    let editor = case(I, "#[|]#a", "delete_word_backward", "#[|]#a");
+    assert_eq!(revisions(&editor), 1);
+}
+
+#[test]
+fn delete_to_line_start_stops_at_the_indentation_first() {
+    let cases = [
+        ("    let x#[|]#", "    #[|]#"),
+        ("    #[|]#", "#[|]#"),
+        ("  #[|]#  ab", "#[|]#  ab"),
+        ("  ab#[|]#cd", "  #[|]#cd"),
+        ("a\n#[|]#", "a#[|]#"),
+        ("a\r\n#[|]#b", "a#[|]#b"),
+        ("x\n  e\u{301}#[|]#", "x\n  #[|]#"),
+        ("ab#[|]#\n cd#(|)#", "#[|]#\n #(|)#"),
+    ];
+    for (before, after) in cases {
+        let editor = case(I, before, "delete_to_line_start", after);
+        assert_eq!(revisions(&editor), 2, "{before:?}");
+    }
+    let editor = case(I, "#[|]#a", "delete_to_line_start", "#[|]#a");
+    assert_eq!(revisions(&editor), 1);
+}
+
+#[test]
+fn overlapping_deletions_of_two_cursors_merge() {
+    case(I, "foo#(|)#bar#[|]#", "delete_word_backward", "#[|]#");
+    case(I, "ab #(|)#cd#[|]#", "delete_word_backward", "#[|]#");
+    case(I, "  a#(|)#b#[|]#", "delete_to_line_start", "  #[|]#");
+    case(I, "a\n#(|)#b#[|]#", "delete_word_backward", "a#[|]#");
+}
+
+#[test]
+fn deleting_back_does_nothing_outside_insert_mode() {
+    for command in ["delete_word_backward", "delete_to_line_start"] {
+        let editor = case(N, "  foo #[b|]#ar", command, "  foo #[b|]#ar");
+        assert_eq!(revisions(&editor), 1, "{command}");
+    }
+}
+
+#[test]
+fn deleting_back_joins_the_typing_undo_step() {
+    let mut editor = setup_keys(I, "x #[|]#");
+    keys(&mut editor, "a b c C-w");
+    assert_eq!(state(&editor), "x #[|]#");
+    keys(&mut editor, "y C-u");
+    assert_eq!(state(&editor), "#[|]#");
+    keys(&mut editor, "esc u");
+    assert_eq!(editor.focused_document().text().to_string(), "x ");
 }
 
 #[test]

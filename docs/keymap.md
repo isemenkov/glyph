@@ -314,6 +314,8 @@ Keys without a binding, `C-` or `A-` type their text.
 | `ret` | `insert_newline` | Insert a line break at each cursor and indent the new line |
 | `tab` | `insert_tab` | Insert one indentation step at each cursor: a tab, or spaces to the next indent stop |
 | `S-tab` | `unindent` | Take up to one unit of indentation off the line of each cursor |
+| `C-w` | `delete_word_backward` | Delete the word before each cursor; at a line's start, the line break |
+| `C-u` | `delete_to_line_start` | Delete back to the line's first non-blank character, then to its start; at a line's start, the line break |
 | `left` | `move_char_left` | Move each cursor one grapheme left |
 | `down` | `move_line_down` | Move each cursor one line down |
 | `up` | `move_line_up` | Move each cursor one line up |
@@ -647,8 +649,6 @@ Each moves into the tables above when its change lands.
 | Keys | Table | Command | Change |
 |---|---|---|---|
 | `space c` | `[normal]` | `toggle_comments` | [261](plans/changes/261-toggle-comments.md) |
-| `C-w` | `[insert]` | `delete_word_backward` | [262](plans/changes/262-insert-delete-word-and-line.md) |
-| `C-u` | `[insert]` | `delete_to_line_start` | [262](plans/changes/262-insert-delete-word-and-line.md) |
 | `r` | `[normal]` | `replace_char` | [263](plans/changes/263-replace-characters.md) |
 | `X` | `[normal]` | `extend_line_above` | [264](plans/changes/264-extend-line-above.md) |
 | `>` / `<` | `[normal]` | `indent` / `unindent` | [267](plans/changes/267-indent-and-dedent.md) |

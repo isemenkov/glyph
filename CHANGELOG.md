@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.27] - 2026-12-15 (untagged)
+
+### Added
+
+- In insert mode `C-w` deletes the word before each cursor and `C-u`
+  everything back to the line's first non-blank character, then to the
+  line's start; at a line's start both delete the line break.
+
 ## [0.13.26] - 2026-12-15 (untagged)
 
 ### Added

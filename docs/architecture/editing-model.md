@@ -1475,6 +1475,8 @@ key bindings are in the [keymap](#keymap) section.
 | `yank_to_clipboard`, `paste_clipboard_after`, `paste_clipboard_before` | The same with `+` | times |
 | `insert_register` | Paste the register at the cursor; input reads `C-r` and the name in insert mode and runs it, it has no binding | |
 | `delete_char_backward`, `delete_char_forward` | Delete the grapheme before / after each cursor; backward between an empty pair deletes both ([auto-pairs](#auto-pairs)) | |
+| `delete_word_backward` | Insert mode: from each cursor, skip the spaces and tabs before it, then delete back over one run of one word class (letters, digits and `_`, or punctuation, the classes of `b`), never past a line break; elsewhere nothing | |
+| `delete_to_line_start` | Insert mode: delete from each cursor back to the line's first non-blank character, or to the line's start when the cursor is at or before it; elsewhere nothing. With `delete_word_backward`: a cursor at its line's start deletes the line break instead, as `backspace`; overlapping deletions of several cursors merge into one; no auto-pair applies; the deletion joins the insert's undo step | |
 | `insert_newline` | The document's line ending at each cursor and the new line's [indentation](#indentation) | |
 | `insert_tab` | Insert mode: one indent step at each cursor, a tab or spaces to the next stop ([indentation](#indentation)); elsewhere nothing | |
 | `indent`, `unindent` | Indent the non-blank lines of each range by one unit / take up to one unit of leading whitespace off them; in insert mode the line of each cursor ([indentation](#indentation)) | units |

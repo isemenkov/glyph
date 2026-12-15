@@ -46,7 +46,7 @@ pub(crate) enum Placement {
     Replace,
 }
 
-const BUILTIN: [Command; 62] = [
+const BUILTIN: [Command; 64] = [
     Command {
         name: "move_char_left",
         doc: "Move each cursor one grapheme left within its line.",
@@ -207,6 +207,18 @@ const BUILTIN: [Command; 62] = [
         name: "delete_char_forward",
         doc: "Delete the grapheme after each cursor.",
         run: delete_char_forward,
+        scope: Scope::Text,
+    },
+    Command {
+        name: "delete_word_backward",
+        doc: "In insert mode, delete the word before each cursor; at a line's start, the line break.",
+        run: delete_word_backward,
+        scope: Scope::Text,
+    },
+    Command {
+        name: "delete_to_line_start",
+        doc: "In insert mode, delete back to the line's first non-blank character, then to its start; at a line's start, the line break.",
+        run: delete_to_line_start,
         scope: Scope::Text,
     },
     Command {
@@ -1332,6 +1344,85 @@ fn delete_char_forward(ctx: &mut Context<'_>) -> Result<(), EditorError> {
         |text, pos| Edit::delete(pos, next_grapheme_boundary(text, pos)),
         snap_to_grapheme_prev,
     )
+}
+
+fn delete_word_backward(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    delete_back_to(ctx, |text, pos| {
+        let mut start = pos;
+        while let Some((motion::Class::Space, prev)) =
+            motion::step(text, start, Direction::Backward)
+        {
+            start = prev;
+        }
+        let Some((class @ (motion::Class::Word | motion::Class::Punctuation), _)) =
+            motion::step(text, start, Direction::Backward)
+        else {
+            return start;
+        };
+        while let Some((next, prev)) = motion::step(text, start, Direction::Backward) {
+            if next != class {
+                break;
+            }
+            start = prev;
+        }
+        start
+    })
+}
+
+fn delete_to_line_start(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    delete_back_to(ctx, |text, pos| {
+        let line = cursor::line_of(text, pos);
+        let indent = motion::first_nonwhitespace(text, line, Mode::Insert);
+        if pos > indent {
+            indent
+        } else {
+            cursor::line_start(text, line)
+        }
+    })
+}
+
+/// Deletes from each cursor back to `start` of it, or the line break
+/// before a cursor at its line's start; deletions that overlap merge.
+/// Insert mode only, typed text that undo takes back with the typing
+/// around it.
+fn delete_back_to(
+    ctx: &mut Context<'_>,
+    start: impl Fn(RopeSlice<'_>, usize) -> usize,
+) -> Result<(), EditorError> {
+    if ctx.mode() != Mode::Insert {
+        return Ok(());
+    }
+    ctx.check_writable()?;
+    let text = ctx.text().slice(..);
+    let mut positions: Vec<usize> = ctx
+        .selection()
+        .iter()
+        .map(|&range| cursor::cursor_position(text, range))
+        .collect();
+    positions.sort_unstable();
+    positions.dedup();
+    let mut spans: Vec<(usize, usize)> = Vec::with_capacity(positions.len());
+    for pos in positions {
+        let from = if pos == cursor::line_start(text, cursor::line_of(text, pos)) {
+            prev_grapheme_boundary(text, pos)
+        } else {
+            start(text, pos)
+        };
+        match spans.last_mut() {
+            Some(last) if from < last.1 => *last = (last.0.min(from), pos),
+            _ if from < pos => spans.push((from, pos)),
+            _ => {}
+        }
+    }
+    let changes = ChangeSet::from_edits(
+        text.len_chars(),
+        spans.into_iter().map(|(from, to)| Edit::delete(from, to)),
+    )?;
+    let after = ctx.selection().transform(|range| {
+        Range::point(changes.map_pos(cursor::cursor_position(text, range), Assoc::After))
+    });
+    ctx.apply(&Transaction::new(changes).with_selection(after))?;
+    settle_cursors(ctx, snap_to_grapheme_prev)
 }
 
 fn insert_newline(ctx: &mut Context<'_>) -> Result<(), EditorError> {

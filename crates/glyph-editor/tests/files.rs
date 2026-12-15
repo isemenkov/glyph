@@ -106,6 +106,8 @@ fn read_only_refuses_edits_and_keeps_text_and_version() {
             "insert_tab",
             "delete_char_backward",
             "delete_char_forward",
+            "delete_word_backward",
+            "delete_to_line_start",
         ] {
             assert_eq!(try_run(&mut editor, command), refused, "{command}");
         }
