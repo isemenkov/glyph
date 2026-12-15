@@ -30,6 +30,7 @@ mod hex;
 mod indent;
 mod inlays;
 mod inline_diagnostics;
+mod join;
 mod jumps;
 mod keymap;
 mod keys;

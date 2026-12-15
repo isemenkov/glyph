@@ -163,6 +163,8 @@ Not in `keymap.toml`; no binding may start with them.
 | `P` | `paste_before` | Paste the register before each selection |
 | `R` | `replace_with_yanked` | Replace each selection with the register |
 | `r` | `replace_char` | Replace each character of each selection with the character typed next |
+| `J` | `join_selections` | Join the lines of each selection, or count lines below a cursor, with one space |
+| `A-J` | `join_selections_space` | Join lines as `J`, then select the inserted spaces |
 | `=` | `format_selections` | Format each selected range through the language server |
 | `A-k` | `move_text_up` | Move the lines of each selection up, reindented; a run of moves undoes at once |
 | `A-j` | `move_text_down` | Move the lines of each selection down, reindented |
@@ -651,7 +653,6 @@ Each moves into the tables above when its change lands.
 | Keys | Table | Command | Change |
 |---|---|---|---|
 | `X` | `[normal]` | `extend_line_above` | [264](plans/changes/264-extend-line-above.md) |
-| `J` / `A-J` | `[normal]` | `join_selections` / `join_selections_space` | [268](plans/changes/268-join-lines.md) |
 | `~` / `` ` `` / `` A-` `` | `[normal]` | `switch_case` / `switch_to_lowercase` / `switch_to_uppercase` | [269](plans/changes/269-change-case.md) |
 | `C-a` / `C-x` | `[normal]` | `increment` / `decrement` | [270](plans/changes/270-increment-numbers.md) |
 | `] f` `[ f` `] F` `[ F`, same with `t` `a` `c` | `[normal]` | `goto_next_function` … `goto_first_comment` | [271](plans/changes/271-object-motions.md) |

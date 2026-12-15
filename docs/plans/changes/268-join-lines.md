@@ -72,10 +72,19 @@ The commands with unit tests, registry, keys and docs.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Commands in `commands.rs` | In a new `crates/glyph-editor/src/edit/join.rs` (`edit::join`), registered in `commands.rs`; `code-map.md` names it | As `edit/comment.rs` and `edit/indent.rs`: line edits live under `edit/`, `commands.rs` holds the registry |
+| Count "as Vim" | `3J` joins the cursor line and the 3 lines below it; plain `J` is one below. A count on a range over several lines changes nothing | The scope text and the Decisions row disagreed; the maintainer asked for the best: a count of lines below matches the scope and `x`'s count, with no `1J` = `2J` special case |
+| Not named | No space either when the joined line has no text yet (an empty or blank first line) | Otherwise joining an empty line gives a line starting with a space; Vim does the same |
+| Not named | `join_selections_space` in insert mode maps the gaps as `join_selections` | Ranges over the spaces would break insert mode's gap cursors (found by the cursor-model property test) |
+| Not named | A space followed by a combining mark is selected with it | Ranges snap out to grapheme boundaries (found by the cursor-model property test; its seed is kept in `proptest-regressions/commands.txt`) |
+| Unit tests in `commands.rs` | Editor tests in a new `crates/glyph-editor/tests/join.rs`, one more for `.` repeating `J` | The behaviour goes through keys, counts and undo; the editor tests drive those |
+| Files listed | Also `edit.rs`, `tests/keymap.rs` (binding counts), `tests/commands.rs` (command list), `docs/architecture/code-map.md` and the three `glyph-ui` palette snapshots (`246` to `248` commands) | Every command and binding is counted there |
 
 ## Status
 
-Planned.
+Done in 0.13.32 (untagged). `cargo nextest run -p glyph-editor -p
+glyph-config` and `-p glyph-ui` pass in the dev container; `make lint`
+clean; the full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

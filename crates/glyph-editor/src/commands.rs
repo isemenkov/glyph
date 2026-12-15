@@ -13,6 +13,7 @@ use crate::cursor;
 use crate::document::{LineEnding, fits_whole_file};
 use crate::edit::comment;
 use crate::edit::indent;
+use crate::edit::join;
 use crate::edit::jump;
 use crate::edit::motion;
 use crate::edit::object;
@@ -47,7 +48,7 @@ pub(crate) enum Placement {
     Replace,
 }
 
-const BUILTIN: [Command; 66] = [
+const BUILTIN: [Command; 68] = [
     Command {
         name: "move_char_left",
         doc: "Move each cursor one grapheme left within its line.",
@@ -256,6 +257,18 @@ const BUILTIN: [Command; 66] = [
         name: "toggle_comments",
         doc: "Comment out the lines of each selection, or uncomment them when all are comments.",
         run: comment::toggle_comments,
+        scope: Scope::Text,
+    },
+    Command {
+        name: "join_selections",
+        doc: "Join the lines of each selection, or count lines below a cursor, with one space.",
+        run: join::join_selections,
+        scope: Scope::Text,
+    },
+    Command {
+        name: "join_selections_space",
+        doc: "Join lines as join_selections, then select the inserted spaces.",
+        run: join::join_selections_space,
         scope: Scope::Text,
     },
     Command {

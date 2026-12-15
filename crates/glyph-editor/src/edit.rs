@@ -1,5 +1,6 @@
 pub(crate) mod comment;
 pub(crate) mod indent;
+pub(crate) mod join;
 pub(crate) mod jump;
 pub(crate) mod label;
 pub(crate) mod motion;

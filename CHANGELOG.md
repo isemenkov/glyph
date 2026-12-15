@@ -4,6 +4,16 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.32] - 2026-12-15 (untagged)
+
+### Added
+
+- `J` joins the lines of each selection, or the cursor's line with the
+  line below (a count: that many lines below), into one line: each line
+  break and the indentation after it become one space, with none before
+  an empty line or a closing bracket. `A-J` does the same and selects
+  the inserted spaces.
+
 ## [0.13.31] - 2026-12-15 (untagged)
 
 ### Added
