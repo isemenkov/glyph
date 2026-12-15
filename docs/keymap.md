@@ -651,8 +651,6 @@ Each moves into the tables above when its change lands.
 |---|---|---|---|
 | `r` | `[normal]` | `replace_char` | [263](plans/changes/263-replace-characters.md) |
 | `X` | `[normal]` | `extend_line_above` | [264](plans/changes/264-extend-line-above.md) |
-| `>` / `<` | `[normal]` | `indent` / `unindent` | [267](plans/changes/267-indent-and-dedent.md) |
-| `S-tab` | `[insert]` | `unindent` | [267](plans/changes/267-indent-and-dedent.md) |
 | `J` / `A-J` | `[normal]` | `join_selections` / `join_selections_space` | [268](plans/changes/268-join-lines.md) |
 | `~` / `` ` `` / `` A-` `` | `[normal]` | `switch_case` / `switch_to_lowercase` / `switch_to_uppercase` | [269](plans/changes/269-change-case.md) |
 | `C-a` / `C-x` | `[normal]` | `increment` / `decrement` | [270](plans/changes/270-increment-numbers.md) |
