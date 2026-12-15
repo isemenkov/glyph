@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.26] - 2026-12-15 (untagged)
+
+### Added
+
+- `>` indents the lines of each selection by one indentation unit and
+  `<` takes up to one unit off them; a count shifts by more. Blank
+  lines stay empty. In insert mode `S-tab` dedents the cursor's line.
+
 ## [0.13.25] - 2026-12-15 (untagged)
 
 ### Added

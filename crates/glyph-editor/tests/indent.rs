@@ -1,7 +1,9 @@
+use std::path::PathBuf;
 use std::time::Instant;
 
 use crate::common::{file_editor, keys, run, state};
-use glyph_editor::{IndentUnit, Mode};
+use glyph_core::Rope;
+use glyph_editor::{Editor, EditorError, FileText, IndentUnit, Invocation, Mode, Place, ReadOnly};
 
 const N: Mode = Mode::Normal;
 const I: Mode = Mode::Insert;
@@ -186,4 +188,99 @@ fn insert_tab_does_nothing_outside_insert_mode() {
     let mut editor = file_editor(N, "#[a|]#b", "/a/notes.txt");
     run(&mut editor, "insert_tab", 1, Instant::now());
     assert_eq!(state(&editor), "#[a|]#b");
+}
+
+fn shift(before: &str, typed: &str, after: &str) {
+    let mut editor = file_editor(N, before, "/a/notes.txt");
+    keys(&mut editor, typed);
+    assert_eq!(state(&editor), after, "{typed} on {before:?}");
+    assert_eq!(editor.mode(), N, "{typed} on {before:?}");
+}
+
+#[test]
+fn indent_adds_a_unit_to_every_selected_line() {
+    shift("#[a\nb|]#\nc\n", ">", "#[    a\n    b|]#\nc\n");
+    shift("x\n\ty\n#[a\nb|]#\n", ">", "x\n\ty\n#[\ta\n\tb|]#\n");
+    shift("a\n  b\n#[c|]#\n", ">", "a\n  b\n  #[c|]#\n");
+    shift("a#[b|]#c\n", "3 >", "            a#[b|]#c\n");
+}
+
+#[test]
+fn blank_lines_stay_empty() {
+    shift("#[a\n\n  \nb\n|]#", ">", "#[    a\n\n  \n    b\n|]#");
+}
+
+#[test]
+fn unindent_takes_up_to_a_unit_off_every_selected_line() {
+    shift("#[      a\n  b\nc\n|]#d\n", "<", "#[  a\nb\nc\n|]#d\n");
+    shift("\t\ta#[b|]#\n", "<", "\ta#[b|]#\n");
+    shift("\t  a#[b|]#\n", "2 <", "a#[b|]#\n");
+    shift("        a#[b|]#\n", "5 <", "a#[b|]#\n");
+}
+
+#[test]
+fn unindent_on_an_unindented_line_changes_nothing() {
+    let mut editor = file_editor(N, "a#[b|]#\n", "/a/notes.txt");
+    let before = editor.focused_document().history().revision_count();
+    keys(&mut editor, "<");
+    assert_eq!(state(&editor), "a#[b|]#\n");
+    assert_eq!(editor.focused_document().history().revision_count(), before);
+}
+
+#[test]
+fn two_selections_on_one_line_indent_it_once() {
+    shift("#[a|]#b#(c|)#\n", ">", "    #[a|]#b#(c|)#\n");
+}
+
+#[test]
+fn each_indent_is_its_own_undo_step() {
+    let mut editor = file_editor(N, "#[a|]#\n", "/a/notes.txt");
+    keys(&mut editor, "> > u");
+    assert_eq!(state(&editor), "    #[a|]#\n");
+    keys(&mut editor, "u");
+    assert_eq!(state(&editor), "#[a|]#\n");
+}
+
+#[test]
+fn shift_tab_dedents_the_cursor_line_in_insert_mode() {
+    check(
+        "/a/notes.txt",
+        I,
+        "      ab#[|]#c\n",
+        "S-tab",
+        "  ab#[|]#c\n",
+    );
+    check("/a/notes.txt", I, "\tab#[|]#\n", "S-tab", "ab#[|]#\n");
+    check("/a/notes.txt", I, "  #[|]#  ab\n", "S-tab", "#[|]#ab\n");
+    check(
+        "/a/notes.txt",
+        I,
+        "    a#[|]#\n    b#(|)#\nc\n",
+        "S-tab",
+        "a#[|]#\nb#(|)#\nc\n",
+    );
+    check("/a/notes.txt", I, "ab#[|]#\n", "S-tab", "ab#[|]#\n");
+}
+
+#[test]
+fn shift_tab_joins_the_typing_undo_step() {
+    let mut editor = file_editor(I, "    x#[|]#", "/a/notes.txt");
+    keys(&mut editor, "a S-tab b");
+    assert_eq!(state(&editor), "xab#[|]#");
+    keys(&mut editor, "esc u");
+    assert_eq!(editor.focused_document().text().to_string(), "    x");
+}
+
+#[test]
+fn read_only_documents_refuse_indenting() {
+    let mut editor = Editor::with_builtin_commands();
+    let file = FileText {
+        read_only: Some(ReadOnly::Binary),
+        ..FileText::new(Rope::from_str("a\nb\n"))
+    };
+    editor.open_file(PathBuf::from("/a/b.bin"), file, Place::Focused);
+    for command in ["indent", "unindent"] {
+        let out = editor.run(command, Invocation::new(Instant::now()));
+        assert!(matches!(out, Err(EditorError::ReadOnly(_))), "{command}");
+    }
 }

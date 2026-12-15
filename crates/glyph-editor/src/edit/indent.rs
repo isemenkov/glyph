@@ -1,18 +1,19 @@
 //! Indentation of new lines: the document's indent unit, detected from
 //! its text, the line break `ret` and `o` insert, indented from the
-//! syntax tree or copied from the cursor's line, and the indent step
-//! `tab` inserts in insert mode.
+//! syntax tree or copied from the cursor's line, the indent step `tab`
+//! inserts in insert mode, and indenting and dedenting whole lines.
 
 use std::ops::Range;
 
 use glyph_core::grapheme::snap_to_grapheme_next;
-use glyph_core::{Edit, RopeSlice};
+use glyph_core::{Assoc, Edit, Range as SelRange, RopeSlice, Transaction};
 use unicode_width::UnicodeWidthChar;
 
 use crate::command::Context;
 use crate::commands;
 use crate::cursor;
 use crate::document::Document;
+use crate::edit::move_text;
 use crate::edit::pairs;
 use crate::error::EditorError;
 use crate::mode::Mode;
@@ -191,6 +192,48 @@ pub(crate) fn insert_tab(ctx: &mut Context<'_>) -> Result<(), EditorError> {
         Edit::insert(pos, tab_step(unit, text, pos, tab))
     })?;
     ctx.apply(&tx)?;
+    commands::settle_cursors(ctx, snap_to_grapheme_next)
+}
+
+/// Indents the lines of each selection by the count's units; in insert
+/// mode the line of each cursor.
+pub(crate) fn indent(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    shift(ctx, true)
+}
+
+/// Takes up to the count's units of indentation off the lines of each
+/// selection; in insert mode off the line of each cursor.
+pub(crate) fn unindent(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    shift(ctx, false)
+}
+
+fn shift(ctx: &mut Context<'_>, right: bool) -> Result<(), EditorError> {
+    ctx.check_writable()?;
+    if ctx.mode() == Mode::Insert {
+        return shift_cursor_lines(ctx, right);
+    }
+    let selection = ctx.selection().clone();
+    match move_text::shift_lines(ctx, &selection, right)? {
+        Some(tx) => ctx.apply(&tx),
+        None => Ok(()),
+    }
+}
+
+/// Shifts the line of each cursor, which stays on its character, or
+/// goes to the line start when the whitespace it sat in was removed.
+fn shift_cursor_lines(ctx: &mut Context<'_>, right: bool) -> Result<(), EditorError> {
+    let text = ctx.text().slice(..);
+    let lines = ctx
+        .selection()
+        .iter()
+        .map(|&range| cursor::line_of(text, cursor::cursor_position(text, range)));
+    let Some(changes) = move_text::shift_changes(ctx, lines, right)? else {
+        return Ok(());
+    };
+    let after = ctx.selection().transform(|range| {
+        SelRange::point(changes.map_pos(cursor::cursor_position(text, range), Assoc::After))
+    });
+    ctx.apply(&Transaction::new(changes).with_selection(after))?;
     commands::settle_cursors(ctx, snap_to_grapheme_next)
 }
 

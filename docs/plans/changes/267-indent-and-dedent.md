@@ -82,10 +82,16 @@ The commands with unit tests, registry, keys and docs.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| The two commands in `edit/indent.rs` | The commands there; the line shifting of `move_text_left` / `_right` split out of `move_text.rs` as `shift_lines` (ranges kept) and `shift_changes` (the edits) and called by both | One implementation of indenting lines instead of a copy; `A-h` / `A-l` behave as before |
+| `indent` acting on selections in insert mode | Both commands act on the line of each cursor in insert mode | Symmetry with `unindent`'s `S-tab`; `indent` has no insert key |
+| — | `tests/commands.rs`, `tests/keymap.rs` counts and `tests/prompt.rs` (`u` `tab` no longer completes to `undo` alone, now `und`) updated | New command names and bindings |
 
 ## Status
 
-Planned.
+Done: version 0.13.26 (untagged). `cargo nextest run -p glyph-editor
+-p glyph-config` and `make lint` pass; the full check is left to `CI`.
+The open risk (mixed tabs and spaces) behaves as planned: `<` takes a
+leading tab as one unit, else up to the unit's width of spaces.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

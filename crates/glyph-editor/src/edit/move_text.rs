@@ -490,31 +490,74 @@ fn horizontal(ctx: &mut Context<'_>, right: bool) -> Result<(), EditorError> {
                 .any(|c| matches!(c, '\n' | '\r'))
     });
     if lines_mode {
-        shift_lines(ctx, &selection, right)
+        match shift_lines(ctx, &selection, right)? {
+            Some(tx) => ctx.apply_joined(&tx),
+            None => Ok(()),
+        }
     } else {
         move_inside_lines(ctx, &selection, right)
     }
 }
 
 /// Indents the non-blank lines of every range by `count` units, or takes
-/// up to `count` units of leading whitespace off them.
-fn shift_lines(
-    ctx: &mut Context<'_>,
+/// up to `count` units of leading whitespace off them; `None` when no
+/// line changes. Ranges keep covering the same text.
+pub(crate) fn shift_lines(
+    ctx: &Context<'_>,
     selection: &Selection,
     right: bool,
-) -> Result<(), EditorError> {
+) -> Result<Option<Transaction>, EditorError> {
+    let text = ctx.text().slice(..);
+    let lines = real_lines(text);
+    let touched = selection
+        .iter()
+        .filter_map(|&range| line_span(text, range, lines))
+        .flat_map(|(first, last)| first..=last);
+    let Some(changes) = shift_changes(ctx, touched, right)? else {
+        return Ok(None);
+    };
+    let mode = ctx.mode();
+    let new = changed(text, &changes)?;
+    let at_line_start = |pos: usize| pos == cursor::line_start(text, cursor::line_of(text, pos));
+    let after = selection.transform(|range| {
+        let holds_break = range.to() > range.from()
+            && text
+                .slice(range.from()..range.to())
+                .chars()
+                .any(|c| matches!(c, '\n' | '\r'));
+        let assoc = |pos: usize| {
+            let edge =
+                (pos == range.from() && holds_break) || (pos == range.to() && pos > range.from());
+            if edge && at_line_start(pos) {
+                Assoc::Before
+            } else {
+                Assoc::After
+            }
+        };
+        let mapped = Range::new(
+            changes.map_pos(range.anchor, assoc(range.anchor)),
+            changes.map_pos(range.head, assoc(range.head)),
+        );
+        kept(text, new.slice(..), range, mapped, mode)
+    });
+    Ok(Some(Transaction::new(changes).with_selection(after)))
+}
+
+/// Indents each of `lines` that is not blank by the count's units, or
+/// takes up to that many units of leading whitespace off it: a tab is
+/// one unit, spaces up to the unit's width. A line listed twice changes
+/// once. `None` when no line changes.
+pub(crate) fn shift_changes(
+    ctx: &Context<'_>,
+    lines: impl Iterator<Item = usize>,
+    right: bool,
+) -> Result<Option<ChangeSet>, EditorError> {
     let count = ctx.count();
     let tab = ctx.tab_width().max(1);
     let doc = ctx.document();
     let unit = doc.indent_unit();
     let text = doc.text().slice(..);
-    let lines = real_lines(text);
-    let mut touched: Vec<usize> = selection
-        .iter()
-        .filter_map(|&range| line_span(text, range, lines))
-        .flat_map(|(first, last)| first..=last)
-        .filter(|&line| !is_blank(text, line))
-        .collect();
+    let mut touched: Vec<usize> = lines.filter(|&line| !is_blank(text, line)).collect();
     touched.sort_unstable();
     touched.dedup();
     let edits: Vec<Edit> = touched
@@ -547,34 +590,9 @@ fn shift_lines(
         })
         .collect();
     if edits.is_empty() {
-        return Ok(());
+        return Ok(None);
     }
-    let changes = ChangeSet::from_edits(text.len_chars(), edits)?;
-    let mode = ctx.mode();
-    let new = changed(text, &changes)?;
-    let at_line_start = |pos: usize| pos == cursor::line_start(text, cursor::line_of(text, pos));
-    let after = selection.transform(|range| {
-        let holds_break = range.to() > range.from()
-            && text
-                .slice(range.from()..range.to())
-                .chars()
-                .any(|c| matches!(c, '\n' | '\r'));
-        let assoc = |pos: usize| {
-            let edge =
-                (pos == range.from() && holds_break) || (pos == range.to() && pos > range.from());
-            if edge && at_line_start(pos) {
-                Assoc::Before
-            } else {
-                Assoc::After
-            }
-        };
-        let mapped = Range::new(
-            changes.map_pos(range.anchor, assoc(range.anchor)),
-            changes.map_pos(range.head, assoc(range.head)),
-        );
-        kept(text, new.slice(..), range, mapped, mode)
-    });
-    ctx.apply_joined(&Transaction::new(changes).with_selection(after))
+    Ok(Some(ChangeSet::from_edits(text.len_chars(), edits)?))
 }
 
 /// Moves each run of touching ranges past up to `count` graphemes beside

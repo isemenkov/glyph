@@ -46,7 +46,7 @@ pub(crate) enum Placement {
     Replace,
 }
 
-const BUILTIN: [Command; 60] = [
+const BUILTIN: [Command; 62] = [
     Command {
         name: "move_char_left",
         doc: "Move each cursor one grapheme left within its line.",
@@ -219,6 +219,18 @@ const BUILTIN: [Command; 60] = [
         name: "insert_tab",
         doc: "Insert one indentation step at each cursor: a tab, or spaces to the next indent stop.",
         run: indent::insert_tab,
+        scope: Scope::Text,
+    },
+    Command {
+        name: "indent",
+        doc: "Indent the lines of each selection by one unit; in insert mode the line of each cursor.",
+        run: indent::indent,
+        scope: Scope::Text,
+    },
+    Command {
+        name: "unindent",
+        doc: "Dedent the lines of each selection by one unit; in insert mode the line of each cursor.",
+        run: indent::unindent,
         scope: Scope::Text,
     },
     Command {

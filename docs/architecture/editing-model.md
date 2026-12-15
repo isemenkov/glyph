@@ -1477,6 +1477,7 @@ key bindings are in the [keymap](#keymap) section.
 | `delete_char_backward`, `delete_char_forward` | Delete the grapheme before / after each cursor; backward between an empty pair deletes both ([auto-pairs](#auto-pairs)) | |
 | `insert_newline` | The document's line ending at each cursor and the new line's [indentation](#indentation) | |
 | `insert_tab` | Insert mode: one indent step at each cursor, a tab or spaces to the next stop ([indentation](#indentation)); elsewhere nothing | |
+| `indent`, `unindent` | Indent the non-blank lines of each range by one unit / take up to one unit of leading whitespace off them; in insert mode the line of each cursor ([indentation](#indentation)) | units |
 | `undo`, `redo` | Steps through the history, stopping at the root / a leaf, then settle the restored cursors | steps |
 | `write` | Seal the history and queue `FileRequest::Save` of the focused document; fails without a path (`the document has no file to save to`) or when read-only | |
 | `command_mode` | Open the `:` prompt | |
@@ -1809,6 +1810,26 @@ their Unicode width; each cursor reaches its own stop. It is typing:
 refused on a read-only document, not sealed, so it joins the typing
 around it in one undo step. An open completion menu and a snippet
 session take `tab` first.
+
+`indent` (`>`) and `unindent` (`<`, insert `S-tab`) shift whole lines
+(change [267](../plans/changes/267-indent-and-dedent.md), after Helix
+`indent` / `unindent` and Vim `>` `<` `i_CTRL-D`):
+
+- Every line a range touches (as for [moving text](#moving-text): a
+  range ending right after a line break does not touch the next line)
+  gets `count` indent units at its start, or loses up to `count` units
+  of leading whitespace: a tab is one unit, a run of spaces up to the
+  unit's width another. Blank lines are left alone, so no trailing
+  whitespace appears. A line touched by several ranges shifts once.
+- In insert mode the line of each cursor shifts instead; the ranges
+  become gaps at their cursors, a cursor staying on its character or
+  going to the line start when the whitespace it sat in was removed.
+- Ranges keep covering the same text, mapped as by `move_text_left` /
+  `_right`, which share the code (`move_text::shift_lines`,
+  `shift_changes`). Refused on a read-only document. In normal and
+  select mode each run is its own undo step (the `A-h` / `A-l` run
+  joining does not apply); in insert mode it joins the typing's step.
+  No line changing records nothing.
 
 **Typing.** `Editor::insert_text(text, now)` inserts typed text at
 every cursor of the focused view in insert mode and leaves gaps after

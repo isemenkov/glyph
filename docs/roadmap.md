@@ -304,7 +304,7 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [264](plans/changes/264-extend-line-above.md) | `X` selects the whole line and extends the selection by the line above, as `x` does below | planned | next patch (untagged) |
 | [265](plans/changes/265-ideas-not-wanted.md) | DAP, embedded terminal, theme picker and middle-click paste listed as not wanted in `scope.md`; phase 4 drops DAP | planned | none (docs-only) |
 | [266](plans/changes/266-repeat-last-change.md) | `.` repeats the last change: the editing command with its count, register and characters, and the text typed in the insert it started | done | 0.13.25 (untagged) |
-| [267](plans/changes/267-indent-and-dedent.md) | `>` / `<` indent and dedent the lines of each selection, insert `S-tab` dedents the cursor's line | planned | next patch (untagged) |
+| [267](plans/changes/267-indent-and-dedent.md) | `>` / `<` indent and dedent the lines of each selection, insert `S-tab` dedents the cursor's line | done | 0.13.26 (untagged) |
 | [268](plans/changes/268-join-lines.md) | `J` joins lines with one space, `A-J` also selects the spaces | planned | next patch (untagged) |
 | [269](plans/changes/269-change-case.md) | `~` switches case, `` ` `` lower case, `` A-` `` upper case, with full Unicode mappings | planned | next patch (untagged) |
 | [270](plans/changes/270-increment-numbers.md) | `C-a` / `C-x` add or subtract the count from the number at each range, keeping hex, octal, binary, leading zeros and separators | planned | next patch (untagged) |

@@ -356,7 +356,7 @@ fn tab_without_a_match_does_nothing() {
     key(&mut editor, "tab");
     assert_eq!(input(&editor).0, "w a");
     key(&mut editor, "C-u");
-    type_text(&mut editor, "u");
+    type_text(&mut editor, "und");
     key(&mut editor, "tab");
     assert_eq!(input(&editor).0, "undo");
 }

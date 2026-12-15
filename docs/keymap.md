@@ -167,6 +167,8 @@ Not in `keymap.toml`; no binding may start with them.
 | `A-j` | `move_text_down` | Move the lines of each selection down, reindented |
 | `A-h` | `move_text_left` | Move a selection left inside its line; for a cursor or selected lines, dedent them |
 | `A-l` | `move_text_right` | Move a selection right inside its line; for a cursor or selected lines, indent them |
+| `>` | `indent` | Indent the lines of each selection by one unit (a count: more), blank lines aside |
+| `<` | `unindent` | Take up to one unit of indentation off the lines of each selection (a count: more) |
 | `u` | `undo` | Undo the last change |
 | `U` | `redo` | Redo the last undone change |
 | `.` | `repeat_last_change` | Repeat the last change at the selections, with the text typed in the insert it started; a count replaces its own |
@@ -311,6 +313,7 @@ Keys without a binding, `C-` or `A-` type their text.
 | `del` | `delete_char_forward` | Delete the grapheme after each cursor |
 | `ret` | `insert_newline` | Insert a line break at each cursor and indent the new line |
 | `tab` | `insert_tab` | Insert one indentation step at each cursor: a tab, or spaces to the next indent stop |
+| `S-tab` | `unindent` | Take up to one unit of indentation off the line of each cursor |
 | `left` | `move_char_left` | Move each cursor one grapheme left |
 | `down` | `move_line_down` | Move each cursor one line down |
 | `up` | `move_line_up` | Move each cursor one line up |
