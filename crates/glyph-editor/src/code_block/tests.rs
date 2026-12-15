@@ -844,3 +844,166 @@ fn a_block_ending_where_a_deeper_one_starts_has_no_drawn_end() {
 fn a_bracket_closed_on_the_next_line_is_no_block() {
     assert_eq!(scan("f() {\n}\n", 4), []);
 }
+
+#[test]
+fn a_kept_scan_state_survives_a_splice_keeping_every_signature() {
+    let mut sigs = Sigs::new(600);
+    for line in 0..600 {
+        sigs.set(line, 8);
+    }
+    for line in [256, 512] {
+        sigs.held.insert(
+            line,
+            Held {
+                open: Vec::new(),
+                previous: line - 1,
+            },
+        );
+    }
+    assert!(sigs.splice(300..=300, &[8]));
+    assert_eq!(sigs.held.keys().copied().collect::<Vec<_>>(), [256, 512]);
+    assert!(sigs.splice(300..=300, &[10]));
+    assert_eq!(sigs.held.keys().copied().collect::<Vec<_>>(), [256]);
+}
+
+#[test]
+fn a_scan_resumes_from_a_kept_state_in_a_file_indented_throughout() {
+    let body = format!("    f:\n{}    }}\n", "        g\n".repeat(30));
+    let fixture = Fixture::new(&body.repeat(40), false);
+    let far = fixture.text.len_lines() - 50;
+    fixture.edges().blocks(far..far + 40);
+    let held = fixture
+        .edges
+        .borrow()
+        .sigs
+        .as_ref()
+        .map_or(0, |sigs| sigs.held.len());
+    assert_eq!(held, far / HELD_EVERY);
+    fixture.assert_fresh("indented throughout");
+}
+
+/// A line of the generated texts: its indent in steps of four, whether
+/// it closes a block, whether it is blank.
+type GenLine = (usize, bool, bool);
+
+fn gen_text(lines: &[GenLine], wrapped: bool) -> String {
+    lines.iter().map(|&line| gen_line(line, wrapped)).collect()
+}
+
+fn gen_line((depth, closes, blank): GenLine, wrapped: bool) -> String {
+    if blank {
+        return "\n".to_owned();
+    }
+    let depth = depth + usize::from(wrapped);
+    format!(
+        "{}{}\n",
+        "    ".repeat(depth),
+        if closes { "}" } else { "x" }
+    )
+}
+
+#[derive(Debug, Clone)]
+enum GenOp {
+    Look(usize),
+    Replace(usize, GenLine),
+    Insert(usize, Vec<GenLine>),
+    Delete(usize, usize),
+}
+
+fn gen_line_strategy() -> impl proptest::strategy::Strategy<Value = GenLine> {
+    (
+        0usize..5,
+        proptest::bool::weighted(0.15),
+        proptest::bool::weighted(0.1),
+    )
+}
+
+fn gen_op_strategy() -> impl proptest::strategy::Strategy<Value = GenOp> {
+    use proptest::prelude::*;
+    prop_oneof![
+        3 => (0usize..1000).prop_map(GenOp::Look),
+        2 => (0usize..1000, gen_line_strategy()).prop_map(|(at, line)| GenOp::Replace(at, line)),
+        1 => (0usize..1000, proptest::collection::vec(gen_line_strategy(), 1..4))
+            .prop_map(|(at, lines)| GenOp::Insert(at, lines)),
+        1 => (0usize..1000, 1usize..4).prop_map(|(at, count)| GenOp::Delete(at, count)),
+    ]
+}
+
+fn unbounded(text: &Rope, lines: Range<usize>) -> Vec<CodeBlock> {
+    let ranges = indent_blocks(&mut Reader::plain(text.slice(..), 4), lines);
+    levels(ranges, &mut Reader::plain(text.slice(..), 4))
+}
+
+impl Fixture {
+    fn line_chars(&self, line: usize) -> Range<usize> {
+        let len = self.text.len_lines();
+        let start = self.text.line_to_char(line.min(len - 1));
+        let end = self.text.line_to_char((line + 1).min(len));
+        start..end
+    }
+
+    fn apply_gen(&mut self, op: &GenOp, wrapped: bool) -> Option<usize> {
+        let lines = self.text.len_lines() - 1;
+        match op {
+            GenOp::Look(at) => return Some(at % lines.max(1)),
+            GenOp::Replace(at, line) => {
+                let chars = self.line_chars(at % lines.max(1));
+                self.edit(vec![Edit::replace(
+                    chars.start,
+                    chars.end,
+                    gen_line(*line, wrapped),
+                )]);
+            }
+            GenOp::Insert(at, new) => {
+                let chars = self.line_chars(at % lines.max(1));
+                self.edit(vec![Edit::insert(chars.start, gen_text(new, wrapped))]);
+            }
+            GenOp::Delete(at, count) => {
+                if lines > *count {
+                    let first = at % (lines - count);
+                    let (from, to) = (
+                        self.text.line_to_char(first),
+                        self.text.line_to_char(first + count),
+                    );
+                    self.edit(vec![Edit::delete(from, to)]);
+                }
+            }
+        }
+        None
+    }
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn kept_scan_states_find_the_blocks_of_an_unbounded_scan(
+        lines in proptest::collection::vec(gen_line_strategy(), 300..900),
+        wrapped in proptest::bool::ANY,
+        ops in proptest::collection::vec(gen_op_strategy(), 1..24),
+    ) {
+        let mut fixture = Fixture::new(&gen_text(&lines, wrapped), false);
+        for op in &ops {
+            let look = fixture.apply_gen(op, wrapped);
+            let mut starts = vec![fixture.text.len_lines() / 2];
+            starts.extend(look);
+            for start in starts {
+                let window = start..start + 40;
+                proptest::prop_assert_eq!(
+                    fixture.edges().blocks(window.clone()),
+                    unbounded(&fixture.text, window),
+                    "from {} after {:?}", start, op
+                );
+            }
+        }
+        let len = fixture.text.len_lines();
+        for start in (0..len).step_by(97) {
+            let window = start..start + 40;
+            proptest::prop_assert_eq!(
+                fixture.edges().blocks(window.clone()),
+                unbounded(&fixture.text, window),
+                "from {} at the end", start
+            );
+        }
+    }
+}

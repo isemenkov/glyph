@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.24] - 2026-12-15 (untagged)
+
+### Fixed
+
+- Code blocks found by indentation in a large file with no line at
+  indent zero (a wrapper indented throughout) no longer slow typing
+  and scrolling: in 10 MB such a key or scrolled frame took about
+  8 ms more than in a file with such lines, now about the same.
+
 ## [0.13.23] - 2026-12-15 (untagged)
 
 ### Changed

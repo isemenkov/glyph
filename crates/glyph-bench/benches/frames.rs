@@ -9,7 +9,10 @@
 //! char typed, a backspace, a line break, 10 lines pasted) in that Rust
 //! and in the same blocks as plain text, at 1 000, 20 000 and 200 000
 //! lines: the editor's key, the key with a frame, and with a tree the
-//! key with its new tree and a frame.
+//! key with its new tree and a frame. Then plain text of 1 MB and
+//! 10 MB blocked by indentation with lines at indent zero against the
+//! same text indented throughout: a typed key and a one-line scroll,
+//! each with a 4K frame.
 
 #![allow(clippy::expect_used)]
 
@@ -493,9 +496,22 @@ fn middle_call(text: &Rope) -> usize {
 /// edit, one frame drawn; the edit and the one taking it back.
 fn edit_setup(case: &str) -> (Editor, TextSystem, Compositor, Edit, Edit) {
     let case = EditCase::parse(case);
-    let mut editor = editor_at(&case.text(), case.path());
-    let mut text = text_system();
-    let mut compositor = compositor();
+    let (mut editor, mut text, mut compositor) = sized_at(&case.text(), case.path());
+    let view = editor.focused();
+    let document = editor.focused_document().text().clone();
+    let (forward, back) = case.edits(&document);
+    editor
+        .set_selection(view, Selection::point(forward.to))
+        .expect("moved");
+    black_box(compositor.frame(&editor, &mut text, INPUT));
+    (editor, text, compositor, forward, back)
+}
+
+/// An editor on `source` at `path` with its views sized for a 4K frame.
+fn sized_at(source: &str, path: &str) -> (Editor, TextSystem, Compositor) {
+    let mut editor = editor_at(source, path);
+    let text = text_system();
+    let compositor = compositor();
     for Viewport {
         view,
         rows,
@@ -508,14 +524,7 @@ fn edit_setup(case: &str) -> (Editor, TextSystem, Compositor, Edit, Edit) {
             .expect("view size");
         editor.set_view_width(view, width).expect("view width");
     }
-    let view = editor.focused();
-    let document = editor.focused_document().text().clone();
-    let (forward, back) = case.edits(&document);
-    editor
-        .set_selection(view, Selection::point(forward.to))
-        .expect("moved");
-    black_box(compositor.frame(&editor, &mut text, INPUT));
-    (editor, text, compositor, forward, back)
+    (editor, text, compositor)
 }
 
 /// `edit` through `Editor::apply`, the parse it asks for left out.
@@ -616,4 +625,72 @@ fn code_blocks_edit_parse(bencher: Bencher, case: &str) {
             black_box(compositor.frame(&editor, &mut text, INPUT));
             (first, second)
         });
+}
+
+const SCAN_CASES: [&str; 4] = ["zero/1mb", "zero/10mb", "indented/1mb", "indented/10mb"];
+
+/// `case`'s plain text: the nested Rust's blocks without the module
+/// lines, of about 1 MB or 10 MB, dedented so lines at indent zero come
+/// every block (`zero`) or left indented throughout (`indented`).
+fn scan_text(case: &str) -> String {
+    let (kind, size) = case.split_once('/').unwrap_or((case, "1mb"));
+    let indented = kind == "indented";
+    let bytes = if size == "10mb" { 10 << 20 } else { 1 << 20 };
+    let chunk = format!(
+        "{NESTED_HEAD}{}{NESTED_TAIL}",
+        NESTED_LINE.repeat(NESTED_BODY)
+    );
+    let chunk = if indented {
+        chunk
+    } else {
+        let mut plain = String::with_capacity(chunk.len());
+        for line in chunk.lines() {
+            plain.push_str(line.strip_prefix("    ").unwrap_or(line));
+            plain.push('\n');
+        }
+        plain
+    };
+    chunk.repeat(bytes / chunk.len())
+}
+
+/// An editor on `case`'s text as plain text with its cursor at the end
+/// of the call line nearest the middle, one 4K frame drawn.
+fn scan_setup(case: &str) -> (Editor, TextSystem, Compositor, usize) {
+    let (mut editor, mut text, mut compositor) = sized_at(&scan_text(case), "/p/nested.txt");
+    let view = editor.focused();
+    let document = editor.focused_document().text().clone();
+    let at = document.line_to_char(middle_call(&document) + 1) - 1;
+    editor
+        .set_selection(view, Selection::point(at))
+        .expect("moved");
+    black_box(compositor.frame(&editor, &mut text, INPUT));
+    (editor, text, compositor, at)
+}
+
+/// A char typed at the end of a line in the middle and deleted again, a
+/// 4K frame after each.
+#[divan::bench(args = SCAN_CASES, sample_count = 30)]
+fn indent_scan_key(bencher: Bencher, case: &str) {
+    let (mut editor, mut text, mut compositor, at) = scan_setup(case);
+    let (forward, back) = (Edit::insert(at, "x"), Edit::delete(at, at + 1));
+    bencher.bench_local(|| {
+        apply_edit(&mut editor, &forward);
+        black_box(compositor.frame(&editor, &mut text, INPUT));
+        apply_edit(&mut editor, &back);
+        black_box(compositor.frame(&editor, &mut text, INPUT));
+    });
+}
+
+/// One line scrolled down and back up in the middle, a 4K frame after
+/// each.
+#[divan::bench(args = SCAN_CASES, sample_count = 30)]
+fn indent_scan_scroll(bencher: Bencher, case: &str) {
+    let (mut editor, mut text, mut compositor, _) = scan_setup(case);
+    let view = editor.focused();
+    bencher.bench_local(|| {
+        assert!(editor.scroll_view(view, 1).expect("scrolled"));
+        black_box(compositor.frame(&editor, &mut text, INPUT));
+        assert!(editor.scroll_view(view, -1).expect("scrolled"));
+        black_box(compositor.frame(&editor, &mut text, INPUT));
+    });
 }

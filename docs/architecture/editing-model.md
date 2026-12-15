@@ -258,7 +258,14 @@ commands. It builds on `glyph-core` for text and transactions,
   Documents blocked by indentation also keep each line's indent and
   closing (4 bytes a line, in leaves of up to 1024 lines, measured on
   first read and spliced on each edit), read by the chunks and by the
-  window scan of `code_blocks`; turning code blocks off or changing
+  window scan of `code_blocks`. Since change
+  [292](../plans/changes/292-bounded-indentation-scan.md) they also
+  keep what the scan holds before every 256th line it passed (the
+  lines still open and the last non-blank one), so a scan starts from
+  the nearest such state or line at indent zero above its lines, not
+  from the file's first line when no line sits at indent zero; an
+  edit changing a line's signature drops the states below its first
+  line. Turning code blocks off or changing
   the tab width drops all of it. With a grammar `code_blocks` reads
   its blocks from the same chunks. `units`, `units_between`, `forward_units`,
   `backward_units` and `fitting` walk by units; scrolling to the

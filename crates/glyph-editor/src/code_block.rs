@@ -3,6 +3,7 @@
 //! its nesting depth and the indentation of its first line.
 
 use std::cell::{RefCell, RefMut};
+use std::collections::BTreeMap;
 use std::ops::{Range, RangeInclusive};
 use std::sync::Arc;
 
@@ -920,14 +921,28 @@ impl Sig {
 /// The lines a leaf of line signatures holds at most.
 const SIG_LEAF: usize = 1024;
 
+/// The lines between the scan states a document keeps.
+const HELD_EVERY: usize = 256;
+
 /// Each line's packed [`Sig`], in leaves so an edit that adds or
-/// removes lines moves one leaf, not every line after it.
+/// removes lines moves one leaf, not every line after it, and what the
+/// indentation scan holds before every [`HELD_EVERY`]th line it passed,
+/// so a scan resumes there instead of at the last line at indent zero.
 #[derive(Debug, Clone)]
 struct Sigs {
     leaves: Vec<Vec<u32>>,
     /// The first line of each leaf.
     starts: Vec<usize>,
     len: usize,
+    held: BTreeMap<usize, Held>,
+}
+
+/// What the indentation scan holds before a line: the lines still open
+/// and the last non-blank line above.
+#[derive(Debug, Clone)]
+struct Held {
+    open: Vec<Open>,
+    previous: usize,
 }
 
 impl Sigs {
@@ -940,6 +955,7 @@ impl Sigs {
             leaves,
             starts: Vec::new(),
             len,
+            held: BTreeMap::new(),
         };
         sigs.restart();
         sigs
@@ -977,14 +993,22 @@ impl Sigs {
         }
     }
 
-    /// Replaces the signatures of `lines` with `new`; false when the
-    /// lines are not all there.
+    /// Replaces the signatures of `lines` with `new`, dropping the scan
+    /// states after the first line unless every signature stays; false
+    /// when the lines are not all there.
     fn splice(&mut self, lines: RangeInclusive<usize>, new: &[u32]) -> bool {
         let (start, end) = (*lines.start(), *lines.end());
         let (Some((mut first, from)), Some((mut last, to))) = (self.find(start), self.find(end))
         else {
             return false;
         };
+        let kept = end + 1 - start == new.len()
+            && (start..)
+                .zip(new)
+                .all(|(line, &packed)| packed != UNKNOWN && self.get(line) == Some(packed));
+        if !kept {
+            self.held.split_off(&(start + 1));
+        }
         if end + 1 - start == new.len() {
             for (line, &packed) in (start..).zip(new) {
                 self.set(line, packed);
@@ -1029,6 +1053,25 @@ impl<'a> Reader<'a> {
             text,
             tab_width,
             sigs: None,
+        }
+    }
+
+    /// The scan state kept nearest above or at `line`, with its line.
+    fn held(&self, line: usize) -> Option<(usize, Held)> {
+        self.sigs
+            .as_deref()?
+            .held
+            .range(..=line)
+            .next_back()
+            .map(|(&at, held)| (at, held.clone()))
+    }
+
+    fn hold(&mut self, line: usize, open: &[Open], previous: usize) {
+        if let Some(sigs) = self.sigs.as_deref_mut() {
+            sigs.held.entry(line).or_insert_with(|| Held {
+                open: open.to_vec(),
+                previous,
+            });
         }
     }
 
@@ -1185,6 +1228,7 @@ pub(crate) fn closes(text: RopeSlice<'_>, line: usize) -> bool {
 }
 
 /// A line that may open a block, with its indent.
+#[derive(Debug, Clone, Copy)]
 struct Open {
     line: usize,
     indent: usize,
@@ -1204,10 +1248,8 @@ pub(crate) fn indent_blocks(
     if window.start >= len {
         return Vec::new();
     }
-    let start = anchor(reader, window.start);
+    let (start, mut open, mut previous) = resume(reader, window.start);
     let mut blocks = Vec::new();
-    let mut open: Vec<Open> = Vec::new();
-    let mut previous = start;
     let emit = |block: Open, last: usize, blocks: &mut Vec<RangeInclusive<usize>>| {
         if last > block.line && last >= window.start {
             blocks.push(block.line..=last);
@@ -1215,6 +1257,9 @@ pub(crate) fn indent_blocks(
     };
     let mut line = start;
     while line < len {
+        if line > start && line.is_multiple_of(HELD_EVERY) {
+            reader.hold(line, &open, previous);
+        }
         let sig = reader.sig(line);
         let Some(indent) = sig.indent else {
             line += 1;
@@ -1251,18 +1296,23 @@ pub(crate) fn indent_blocks(
     blocks
 }
 
-/// The line the scan for blocks over `line` starts at: the last line at
-/// or above it at indent zero that does not close a block, as no block
-/// starting above that line reaches below it; the first line without
-/// one.
-fn anchor(reader: &mut Reader<'_>, line: usize) -> usize {
-    (0..=line)
-        .rev()
-        .find(|&at| {
-            let sig = reader.sig(at);
-            sig.indent == Some(0) && !sig.closes
-        })
-        .unwrap_or(0)
+/// Where the scan for blocks over `line` starts, with the lines open
+/// and the last non-blank line there: the last line at or above it at
+/// indent zero that does not close a block, as no block starting above
+/// that line reaches below it, unless a state the reader kept is nearer;
+/// the first line without either.
+fn resume(reader: &mut Reader<'_>, line: usize) -> (usize, Vec<Open>, usize) {
+    let held = reader.held(line);
+    let floor = held.as_ref().map_or(0, |&(at, _)| at);
+    let anchor = (floor..=line).rev().find(|&at| {
+        let sig = reader.sig(at);
+        sig.indent == Some(0) && !sig.closes
+    });
+    match (anchor, held) {
+        (Some(at), _) => (at, Vec::new(), at),
+        (None, Some((at, held))) => (at, held.open, held.previous),
+        (None, None) => (0, Vec::new(), 0),
+    }
 }
 
 #[cfg(test)]

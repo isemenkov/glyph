@@ -79,10 +79,36 @@ equal the unbounded scan's.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| A new bench file in `crates/glyph-bench/benches/` | `indent_scan_key` and `indent_scan_scroll` in `frames.rs` | The code block benches and their editor, compositor and edit helpers live there |
+| Smallest indentation per chunk start, a fixed look-back | The document's line signatures keep the scan's full state (open lines, last non-blank line) before every 256th line it passed; a scan resumes from the nearest state or indent-zero line above its window | Exact: blocks equal the unbounded scan's for blocks of any length, so no bound can cut one. The first scan of a region still reads up from the nearest state or the file's start, once |
+| An edit drops what the scan kept | An edit changing a line's signature drops the states below its first line; one keeping every signature (a char typed in a line) keeps them | States depend only on the signatures of the lines above them |
+| Docs in `render.md` | `editing-model.md`, where the block edges and signatures are described | The code block edges live there |
 
 ## Status
 
-Planned.
+Done, 0.13.24 (untagged).
+
+Phase A, in the dev image, `frames` (each sample two keys or two
+scrolls, a 4K frame after each; medians):
+
+| Case | `zero` 1 MB | `zero` 10 MB | `indented` 1 MB | `indented` 10 MB |
+|---|---|---|---|---|
+| `indent_scan_key` before | 503 µs | 530 µs | 1.68 ms | 16.86 ms |
+| `indent_scan_scroll` before | 361 µs | 399 µs | 1.53 ms | 16.49 ms |
+| `indent_scan_key` after | 510 µs | 594 µs | 613 µs | 555 µs |
+| `indent_scan_scroll` after | 363 µs | 400 µs | 372 µs | 417 µs |
+
+Before, a key or scrolled frame in 10 MB indented throughout cost
+about 8 ms over the file with lines at indent zero (1 MB: about
+0.6 ms), over the 1 ms threshold, so Phase B landed. After, the
+indented files are within run-to-run noise of the baseline.
+`code_blocks_edit_key` stays at 96–265 µs. The property test
+(`kept_scan_states_find_the_blocks_of_an_unbounded_scan`) compares
+kept edges with a fresh unbounded scan over random indented texts,
+with and without lines at indent zero, under random line edits,
+inserts, deletes and lookups; with the drop on a changing splice
+disabled it fails.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| The first scan of a region of a file without lines at indent zero still reads from the file's start (8 ms at 10 MB, once) | Later scans resume from the states it kept; bounding the first one would need the states before the file is read | A change if opening such files is measured slow |

@@ -329,6 +329,6 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [289](plans/changes/289-flaky-lsp-tests.md) | The two flaky language server tests left by changes 204 and 217: a stopped server's end reaching the next on its key, and the starting group splitting; both fixed in the product | done | 0.13.21 (untagged) |
 | [290](plans/changes/290-keymap-doc-tables-test.md) | Tests that the keymap doc's typed-command and picker-action tables match the code | planned | next patch (untagged) |
 | [291](plans/changes/291-code-map-paths-check.md) | `ci/code-map-paths.sh` in `CI` checks that `code-map.md` paths exist | planned | next patch (untagged) |
-| [292](plans/changes/292-bounded-indentation-scan.md) | Code-block indentation scan in files with no line at indent zero measured, bounded if over budget | planned | next patch (untagged) |
+| [292](plans/changes/292-bounded-indentation-scan.md) | Code-block indentation scan in files with no line at indent zero measured, bounded if over budget | done | 0.13.24 (untagged) |
 | [293](plans/changes/293-line-spans-recorded-case.md) | The `line_spans` failure recorded by change 112 as a fixed test, fixed if it fails | done | 0.13.23 (untagged) |
 | [294](plans/changes/294-pascal-language.md) | Pascal language (Free Pascal, Lazarus, Delphi): `tree-sitter-pascal`, queries, `pasls` as its server; `env` table for language servers | done | 0.13.22 (untagged) |
