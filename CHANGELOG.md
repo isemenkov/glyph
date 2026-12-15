@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.29] - 2026-12-15 (untagged)
+
+### Changed
+
+- Internal: the command palette scene tests expect the six commands
+  added since they were written.
+
 ## [0.13.28] - 2026-12-15 (untagged)
 
 ### Added
