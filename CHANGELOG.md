@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.23] - 2026-12-15 (untagged)
+
+### Changed
+
+- Internal: a fixed test for the highlight cache with the text and
+  edit that once kept a stale comment color on a line after an edit
+  before a lone CR; the fault no longer occurs.
+
 ## [0.13.22] - 2026-12-12 (untagged)
 
 ### Added

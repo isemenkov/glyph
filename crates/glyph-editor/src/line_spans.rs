@@ -486,6 +486,18 @@ mod tests {
         }
     }
 
+    #[test]
+    fn kept_lines_after_lone_crs_in_comments_equal_a_fresh_query() {
+        for drawn in [false, true] {
+            kept_lines_match(
+                " \r{a{ //fn {/*\r/* \r/*\r  \rfn \rfn a  /////*fn \n{",
+                vec![(235, 3, None)],
+                drawn,
+            )
+            .unwrap_or_else(|err| panic!("{err}"));
+        }
+    }
+
     proptest! {
         #[test]
         fn kept_lines_equal_a_fresh_query_with_the_new_tree(

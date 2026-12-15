@@ -299,4 +299,5 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [259](plans/changes/259-hunks-in-trailing-blank-lines.md) | Hunks in blank lines at the end of a text land where `git diff` puts them: git's slider scoring of our own instead of `imara-diff`'s, which miscounts those lines | done | 0.13.19 (untagged) |
 | [260](plans/changes/260-keymap-doc-gaps.md) | `keymap.md` lists `:lsp-messages`, `grep`'s optional argument and the `space L` picker's `ret` copy | done | none (docs-only) |
 | [289](plans/changes/289-flaky-lsp-tests.md) | The two flaky language server tests left by changes 204 and 217: a stopped server's end reaching the next on its key, and the starting group splitting; both fixed in the product | done | 0.13.21 (untagged) |
+| [293](plans/changes/293-line-spans-recorded-case.md) | The `line_spans` failure recorded by change 112 as a fixed test, fixed if it fails | done | 0.13.23 (untagged) |
 | [294](plans/changes/294-pascal-language.md) | Pascal language (Free Pascal, Lazarus, Delphi): `tree-sitter-pascal`, queries, `pasls` as its server; `env` table for language servers | done | 0.13.22 (untagged) |
