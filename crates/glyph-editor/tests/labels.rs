@@ -38,7 +38,7 @@ fn labels(editor: &Editor) -> Vec<(Range, Option<char>, bool)> {
 #[test]
 fn the_default_keymap_leaves_few_safe_labels() {
     let editor = editor(Mode::Normal, "#[x|]#");
-    assert_eq!(editor.safe_labels(), ['r', 'q', 'z']);
+    assert_eq!(editor.safe_labels(), ['q', 'z']);
 }
 
 #[test]
@@ -59,11 +59,11 @@ fn the_nearest_is_auto_jumped_to_and_a_label_goes_elsewhere() {
         labels(&editor),
         [
             (Range::new(2, 4), None, false),
-            (Range::new(5, 7), Some('r'), false),
-            (Range::new(8, 10), Some('q'), false),
+            (Range::new(5, 7), Some('q'), false),
+            (Range::new(8, 10), Some('z'), false),
         ]
     );
-    keys(&mut editor, "q");
+    keys(&mut editor, "z");
     assert_eq!(state(&editor), "x ab ab #[a|]#b");
     assert_eq!(labels(&editor), []);
 }
@@ -73,7 +73,7 @@ fn a_label_after_an_auto_jump_goes_back_one_jump() {
     let mut editor = editor(Mode::Normal, "#[x|]#\nab\nab\nab");
     keys(&mut editor, "g w a b");
     assert_eq!(state(&editor), "x\n#[a|]#b\nab\nab");
-    keys(&mut editor, "q");
+    keys(&mut editor, "z");
     assert_eq!(state(&editor), "x\nab\nab\n#[a|]#b");
     keys(&mut editor, "C-o");
     assert_eq!(state(&editor), "#[x|]#\nab\nab\nab");
@@ -325,7 +325,7 @@ fn a_document_without_whole_file_features_still_labels() {
         Range::new(3, 4)
     );
     assert_eq!(labels(&editor).len(), 2);
-    keys(&mut editor, "r");
+    keys(&mut editor, "q");
     assert_eq!(
         editor.focused_view().selection().primary(),
         Range::new(6, 7)

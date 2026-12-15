@@ -49,7 +49,7 @@ fn builtin_keymap_resolves_against_builtin_commands() {
         })
         .collect();
     assert_eq!(bound, commands);
-    assert_eq!(keymap.len(), 438);
+    assert_eq!(keymap.len(), 440);
 }
 
 #[test]
@@ -136,6 +136,7 @@ fn builtin_bindings() {
         ("A-C", "copy_selection_on_prev_line"),
         ("A-s", "split_selection_on_newline"),
         ("R", "replace_with_yanked"),
+        ("r", "replace_char"),
     ];
     for (k, command) in selection_keys {
         assert_eq!(n(k), Lookup::Command(command), "{k}");
@@ -373,7 +374,7 @@ fn empty_registry_rejects_every_binding() {
         &KeymapFile::default(),
         editor.registry(),
     );
-    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(263));
+    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(264));
 }
 
 #[test]

@@ -162,6 +162,7 @@ Not in `keymap.toml`; no binding may start with them.
 | `p` | `paste_after` | Paste the register after each selection |
 | `P` | `paste_before` | Paste the register before each selection |
 | `R` | `replace_with_yanked` | Replace each selection with the register |
+| `r` | `replace_char` | Replace each character of each selection with the character typed next |
 | `=` | `format_selections` | Format each selected range through the language server |
 | `A-k` | `move_text_up` | Move the lines of each selection up, reindented; a run of moves undoes at once |
 | `A-j` | `move_text_down` | Move the lines of each selection down, reindented |
@@ -649,7 +650,6 @@ Each moves into the tables above when its change lands.
 
 | Keys | Table | Command | Change |
 |---|---|---|---|
-| `r` | `[normal]` | `replace_char` | [263](plans/changes/263-replace-characters.md) |
 | `X` | `[normal]` | `extend_line_above` | [264](plans/changes/264-extend-line-above.md) |
 | `J` / `A-J` | `[normal]` | `join_selections` / `join_selections_space` | [268](plans/changes/268-join-lines.md) |
 | `~` / `` ` `` / `` A-` `` | `[normal]` | `switch_case` / `switch_to_lowercase` / `switch_to_uppercase` | [269](plans/changes/269-change-case.md) |

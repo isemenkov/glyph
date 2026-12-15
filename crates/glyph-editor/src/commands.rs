@@ -47,7 +47,7 @@ pub(crate) enum Placement {
     Replace,
 }
 
-const BUILTIN: [Command; 65] = [
+const BUILTIN: [Command; 66] = [
     Command {
         name: "move_char_left",
         doc: "Move each cursor one grapheme left within its line.",
@@ -178,6 +178,12 @@ const BUILTIN: [Command; 65] = [
         name: "replace_with_yanked",
         doc: "Replace each selection with the register.",
         run: replace_with_yanked,
+        scope: Scope::Text,
+    },
+    Command {
+        name: "replace_char",
+        doc: "Replace each character of each selection with the character typed next.",
+        run: replace_char,
         scope: Scope::Text,
     },
     Command {
@@ -1072,6 +1078,87 @@ fn replace_with_yanked(ctx: &mut Context<'_>) -> Result<(), EditorError> {
         ctx.register().unwrap_or(DEFAULT_REGISTER),
         Placement::Replace,
     )
+}
+
+fn replace_char(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    if ctx.mode() == Mode::Insert {
+        return Ok(());
+    }
+    ctx.check_writable()?;
+    let Some(c) = ctx.char_arg() else {
+        ctx.wait_for_char();
+        return Ok(());
+    };
+    if is_line_break(c) {
+        return Ok(());
+    }
+    let mode = ctx.mode();
+    let text = ctx.text().slice(..);
+    let Some(tx) = replace_chars(text, ctx.selection(), c, mode)? else {
+        return Ok(());
+    };
+    ctx.apply(&tx)?;
+    let text = ctx.text().slice(..);
+    let snapped = ctx
+        .selection()
+        .transform(|range| snap_out(text, range, mode));
+    ctx.set_selection(snapped)
+}
+
+const fn is_line_break(c: char) -> bool {
+    matches!(c, '\n' | '\r')
+}
+
+/// Every grapheme of every range but line breaks replaced by `c`, each
+/// range then covering its replaced text. `None` when nothing but line
+/// breaks is selected.
+fn replace_chars(
+    text: RopeSlice<'_>,
+    selection: &Selection,
+    c: char,
+    mode: Mode,
+) -> Result<Option<Transaction>, ChangeError> {
+    let mut spans: Vec<(usize, usize)> = selection
+        .iter()
+        .map(|&range| {
+            let range = snap_out(text, range, mode);
+            (range.from(), range.to())
+        })
+        .collect();
+    spans.sort_unstable();
+    let mut edits: Vec<Edit> = Vec::new();
+    let mut done = 0;
+    for (from, to) in spans {
+        let mut pos = from.max(done);
+        while pos < to {
+            let next = next_grapheme_boundary(text, pos);
+            if !is_line_break(text.char(pos)) {
+                edits.push(Edit::replace(pos, next, c.to_string()));
+            }
+            pos = next;
+        }
+        done = done.max(to);
+    }
+    if edits.is_empty() {
+        return Ok(None);
+    }
+    let shrunk: Vec<usize> = edits
+        .iter()
+        .scan(0, |total, edit| {
+            *total += edit.to - edit.from - 1;
+            Some(*total)
+        })
+        .collect();
+    let map = |pos: usize| match edits.partition_point(|edit| edit.to <= pos) {
+        0 => pos,
+        n => pos - shrunk[n - 1],
+    };
+    let after = selection.transform(|range| {
+        let range = snap_out(text, range, mode);
+        Range::new(map(range.anchor), map(range.head))
+    });
+    let changes = ChangeSet::from_edits(text.len_chars(), edits)?;
+    Ok(Some(Transaction::new(changes).with_selection(after)))
 }
 
 /// Pastes the register's values, one per range when it holds as many

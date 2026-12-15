@@ -54,6 +54,7 @@ mod recovery;
 mod registers;
 mod remote;
 mod repeat;
+mod replace_char;
 mod rows;
 mod scroll;
 mod search;

@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.31] - 2026-12-15 (untagged)
+
+### Added
+
+- `r` then a character replaces every character of each selection with
+  it, line breaks kept; on a cursor, the character under it. `esc`
+  cancels. The jump labels that need no second key are now `q` and `z`,
+  as `r` is bound.
+
 ## [0.13.30] - 2026-12-15 (untagged)
 
 ### Changed

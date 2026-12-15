@@ -1472,6 +1472,7 @@ key bindings are in the [keymap](#keymap) section.
 | `yank` | Copy each range into the register (default `"`) | |
 | `paste_after`, `paste_before` | Paste the register ([registers](#registers)) | times |
 | `replace_with_yanked` | Replace each range with the register, one transaction; the replaced text is not yanked, the pasted text becomes the range | times |
+| `replace_char` | Wait for a character, then replace every grapheme of every range with it, line breaks kept; one transaction, each range then covers its replaced text and the mode stays. `esc`, `ret` or a key that types nothing cancels; does nothing in insert mode (change [263](../plans/changes/263-replace-characters.md)) | |
 | `yank_to_clipboard`, `paste_clipboard_after`, `paste_clipboard_before` | The same with `+` | times |
 | `insert_register` | Paste the register at the cursor; input reads `C-r` and the name in insert mode and runs it, it has no binding | |
 | `delete_char_backward`, `delete_char_forward` | Delete the grapheme before / after each cursor; backward between an empty pair deletes both ([auto-pairs](#auto-pairs)) | |
@@ -1577,7 +1578,7 @@ most one label.
   focused view first, then the others by view. The **safe labels** are
   the `jump-labels` characters with no single-key binding in the mode
   (a prefix such as `g` counts as bound, as do digits and `"`), read
-  from the live keymap: `r`, `q`, `z` with the default keymap. With
+  from the live keymap: `q`, `z` with the default keymap. With
   one target Glyph jumps to it. When every target but the nearest fits
   in the safe labels, Glyph **auto-jumps** to the nearest, which gets
   no label, and labels the rest with safe labels; otherwise every

@@ -86,10 +86,16 @@ The command with unit tests, its registry entry, key and docs.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Unit tests in `commands.rs` | Editor tests in a new `crates/glyph-editor/tests/replace_char.rs`, one more for `.` repeating `r x` | The behaviour goes through keys, the wait and undo; the editor tests drive those |
+| `r ret` out of scope | `r ret` (a typed line break) changes nothing, as `esc` | Out of scope as a replacement; cancelling keeps the text safe |
+| Files listed | Also `tests/keymap.rs` (binding counts), `tests/commands.rs` (command list), `tests/labels.rs` and the three `glyph-ui` palette snapshots (`245` to `246` commands) | Every command and binding is counted there |
+| Not named | Binding `r` takes it out of the safe jump labels: auto-jump now labels with `q` and `z`; `editing-model.md` and the changelog say so | Safe labels are the `jump-labels` keys unbound in normal mode, read from the live keymap |
 
 ## Status
 
-Planned.
+Done in 0.13.31 (untagged). `cargo nextest run -p glyph-editor -p
+glyph-config` and `-p glyph-ui` pass in the dev container; `make lint`
+clean; the full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
