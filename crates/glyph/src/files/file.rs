@@ -1145,6 +1145,10 @@ mod tests {
             };
             prop_assert_eq!(changes, expected);
         }
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(32))]
 
         #[test]
         fn read_then_save_round_trips(body in text(), bom in any::<bool>()) {

@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.30] - 2026-12-15 (untagged)
+
+### Changed
+
+- Internal: the file read-then-save property test runs 32 cases
+  instead of 256, as each case waits on disk syncs.
+
 ## [0.13.29] - 2026-12-15 (untagged)
 
 ### Changed

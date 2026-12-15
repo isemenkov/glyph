@@ -334,3 +334,4 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [294](plans/changes/294-pascal-language.md) | Pascal language (Free Pascal, Lazarus, Delphi): `tree-sitter-pascal`, queries, `pasls` as its server; `env` table for language servers | done | 0.13.22 (untagged) |
 | [295](plans/changes/295-keymap-planned-keys-267.md) | The keys of change 267 out of `keymap.md` "Planned keys", where they stayed after it landed | done | none (docs-only) |
 | [296](plans/changes/296-palette-snapshot-count.md) | The command palette scene snapshots updated to the six commands added since they were taken | done | 0.13.29 (untagged) |
+| [297](plans/changes/297-fewer-save-round-trip-cases.md) | `read_then_save_round_trips` runs 32 cases instead of 256: the slowest test, waiting on disk syncs | done | 0.13.30 (untagged) |
