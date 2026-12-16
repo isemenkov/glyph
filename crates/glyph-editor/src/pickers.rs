@@ -65,6 +65,7 @@ pub(crate) struct PickerState {
     pub(crate) clock: fn() -> u64,
     pub(crate) symbols: crate::lsp::symbols::SymbolState,
     pub(crate) grep: crate::grep::GrepState,
+    pub(crate) replace: crate::replace_files::ReplaceState,
 }
 
 impl Default for PickerState {
@@ -83,6 +84,7 @@ impl Default for PickerState {
             clock: system_now,
             symbols: crate::lsp::symbols::SymbolState::default(),
             grep: crate::grep::GrepState::default(),
+            replace: crate::replace_files::ReplaceState::default(),
         }
     }
 }
@@ -98,6 +100,7 @@ impl PickerState {
         self.visited = None;
         self.symbols = crate::lsp::symbols::SymbolState::default();
         self.grep.leave();
+        self.replace = crate::replace_files::ReplaceState::default();
     }
 }
 
@@ -183,6 +186,7 @@ impl Editor {
                 .push(Request::Search(SearchRequest::CancelGrep {
                     picker: picker.id(),
                 }));
+            self.pickers.grep.found.clear();
         }
         self.forget_previews();
         let symbol = self.close_outline(&picker);
@@ -519,6 +523,7 @@ impl Editor {
             PickerKind::Jumps => Some((self.jump_items(), Vec::new())),
             PickerKind::Marks => Some((self.mark_items(), Vec::new())),
             PickerKind::Projects => Some((self.project_items(), Vec::new())),
+            PickerKind::Replace { .. } => self.review_items().map(|items| (items, Vec::new())),
             PickerKind::Files { .. }
             | PickerKind::Locations { .. }
             | PickerKind::CodeActions
@@ -567,6 +572,7 @@ impl Editor {
             PickerKind::Locations { .. } => {
                 self.open_picker(resume.kind.clone(), resume.items.clone(), false)
             }
+            PickerKind::Replace { .. } => self.resume_review(resume.kind.clone()),
             PickerKind::CommitFiles { .. } => resume
                 .changes
                 .clone()
@@ -852,6 +858,14 @@ impl Editor {
         };
         if id == ActionId::SendToList {
             self.send_picker_rows();
+            return Ok(());
+        }
+        if id == ActionId::Replace {
+            self.ask_replacement();
+            return Ok(());
+        }
+        if let (ActionId::Accept, PickerKind::Replace { .. }) = (id, &kind) {
+            self.apply_review();
             return Ok(());
         }
         let unmarked = picker.marked_count() == 0;
@@ -1218,7 +1232,12 @@ impl Editor {
             }
             ActionId::Stage => self.stage_rows(targets, false),
             ActionId::Unstage => self.stage_rows(targets, true),
-            ActionId::Accept | ActionId::Split(_) | ActionId::SendToList | ActionId::NewWindow => {}
+            ActionId::DropChange => self.drop_changes(targets),
+            ActionId::Accept
+            | ActionId::Split(_)
+            | ActionId::SendToList
+            | ActionId::NewWindow
+            | ActionId::Replace => {}
         }
     }
 

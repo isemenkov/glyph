@@ -25,6 +25,10 @@ pub enum ActionId {
     Stage,
     /// Unstage the rows' files.
     Unstage,
+    /// Replace the marked rows', else every row's, matches across files.
+    Replace,
+    /// Drop the rows' changes from the replace review.
+    DropChange,
 }
 
 /// The rows an action applies to.
@@ -61,6 +65,7 @@ const C_Q: Key = key(KeyCode::Char('q'), Modifiers::CTRL);
 const C_O: Key = key(KeyCode::Char('o'), Modifiers::CTRL);
 const A_S: Key = key(KeyCode::Char('s'), Modifiers::ALT);
 const A_U: Key = key(KeyCode::Char('u'), Modifiers::ALT);
+const A_SHIFT_R: Key = key(KeyCode::Char('R'), Modifiers::ALT);
 
 const fn action(key: Key, label: &'static str, id: ActionId, marks: Marks) -> Action {
     Action {
@@ -152,11 +157,17 @@ const SYMBOLS: [Action; 3] = [
     SPLITS_ONE[1],
 ];
 
-const GREP: [Action; 4] = [
+const GREP: [Action; 5] = [
     action(RET, "go to", ActionId::Accept, Marks::Many),
     SPLITS_MANY[0],
     SPLITS_MANY[1],
     SEND,
+    action(A_SHIFT_R, "replace", ActionId::Replace, Marks::Many),
+];
+
+const REPLACE: [Action; 2] = [
+    action(RET, "apply all", ActionId::Accept, Marks::One),
+    staying(A_D, "drop", ActionId::DropChange, Marks::Many),
 ];
 
 const LINE: [Action; 1] = [action(RET, "go to", ActionId::Accept, Marks::One)];
@@ -201,6 +212,7 @@ impl PickerKind {
             Self::Remotes { .. } => &REMOTES,
             Self::Symbols { .. } | Self::WorkspaceSymbols { .. } => &SYMBOLS,
             Self::Grep { .. } => &GREP,
+            Self::Replace { .. } => &REPLACE,
             Self::Line { .. } => &LINE,
             Self::Prefixes => &PREFIXES,
             Self::ServerMessages => &SERVER_MESSAGES,
@@ -231,6 +243,7 @@ impl PickerKind {
             Self::GitStatus { .. }
                 | Self::CommitFiles { .. }
                 | Self::Grep { .. }
+                | Self::Replace { .. }
                 | Self::Locations { .. }
         )
     }
@@ -337,7 +350,7 @@ mod tests {
     use crate::document::DocumentId;
     use crate::picker::GrepOptions;
 
-    fn kinds() -> [PickerKind; 20] {
+    fn kinds() -> [PickerKind; 21] {
         [
             PickerKind::Files {
                 root: PathBuf::from("/r"),
@@ -394,6 +407,10 @@ mod tests {
                 root: PathBuf::from("/r"),
                 id: glyph_git::ObjectId::parse(&"a".repeat(40)).unwrap_or_else(|| panic!()),
                 title: "aaaaaaa subject".to_owned(),
+            },
+            PickerKind::Replace {
+                pattern: "a".to_owned(),
+                with: "b".to_owned(),
             },
         ]
     }
@@ -473,7 +490,7 @@ mod tests {
             sending,
             [
                 false, false, false, true, true, false, true, false, false, false, false, false,
-                false, false, true, true, false, false, false, false
+                false, false, true, true, false, false, false, false, false
             ]
         );
     }
@@ -485,7 +502,7 @@ mod tests {
             marking,
             [
                 true, true, false, true, true, false, true, false, false, false, false, true,
-                false, false, true, true, false, false, false, false
+                false, false, true, true, false, false, false, false, true
             ]
         );
         let previews: Vec<bool> = kinds().iter().map(PickerKind::previews).collect();
@@ -493,7 +510,7 @@ mod tests {
             previews,
             [
                 true, true, true, true, true, false, true, false, false, false, false, true, true,
-                true, true, true, true, false, true, true
+                true, true, true, true, false, true, true, true
             ]
         );
     }
@@ -532,12 +549,13 @@ mod tests {
                 "ret open  C-v/C-s split  tab mark  A-s stage  A-u unstage  A-h/A-l fold  A-H/A-L all  A-j/A-k group  A-J/A-K file  A-p preview",
                 "ret go to  C-v/C-s split  A-h/A-l fold  A-H/A-L all  A-p preview",
                 "ret go to  C-v/C-s split  A-p preview",
-                "ret go to  C-v/C-s split  tab mark  C-q list  A-r regex  A-c case  A-w word  A-f freeze  A-J/A-K file  A-p preview",
-                "ret go to  C-v/C-s split  tab mark  C-q list  A-f search  A-J/A-K file  A-p preview",
+                "ret go to  C-v/C-s split  tab mark  C-q list  A-R replace  A-r regex  A-c case  A-w word  A-f freeze  A-J/A-K file  A-p preview",
+                "ret go to  C-v/C-s split  tab mark  C-q list  A-R replace  A-f search  A-J/A-K file  A-p preview",
                 "ret go to  A-p preview",
                 "ret type",
                 "ret copy  A-p preview",
                 "ret open  A-h/A-l fold  A-H/A-L all  A-J/A-K file  A-p preview",
+                "ret apply all  tab mark  A-d drop  A-J/A-K file  A-p preview",
             ]
         );
     }

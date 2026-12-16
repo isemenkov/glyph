@@ -64,7 +64,7 @@ pub(crate) const BUILTIN: [Command; 7] = [
 ];
 
 /// The document a spot is in.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Where {
     Open(DocumentId),
     /// A document closed since, with the zero-based line and grapheme
@@ -77,7 +77,7 @@ pub enum Where {
 }
 
 /// A selection in a document.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Spot {
     pub(crate) at: Where,
     pub(crate) selection: Selection,

@@ -1,14 +1,15 @@
-//! Edits a language server makes across files: renames, code actions
-//! and its own `workspace/applyEdit`. An edit applies all or nothing:
-//! files not open are opened in the background first, every document is
-//! checked, then each gets one transaction of its own. Nothing is saved.
+//! Edits across files: a language server's renames, code actions and
+//! its own `workspace/applyEdit`, and replace across files. An edit
+//! applies all or nothing: files not open are opened in the background
+//! first, every document is checked, then each gets one transaction of
+//! its own. Nothing is saved.
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use glyph_core::change::{keep_breaks, map_kept};
-use glyph_core::position::{Encoding as PositionEncoding, LineCol, clamped_char};
+use glyph_core::position::{Encoding as PositionEncoding, LineCol, clamped_char, line_content_len};
 use glyph_core::{ChangeSet, Edit, HistoryError, Range, Selection, Transaction};
 
 use crate::command::{Command, Context, Scope};
@@ -115,9 +116,21 @@ pub(crate) struct PendingEdit {
     waiting: BTreeSet<PathBuf>,
     /// Opened for this edit, closed again if it is refused.
     opened: Vec<DocumentId>,
+    purpose: Purpose,
+}
+
+/// What an edit across files is for.
+#[derive(Debug, Clone)]
+enum Purpose {
+    /// A language server's edit.
+    Server,
     /// A server's edit for a file rename, which goes ahead once it is
     /// applied or refused.
-    for_files: bool,
+    Files,
+    /// A replace across files: per file of the edit, the text each
+    /// edit's line had when it was searched. An edit whose line differs
+    /// now is skipped.
+    Replace(Vec<Vec<String>>),
 }
 
 #[allow(clippy::unnecessary_wraps)]
@@ -425,7 +438,18 @@ impl Editor {
     /// Opens the files the edit needs in the background, then applies it;
     /// at once when they are open already.
     fn begin_edit(&mut self, edit: WorkspaceEdit, origin: Option<(DocumentId, u64)>) {
-        self.begin_any_edit(edit, origin, false);
+        self.begin_any_edit(edit, origin, Purpose::Server);
+    }
+
+    /// A replace across files, `lines` the text of each edit's line when
+    /// it was searched, per file.
+    pub(crate) fn begin_replace(&mut self, edit: WorkspaceEdit, lines: Vec<Vec<String>>) {
+        self.begin_any_edit(edit, None, Purpose::Replace(lines));
+    }
+
+    /// Whether an edit across files waits for its files to open.
+    pub(crate) const fn edit_pending(&self) -> bool {
+        self.asks.edit.is_some()
     }
 
     /// A server's edit for the renames of a file operation; the operation
@@ -435,14 +459,14 @@ impl Editor {
             self.file_edit_done(0);
             return;
         }
-        self.begin_any_edit(edit, None, true);
+        self.begin_any_edit(edit, None, Purpose::Files);
     }
 
     fn begin_any_edit(
         &mut self,
         edit: WorkspaceEdit,
         origin: Option<(DocumentId, u64)>,
-        for_files: bool,
+        purpose: Purpose,
     ) {
         if self.asks.edit.is_some() {
             self.refuse(edit.token, "another edit is being applied".to_owned());
@@ -471,7 +495,7 @@ impl Editor {
             origin,
             waiting,
             opened: Vec::new(),
-            for_files,
+            purpose,
         });
         self.settle_edit(Instant::now());
     }
@@ -529,7 +553,7 @@ impl Editor {
                 self.remove_document(id);
             }
         }
-        let for_files = pending.for_files;
+        let for_files = matches!(pending.purpose, Purpose::Files);
         self.refuse(pending.edit.token, message);
         if for_files {
             self.file_edit_done(0);
@@ -546,13 +570,26 @@ impl Editor {
         {
             return;
         }
-        let Some(pending) = self.asks.edit.take() else {
+        let Some(mut pending) = self.asks.edit.take() else {
             return;
         };
         if let Some((document, version)) = pending.origin
             && !self.is_current(document, version)
         {
             self.drop_edit(pending, "not applied: the document changed".to_owned());
+            return;
+        }
+        let stale = match &pending.purpose {
+            Purpose::Replace(lines) => self.keep_unchanged(&mut pending.edit, lines),
+            Purpose::Server | Purpose::Files => 0,
+        };
+        let replaced: usize = pending.edit.files.iter().map(|file| file.edits.len()).sum();
+        if replaced == 0 && stale > 0 {
+            let lines = if stale == 1 { "line" } else { "lines" };
+            self.drop_edit(
+                pending,
+                format!("nothing replaced: {stale} {lines} changed since the search"),
+            );
             return;
         }
         let planned = match self.plan_edit(&pending.edit) {
@@ -593,6 +630,8 @@ impl Editor {
         }
         if let Some(message) = failed {
             self.set_message(message);
+        } else if let Purpose::Replace(_) = pending.purpose {
+            self.set_message(replace_message(replaced, changed, unsaved, stale));
         } else if others {
             let files = if changed == 1 { "file" } else { "files" };
             self.set_message(if unsaved > 0 {
@@ -607,9 +646,37 @@ impl Editor {
                 result: Ok(()),
             }));
         }
-        if pending.for_files {
+        if let Purpose::Files = pending.purpose {
             self.file_edit_done(changed);
         }
+    }
+
+    /// Drops the edits whose line differs from the text in `lines` now,
+    /// and the files left with none; the number dropped.
+    fn keep_unchanged(&self, edit: &mut WorkspaceEdit, lines: &[Vec<String>]) -> usize {
+        let mut stale = 0;
+        for (file, lines) in edit.files.iter_mut().zip(lines) {
+            let text = self
+                .document_at(&file.path)
+                .and_then(|id| self.documents.get(&id))
+                .map(|doc| doc.text().slice(..));
+            let edits = std::mem::take(&mut file.edits);
+            for (lsp, line) in edits.into_iter().zip(lines) {
+                let now = text.and_then(|text| {
+                    let n = lsp.start.line;
+                    let len = line_content_len(text, n).ok()?;
+                    let start = text.line_to_char(n);
+                    Some(text.slice(start..start + len))
+                });
+                if now.is_some_and(|now| now == line.as_str()) {
+                    file.edits.push(lsp);
+                } else {
+                    stale += 1;
+                }
+            }
+        }
+        edit.files.retain(|file| !file.edits.is_empty());
+        stale
     }
 
     /// Every document's change, or why the edit cannot be applied.
@@ -722,4 +789,18 @@ impl Editor {
         }
         Ok(())
     }
+}
+
+/// `replaced <n> in <files> files`, the files left unsaved and the
+/// matches skipped.
+fn replace_message(replaced: usize, files: usize, unsaved: usize, stale: usize) -> String {
+    let noun = if files == 1 { "file" } else { "files" };
+    let mut parts = vec![format!("replaced {replaced} in {files} {noun}")];
+    if unsaved > 0 {
+        parts.push(format!("{unsaved} unsaved"));
+    }
+    if stale > 0 {
+        parts.push(format!("{stale} skipped: changed since the search"));
+    }
+    parts.join(", ")
 }

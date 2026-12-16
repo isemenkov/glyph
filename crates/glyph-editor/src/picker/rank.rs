@@ -157,6 +157,7 @@ fn ranked_on(
         | PickerKind::Symbols { .. }
         | PickerKind::WorkspaceSymbols { .. }
         | PickerKind::Grep { .. }
+        | PickerKind::Replace { .. }
         | PickerKind::Line { .. }
         | PickerKind::Prefixes
         | PickerKind::ServerMessages => Config::DEFAULT,

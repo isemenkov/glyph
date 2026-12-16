@@ -62,5 +62,5 @@ layer 3
       15..19 #9da0a8ff
       28..32 #548af7ff
   text 15..16 at 98.00 121.60 clip 90.00 17.60 720.00 140.80 #9da0a8ff
-    0 "ret go to  C-v/C-s split  tab mark  C-q list  A-r regex  A-c case  A-w word  A-f f…"
+    0 "ret go to  C-v/C-s split  tab mark  C-q list  A-R replace  A-r regex  A-c case  A-…"
   over 274.40 21.60 2.00 20.00 #5a5d63ff

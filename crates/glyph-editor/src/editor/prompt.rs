@@ -144,6 +144,7 @@ impl Editor {
             | PromptKind::Search(_)
             | PromptKind::SurroundTag(_)
             | PromptKind::Rename
+            | PromptKind::ReplaceFiles
             | PromptKind::Branch
             | PromptKind::SshTarget => self.line_key(press, now),
             PromptKind::Quit { save } => self.quit_key(press, *save),
@@ -336,7 +337,10 @@ impl Editor {
         };
         let unlisted = matches!(
             kind,
-            PromptKind::SurroundTag(_) | PromptKind::Rename | PromptKind::Branch
+            PromptKind::SurroundTag(_)
+                | PromptKind::Rename
+                | PromptKind::ReplaceFiles
+                | PromptKind::Branch
         );
         let ctrl = key.mods == Modifiers::CTRL;
         let plain = key.mods.is_empty();
@@ -379,6 +383,9 @@ impl Editor {
         }
         if self.window.prompt.is_none() {
             self.end_preview();
+            if kind == PromptKind::ReplaceFiles {
+                self.forget_replacement();
+            }
         }
         Some(Ok(()))
     }
@@ -392,6 +399,7 @@ impl Editor {
     ) -> Result<(), EditorError> {
         match kind {
             PromptKind::Rename => self.accept_rename(line),
+            PromptKind::ReplaceFiles => self.accept_replacement(line),
             PromptKind::Branch => self.accept_branch_name(line),
             PromptKind::SshTarget => self.accept_ssh_target(line),
             PromptKind::SurroundTag(action) => return self.accept_tag(*action, line, now),

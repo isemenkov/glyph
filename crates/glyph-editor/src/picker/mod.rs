@@ -96,6 +96,9 @@ pub enum PickerKind {
         options: GrepOptions,
         frozen: Option<String>,
     },
+    /// The changes of a replace across files under review: grep's
+    /// `pattern` replaced with `with`.
+    Replace { pattern: String, with: String },
     /// A line of `document` to go to, typed as `<line>` or
     /// `<line>:<column>`.
     Line { document: DocumentId },
@@ -121,7 +124,8 @@ pub struct GrepOptions {
     pub word: bool,
 }
 
-/// What `A-r`, `A-c`, `A-w` and `A-f` do in the grep picker.
+/// What `A-r`, `A-c`, `A-w` and `A-f` do in the grep picker; `A-R` is
+/// an action.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GrepKey {
     Regex,
@@ -219,6 +223,13 @@ const GREP: [Column; 4] = [
     Column::up_to(12),
     Column::fill(Cut::Right).named("text"),
 ];
+const REPLACE: [Column; 5] = [
+    Column::icon(),
+    Column::path().named("path"),
+    Column::up_to(12),
+    Column::up_to(24),
+    Column::fill(Cut::Right).named("text"),
+];
 const LINE: [Column; 1] = [Column::fill(Cut::Right)];
 const COMMIT_FILES: [Column; 8] = [
     Column::inline(),
@@ -262,6 +273,7 @@ impl PickerKind {
             Self::Symbols { .. } => &SYMBOLS,
             Self::WorkspaceSymbols { .. } => &WORKSPACE_SYMBOLS,
             Self::Grep { .. } => &GREP,
+            Self::Replace { .. } => &REPLACE,
             Self::Line { .. } => &LINE,
             Self::Prefixes => &PREFIXES,
             Self::ServerMessages => &SERVER_MESSAGES,
@@ -290,6 +302,7 @@ impl PickerKind {
             | Self::CodeActions
             | Self::Refs { .. }
             | Self::Remotes { .. }
+            | Self::Replace { .. }
             | Self::Line { .. }
             | Self::Prefixes
             | Self::ServerMessages
@@ -321,6 +334,7 @@ impl PickerKind {
             Self::Symbols { .. } => "symbols",
             Self::WorkspaceSymbols { .. } => "workspace-symbols",
             Self::Grep { .. } => "grep",
+            Self::Replace { .. } => "replace",
             Self::Line { .. } => "line",
             Self::Prefixes => "prefixes",
             Self::ServerMessages => "server-messages",
@@ -919,6 +933,12 @@ impl Picker {
                 }
             }
             return Some(parts);
+        }
+        if let PickerKind::Replace { pattern, with } = &self.kind {
+            return Some(vec![
+                part("Replace".to_owned(), None),
+                part(format!("\"{pattern}\" → \"{with}\""), Some(false)),
+            ]);
         }
         if let PickerKind::CommitFiles { title, .. } = &self.kind {
             return Some(vec![part(title.clone(), None)]);

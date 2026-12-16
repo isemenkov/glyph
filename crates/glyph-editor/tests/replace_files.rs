@@ -1,0 +1,273 @@
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use crate::common::keys;
+use crate::picker::{editor, open, rows, type_text};
+use glyph_core::Rope;
+use glyph_editor::{
+    DocumentId, Editor, FileRequest, FileText, GrepAnswer, GrepMatch, PickerId, PickerKind, Place,
+    PromptKind, Request, SearchRequest,
+};
+
+fn search(editor: &mut Editor, text: &str) -> (PickerId, u64) {
+    type_text(editor, text);
+    editor.tick(Instant::now() + Duration::from_secs(1));
+    let asked: Vec<(PickerId, u64)> = editor
+        .take_requests()
+        .into_iter()
+        .filter_map(|request| match request {
+            Request::Search(SearchRequest::Grep { picker, search, .. }) => Some((picker, search)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(asked.len(), 1, "{asked:?}");
+    asked[0]
+}
+
+fn found(path: &str, line: usize, text: &str, range: std::ops::Range<usize>) -> GrepMatch {
+    GrepMatch {
+        path: PathBuf::from(path),
+        line,
+        text: text.to_owned(),
+        range,
+        start: None,
+    }
+}
+
+fn answer(editor: &mut Editor, asked: (PickerId, u64), matches: Vec<GrepMatch>, done: bool) {
+    assert!(editor.grep_result(
+        asked.0,
+        asked.1,
+        GrepAnswer::Matches {
+            matches,
+            done,
+            capped: false,
+        },
+    ));
+}
+
+fn hidden_opens(requests: &[Request]) -> Vec<PathBuf> {
+    requests
+        .iter()
+        .filter_map(|request| match request {
+            Request::File(FileRequest::Open {
+                path,
+                place: Place::Hidden,
+            }) => Some(path.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn saves(requests: &[Request]) -> usize {
+    requests
+        .iter()
+        .filter(|request| matches!(request, Request::File(FileRequest::Save { .. })))
+        .count()
+}
+
+fn hidden(editor: &mut Editor, path: &str, text: &str) -> DocumentId {
+    editor.open_file(
+        PathBuf::from(path),
+        FileText::new(Rope::from_str(text)),
+        Place::Hidden,
+    )
+}
+
+fn text_of(editor: &Editor, doc: DocumentId) -> String {
+    editor
+        .document(doc)
+        .map_or_default(|doc| doc.text().to_string())
+}
+
+fn replace_with(editor: &mut Editor, with: &str) {
+    keys(editor, "A-R");
+    assert_eq!(
+        editor.prompt().map(|prompt| prompt.kind().clone()),
+        Some(PromptKind::ReplaceFiles)
+    );
+    type_text(editor, with);
+    keys(editor, "ret");
+}
+
+const A: &str = "/w/a.rs";
+const B: &str = "/w/b.rs";
+const C: &str = "/w/c.rs";
+
+/// `rank` in a.rs, open with an unsaved edit, and in b.rs and c.rs,
+/// closed.
+fn rank_everywhere(editor: &mut Editor) -> DocumentId {
+    let a = open(editor, A, "fn rank() {}\nlet r = rank(1);\n");
+    keys(editor, "i");
+    type_text(editor, "// x");
+    keys(editor, "ret esc space /");
+    let asked = search(editor, "rank");
+    answer(
+        editor,
+        asked,
+        vec![
+            found(C, 3, "  rank(2)", 2..6),
+            found(A, 1, "fn rank() {}", 3..7),
+            found(B, 0, "rank", 0..4),
+            found(A, 2, "let r = rank(1);", 8..12),
+        ],
+        true,
+    );
+    a
+}
+
+#[test]
+fn a_literal_replace_is_reviewed_then_applied_unsaved_in_one_step_per_document() {
+    let mut editor = editor();
+    let a = rank_everywhere(&mut editor);
+    replace_with(&mut editor, "score");
+    let picker = editor.picker().unwrap_or_else(|| panic!("no review"));
+    assert_eq!(
+        picker.kind(),
+        &PickerKind::Replace {
+            pattern: "rank".to_owned(),
+            with: "score".to_owned(),
+        }
+    );
+    assert_eq!(picker.note(), Some("4 in 3 files"));
+    assert_eq!(
+        rows(&editor),
+        [
+            "a.rs  2:4  rank  fn score() {}",
+            "a.rs  3:9  rank  let r = score(1);",
+            "b.rs  1:1  rank  score",
+            "c.rs  4:3  rank  score(2)",
+        ]
+    );
+    keys(&mut editor, "down down A-d");
+    assert_eq!(rows(&editor).len(), 3);
+    assert_eq!(
+        editor.picker().and_then(|picker| picker.note()),
+        Some("3 in 2 files")
+    );
+    editor.take_requests();
+    keys(&mut editor, "ret");
+    assert!(editor.picker().is_none());
+    let requests = editor.take_requests();
+    assert_eq!(hidden_opens(&requests), [PathBuf::from(C)]);
+    let c = hidden(&mut editor, C, "x\ny\nz\n  rank(2)\n");
+    assert_eq!(
+        text_of(&editor, a),
+        "// x\nfn score() {}\nlet r = score(1);\n"
+    );
+    assert_eq!(text_of(&editor, c), "x\ny\nz\n  score(2)\n");
+    assert_eq!(editor.message(), Some("replaced 3 in 2 files, 1 unsaved"));
+    assert!(editor.document_at(&PathBuf::from(B)).is_none());
+    assert_eq!(saves(&editor.take_requests()), 0);
+    let view = editor.focused();
+    assert_eq!(editor.undo(view), Ok(true));
+    assert_eq!(
+        text_of(&editor, a),
+        "// x\nfn rank() {}\nlet r = rank(1);\n"
+    );
+    assert_eq!(text_of(&editor, c), "x\ny\nz\n  score(2)\n");
+}
+
+#[test]
+fn a_regex_fills_in_groups_for_the_marked_rows_only() {
+    let mut editor = editor();
+    let a = open(&mut editor, A, "let r = rank(1);\n");
+    keys(&mut editor, "space / A-r");
+    editor.take_requests();
+    let asked = search(&mut editor, r"(?<name>\w+)\((\d)\)");
+    answer(
+        &mut editor,
+        asked,
+        vec![
+            found(A, 0, "let r = rank(1);", 8..15),
+            found(C, 3, "  rank(2)", 2..9),
+        ],
+        true,
+    );
+    keys(&mut editor, "tab");
+    replace_with(&mut editor, "${name}[$2]");
+    assert_eq!(rows(&editor), ["a.rs  1:9  rank(1)  let r = rank[1];"]);
+    editor.take_requests();
+    keys(&mut editor, "ret");
+    assert_eq!(hidden_opens(&editor.take_requests()), Vec::<PathBuf>::new());
+    assert_eq!(text_of(&editor, a), "let r = rank[1];\n");
+    assert_eq!(editor.message(), Some("replaced 1 in 1 file, 1 unsaved"));
+}
+
+#[test]
+fn a_literal_search_replaces_with_the_text_as_typed() {
+    let mut editor = editor();
+    let a = open(&mut editor, A, "a.b axb\n");
+    keys(&mut editor, "space /");
+    let asked = search(&mut editor, "a.b");
+    answer(&mut editor, asked, vec![found(A, 0, "a.b axb", 0..3)], true);
+    replace_with(&mut editor, "$1$");
+    keys(&mut editor, "ret");
+    assert_eq!(text_of(&editor, a), "$1$ axb\n");
+}
+
+#[test]
+fn a_match_whose_line_changed_since_the_search_is_skipped_and_counted() {
+    let mut editor = editor();
+    let a = open(&mut editor, A, "rank\n");
+    keys(&mut editor, "space /");
+    let asked = search(&mut editor, "rank");
+    answer(
+        &mut editor,
+        asked,
+        vec![found(A, 0, "rank", 0..4), found(C, 1, "rank()", 0..4)],
+        true,
+    );
+    replace_with(&mut editor, "score");
+    keys(&mut editor, "ret");
+    hidden(&mut editor, C, "//\nrank() // changed\n");
+    assert_eq!(text_of(&editor, a), "score\n");
+    assert_eq!(
+        editor.message(),
+        Some("replaced 1 in 1 file, 1 unsaved, 1 skipped: changed since the search")
+    );
+    assert!(editor.document_at(&PathBuf::from(C)).is_none());
+}
+
+#[test]
+fn nothing_is_replaced_when_every_line_changed() {
+    let mut editor = editor();
+    open(&mut editor, A, "x\n");
+    keys(&mut editor, "space /");
+    let asked = search(&mut editor, "rank");
+    answer(&mut editor, asked, vec![found(C, 0, "rank", 0..4)], true);
+    replace_with(&mut editor, "score");
+    keys(&mut editor, "ret");
+    hidden(&mut editor, C, "rank2\n");
+    assert_eq!(
+        editor.message(),
+        Some("nothing replaced: 1 line changed since the search")
+    );
+    assert!(editor.document_at(&PathBuf::from(C)).is_none());
+}
+
+#[test]
+fn replace_waits_for_the_search_and_esc_cancels_the_review() {
+    let mut editor = editor();
+    let a = open(&mut editor, A, "rank\n");
+    keys(&mut editor, "space /");
+    let asked = search(&mut editor, "rank");
+    answer(&mut editor, asked, vec![found(A, 0, "rank", 0..4)], false);
+    keys(&mut editor, "A-R");
+    assert!(editor.prompt().is_none());
+    assert_eq!(editor.message(), Some("the search is still running"));
+    answer(&mut editor, asked, Vec::new(), true);
+    replace_with(&mut editor, "score");
+    keys(&mut editor, "esc");
+    assert!(editor.picker().is_none());
+    assert_eq!(text_of(&editor, a), "rank\n");
+    keys(&mut editor, "space .");
+    assert!(matches!(
+        editor.picker().map(glyph_editor::Picker::kind),
+        Some(PickerKind::Replace { .. })
+    ));
+    keys(&mut editor, "A-d");
+    assert!(editor.picker().is_none());
+    assert_eq!(editor.message(), Some("nothing left to replace"));
+    assert_eq!(text_of(&editor, a), "rank\n");
+}

@@ -319,7 +319,7 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [279](plans/changes/279-delete-and-rename-branches.md) | Branch picker `A-d` deletes (asks again before losing commits), `A-r` renames | planned | next patch (untagged) |
 | [280](plans/changes/280-side-by-side-diff.md) | `space g D` shows the base text read-only beside the document, aligned with filler rows and scrolled together | planned | next patch (untagged) |
 | [281](plans/changes/281-file-history.md) | `space g L` git log of the focused file, following renames, with that file's diff per commit | planned | next patch (untagged) |
-| [282](plans/changes/282-replace-across-files.md) | Grep picker `A-r`: replace across files with a review list, applied unsaved with one undo step per document | planned | next patch (untagged) |
+| [282](plans/changes/282-replace-across-files.md) | Grep picker `A-R`: replace across files with a review list, applied unsaved with one undo step per document | done | 0.13.36 (untagged) |
 | [283](plans/changes/283-user-snippets.md) | Snippet files in VS Code's JSON format under `~/.config/glyph/snippets/` in the completion menu | planned | next patch (untagged) |
 | [284](plans/changes/284-set-command.md) | `:set <key> <value>` changes a setting for this run, `:set <key>` shows it, `:set!` drops the override | planned | next patch (untagged) |
 | [285](plans/changes/285-semantic-tokens.md) | Language server semantic tokens color over Tree-sitter's where the theme has a key (`[lsp] semantic-tokens`) | done | 0.13.35 (untagged) |

@@ -592,6 +592,7 @@ const fn ime_prompt(kind: &PromptKind) -> bool {
         | PromptKind::Search(_)
         | PromptKind::SurroundTag(_)
         | PromptKind::Rename
+        | PromptKind::ReplaceFiles
         | PromptKind::Branch
         | PromptKind::SshTarget
         | PromptKind::Answer => true,

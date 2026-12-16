@@ -58,6 +58,7 @@ mod registers;
 mod remote;
 mod repeat;
 mod replace_char;
+mod replace_files;
 mod rows;
 mod scroll;
 mod search;

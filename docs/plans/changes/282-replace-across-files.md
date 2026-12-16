@@ -84,10 +84,14 @@ Review list, drop rows, apply through the workspace edit path.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `A-r` in the grep picker | `A-R` | `A-r` already toggles grep's regex option; `A-R` is free and keeps every existing key (maintainer left the choice open) |
+| Review as a Locations panel kind | Its own picker kind, `PickerKind::Replace` | The panel's `ret` goes to a place and has no apply or cancel; a picker already has `ret`, `A-d` actions, marks, `esc`, preview, `A-J` / `A-K` and `space .` resume (maintainer left the choice open) |
+| `src/panels/locations.rs` (review kind) | Not touched; `picker/mod.rs`, `picker/action.rs`, `pickers.rs`, `prompt.rs` and `crates/glyph/src/app.rs` (new prompt kind) instead | Follows from the review being a picker |
+| Stale check at apply | Also at review: a match the search text compiled as grep did does not find again where grep found it is skipped and counted in the review's note | Grep's matcher and the editor's regex engine can differ at edges |
 
 ## Status
 
-Planned.
+Done in 0.13.36 (untagged).
 
 | Deferred | Why | Where it would go |
 |---|---|---|

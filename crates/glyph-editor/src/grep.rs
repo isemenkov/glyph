@@ -2,7 +2,7 @@
 //! frozen to rank its rows; the go-to-line picker; the file picker's
 //! query prefixes that switch it to other pickers.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -62,6 +62,8 @@ pub(crate) struct GrepState {
     files: HashSet<PathBuf>,
     matches: usize,
     capped: bool,
+    /// The match of each row, by the row's place.
+    pub(crate) found: HashMap<Spot, GrepMatch>,
 }
 
 impl GrepState {
@@ -89,7 +91,7 @@ fn global_search(ctx: &mut Context<'_>) -> Result<(), EditorError> {
 
 /// `text`'s chars from `from`, at most `LINE_CHARS`, with `…` before when
 /// cut, and `range` moved to match.
-fn cut_line(text: &str, range: &Range<usize>) -> (String, Range<usize>) {
+pub(crate) fn cut_line(text: &str, range: &Range<usize>) -> (String, Range<usize>) {
     let chars: Vec<char> = text.chars().collect();
     let lead = chars.iter().take_while(|c| c.is_whitespace()).count();
     let lead = lead.min(range.start);
@@ -145,6 +147,7 @@ impl Editor {
             picker.stop_search();
             picker.replace_items(Items::default());
             picker.set_note(None);
+            self.pickers.grep.found.clear();
             self.requests
                 .push(Request::Search(SearchRequest::CancelGrep {
                     picker: picker.id(),
@@ -166,6 +169,7 @@ impl Editor {
         self.pickers.grep.files.clear();
         self.pickers.grep.matches = 0;
         self.pickers.grep.capped = false;
+        self.pickers.grep.found.clear();
         let documents: Vec<(PathBuf, Rope)> = self
             .documents
             .values()
@@ -265,6 +269,11 @@ impl Editor {
                     .iter()
                     .map(|found| self.grep_item(&root, found))
                     .collect();
+                for (item, found) in items.iter().zip(matches) {
+                    if let Target::Spot(spot) = &item.target {
+                        self.pickers.grep.found.insert(spot.clone(), found);
+                    }
+                }
                 let note = self.grep_note();
                 if let Some(open) = &mut self.window.picker {
                     open.append(items, done);

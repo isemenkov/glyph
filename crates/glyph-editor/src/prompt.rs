@@ -87,6 +87,8 @@ pub enum PromptKind {
     SurroundTag(TagAction),
     /// The new name of the symbol `rename_symbol` renames.
     Rename,
+    /// The text replacing the grep picker's matches across files.
+    ReplaceFiles,
     /// The name of a branch to create.
     Branch,
     /// The `ssh://` target `ssh_connect` starts a Glyph on.
@@ -109,6 +111,7 @@ impl PromptKind {
             | Self::Search(_)
             | Self::SurroundTag(_)
             | Self::Rename
+            | Self::ReplaceFiles
             | Self::Branch
             | Self::SshTarget
             | Self::Answer

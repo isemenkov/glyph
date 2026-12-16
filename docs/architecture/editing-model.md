@@ -1025,7 +1025,13 @@ side is in [lsp.md](lsp.md).
   diagnostics map through it as for any edit. Message `changed <n>
   file(s)` with `, <m> unsaved` when more than the focused document
   changed. Every edit with a token ends in `LspRequest::EditDone { token,
-  result }`.
+  result }`. A replace across files (`begin_replace`, change 282) goes
+  the same way with the text each edit's line had when searched: once
+  its files are open, an edit whose line differs now is dropped and
+  counted (all dropped: `nothing replaced: <k> line(s) changed since
+  the search`, nothing kept open), and the message is always `replaced
+  <n> in <m> file(s)[, <u> unsaved][, <k> skipped: changed since the
+  search]`.
 - **`:write-all` / `:wa`** saves every modified document with a file
   as `write` does each (formatting first where on); the others are
   named: `<n> documents not saved: <name> …`.
@@ -2714,6 +2720,29 @@ do nothing.
     query and searches again (the frozen text when frozen, staying
     frozen). The query history keeps grep's search text, frozen or not,
     under `grep`, apart from the file queries.
+  - **Replace across files** (`A-R`, change
+    [282](../plans/changes/282-replace-across-files.md),
+    `replace_files.rs`). `GrepState::found` keeps each row's
+    `GrepMatch` by its `Spot`. `A-R` takes the marked rows, else every
+    row shown (`the search is still running` while a search runs or is
+    due), closes grep (resumable) and opens the `ReplaceFiles` prompt
+    `replace <n> in <m> files with: `; `esc` forgets the matches. `ret`
+    builds the change of each match from its line as grep read it: the
+    search text compiled as grep did (`Query`, escaped unless regex,
+    `(?-i:…)` when case sensitive, `\b{start-half}…\b{end-half}` for
+    whole words) and `core_search::replacements` over the match's range,
+    `$1` / `${name}` filled in for a regex and `$` taken literally
+    otherwise. A match the query does not find again there is skipped
+    and counted; one replaced by its own text is left out. The review is
+    `PickerKind::Replace { pattern, with }` (title `Replace "<pattern>"
+    → "<with>"`, note `<n> in <m> files[, <k> skipped][, applying opens
+    them all]` past 100 files): rows path, `<line>:<col>`, the matched
+    text in `Deleted` and the line as it becomes, the new text marked;
+    target the match's `Spot`, so preview and `A-J` / `A-K` work as in
+    grep. `A-d` drops changes (the last dropped closes it: `nothing left
+    to replace`); `esc` keeps the review for `space .`; `ret` applies
+    every change as one [workspace edit](#navigation-and-workspace-edits)
+    in `Utf32` columns with the line text of each.
 - **Go to line** (`:` prefix, change 082). `PickerKind::Line {
   document }` on the focused document: the query `<line>`,
   `<line>:<col>` or `<line>,<col>` (one-based, the line clamped to the
@@ -2793,7 +2822,8 @@ do nothing.
 | Changed files | open (many) | open in splits (many) | `A-s` stage, `A-u` unstage (many); `A-j` / `A-k` group, `A-J` / `A-K` file (kind keys, not actions) |
 | Symbols | go to | go to in a split | `A-h` / `A-l` fold / unfold, `A-H` / `A-L` all (kind keys, not actions) |
 | Workspace symbols | go to | go to in a split | — |
-| Grep | go to (many) | go to in splits (many) | `C-q` to Locations (many); `A-r` `A-c` `A-w` options, `A-f` freeze, `A-J` / `A-K` file (grep keys, not actions) |
+| Grep | go to (many) | go to in splits (many) | `C-q` to Locations (many), `A-R` replace across files (many, else every row); `A-r` `A-c` `A-w` options, `A-f` freeze, `A-J` / `A-K` file (grep keys, not actions) |
+| Replace review | apply every change listed | — | `A-d` drop (many); `A-J` / `A-K` file (kind keys, not actions) |
 | Go to line | go to | — | — |
 | Prefixes | switch to the prefix's picker | — | — |
 
@@ -2888,7 +2918,7 @@ do nothing.
 | `A-p` | Preview on / off for the run |
 | `A-h` `A-l`, `A-H` `A-L` | Outline and git status: fold / unfold the selected row, fold / unfold all |
 | `A-j` `A-k` | Git status only: next / previous group, wrapping, onto its header (with a query its first match) at the top of the list (change [201](../plans/changes/201-git-status-groups.md)) |
-| `A-J` `A-K` | Git status, commit files, grep and Locations: next / previous file, wrapping. In the trees the next / previous file row, skipping group headers, folders and context rows, kept in view as `down`; in grep and Locations the first row of the next run of rows of one file, or of the run before the selected row's, at the top of the list as far as it allows (`KeyResult::File`: the editor tells rows' files apart, an open document by its path) (change [234](../plans/changes/234-picker-next-file.md)) |
+| `A-J` `A-K` | Git status, commit files, grep, the replace review and Locations: next / previous file, wrapping. In the trees the next / previous file row, skipping group headers, folders and context rows, kept in view as `down`; in grep, the replace review and Locations the first row of the next run of rows of one file, or of the run before the selected row's, at the top of the list as far as it allows (`KeyResult::File`: the editor tells rows' files apart, an open document by its path) (change [234](../plans/changes/234-picker-next-file.md)) |
 | `A-r` `A-c` `A-w`, `A-f` | Grep only: regex, case sensitive, whole word on / off; freeze / search again |
 | `S-up` `S-down`, `S-pageup` `S-pagedown` | Scroll the preview by a line, by its height |
 | `C-up` / `C-down` | Older / newer query of the kind's history |

@@ -4,6 +4,20 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.36] - 2026-12-16 (untagged)
+
+### Added
+
+- `A-R` in the project search picker (`space /`) replaces across
+  files: it asks for the replacement (`$1` and `${name}` for the
+  groups of a regex search; a literal search takes it as typed) for
+  the marked rows, else every row, then lists each change with the
+  line as it becomes. `A-d` drops changes, `ret` applies the rest,
+  `esc` cancels and `space .` reopens the list. Files not open are
+  opened in the background, each document changes in one undo step
+  and nothing is saved. A match whose line changed since the search
+  is skipped and counted.
+
 ## [0.13.35] - 2026-12-16 (untagged)
 
 ### Added

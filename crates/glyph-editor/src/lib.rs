@@ -39,6 +39,7 @@ mod prompt;
 mod register;
 pub mod remote;
 mod repeat;
+mod replace_files;
 mod request;
 mod route;
 mod rows;
