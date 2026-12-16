@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.38] - 2026-12-16 (untagged)
+
+### Added
+
+- `CI` checks that every file and folder the code map names exists
+  (`ci/code-map-paths.sh`).
+
 ## [0.13.37] - 2026-12-16 (untagged)
 
 ### Changed

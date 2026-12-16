@@ -649,6 +649,35 @@ hetzner: CI on abc123 did not finish within 0 minutes" \
 
 ) || { echo "FAIL: a block stopped early"; echo fail >>"$results"; }
 
+(
+    # shellcheck source=ci/code-map-paths.sh
+    source "$top/ci/code-map-paths.sh"
+    set +e
+
+    tree=$work/tree
+    mkdir -p "$tree/crates/glyph-x/src/lsp" "$tree/crates/glyph-x/queries/rust" "$tree/crates/glyph-y/src" "$tree/docs"
+    touch "$tree/crates/glyph-x/src/a.rs" "$tree/crates/glyph-x/src/lsp/b.rs" "$tree/crates/glyph-y/src/c.rs" "$tree/Cargo.toml"
+    printf '# Map\n\n| Crate | Files |\n|---|---|\n| `glyph-x` | `a.rs` (the `A` type, `a::f()`), `lsp/` (`b.rs`), `../queries/<grammar>/`, `Cargo.toml` |\n\n| Domain | Request (`glyph-x`) | Handler (`glyph-y`) |\n|---|---|---|\n| `X` | `lsp/b.rs` | `c.rs` |\n' >"$work/m1.md"
+    check "every kind of path found" "" "$(missing_paths "$work/m1.md" "$tree")"
+    check "paths a table names" "5	glyph-x	
+5	glyph-x	a.rs
+5	glyph-x	lsp/
+5	glyph-x	b.rs	lsp/
+5	glyph-x	../queries/	lsp/
+5	glyph-x	Cargo.toml	lsp/	../queries/
+9	glyph-x	lsp/b.rs
+9	glyph-y	c.rs" "$(table_paths "$work/m1.md")"
+    sed 's/`a.rs`/`gone.rs`/; s/`c.rs`/`d.rs`/' "$work/m1.md" >"$work/m2.md"
+    check "renamed paths named" "5	glyph-x	gone.rs
+9	glyph-y	d.rs" "$(missing_paths "$work/m2.md" "$tree")"
+    sed 's/`lsp\/` (`b.rs`)/(`b.rs`)/' "$work/m1.md" >"$work/m3.md"
+    check "a bare name needs its folder before it" "5	glyph-x	b.rs" "$(missing_paths "$work/m3.md" "$tree")"
+    sed 's/`glyph-x` |/`glyph-z` |/' "$work/m1.md" >"$work/m4.md"
+    check "a missing crate named" "5	glyph-z	crates/glyph-z/src/" "$(missing_paths "$work/m4.md" "$tree" | head -1)"
+    check "this repo's code map holds" "" "$(missing_paths "$top/docs/architecture/code-map.md" "$top")"
+
+) || { echo "FAIL: a block stopped early"; echo fail >>"$results"; }
+
 passed=$(grep -c pass "$results")
 failed=$(grep -c fail "$results")
 echo "ci/test.sh: $passed passed, $failed failed"

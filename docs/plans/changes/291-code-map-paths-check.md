@@ -69,10 +69,15 @@ Script with a self-test on a temp map; CI step.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Self-test on a temp map | In `ci/test.sh`, as the other `ci/` scripts' tests, on a temp tree and map, plus a check of this repo's map | `ci/test.sh` already runs every CI script's tests |
+| Names that are not paths skipped by `::` or `()` | A path is a backticked name ending in an extension or `/`; a `<placeholder>` and what follows it are cut | Covers types, functions, keys and `[sections]` with one rule |
+| The map corrected for drift | No drift found; the Session row's `config.toml` (the user's file, not a source path) became "the user's settings file" | It was the only name the check could not resolve |
 
 ## Status
 
-Planned.
+Done in 0.13.38 (untagged). The script passes on the map; the tests
+show a renamed path fails naming its line, crate and path. Full check
+left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

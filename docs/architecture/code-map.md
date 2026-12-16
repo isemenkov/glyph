@@ -12,6 +12,10 @@ and `glyph-bench` are in [testing.md](testing.md).
 
 A change that adds, moves or removes a feature's files updates this map
 in the same change ([process.md](../process.md#where-docs-go)).
+`ci/code-map-paths.sh`, run by `CI`, fails on a backticked path in a
+crate's row that exists neither under that crate's `src/`, under a
+folder named before it in the same cell, nor at the repository root;
+backticked names without an extension or a trailing `/` are not paths.
 
 | Looking for | Section |
 |---|---|
@@ -138,7 +142,7 @@ Domain `Session`; `:theme` and `:log` are `Ui`. Topics:
 
 | Crate | Files |
 |---|---|
-| `glyph-config` | `config.rs` (`config.toml`), `experimental.rs`, `languages.rs` with `default_languages.toml`, `keymap.rs` and `key.rs` with `default_keymap.toml`, `theme.rs` and `color.rs`, `error.rs`, `lib.rs`; built-in themes in `../themes/` |
+| `glyph-config` | `config.rs` (the user's settings file), `experimental.rs`, `languages.rs` with `default_languages.toml`, `keymap.rs` and `key.rs` with `default_keymap.toml`, `theme.rs` and `color.rs`, `error.rs`, `lib.rs`; built-in themes in `../themes/` |
 | `glyph-editor` | `session.rs` (workspace and shared history), `project.rs` (leaving a project), `projects.rs` (recent projects), `editor/settings.rs`, `editor/history.rs` |
 | `glyph` | `session.rs` (session files), `recovery.rs`, `project.rs`, `switch.rs` (another project in this run), `instance.rs` (one Glyph per project), `config_files.rs`, `config_watch.rs`, `paths.rs`, `log_file.rs` |
 
