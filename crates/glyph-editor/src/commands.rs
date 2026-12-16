@@ -488,6 +488,7 @@ pub fn builtin() -> impl Iterator<Item = Command> {
         .chain(crate::git::sync::BUILTIN)
         .chain(crate::git::branch::BUILTIN)
         .chain(crate::git::conflict::BUILTIN)
+        .chain(crate::git::blame::BUILTIN)
         .chain(crate::lsp::symbols::BUILTIN)
         .chain(crate::grep::BUILTIN)
         .chain(crate::lsp::server_messages::BUILTIN)

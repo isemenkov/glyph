@@ -6,8 +6,9 @@ use glyph_core::line_table::{LineSpan, LineTable};
 use glyph_core::{Range, RopeSlice};
 use glyph_editor::{
     Conflict, DiffMark, Document, DocumentId, Editor, EndOfLine, Focus, FollowX, Inlay,
-    InlayContent, JumpMark, LineInfo, LogView, Marker, Mode, ROW_UNITS, Role, RowMap, Stage, Top,
-    View, ViewId, ViewRow, ViewRows, VirtualRow, conflicts_in, cursor_position, inlay_on_row,
+    InlayContent, JumpMark, LineInfo, LogView, Marker, Mode, ROW_UNITS, Role, RowMap, Severity,
+    Stage, Top, View, ViewId, ViewRow, ViewRows, VirtualRow, conflicts_in, cursor_position,
+    inlay_on_row,
 };
 use glyph_render::{Carets, ColorSpan, Face, Layer, Quad, Rect, Rgba, Shape, TextRun};
 
@@ -599,12 +600,12 @@ impl EditorPane {
         for &(_, label, _) in &labels {
             lines.push(0, label.encode_utf8(&mut [0; 4]));
         }
-        let after = end_of_lines(editor, self.view, screen);
+        let after = end_of_lines(editor, self.view, screen, frame.options.icons);
         if !after.is_empty() {
             lines.push(0, ELLIPSIS);
         }
         for shown in &after {
-            lines.push(shown.line, &end_of_line_text(shown, frame.options.icons));
+            lines.push(shown.line, &shown.text);
         }
     }
 
@@ -679,7 +680,8 @@ impl EditorPane {
         let marks = editor.jump_marks(self.view);
         rows.text(&marks, screen.rows.len(), frame, layer);
         let base = screen.rows.len() + shown_labels(&marks, rows.visible()).len();
-        rows.end_of_lines(&end_of_lines(editor, self.view, screen), base, frame, layer);
+        let after = end_of_lines(editor, self.view, screen, frame.options.icons);
+        rows.end_of_lines(&after, base, frame, layer);
         if self.focused && !frame.cursor_visible {
             return;
         }
@@ -835,16 +837,47 @@ fn hide(colors: impl Iterator<Item = ColorSpan>, hidden: &[ops::Range<usize>]) -
     out
 }
 
-/// What the drawn lines whose last row is drawn show after their text;
-/// none in the git log.
-fn end_of_lines<'e>(editor: &'e Editor, view: ViewId, screen: &Screen) -> Vec<EndOfLine<'e>> {
+/// A text after a line's last row.
+struct After {
+    line: usize,
+    text: String,
+    /// The diagnostic's severity; `None` for the blame note.
+    severity: Option<Severity>,
+}
+
+/// What the drawn lines whose last row is drawn show after their text,
+/// by line: diagnostics, and the blame note on a line without one; none
+/// in the git log.
+fn end_of_lines(editor: &Editor, view: ViewId, screen: &Screen, icons: bool) -> Vec<After> {
     if crate::gutter::log_of(editor, view).is_some() {
         return Vec::new();
     }
-    let mut shown = editor
+    let drawn = |line: usize| screen.rows_of(line).any(|(n, _)| screen.spans[n].2);
+    let mut shown: Vec<After> = editor
         .end_of_line_diagnostics(view, screen.lines())
-        .unwrap_or_default();
-    shown.retain(|after| screen.rows_of(after.line).any(|(n, _)| screen.spans[n].2));
+        .unwrap_or_default()
+        .iter()
+        .filter(|after| drawn(after.line))
+        .map(|after| After {
+            line: after.line,
+            text: end_of_line_text(after, icons),
+            severity: Some(after.severity),
+        })
+        .collect();
+    if let Some(note) = editor.blame_note(view)
+        && screen.lines().contains(&note.line)
+        && drawn(note.line)
+        && let Err(at) = shown.binary_search_by_key(&note.line, |after| after.line)
+    {
+        shown.insert(
+            at,
+            After {
+                line: note.line,
+                text: note.text,
+                severity: None,
+            },
+        );
+    }
     shown
 }
 
@@ -1514,13 +1547,7 @@ impl<'a> Rows<'a> {
     /// line `base` the `…` and those after it the texts in order: two
     /// cells after the text, cut with `…` at the pane's right edge, left
     /// out with less than [`END_OF_LINE_ROOM`] cells there.
-    fn end_of_lines(
-        &self,
-        shown: &[EndOfLine<'_>],
-        base: usize,
-        frame: &Frame<'_>,
-        layer: &mut Layer,
-    ) {
+    fn end_of_lines(&self, shown: &[After], base: usize, frame: &Frame<'_>, layer: &mut Layer) {
         let Some(ellipsis) = self.shaped.get(base).filter(|_| !shown.is_empty()) else {
             return;
         };
@@ -1539,7 +1566,11 @@ impl<'a> Rows<'a> {
             if room < END_OF_LINE_ROOM * frame.cell_width {
                 continue;
             }
-            let color = faded(frame.theme.severity(after.severity));
+            let color = after
+                .severity
+                .map_or(frame.theme.inlay_foreground, |severity| {
+                    faded(frame.theme.severity(severity))
+                });
             let width = if line.width() <= room {
                 room
             } else {

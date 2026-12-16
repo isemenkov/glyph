@@ -171,6 +171,8 @@ pub struct HoverPopup {
     markup: Markup,
     diagnostics: bool,
     scroll: usize,
+    /// The commit of a blame popup.
+    pub(crate) blame: Option<crate::git::blame::BlameTarget>,
 }
 
 #[derive(Debug, Clone)]
@@ -369,6 +371,13 @@ impl Popups {
         self.signature_ask = None;
     }
 
+    /// Makes the open hover popup a blame popup of `target`.
+    pub(crate) fn set_hover_blame(&mut self, target: Option<crate::git::blame::BlameTarget>) {
+        if let Some(hover) = &mut self.hover {
+            hover.blame = target;
+        }
+    }
+
     fn close_hover(&mut self) {
         self.hover = None;
         self.hover_ask = None;
@@ -511,6 +520,7 @@ impl Editor {
             self.grep_deadline(),
             self.colors_deadline(),
             self.breadcrumbs_deadline(),
+            self.blame_deadline(),
         ]
         .into_iter()
         .flatten()
@@ -542,6 +552,7 @@ impl Editor {
         self.grep_tick(now);
         self.colors_tick(now);
         self.breadcrumbs_tick(now);
+        self.blame_tick(now);
     }
 
     /// `markup` in the hover popup at `anchor`, closed as hover is.
@@ -560,6 +571,7 @@ impl Editor {
             markup,
             diagnostics: false,
             scroll: 0,
+            blame: None,
         });
         self.window.popups.clamp_hover();
     }
@@ -599,7 +611,23 @@ impl Editor {
                 }
                 return Some(Ok(()));
             }
+            let blame = self
+                .window
+                .popups
+                .hover
+                .as_mut()
+                .and_then(|hover| hover.blame.take());
             self.window.popups.close_hover();
+            if let Some(target) = blame {
+                if is_key(press, KeyCode::Enter, Modifiers::NONE) {
+                    self.open_blame_commit(target);
+                    return Some(Ok(()));
+                }
+                if is_key(press, KeyCode::Char('y'), Modifiers::NONE) {
+                    self.copy_blame_hash(&target);
+                    return Some(Ok(()));
+                }
+            }
         }
         if self.window.mode != Mode::Insert {
             return None;

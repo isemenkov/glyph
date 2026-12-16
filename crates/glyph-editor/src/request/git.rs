@@ -205,4 +205,17 @@ pub enum GitRequest {
     /// Read the text of a file of a commit and of its parent's version;
     /// the answer goes to `Editor::git_commit_file` with `seq`.
     CommitFile { seq: u64, file: Box<CommitFile> },
+    /// `git blame` of the document's file at `path` in `repo` with `text`,
+    /// the document as it is, after a byte order mark with `bom`, in
+    /// place of the file; the answer goes to `Editor::git_blame` with
+    /// `seq`. `commanded` shows the loader.
+    Blame {
+        seq: u64,
+        document: DocumentId,
+        repo: Repo,
+        path: PathBuf,
+        text: Rope,
+        bom: bool,
+        commanded: bool,
+    },
 }

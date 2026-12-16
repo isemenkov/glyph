@@ -97,10 +97,18 @@ Job, cache per revision, `space g a`, `ret`, `y`.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Popup in `crates/glyph-ui/src/` | The hover popup (`HoverPopup::blame` holds the commit for `ret` and `y`); no `glyph-ui` change for it | The hover box already draws markup, scrolls and closes on other keys |
+| Toggle "kept in the session" | Lasts for the run, as `space t d` and `space t c` do; not written to the session file | The other `space t` toggles last for the run; `keymap.md` says so |
+| — | The note hides in insert mode; a new text is blamed after the cursor rests outside it | Text after the line being typed in jumps on every key |
+| — | Blame calls get 60 s (`Runner::with_timeout`) instead of the 5 s of other calls | The open risk: a long file with a long history takes seconds |
+| — | `Editor::open_git_log_at` split out of `git/log.rs` (load of a given repository, jump to a commit) | `ret` in the popup opens the log at a commit, also from outside it or from a log of one ref |
+| — | Three command palette snapshots show the two new commands in their count | The count of commands changed |
 
 ## Status
 
-Planned.
+Done in 0.13.34 (untagged). `cargo nextest run -p glyph-git -p
+glyph-editor -p glyph-ui -p glyph` passes in the dev container;
+`make lint` clean; the full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

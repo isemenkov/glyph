@@ -66,7 +66,8 @@ impl GitDomain {
             | GitRequest::Forget { .. }
             | GitRequest::Diff { .. }
             | GitRequest::WriteIndex { .. }
-            | GitRequest::ProjectHead { .. }) => {
+            | GitRequest::ProjectHead { .. }
+            | GitRequest::Blame { .. }) => {
                 self.base.request(ctx.workers, request);
             }
             request @ (GitRequest::Status { .. }
@@ -329,11 +330,17 @@ pub(crate) fn shown(request: &GitRequest) -> Shown {
         GitRequest::CommitFile { file, .. } => {
             Shown::Label(format!("reading {}", name(file.shown_path())))
         }
+        GitRequest::Blame {
+            commanded: true,
+            path,
+            ..
+        } => Shown::Label(format!("reading the blame of {}", name(path))),
         GitRequest::Status { .. } => Shown::Rows,
         GitRequest::Repo { .. }
         | GitRequest::Forget { .. }
         | GitRequest::Diff { .. }
         | GitRequest::ProjectHead { .. }
+        | GitRequest::Blame { .. }
         | GitRequest::ExplorerStatus { .. }
         | GitRequest::SyncAnswer { .. }
         | GitRequest::SyncCancel { .. }
@@ -370,6 +377,7 @@ pub(super) const fn route(request: &GitRequest) -> Route {
         | GitRequest::LogRefs { .. }
         | GitRequest::LogShow { .. }
         | GitRequest::CommitFiles { .. }
-        | GitRequest::CommitFile { .. } => Route::Idle,
+        | GitRequest::CommitFile { .. }
+        | GitRequest::Blame { .. } => Route::Idle,
     }
 }

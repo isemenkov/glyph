@@ -13,7 +13,7 @@ use proptest::prelude::*;
 const N: Mode = Mode::Normal;
 const I: Mode = Mode::Insert;
 
-const NAMES: [&str; 220] = [
+const NAMES: [&str; 222] = [
     "move_char_left",
     "move_char_right",
     "move_line_down",
@@ -180,6 +180,7 @@ const NAMES: [&str; 220] = [
     "git_conflict_both_reverse",
     "git_continue",
     "git_abort",
+    "git_blame_line",
     "project_picker",
     "dashboard",
     "buffer_next",
@@ -210,6 +211,7 @@ const NAMES: [&str; 220] = [
     "toggle_soft_wrap",
     "toggle_code_blocks",
     "toggle_inline_diagnostics",
+    "toggle_inline_blame",
     "toggle_color_preview",
     "problems_panel",
     "locations_panel",
@@ -238,7 +240,7 @@ const NAMES: [&str; 220] = [
 
 /// The commands that run from a panel too; every other one edits or
 /// moves in the text.
-const GLOBAL: [&str; 76] = [
+const GLOBAL: [&str; 77] = [
     "ssh_connect",
     "ssh_reconnect",
     "write",
@@ -293,6 +295,7 @@ const GLOBAL: [&str; 76] = [
     "toggle_soft_wrap",
     "toggle_code_blocks",
     "toggle_inline_diagnostics",
+    "toggle_inline_blame",
     "toggle_color_preview",
     "problems_panel",
     "locations_panel",

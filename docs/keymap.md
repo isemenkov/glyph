@@ -243,7 +243,8 @@ Not in `keymap.toml`; no binding may start with them.
 ### Toggles (`space t`)
 
 `space t w` and `space t b` flip a `config.toml` setting until the
-next reload; `space t d` and `space t c` last for the rest of the run;
+next reload; `space t d`, `space t c` and `space t a` last for the rest
+of the run;
 `space t h` changes the focused file alone.
 
 | Keys | Command | What it does |
@@ -253,6 +254,7 @@ next reload; `space t d` and `space t c` last for the rest of the run;
 | `space t d` | `toggle_inline_diagnostics` | Show diagnostics inside the text, or stop showing them there |
 | `space t c` | `toggle_color_preview` | Show swatches before the colors written in files, or stop showing them |
 | `space t h` | `hex_toggle` | Read the file again as its hex dump, or from the dump back as text |
+| `space t a` | `toggle_inline_blame` | Show who last changed the cursor's line after its text, or stop showing it |
 
 ### Git (`space g`)
 
@@ -264,6 +266,7 @@ next reload; `space t d` and `space t c` last for the rest of the run;
 | `space g u` | `git_unstage_hunk` | Unstage the changed hunks the selections touch |
 | `space g r` | `git_revert_hunk` | Revert the changed hunks the selections touch (undoable) |
 | `space g d` | `git_diff_toggle` | Show or hide the file's changes in the view |
+| `space g a` | `git_blame_line` | Show who last changed the cursor's line, in which commit and when; in the popup `ret` opens the commit in the git log, `y` copies its hash |
 | `space g c` | `git_commit` | Open a commit message for the staged changes; saving it commits |
 | `space g C` | `git_commit_amend` | Open the last commit's message to amend it; saving it amends |
 | `space g f` | `git_fetch` | Fetch the branch's remote, or every remote without one |
@@ -664,8 +667,6 @@ Each moves into the tables above when its change lands.
 | `C-w =` | `[normal]` | `equalize_views` | [274](plans/changes/274-resize-and-move-splits.md) |
 | `C-w H` `C-w J` `C-w K` `C-w L` | `[normal]` | `move_view_far_left` `_down` `_up` `_right` | [274](plans/changes/274-resize-and-move-splits.md) |
 | `\|` / `A-\|` / `!` / `A-!` | `[normal]` | `shell_pipe` / `shell_pipe_to` / `shell_insert_output` / `shell_append_output` | [275](plans/changes/275-pipe-to-shell.md) |
-| `space g a` | `[normal]` | `git_blame_line` | [277](plans/changes/277-git-blame.md) |
-| `space t a` | `[normal]` | `toggle_inline_blame` | [277](plans/changes/277-git-blame.md) |
 | `space g z` / `space g Z` | `[normal]` | `git_stash` / `git_stash_list` | [278](plans/changes/278-git-stash.md) |
 | `space g D` | `[normal]` | `git_diff_split` | [280](plans/changes/280-side-by-side-diff.md) |
 | `space g L` | `[normal]` | `git_log_file` | [281](plans/changes/281-file-history.md) |

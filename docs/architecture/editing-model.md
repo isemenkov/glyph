@@ -322,6 +322,12 @@ commands. It builds on `glyph-core` for text and transactions,
   10 000 diagnostics on a 100 000-line file with `other-lines` on
   rebuilds the rows in about 55 ms (median, dev container; 90 ms
   before change 225).
+- **Inline blame** (change [277](../plans/changes/277-git-blame.md),
+  module `git::blame`). `toggle_inline_blame` (`space t a`, off at
+  start) shows, after the cursor line of each window's focused view
+  outside insert mode, who last changed the line, once the cursor
+  rested there `BLAME_REST`; a line with diagnostics after or under it
+  shows those instead ([git.md](git.md#blame)).
 - **Code blocks** (change [132](../plans/changes/132-code-blocks.md),
   module `code_block`). On by default; `code-blocks` in `config.toml`
   sets it (`Editor::set_code_blocks`), `toggle_code_blocks` (`space
@@ -1093,6 +1099,11 @@ own state), `complete.rs` (completion from asking to accepting),
   Without diagnostics it opens with the answer; with neither the
   message `no hover information`. `C-d` / `C-u` scroll half a box; any
   other key closes it and then does what it does; an edit closes it.
+- **Blame** (`git_blame_line`, `space g a`; change
+  [277](../plans/changes/277-git-blame.md)). The hover popup shows the
+  commit that last changed the primary cursor's line; in it `ret` opens
+  that commit in the git log and `y` copies its hash
+  ([git.md](git.md#blame)).
 - **Completion** (insert mode). With `auto-completion` on, typing a
   server trigger character asks at once; a word char with at least
   `completion-trigger-len` word chars before the cursor asks after

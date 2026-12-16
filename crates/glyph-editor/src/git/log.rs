@@ -454,15 +454,48 @@ impl Editor {
             }
             return;
         }
-        self.git.log_loads += 1;
-        let graph = SharedGraph::new();
         let path = self.focused_document().path().map(PathBuf::from);
-        self.requests.push(Request::Git(GitRequest::LogLoad {
-            load: self.git.log_loads,
-            start: LogStart::Discover {
+        self.start_log(
+            LogStart::Discover {
                 path,
                 dir: self.project.working_dir().to_path_buf(),
             },
+            picker,
+        );
+    }
+
+    /// Opens the log at commit `id` of `repo`, named `name` while it
+    /// loads: a log of another repository or of one ref loads `repo`'s
+    /// every ref first.
+    pub(crate) fn open_git_log_at(&mut self, repo: Repo, id: ObjectId, name: String) {
+        match &self.window.git_log {
+            None => self.start_log(LogStart::Repo(repo), None),
+            Some(log) => {
+                let order = log.order;
+                let other = log.repo.as_ref().is_some_and(|shown| *shown != repo);
+                let document = log.document;
+                if other {
+                    self.load_log(repo, None, order);
+                } else if log.scope.is_some() {
+                    self.reload_log(None, order);
+                }
+                if let Some(document) = document {
+                    self.show_document(document).ok();
+                }
+            }
+        }
+        if let Some(log) = &mut self.window.git_log {
+            log.jump = Some(Jump { target: id, name });
+        }
+        self.settle_log_jump();
+    }
+
+    fn start_log(&mut self, start: LogStart, picker: Option<bool>) {
+        self.git.log_loads += 1;
+        let graph = SharedGraph::new();
+        self.requests.push(Request::Git(GitRequest::LogLoad {
+            load: self.git.log_loads,
+            start,
             order: Order::Topo,
             scope: None,
             graph: graph.clone(),
@@ -497,10 +530,24 @@ impl Editor {
 
     /// Loads the log again from the top with `scope` and `order`.
     fn reload_log(&mut self, scope: Option<String>, order: Order) {
+        let Some(repo) = self
+            .window
+            .git_log
+            .as_ref()
+            .and_then(|log| log.repo.clone())
+        else {
+            return;
+        };
+        self.load_log(repo, scope, order);
+    }
+
+    /// Loads the log of `repo` from the top with `scope` and `order`,
+    /// keeping each view on the commit it was on.
+    fn load_log(&mut self, repo: Repo, scope: Option<String>, order: Order) {
         let Some(log) = &self.window.git_log else {
             return;
         };
-        let (Some(document), Some(repo)) = (log.document, log.repo.clone()) else {
+        let Some(document) = log.document else {
             return;
         };
         let keep = self

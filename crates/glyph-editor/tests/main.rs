@@ -14,6 +14,7 @@ mod explorer;
 mod file_ops;
 mod files;
 mod git;
+mod git_blame;
 mod git_branch;
 mod git_commit;
 mod git_commit_files;

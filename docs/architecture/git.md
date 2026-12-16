@@ -71,8 +71,9 @@ cannot make the user's own `git` fail), `GIT_TERMINAL_PROMPT=0`,
 hook cannot point it at another repository. Calls that write the index
 (`Runner::write`, [Staging](#staging)) leave out `GIT_OPTIONAL_LOCKS`:
 they take `index.lock` as any `git add` does. Stdin is null except for
-the batch-check, `hash-object` and the status picker's path
-lists (`--pathspec-from-file=-`). A call has 5 s; then its group is killed and the
+the batch-check, `hash-object`, the status picker's path
+lists (`--pathspec-from-file=-`) and blame (the document's text). A
+call has 5 s (blame 60 s); then its group is killed and the
 refresh is lost (logged at `warn`).
 
 - **Discovery**, per document when it opens or its path changes (`:write
@@ -126,6 +127,9 @@ refresh is lost (logged at `warn`).
   files](#commit-files)); then the blobs of one file as the refresh
   reads them: one batch-check of their ids, one `cat-file --filters
   --path=<path> <blob>` each.
+- **Blame** (change [277](../plans/changes/277-git-blame.md)), in the
+  repository root: `git blame --porcelain --contents - -- <path>` with
+  the document's text on stdin ([Blame](#blame)).
 
 ## Text rules
 
@@ -1002,6 +1006,56 @@ answer is taken, in the window that asked.
   watcher event replaces the base. Staging, unstaging and reverting
   refuse with `the file is read-only: generated`.
 
+### Blame
+
+Change [277](../plans/changes/277-git-blame.md),
+`glyph_editor::git::blame` and the binary's `git/blame.rs`.
+
+- **Read**: `glyph_git::blame_args` ([Calls](#calls)) with the
+  document's text as it is on stdin, after a byte order mark when its
+  encoding has one, so edited lines not saved read as not committed
+  (the all-zero id, `BlameCommit::committed` false). `parse_blame`
+  reads each header (`<id> <orig> <final> [<count>]`), the commit's
+  fields the first time it is named (`author`, `author-mail`,
+  `author-time`, `author-tz`, `summary`, `filename`, `boundary`), then
+  the line after a tab; `Blame::line` gives each line's commit. Output
+  is allowed 4 bytes per byte of text plus 16 MiB. Failures say
+  `<name> is not tracked by git` (`no such path`), `no commits yet`,
+  `<name> is too large to blame`, `git blame gave unreadable output`
+  or `git blame failed: <first line of stderr>`.
+- **Cache**: `GitRequest::Blame { seq, document, repo, path, text,
+  bom, commanded }`, answered by `Editor::git_blame`. A document keeps
+  one answer, failures included, for the version and base generation
+  it was asked at, and one question at a time per version; a newer
+  answer replaces it, a new base drops it.
+- **Popup** (`git_blame_line`, `space g a`, `Scope::Text`): the
+  primary cursor's line. A document outside a repository says
+  `<name> is not in a git repository`. With the blame of the text as
+  it is the popup opens at once; else the loader shows `reading the
+  blame of <name>` and the popup opens when the answer comes, in the
+  window that asked, while its focused view still shows the document
+  with the cursor on that line; an edit meanwhile asks again. The
+  hover popup holds it: hash7, author and `<mail>` dim; date and time
+  in the author's zone and the age (`now`, `5 min ago`, `3 h ago`,
+  `2 d ago`, `4 mo ago`, `2 y ago`); `as <path>` when the commit had
+  the file under another path; the summary between rules; the keys. A
+  line not committed shows `not committed yet` alone. `ret` opens the
+  git log of the repository at the commit (`Editor::open_git_log_at`:
+  an open log of another repository or of one ref loads every ref of
+  this one first), `y` copies the full hash (`copied <hash7>`); any
+  other key closes it as hover does.
+- **Note** (`toggle_inline_blame`, `space t a`, `Scope::Global`): off
+  at start, flipped for the rest of the run, says `inline blame
+  shown` / `inline blame hidden`. `Editor::settle_blame` (after each
+  batch of input and answers) notes where the focused view's cursor
+  is; once it rests on a line `BLAME_REST` (500 ms) outside insert
+  mode, a blame not read yet is asked without the loader. Each
+  window's focused view, outside insert mode, shows `Editor::blame_note`
+  after its cursor line's text: `<author>, <age> · <summary>` or `not
+  committed yet`, in the inlay color, cut as the end-of-line
+  diagnostics are. A line with diagnostic rows under it or an
+  end-of-line diagnostic shows those instead.
+
 ### Diff measurements
 
 `make bench ARGS="--bench git_diff"` (2026-11-13, dev container),
@@ -1195,6 +1249,8 @@ fit (175 MiB before).
   0 empty.
 - When a dot frees a lane, it sits right under the arrow of the line
   cut there.
+- Blame of a file in a remote project is not read: git runs locally
+  only. A blame past 60 s (a long file with a long history) fails.
 - A clean filter that rewrites more than line endings (a formatter in
   `.gitattributes`) stages a blob other than the text shown; the
   difference then shows as unstaged.

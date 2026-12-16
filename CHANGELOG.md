@@ -4,6 +4,18 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.34] - 2026-12-16 (untagged)
+
+### Added
+
+- `space g a` shows who last changed the cursor's line: the commit's
+  short hash, author, date and summary in a popup, read from the text
+  as it is, so edited lines show as not committed yet. In the popup
+  `ret` opens the commit in the git log and `y` copies its hash.
+- `space t a` shows the author, age and summary of the cursor line's
+  last commit after its text once the cursor rests there; off until
+  turned on, for the rest of the run.
+
 ## [0.13.33] - 2026-12-15 (untagged)
 
 ### Added

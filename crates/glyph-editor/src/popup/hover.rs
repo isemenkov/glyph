@@ -99,6 +99,7 @@ impl Editor {
                 markup,
                 diagnostics,
                 scroll: 0,
+                blame: None,
             });
         }
     }
@@ -139,6 +140,7 @@ impl Editor {
                     markup,
                     diagnostics: false,
                     scroll: 0,
+                    blame: None,
                 });
             }
             (Some(_), None) => {}

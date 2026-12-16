@@ -60,9 +60,9 @@ Domain `Git`; previews of diffs and commits are `File`. Topic:
 | Crate | Files |
 |---|---|
 | `glyph-git` | All of it: one file per `git` command family, `graph.rs` lays out the log |
-| `glyph-editor` | `git.rs` (repository and base texts per document), `git/diff.rs` (hunks, inline changes, staging), `git/status.rs` and `git/tree.rs` (status picker), `git/explorer.rs` (marks in the explorer), `git/log.rs`, `git/commit_files.rs`, `git/commit.rs`, `git/reword.rs`, `git/sync.rs` (push, pull, fetch), `git/branch.rs`, `git/conflict.rs` |
+| `glyph-editor` | `git.rs` (repository and base texts per document), `git/diff.rs` (hunks, inline changes, staging), `git/status.rs` and `git/tree.rs` (status picker), `git/explorer.rs` (marks in the explorer), `git/log.rs`, `git/commit_files.rs`, `git/commit.rs`, `git/reword.rs`, `git/sync.rs` (push, pull, fetch), `git/branch.rs`, `git/conflict.rs`, `git/blame.rs` (popup and note) |
 | `glyph` | `git.rs` (repositories, base texts, git-dir watch), `git/` (jobs, files named as in `glyph-editor`), `askpass.rs` (git's and ssh's questions) |
-| `glyph-ui` | `gutter.rs` (diff signs), `graph.rs` (log graph and ref badges), `status_bar.rs` (branch, stopped merge or rebase) |
+| `glyph-ui` | `gutter.rs` (diff signs), `graph.rs` (log graph and ref badges), `status_bar.rs` (branch, stopped merge or rebase), `pane.rs` (blame note after the cursor line) |
 | `glyph-core` | `diff.rs`, `diff/slide.rs` (where a hunk that can slide lands) |
 
 ## LSP

@@ -753,6 +753,83 @@ fn typing_hides_the_cursor_lines_text_and_keeps_its_rows() {
     assert!(!typing.contains("on the cursor line"), "{typing}");
 }
 
+/// `case`'s focused document in a repository with the inline blame on,
+/// its lines blamed: the first two in a commit by Ann three days before
+/// the clock, the rest not committed.
+fn blamed(mut case: Case) -> Case {
+    const ID: &str = "3a79530629e50203bae764a187fd5928edb76c4f";
+    const ZERO: &str = "0000000000000000000000000000000000000000";
+    let document = case.editor.focused_view().document();
+    let path = case
+        .editor
+        .focused_document()
+        .path()
+        .map_or_else(|| panic!("no path"), std::path::Path::to_path_buf);
+    let repo = glyph_editor::Repo {
+        root: "/".into(),
+        git_dir: "/.git".into(),
+        common_dir: "/.git".into(),
+    };
+    assert!(case.editor.set_git_repo(document, &path, Some(repo)));
+    case.editor.set_wall_clock(|| 1_797_331_085 + 3 * 86_400);
+    case.editor.set_inline_blame_shown(true);
+    let now = Instant::now();
+    case.editor.settle_blame(now);
+    case.editor.tick(now + glyph_editor::BLAME_REST);
+    let seq = case
+        .editor
+        .take_requests()
+        .into_iter()
+        .find_map(|request| match request {
+            Request::Git(GitRequest::Blame { seq, .. }) => Some(seq),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no blame asked"));
+    let header = |id: &str, line: usize| {
+        format!(
+            "{id} {line} {line} 1\nauthor Ann\nauthor-mail <ann@example.com>\nauthor-time 1797331085\nauthor-tz +0200\nsummary Parse the input\nfilename a.rs\n\tx\n"
+        )
+    };
+    let out = [header(ID, 1), header(ID, 2), header(ZERO, 3)].concat();
+    let read = glyph_editor::BlameRead {
+        blame: glyph_git::parse_blame(out.as_bytes()).unwrap_or_else(|| panic!("unreadable")),
+        path: "a.rs".to_owned(),
+    };
+    assert!(case.editor.git_blame(seq, document, Ok(read)));
+    case
+}
+
+#[test]
+fn the_blame_note_follows_the_cursor_line_after_its_text() {
+    let case = Case::git(INLINE_DIAGNOSTICS, "/a.rs", Theme::default());
+    let mut case = blamed(case.select(Selection::single(36, 36)));
+    let shown = case.snapshot(false);
+    assert!(shown.contains("Ann, 3 d ago · Parse the input"), "{shown}");
+    assert_snapshot!(shown);
+    let mut case = case.select(Selection::single(46, 46));
+    let moved = case.snapshot(false);
+    assert!(moved.contains("not committed yet"), "{moved}");
+    assert!(!moved.contains("Parse the input"), "{moved}");
+}
+
+#[test]
+fn a_diagnostic_on_the_cursor_line_wins_over_the_blame_note() {
+    let case = Case::git(INLINE_DIAGNOSTICS, "/a.rs", Theme::default());
+    let case = blamed(case.select(Selection::single(36, 36)));
+    let mut case = shown_inline(
+        case,
+        vec![diagnostic(39, 40, Severity::Error, "x is never read")],
+    );
+    let shown = case.snapshot(false);
+    assert!(shown.contains("x is never read"), "{shown}");
+    assert!(!shown.contains("Parse the input"), "{shown}");
+    let mut case = case.keys("j");
+    let below = case.snapshot(false);
+    assert!(below.contains("x is never read"), "{below}");
+    assert!(!below.contains("Parse the input"), "{below}");
+    assert!(below.contains("not committed yet"), "{below}");
+}
+
 #[test]
 fn text_after_lines_with_icons() {
     let items = vec![diagnostic(39, 40, Severity::Error, "with an icon")];

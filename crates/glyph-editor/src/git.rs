@@ -1,3 +1,4 @@
+pub mod blame;
 pub(crate) mod branch;
 pub(crate) mod commit;
 pub(crate) mod commit_files;
@@ -31,6 +32,7 @@ pub(crate) struct GitStates {
     sync: sync::SyncState,
     branch: branch::BranchState,
     conflict: conflict::ConflictState,
+    pub(crate) blame: blame::BlameState,
     /// Loads of the git log asked for so far.
     log_loads: u64,
 }
@@ -46,6 +48,7 @@ impl GitStates {
         self.sync.leave();
         self.branch.leave();
         self.conflict = conflict::ConflictState::default();
+        self.blame.leave();
     }
 }
 
@@ -125,6 +128,7 @@ pub(crate) struct GitState {
     pub(crate) conflicts_version: Option<u64>,
     /// Raised whenever `conflicts` changes.
     pub(crate) conflicts_serial: u64,
+    pub(crate) blame: blame::DocBlame,
 }
 
 impl GitState {
@@ -143,6 +147,7 @@ impl GitState {
         }
         self.set_changes(None);
         self.diff_due = None;
+        self.blame = blame::DocBlame::default();
     }
 
     pub(crate) fn set_changes(&mut self, changes: Option<Changes>) {

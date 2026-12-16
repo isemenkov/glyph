@@ -2,6 +2,7 @@
 //! a process or touches the file system; the binary does, so this stays
 //! plain data in, plain data out.
 
+mod blame;
 mod blob;
 mod branch;
 mod commit;
@@ -17,6 +18,7 @@ mod show;
 mod status;
 mod sync;
 
+pub use blame::{Blame, BlameCommit, BlameFailure, blame_args, blame_failure, parse_blame};
 pub use blob::{
     CHECK_ARGS, Check, ObjectId, Rev, TEXT_HEAD, check_line, oid_line, parse_check, read_args, text,
 };

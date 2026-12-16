@@ -2,6 +2,7 @@
 //! through the `git` CLI on workers and kept current on open, save,
 //! focus and changes in the git dir.
 
+pub(crate) mod blame;
 pub(crate) mod branch;
 pub(crate) mod commit;
 pub(crate) mod commit_files;
@@ -27,7 +28,8 @@ use std::time::Duration;
 use ::log::{debug, warn};
 use glyph_core::Rope;
 use glyph_editor::{
-    Base, DocumentId, Editor, GitRequest, IndexWrite, ObjectId, Repo, Side, WHOLE_FILE_LIMIT,
+    Base, BlameRead, DocumentId, Editor, GitRequest, IndexWrite, ObjectId, Repo, Side,
+    WHOLE_FILE_LIMIT,
 };
 use glyph_git::{CHECK_ARGS, Check, DISCOVER_ARGS, Failure, Head, Operation, Rev};
 use rustix::process::{Pid, Signal, kill_process_group};
@@ -78,8 +80,13 @@ impl Runner {
 
     /// The same runner without a time limit.
     pub(crate) fn untimed(&self) -> Self {
+        self.with_timeout(Duration::MAX)
+    }
+
+    /// The same runner with `timeout` for each call.
+    pub(crate) fn with_timeout(&self, timeout: Duration) -> Self {
         Self {
-            timeout: Duration::MAX,
+            timeout,
             ..self.clone()
         }
     }
@@ -364,6 +371,12 @@ pub(crate) enum GitDone {
     },
     Diffed(DiffDone),
     Written(Written),
+    /// A document's blame.
+    Blamed {
+        seq: u64,
+        document: DocumentId,
+        result: Result<BlameRead, String>,
+    },
     /// The repository holding the project root and its `HEAD`.
     ProjectHead {
         seq: u64,
@@ -537,7 +550,7 @@ pub(crate) fn discover_in(runner: &Runner, dir: &Path) -> Result<Option<Repo>, G
 
 /// The path git knows `path` by in `repo`, the directories resolved as
 /// git resolves the root.
-fn relative(repo: &Repo, path: &Path) -> Option<PathBuf> {
+pub(crate) fn relative(repo: &Repo, path: &Path) -> Option<PathBuf> {
     let name = path.file_name()?;
     let dir = fs::canonicalize(path.parent()?).ok()?;
     dir.join(name)
@@ -1053,6 +1066,7 @@ impl Git {
                 }
             }
             GitRequest::Forget { document } => self.forget(document),
+            request @ GitRequest::Blame { .. } => self.start_blame(workers, request),
             GitRequest::ProjectHead { seq, root } => {
                 if !self.live() {
                     return;
@@ -1114,6 +1128,51 @@ impl Git {
                 }
             }
             _ => {}
+        }
+    }
+
+    /// Reads a blame on a worker, with the loader when commanded.
+    fn start_blame<T>(&self, workers: &Workers<T>, request: GitRequest)
+    where
+        T: From<GitDone> + Send + 'static,
+    {
+        let shown = self.loader.of(&request);
+        let GitRequest::Blame {
+            seq,
+            document,
+            repo,
+            path,
+            text,
+            bom,
+            ..
+        } = request
+        else {
+            return;
+        };
+        if !self.live() {
+            return;
+        }
+        let runner = self.runner.with_timeout(blame::BLAME_TIMEOUT);
+        let started = workers.blocking_held(
+            shown,
+            move || {
+                let result = blame::read_blame(&runner, &repo, &path, &text, bom);
+                T::from(GitDone::Blamed {
+                    seq,
+                    document,
+                    result,
+                })
+            },
+            move |message| {
+                T::from(GitDone::Blamed {
+                    seq,
+                    document,
+                    result: Err(message),
+                })
+            },
+        );
+        if let Err(message) = started {
+            warn!("{message}");
         }
     }
 
@@ -1313,6 +1372,13 @@ impl Git {
                 result,
             } => self.refreshed(editor, workers, &git_dir, refresh, result),
             GitDone::Diffed(done) => self.diffed(editor, workers, done),
+            GitDone::Blamed {
+                seq,
+                document,
+                result,
+            } => {
+                editor.git_blame(seq, document, result);
+            }
             GitDone::Written(done) => self.written(editor, workers, done),
             GitDone::ProjectHead { seq, root, result } => {
                 let read = match result {

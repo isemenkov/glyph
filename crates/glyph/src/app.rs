@@ -2056,6 +2056,7 @@ impl ApplicationHandler<Wake> for App {
         domain!(self.session.write_recovery(now));
         domain!(self.session.write_session(now));
         domain!(self.lsp.tick(now));
+        self.editor.settle_blame(now);
         if self.editor.deadline().is_some_and(|due| due <= now) {
             self.editor.tick(now);
             self.requests();
