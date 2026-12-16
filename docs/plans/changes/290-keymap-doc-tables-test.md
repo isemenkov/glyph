@@ -73,10 +73,19 @@ Parse and compare, fix drift.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Typed command argument compared with `args` | Compared by kind only (none, optional `[`…`]`, required), not by its name | The doc names arguments for readers (*file*, *number*), the code for messages (`path`, `line number`) |
+| Picker rows compared with the action keys | Every action key must be in its kind's row; a row may list more | Rows also list keys handled in `match` arms (`A-J` / `A-K`, folds, grep options, `esc`) |
+| "Any other fixed-key tables kept as data" | `EXPLORER_KEYS` (the explorer's `?` list) equal to the Explorer table's keys but `?`; the dashboard `MENU` keys equal to its "Run that row" keys but `1`–`9` | The two other key tables kept as data; `EXPLORER_KEYS` is the in-app list rather than the handler's keys, still a copy that can drift |
 
 ## Status
 
-Planned.
+Done in 0.13.37 (untagged). No drift found: the four tests pass on
+the current `docs/keymap.md`; removing a row or key from it fails them
+with the missing name. Keys matched in `match` arms only stay
+untested: label jump, search and node labels, text objects and
+surround, the picker query, row and preview keys and the per-kind
+keys beyond `actions()`, the explorer's handler, the dashboard's
+movement keys, popups, prompts, questions and the mouse.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

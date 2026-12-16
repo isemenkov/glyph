@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.37] - 2026-12-16 (untagged)
+
+### Changed
+
+- Tests keep `docs/keymap.md` equal to the code beyond the `[table]`
+  sections: the typed commands with their aliases and whether they
+  take an argument, each picker kind's action keys, the explorer's
+  `?` key list and the dashboard's row keys.
+
 ## [0.13.36] - 2026-12-16 (untagged)
 
 ### Added

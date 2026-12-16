@@ -3,7 +3,11 @@ use std::path::Path;
 
 use glyph_config::keymap::{self, KeymapFile};
 use glyph_config::{Key, KeyCode, KeySequence, Modifiers};
-use glyph_editor::{Editor, Keymap, Lookup, Mode};
+use glyph_core::Rope;
+use glyph_editor::{
+    ArgKind, Editor, GrepOptions, Keymap, Lookup, Mode, ObjectId, PickerKind, RefsMode,
+    typed_commands,
+};
 
 const USER: &str = "/c/glyph/keymap.toml";
 
@@ -519,13 +523,6 @@ fn documented_bindings(text: &str) -> Tables {
         if cells.len() < 4 || !cells[0].is_empty() || cells[1].starts_with("---") {
             continue;
         }
-        let quoted = |cell: &str| -> Vec<String> {
-            cell.split('`')
-                .skip(1)
-                .step_by(2)
-                .map(str::to_owned)
-                .collect()
-        };
         let commands = quoted(cells[2]);
         let [command] = commands.as_slice() else {
             continue;
@@ -544,12 +541,59 @@ fn documented_bindings(text: &str) -> Tables {
     tables
 }
 
-#[test]
-fn the_keymap_doc_lists_every_default_binding() {
+fn keymap_doc() -> String {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/keymap.md");
     let text = std::fs::read_to_string(&path);
     assert!(text.is_ok(), "{}: {text:?}", path.display());
-    let documented = documented_bindings(&text.unwrap_or_default());
+    text.unwrap_or_default()
+}
+
+fn quoted(cell: &str) -> Vec<String> {
+    cell.split('`')
+        .skip(1)
+        .step_by(2)
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The cells of the rows of the table headed by `header` under the
+/// heading that starts with `heading`, up to the next heading.
+fn table_rows(text: &str, heading: &str, header: &str) -> Vec<Vec<String>> {
+    let mut inside = false;
+    let mut table: Option<String> = None;
+    let mut rows = Vec::new();
+    for line in text.lines() {
+        if line.starts_with('#') {
+            inside = line
+                .trim_start_matches('#')
+                .trim_start()
+                .starts_with(heading);
+            continue;
+        }
+        let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+        if cells.len() < 4 || !cells[0].is_empty() {
+            table = None;
+            continue;
+        }
+        let Some(first) = &table else {
+            table = Some(cells[1].to_owned());
+            continue;
+        };
+        if inside && first == header && !cells[1].starts_with("---") {
+            rows.push(
+                cells[1..cells.len() - 1]
+                    .iter()
+                    .map(|&c| c.to_owned())
+                    .collect(),
+            );
+        }
+    }
+    rows
+}
+
+#[test]
+fn the_keymap_doc_lists_every_default_binding() {
+    let documented = documented_bindings(&keymap_doc());
     let defaults: Tables = keymap::defaults()
         .modes
         .iter()
@@ -579,4 +623,258 @@ fn the_keymap_doc_lists_every_default_binding() {
         .filter(|name| !defaults.contains_key(*name))
         .collect();
     assert!(unknown.is_empty(), "{unknown:?}");
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Argument {
+    None,
+    Optional,
+    Required,
+}
+
+type Typed = BTreeMap<String, (Vec<String>, Argument)>;
+
+/// The `Command` and `Short` cells of the typed commands table: each
+/// `` `name` `` of the first cell, split on ` / `, is followed by its
+/// argument, `[`…`]` when optional.
+fn documented_typed_commands(text: &str) -> Typed {
+    let mut typed = Typed::new();
+    for cells in table_rows(text, "Typed commands", "Command") {
+        let aliases = quoted(&cells[1]);
+        for entry in cells[0].split(" / ") {
+            let entry = entry.trim();
+            let parts: Vec<&str> = entry.splitn(3, '`').collect();
+            let ["", name, rest] = parts.as_slice() else {
+                panic!("typed commands: no `name` in {entry:?}")
+            };
+            let rest = rest.trim();
+            let argument = if rest.is_empty() {
+                Argument::None
+            } else if rest.starts_with('[') {
+                Argument::Optional
+            } else {
+                Argument::Required
+            };
+            let fresh = typed
+                .insert((*name).to_owned(), (aliases.clone(), argument))
+                .is_none();
+            assert!(fresh, "typed commands: {name} listed twice");
+        }
+    }
+    typed
+}
+
+#[test]
+fn the_keymap_doc_lists_every_typed_command() {
+    let documented = documented_typed_commands(&keymap_doc());
+    let commands: Typed = typed_commands()
+        .iter()
+        .map(|command| {
+            let aliases = command.aliases.iter().map(|&a| a.to_owned()).collect();
+            let argument = match command.args {
+                ArgKind::None => Argument::None,
+                ArgKind::Optional(_) => Argument::Optional,
+                ArgKind::Required(_) => Argument::Required,
+            };
+            (command.name.to_owned(), (aliases, argument))
+        })
+        .collect();
+    let missing: Vec<_> = commands
+        .iter()
+        .filter(|(name, _)| !documented.contains_key(*name))
+        .collect();
+    let extra: Vec<_> = documented
+        .keys()
+        .filter(|name| !commands.contains_key(*name))
+        .collect();
+    let differing: Vec<_> = commands
+        .iter()
+        .filter_map(|(name, code)| {
+            let listed = documented.get(name)?;
+            (listed != code).then_some((name, code, listed))
+        })
+        .collect();
+    assert!(
+        missing.is_empty() && extra.is_empty() && differing.is_empty(),
+        "typed commands missing from docs/keymap.md: {missing:?}; not commands: {extra:?}; \
+         (name, code, docs/keymap.md) differing: {differing:?}"
+    );
+}
+
+/// The row of the picker actions table in `docs/keymap.md` that lists
+/// the kind's keys, by its first cell up to ` (`.
+fn picker_row(kind: &PickerKind) -> &'static str {
+    match kind {
+        PickerKind::Files { .. } => "Files",
+        PickerKind::Buffers => "Tabs",
+        PickerKind::Commands { .. } => "Commands",
+        PickerKind::Jumps | PickerKind::Marks => "Jumps",
+        PickerKind::Projects => "Projects",
+        PickerKind::Locations { .. } => "Locations, references",
+        PickerKind::CodeActions => "Code actions",
+        PickerKind::Symbols { .. } | PickerKind::WorkspaceSymbols { .. } => "Symbols",
+        PickerKind::Grep { .. } => "Project search",
+        PickerKind::GitStatus { .. } => "Git status",
+        PickerKind::Replace { .. } => "Replace review",
+        PickerKind::CommitFiles { .. } => "Commit files",
+        PickerKind::Refs { .. } => "Branches",
+        PickerKind::Remotes { .. } => "Remotes",
+        PickerKind::ServerMessages => "Language servers",
+        PickerKind::Line { .. } | PickerKind::Prefixes => "Line, prefixes",
+    }
+}
+
+fn picker_kinds() -> Vec<PickerKind> {
+    let document = Editor::new().open_document(Rope::from(""), None);
+    let root = std::path::PathBuf::from("/c/glyph");
+    let id = ObjectId::parse(&"0".repeat(40));
+    assert!(id.is_some());
+    vec![
+        PickerKind::Files { root: root.clone() },
+        PickerKind::Buffers,
+        PickerKind::Commands {
+            count: None,
+            register: None,
+        },
+        PickerKind::Jumps,
+        PickerKind::Marks,
+        PickerKind::Projects,
+        PickerKind::Locations {
+            title: "references",
+        },
+        PickerKind::CodeActions,
+        PickerKind::Refs {
+            mode: RefsMode::Jump,
+        },
+        PickerKind::Refs {
+            mode: RefsMode::Filter,
+        },
+        PickerKind::Refs {
+            mode: RefsMode::Switch {
+                root: root.clone(),
+                commit: None,
+            },
+        },
+        PickerKind::GitStatus { root: root.clone() },
+        PickerKind::Remotes {
+            root: root.clone(),
+            branch: "main".to_owned(),
+        },
+        PickerKind::Symbols { document },
+        PickerKind::WorkspaceSymbols { document },
+        PickerKind::Grep {
+            root: root.clone(),
+            options: GrepOptions::default(),
+            frozen: None,
+        },
+        PickerKind::Replace {
+            pattern: "a".to_owned(),
+            with: "b".to_owned(),
+        },
+        PickerKind::Line { document },
+        PickerKind::Prefixes,
+        PickerKind::ServerMessages,
+        PickerKind::CommitFiles {
+            root,
+            id: id.unwrap_or_else(|| unreachable!()),
+            title: String::new(),
+        },
+    ]
+}
+
+#[test]
+fn the_keymap_doc_lists_every_picker_action() {
+    let mut rows: BTreeMap<String, BTreeSet<Key>> = BTreeMap::new();
+    for cells in table_rows(&keymap_doc(), "Pickers", "Picker") {
+        let name = cells[0].split(" (").next().unwrap_or_default();
+        let keys: BTreeSet<Key> = quoted(&cells[1])
+            .iter()
+            .filter_map(|typed| KeySequence::parse(typed).ok())
+            .filter_map(|seq| match seq.keys() {
+                [key] => Some(*key),
+                _ => None,
+            })
+            .collect();
+        rows.insert(name.to_owned(), keys);
+    }
+    let mut used = BTreeSet::new();
+    for kind in picker_kinds() {
+        let row = picker_row(&kind);
+        used.insert(row);
+        let listed = rows.get(row).cloned().unwrap_or_default();
+        let missing: Vec<String> = kind
+            .actions()
+            .iter()
+            .filter(|action| !listed.contains(&action.key))
+            .map(|action| action.key.to_string())
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "{kind:?}: keys missing from its row {row:?} of docs/keymap.md: {missing:?}"
+        );
+    }
+    let unused: Vec<_> = rows
+        .keys()
+        .filter(|row| !used.contains(row.as_str()))
+        .collect();
+    assert!(unused.is_empty(), "rows of no picker kind: {unused:?}");
+}
+
+fn doc_tokens(cells: &[String]) -> BTreeSet<String> {
+    quoted(cells.first().map_or("", String::as_str))
+        .iter()
+        .flat_map(|keys| {
+            keys.split_whitespace()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+#[test]
+fn the_keymap_doc_lists_the_explorer_keys_its_help_lists() {
+    let documented: BTreeSet<String> = table_rows(&keymap_doc(), "Explorer", "Keys")
+        .iter()
+        .flat_map(|cells| doc_tokens(cells))
+        .filter(|key| key != "?")
+        .collect();
+    let help: BTreeSet<String> = glyph_editor::explorer::EXPLORER_KEYS
+        .iter()
+        .flat_map(|(keys, _)| keys.split_whitespace().map(str::to_owned))
+        .collect();
+    let missing: Vec<_> = help.difference(&documented).collect();
+    let extra: Vec<_> = documented.difference(&help).collect();
+    assert!(
+        missing.is_empty() && extra.is_empty(),
+        "explorer keys missing from docs/keymap.md: {missing:?}; not in the explorer's key list: {extra:?}"
+    );
+}
+
+#[test]
+fn the_keymap_doc_lists_the_dashboard_row_keys() {
+    let mut editor = Editor::with_builtin_commands();
+    editor.show_dashboard();
+    let menu: BTreeSet<String> = editor.dashboard().map_or_default(|dashboard| {
+        dashboard
+            .menu()
+            .iter()
+            .map(|row| row.key.to_string())
+            .collect()
+    });
+    assert!(!menu.is_empty());
+    let rows = table_rows(&keymap_doc(), "Dashboard", "Keys");
+    let row = rows.iter().find(|cells| {
+        cells
+            .get(1)
+            .is_some_and(|what| what.starts_with("Run that row"))
+    });
+    let documented: BTreeSet<String> = row
+        .map_or_default(|cells| doc_tokens(cells))
+        .into_iter()
+        .filter(|key| key != "1" && key != "9")
+        .collect();
+    assert_eq!(
+        documented, menu,
+        "docs/keymap.md, the dashboard's \"Run that row\" keys"
+    );
 }

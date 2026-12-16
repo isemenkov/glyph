@@ -3399,7 +3399,15 @@ prompts in [keymap.md](../keymap.md) (change
 built-in tables resolve against `Editor::with_builtin_commands()`,
 that every built-in command but `insert_register` (read by input) has
 a key in one of them, and that `docs/keymap.md` lists exactly their
-bindings (registry commands also run from the `:` line by name).
+bindings (registry commands also run from the `:` line by name). Since
+change [290](../plans/changes/290-keymap-doc-tables-test.md) they also
+check its fixed-key tables where the keys are data: the typed commands
+(names, aliases, whether the argument is optional or required against
+`typed_commands()`), each picker kind's `actions()` keys in its row of
+the picker table (rows may list more keys, those handled in `match`
+arms), the explorer's `EXPLORER_KEYS` and the dashboard's menu row
+keys. Keys matched in `match` arms only (prompts, popups, questions,
+label jumps, the rest of the picker and explorer keys) stay unchecked.
 
 Motion keys follow Helix; `f` and `t` search past the line end, as in
 Helix, not within the line as in Vim. Line start and end follow Helix (`g h`, `g l`, `home`, `end`), not Vim
