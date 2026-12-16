@@ -22,6 +22,8 @@ pub(crate) struct Settings {
     primary_selection: bool,
     /// Whether `color-preview` is on.
     color_preview: bool,
+    /// Whether `[lsp] semantic-tokens` is on.
+    semantic_tokens: bool,
     /// Whether shown documents keep their symbols for the breadcrumbs.
     breadcrumbs: bool,
     /// Whether saving formats first in a language that does not say.
@@ -46,6 +48,7 @@ impl Default for Settings {
             search_labels: false,
             primary_selection: true,
             color_preview: true,
+            semantic_tokens: true,
             breadcrumbs: false,
             auto_format: false,
             experiments: Experiments::default(),
@@ -128,6 +131,14 @@ impl Settings {
 
     pub(crate) const fn set_color_preview(&mut self, on: bool) {
         self.color_preview = on;
+    }
+
+    pub(crate) const fn semantic_tokens(&self) -> bool {
+        self.semantic_tokens
+    }
+
+    pub(crate) const fn set_semantic_tokens(&mut self, on: bool) {
+        self.semantic_tokens = on;
     }
 
     pub(crate) const fn breadcrumbs(&self) -> bool {

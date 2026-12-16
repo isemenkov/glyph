@@ -4,6 +4,21 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.35] - 2026-12-16 (untagged)
+
+### Added
+
+- Language servers that send semantic tokens color the text over the
+  grammar's colors: parameters, mutable and static variables, macros
+  and other kinds the server knows better get their own color where
+  the theme has a key for them, and keep the grammar's color
+  otherwise. Themes set them as `"semantic.<type>"` or
+  `"semantic.<type>.<modifier>"` under `[syntax]`; the built-in dark
+  theme colors parameters, mutable and static variables and macros.
+  `[lsp] semantic-tokens = false` in `config.toml` turns them off, and
+  `semantic-tokens` can be left out of a server's features in
+  `languages.toml`.
+
 ## [0.13.34] - 2026-12-16 (untagged)
 
 ### Added

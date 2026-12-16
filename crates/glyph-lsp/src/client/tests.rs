@@ -2296,6 +2296,186 @@ fn document_colors_come_as_eight_bit_channels() {
     );
 }
 
+fn semantic(delta: bool) -> Client {
+    let full = if delta {
+        json!({"delta": true})
+    } else {
+        json!(true)
+    };
+    ready(&json!({"semanticTokensProvider": {
+        "legend": {"tokenTypes": ["function", "parameter"], "tokenModifiers": ["declaration", "static"]},
+        "full": full
+    }}))
+}
+
+fn token(line: u32, start: u32, length: u32, kind: u32, modifiers: u32) -> SemanticToken {
+    SemanticToken {
+        line,
+        start,
+        length,
+        kind,
+        modifiers,
+    }
+}
+
+fn tokens_of(events: &[Event]) -> Option<Vec<SemanticToken>> {
+    match events {
+        [Event::SemanticTokens { tokens, legend, .. }] => {
+            assert_eq!(legend.token_types, ["function", "parameter"]);
+            assert_eq!(legend.token_modifiers, ["declaration", "static"]);
+            Some(tokens.clone())
+        }
+        _ => None,
+    }
+}
+
+#[test]
+fn semantic_tokens_need_the_provider_and_ask_in_full_first() {
+    let mut bare = ready(&incremental());
+    assert_eq!(bare.features().semantic_tokens, None);
+    assert_eq!(bare.semantic_tokens(URI), None);
+    let mut client = semantic(true);
+    assert_eq!(
+        client.features().semantic_tokens.as_ref().map(|f| f.delta),
+        Some(true)
+    );
+    let id = client.semantic_tokens(URI).map_or(0, |id| id.0);
+    let messages = sent(&mut client);
+    assert_eq!(methods(&messages), ["textDocument/semanticTokens/full"]);
+    assert_eq!(messages[0]["params"], json!({"textDocument": {"uri": URI}}));
+    let events = answer(
+        &mut client,
+        id,
+        &json!({"resultId": "1", "data": [0, 3, 6, 0, 1, 0, 7, 1, 1, 0]}),
+    );
+    assert_eq!(
+        tokens_of(&events),
+        Some(vec![token(0, 3, 6, 0, 1), token(0, 10, 1, 1, 0)])
+    );
+    client.semantic_tokens(URI);
+    let messages = sent(&mut client);
+    assert_eq!(
+        methods(&messages),
+        ["textDocument/semanticTokens/full/delta"]
+    );
+    assert_eq!(
+        messages[0]["params"],
+        json!({"textDocument": {"uri": URI}, "previousResultId": "1"})
+    );
+}
+
+#[test]
+fn semantic_deltas_edit_the_last_tokens() {
+    let mut client = semantic(true);
+    let id = client.semantic_tokens(URI).map_or(0, |id| id.0);
+    answer(
+        &mut client,
+        id,
+        &json!({"resultId": "1", "data": [0, 3, 6, 0, 1, 0, 7, 1, 1, 0]}),
+    );
+    let id = client.semantic_tokens(URI).map_or(0, |id| id.0);
+    let events = answer(
+        &mut client,
+        id,
+        &json!({"resultId": "2", "edits": [{"start": 5, "deleteCount": 5, "data": [2, 1, 4, 1, 2]}]}),
+    );
+    assert_eq!(
+        tokens_of(&events),
+        Some(vec![token(0, 3, 6, 0, 1), token(2, 1, 4, 1, 2)])
+    );
+    let id = client.semantic_tokens(URI).map_or(0, |id| id.0);
+    let messages = sent(&mut client);
+    assert_eq!(
+        messages[messages.len() - 1]["params"]["previousResultId"],
+        "2"
+    );
+    let events = answer(&mut client, id, &json!({"resultId": "3", "data": []}));
+    assert_eq!(tokens_of(&events), Some(Vec::new()));
+}
+
+#[test]
+fn a_stale_delta_fails_and_the_next_request_is_full() {
+    let mut client = semantic(true);
+    let id = client.semantic_tokens(URI).map_or(0, |id| id.0);
+    answer(
+        &mut client,
+        id,
+        &json!({"resultId": "1", "data": [0, 0, 1, 0, 0]}),
+    );
+    let first = client.semantic_tokens(URI).map_or(0, |id| id.0);
+    let second = client.semantic_tokens(URI).map_or(0, |id| id.0);
+    answer(
+        &mut client,
+        second,
+        &json!({"resultId": "3", "data": [0, 0, 2, 0, 0]}),
+    );
+    let events = answer(
+        &mut client,
+        first,
+        &json!({"resultId": "2", "edits": [{"start": 0, "deleteCount": 0, "data": []}]}),
+    );
+    assert!(
+        matches!(
+            events.as_slice(),
+            [Event::RequestFailed {
+                failure: Failure::ContentModified,
+                ..
+            }]
+        ),
+        "{events:?}"
+    );
+    sent(&mut client);
+    client.semantic_tokens(URI);
+    assert_eq!(
+        methods(&sent(&mut client)),
+        ["textDocument/semanticTokens/full"]
+    );
+}
+
+#[test]
+fn semantic_tokens_without_delta_or_result_id_ask_in_full() {
+    let mut client = semantic(false);
+    let id = client.semantic_tokens(URI).map_or(0, |id| id.0);
+    answer(&mut client, id, &json!({"resultId": "1", "data": []}));
+    sent(&mut client);
+    client.semantic_tokens(URI);
+    assert_eq!(
+        methods(&sent(&mut client)),
+        ["textDocument/semanticTokens/full"]
+    );
+    let mut client = semantic(true);
+    let id = client.semantic_tokens(URI).map_or(0, |id| id.0);
+    answer(&mut client, id, &json!({"data": []}));
+    sent(&mut client);
+    client.semantic_tokens(URI);
+    assert_eq!(
+        methods(&sent(&mut client)),
+        ["textDocument/semanticTokens/full"]
+    );
+    let id = client.semantic_tokens(URI).map_or(0, |id| id.0);
+    answer(&mut client, id, &json!({"resultId": "1", "data": []}));
+    client.did_close(URI);
+    sent(&mut client);
+    client.semantic_tokens(URI);
+    assert_eq!(
+        methods(&sent(&mut client)),
+        ["textDocument/semanticTokens/full"]
+    );
+}
+
+#[test]
+fn semantic_refresh_is_answered_and_becomes_an_event() {
+    let mut client = semantic(true);
+    let events = receive(
+        &mut client,
+        &json!({"jsonrpc": "2.0", "id": 7, "method": "workspace/semanticTokens/refresh"}),
+    );
+    assert_eq!(events, [Event::SemanticTokensRefresh]);
+    let messages = sent(&mut client);
+    assert_eq!(messages[0]["id"], 7);
+    assert_eq!(messages[0]["result"], Value::Null);
+}
+
 /// Volar 3.3.14's first hybrid mode request, as captured.
 const VOLAR_REQUEST: &str = r#"{"jsonrpc":"2.0","method":"tsserver/request","params":[[1,"_vue:projectInfo",{"file":"/w/src/App.vue","needFileNameList":false}]]}"#;
 

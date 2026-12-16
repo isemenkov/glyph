@@ -87,10 +87,20 @@ Per-line store, edits, merge with highlights, theme keys.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Merge in `glyph-editor/src/line_spans.rs` | The editor gives `semantic_spans` per view; `glyph-ui/src/pane.rs` merges them over the highlights and `Theme::semantic_style` picks the style; `line_spans.rs` only shares `touched_lines` with the token store | The editor does not know the theme, and whether a token recolors depends on which keys the theme has |
+| Theme keys looked up like highlight names | Looked up whole, never by dotted prefix | By prefix, `semantic.variable.mutable` would fall back to `semantic` and the fallback `variable.parameter` to `variable`, recoloring tokens the theme has no key for |
+| Files listed | Also the `semantic-tokens` feature in `languages.toml` (`ServerFeature::SemanticTokens`, `glyph-config/src/languages.rs`), the binary's `lsp/` (`requests.rs`, `task.rs`, `gather.rs`, `answer.rs`, `convert.rs`, `servers.rs`, `roots.rs`, `documents.rs`), `app.rs`, `app/lsp.rs`, `glyph-ui/src/theme.rs` | Requests reach servers by feature, so a server entry can opt out as for every other feature, and a document with several servers takes the first non-empty answer |
+| Fallback table of standard types | Also rust-analyzer's `lifetime` → `label`, `selfKeyword` → `variable.builtin`, `selfTypeKeyword` → `type.builtin`, `const` → `constant`, and `namespace` → `module`; modifier keys tried in a fixed order, most telling first (`deprecated`, `mutable`, `static`, `readonly`, …) | Keeps those tokens in the colors the grammars give them where the server knows them better |
+| — | `Asked::ask_colors` became `ask_per_document` (colors and tokens, each cancelling its own older request); colors decoding moved to `convert.rs`; the pane turns the highlights into color spans once per frame | Shared logic, and clippy's function length limit |
 
 ## Status
 
-Planned.
+Planned. Done 2026-12-16, 0.13.35 (untagged). Checked with the
+rust-analyzer test (a call colored as `semantic.function`), not in
+the GUI; the full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| Range requests (`semanticTokens/range`) for the visible lines | Out of scope; full with deltas covers typing | A change if large files show slow first answers |
+| Tokens of injected layers | Out of scope | A change after this one |
+| Underlined mutable variables as the JetBrains scheme draws them | Theme styles have no underline | Change 149's deferral |

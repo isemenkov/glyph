@@ -74,11 +74,11 @@ outline of a document without a server `Syntax`. Topics:
 | Crate | Files |
 |---|---|
 | `glyph-lsp` | All of it: `client.rs` (state machine), `protocol.rs` (messages), `framer.rs`, `file_ops.rs`, `uri.rs` |
-| `glyph-editor` | `lsp.rs` and `lsp/` (completion, signature, diagnostics, inline diagnostics, inlays, colors, symbols, formatting, workspace edits, server messages), `popup.rs` and `popup/` (completion menu, hover, signature), `navigate.rs` (definition, references), `sync.rs` (text changes for a server), `markup.rs` (markdown of popups), `edit/snippet.rs`, `edit/words.rs`, `path_complete.rs` |
+| `glyph-editor` | `lsp.rs` and `lsp/` (completion, signature, diagnostics, inline diagnostics, inlays, colors, `semantic.rs` (semantic tokens), symbols, formatting, workspace edits, server messages), `popup.rs` and `popup/` (completion menu, hover, signature), `navigate.rs` (definition, references), `sync.rs` (text changes for a server), `markup.rs` (markdown of popups), `edit/snippet.rs`, `edit/words.rs`, `path_complete.rs` |
 | `glyph` | `lsp.rs` (the `Lsp` struct), `lsp/servers.rs` (processes), `lsp/task.rs` (one server's async task), `lsp/documents.rs` (sync), `lsp/requests.rs`, `lsp/gather.rs` (several servers per document), `lsp/answer.rs`, `lsp/convert.rs`, `lsp/roots.rs`, `lsp/progress.rs`, `lsp/fault.rs`, `lsp/component.rs` and `module_path.rs` (Vue components), `package.rs` (package conditions), `format.rs` (external formatters), `laravel.rs` |
 | `glyph-laravel` | All of it: the `laravel` experiment |
-| `glyph-config` | `languages.rs` (servers, formatters), `default_languages.toml` |
-| `glyph-ui` | `popup.rs`, `inlay_map.rs`, `pane.rs` (diagnostics in the text), `status_bar.rs` (server mark, error counts) |
+| `glyph-config` | `languages.rs` (servers, formatters), `default_languages.toml`, `config.rs` (`[lsp]`) |
+| `glyph-ui` | `popup.rs`, `inlay_map.rs`, `pane.rs` (diagnostics in the text, semantic token colors), `theme.rs` (`semantic_style`), `status_bar.rs` (server mark, error counts) |
 
 ## Files
 
@@ -113,7 +113,7 @@ Domain `Syntax`. Topic: [syntax.md](syntax.md).
 | Crate | Files |
 |---|---|
 | `glyph-syntax` | All of it: `grammar.rs` (grammars), `parse.rs`, `edit.rs`, `inject.rs` and `layers.rs` (injections), `highlight.rs`, `indent.rs`, `object.rs` (text objects), `block.rs`, `symbol.rs`, `imports.rs`; queries in `../queries/<grammar>/` (`pascal/` since change 294), sample sources in `../tests/fixtures/<grammar>/` |
-| `glyph-editor` | `editor/highlight.rs` (languages, parses, highlights), `line_spans.rs` (spans per line), `code_block.rs`, `breadcrumbs.rs`, `lsp/symbols.rs` (outline), `edit/indent.rs`, `edit/object.rs`, `edit/comment.rs` (toggle comments) |
+| `glyph-editor` | `editor/highlight.rs` (languages, parses, highlights), `line_spans.rs` (spans per line), `lsp/semantic.rs` (semantic tokens per line), `code_block.rs`, `breadcrumbs.rs`, `lsp/symbols.rs` (outline), `edit/indent.rs`, `edit/object.rs`, `edit/comment.rs` (toggle comments) |
 | `glyph` | `parse.rs` |
 | `glyph-config` | `languages.rs` |
 | `glyph-ui` | `code_block.rs`, `breadcrumbs.rs` |

@@ -459,8 +459,9 @@ impl Editor {
     /// a ranking for the open picker when its newest query or items are
     /// not ranked yet, a `GitRequest::Diff` for every document whose git base
     /// changed, an `IndexWords` for every document never indexed, a
-    /// `DocumentColors` for every served document never asked, and a
-    /// `DidChange` for every synced document edited since the last one.
+    /// `DocumentColors` and a `SemanticTokens` for every served document
+    /// never asked, and a `DidChange` for every synced document edited
+    /// since the last one.
     /// Documents get the swatches of their shown colors.
     pub fn take_requests(&mut self) -> Vec<Request> {
         self.queue_parses();
@@ -469,6 +470,7 @@ impl Editor {
         self.sync_change_blocks();
         self.sync_diagnostic_blocks();
         self.queue_document_colors();
+        self.queue_semantic_tokens();
         self.queue_breadcrumb_symbols();
         self.sync_colors();
         self.sync_conflicts();

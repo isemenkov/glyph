@@ -256,6 +256,7 @@ fn server_features(features: &Features, command: &str) -> ServerFeatures {
         document_symbols: features.document_symbols,
         workspace_symbols: features.workspace_symbols,
         document_colors: features.document_colors,
+        semantic_tokens: features.semantic_tokens.is_some(),
         completion: features
             .completion
             .as_ref()
@@ -526,6 +527,7 @@ impl Lsp {
                 items,
                 ..
             } => self.diagnostics(editor, key, &uri, version, &items),
+            Event::SemanticTokensRefresh => self.refresh_semantic_tokens(editor, key),
             Event::Log { level, text } => {
                 log!(target: "glyph::lsp", log_level(level), "{command}: {text}");
                 Self::said(editor, key, level, &text, false);

@@ -974,9 +974,9 @@ done
     );
 }
 
-/// rust-analyzer answers hover with a ` ```rust ` fence and completes a
-/// method once its workspace is loaded, so both are asked again until
-/// they come.
+/// rust-analyzer answers hover with a ` ```rust ` fence, colors a call
+/// as a function and completes a method once its workspace is loaded,
+/// so each is asked again until it comes.
 #[test]
 fn rust_analyzer_hovers_and_completes() {
     let dir = TestDir::new("lsp-ra-popups");
@@ -1022,6 +1022,15 @@ fn rust_analyzer_hovers_and_completes() {
         "{fence:?}"
     );
     fixture.editor.close_popups();
+    let function = |f: &Fixture| {
+        f.editor
+            .semantic_kind_at(doc, call)
+            .is_some_and(|kind| kind.keys().iter().any(|key| key == "semantic.function"))
+    };
+    fixture.retry("semantic tokens", function, |f| {
+        f.editor.refresh_semantic_tokens(doc);
+        f.requests();
+    });
     fixture.editor.set_mode(glyph_editor::Mode::Insert);
     let after = text.find("s.le").unwrap_or_default() + 4;
     fixture.retry(

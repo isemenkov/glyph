@@ -11,7 +11,7 @@ use glyph_editor::lsp::signature::SignatureHelp;
 use glyph_editor::lsp::symbols::{SymbolNode, WorkspaceSymbolRow};
 use glyph_editor::{
     ActionRow, CompletionItem, Doc as PopupDoc, DocumentId, Editor, FileEdit,
-    Location as NavLocation, LspEdit, Prepared, ServerFailure, WHOLE_FILE_LIMIT,
+    Location as NavLocation, LspEdit, Prepared, SemanticToken, ServerFailure, WHOLE_FILE_LIMIT,
     WorkspaceEdit as EditorEdit,
 };
 use glyph_lsp::protocol::{self, CodeActionItem, DocumentChange, RawJson};
@@ -19,8 +19,8 @@ use glyph_lsp::{Client, Event, Position, RequestId};
 use log::{debug, warn};
 
 use super::convert::{
-    char_at, completion_item, doc_of, documentation, formatted, line_col, nav_location,
-    signature_help, symbol_node,
+    char_at, completion_item, doc_of, document_colors, documentation, formatted, line_col,
+    nav_location, semantic_tokens, signature_help, symbol_node,
 };
 use super::documents::Follow;
 use super::fault::{Fault, Why};
@@ -75,6 +75,12 @@ pub(crate) enum Answer {
         document: DocumentId,
         seq: u64,
         result: Result<Vec<(usize, Color)>, Fault>,
+    },
+    /// The tokens in chars of the text asked on.
+    SemanticTokens {
+        document: DocumentId,
+        seq: u64,
+        result: Result<Vec<SemanticToken>, Fault>,
     },
     Prepared {
         seq: u64,
@@ -183,6 +189,11 @@ impl Answer {
                 seq,
                 result: Err(fault),
             },
+            Kind::SemanticTokens => Self::SemanticTokens {
+                document,
+                seq,
+                result: Err(fault),
+            },
             Kind::Raw => Self::Raw {
                 seq,
                 result: Err(fault),
@@ -206,6 +217,7 @@ impl Answer {
                 (Kind::WorkspaceSymbols, document, seq)
             }
             Command::DocumentColors { document, seq, .. } => (Kind::DocumentColors, document, seq),
+            Command::SemanticTokens { document, seq, .. } => (Kind::SemanticTokens, document, seq),
             Command::PrepareRename { document, seq, .. } => (Kind::PrepareRename, document, seq),
             Command::Rename { document, seq, .. } => (Kind::Rename, document, seq),
             Command::CodeActions { document, seq, .. } => (Kind::Actions, document, seq),
@@ -250,6 +262,7 @@ impl Answer {
             Self::DocumentSymbols { result, .. } => result.as_mut().err(),
             Self::WorkspaceSymbols { result, .. } => result.as_mut().err(),
             Self::DocumentColors { result, .. } => result.as_mut().err(),
+            Self::SemanticTokens { result, .. } => result.as_mut().err(),
             Self::Prepared { result, .. } => result.as_mut().err(),
             Self::Renamed { result, .. } | Self::WillRenamed { result, .. } => {
                 result.as_mut().err()
@@ -272,11 +285,30 @@ impl Answer {
             Self::DocumentSymbols { result, .. } => result.is_err(),
             Self::WorkspaceSymbols { result, .. } => result.is_err(),
             Self::DocumentColors { result, .. } => result.is_err(),
+            Self::SemanticTokens { result, .. } => result.is_err(),
             Self::Prepared { result, .. } => result.is_err(),
             Self::Renamed { result, .. } => result.is_err(),
             Self::Actions { result, .. } => result.is_err(),
             _ => false,
         }
+    }
+}
+
+/// A document's colors or semantic tokens handed to the editor; a failed
+/// request keeps the ones shown.
+fn document_result(editor: &mut Editor, answer: Answer) {
+    match answer {
+        Answer::DocumentColors {
+            document,
+            seq,
+            result: Ok(colors),
+        } => editor.document_colors_result(document, seq, colors),
+        Answer::SemanticTokens {
+            document,
+            seq,
+            result: Ok(tokens),
+        } => editor.semantic_tokens_result(document, seq, tokens),
+        _ => {}
     }
 }
 
@@ -410,6 +442,8 @@ pub(super) struct Asked {
     /// The color request waiting for each document; a newer one replaces
     /// it.
     colors: BTreeMap<DocumentId, RequestId>,
+    /// The semantic tokens request waiting for each document, likewise.
+    semantic: BTreeMap<DocumentId, RequestId>,
     /// Volar's requests run here: the Volar server and its request id.
     pub(super) tsserver: BTreeMap<RequestId, (ServerKey, RawJson)>,
     /// What shows for the command being carried out.
@@ -501,6 +535,7 @@ impl Asked {
             | Event::DocumentSymbols { id, .. }
             | Event::WorkspaceSymbols { id, .. }
             | Event::DocumentColors { id, .. }
+            | Event::SemanticTokens { id, .. }
             | Event::Answered { id, .. }
             | Event::RequestFailed { id, .. } => *id,
             _ => return Err(event),
@@ -513,8 +548,10 @@ impl Asked {
         {
             self.latest[slot] = None;
         }
-        if waiting.kind == Kind::DocumentColors && self.colors.get(&waiting.document) == Some(&id) {
-            self.colors.remove(&waiting.document);
+        if let Some(latest) = self.per_document(waiting.kind)
+            && latest.get(&waiting.document) == Some(&id)
+        {
+            latest.remove(&waiting.document);
         }
         if let Event::RequestFailed {
             failure, message, ..
@@ -554,6 +591,7 @@ impl Asked {
     pub(super) fn end(&mut self) -> Vec<Answer> {
         self.latest = [None; SLOTS];
         self.colors.clear();
+        self.semantic.clear();
         let waiting = std::mem::take(&mut self.waiting);
         let mut answers: Vec<Answer> = waiting
             .into_values()
@@ -576,28 +614,47 @@ impl Asked {
         answers
     }
 
-    /// `textDocument/documentColor` for `waiting`'s document, cancelling
-    /// the request still waiting for it; the answer at once when the
-    /// server has none.
-    pub(super) fn ask_colors(
+    /// The request of each document waiting for `kind`, when a newer
+    /// one replaces it.
+    fn per_document(&mut self, kind: Kind) -> Option<&mut BTreeMap<DocumentId, RequestId>> {
+        match kind {
+            Kind::DocumentColors => Some(&mut self.colors),
+            Kind::SemanticTokens => Some(&mut self.semantic),
+            _ => None,
+        }
+    }
+
+    /// `textDocument/documentColor` or `semanticTokens` for `waiting`'s
+    /// document, cancelling the request of its kind still waiting for
+    /// it; the answer at once when the server has none.
+    pub(super) fn ask_per_document(
         &mut self,
         client: &mut Client,
         waiting: Waiting,
         uri: &str,
     ) -> Option<Answer> {
-        if let Some(old) = self.colors.remove(&waiting.document)
+        let old = self
+            .per_document(waiting.kind)
+            .and_then(|latest| latest.remove(&waiting.document));
+        if let Some(old) = old
             && self.waiting.remove(&old).is_some()
         {
             client.cancel(old);
         }
-        let Some(id) = client.document_colors(uri) else {
+        let id = match waiting.kind {
+            Kind::SemanticTokens => client.semantic_tokens(uri),
+            _ => client.document_colors(uri),
+        };
+        let Some(id) = id else {
             let fault = Fault::own(
                 waiting.what,
-                "the language server has no document colors".to_owned(),
+                format!("the language server has no {}", waiting.what),
             );
             return self.failed(&waiting, fault);
         };
-        self.colors.insert(waiting.document, id);
+        if let Some(latest) = self.per_document(waiting.kind) {
+            latest.insert(waiting.document, id);
+        }
         self.waiting.insert(id, waiting);
         None
     }
@@ -711,20 +768,18 @@ impl Asked {
             }
             (Kind::DocumentColors, Event::DocumentColors { colors, .. }) => {
                 let text = text.unwrap_or_default();
-                let text = text.slice(..);
                 Answer::DocumentColors {
                     document,
                     seq,
-                    result: Ok(colors
-                        .iter()
-                        .map(|info| {
-                            let [r, g, b, a] = info.color;
-                            (
-                                char_at(text, info.range.start, encoding),
-                                Color::rgba(r, g, b, a),
-                            )
-                        })
-                        .collect()),
+                    result: Ok(document_colors(text.slice(..), &colors, encoding)),
+                }
+            }
+            (Kind::SemanticTokens, Event::SemanticTokens { legend, tokens, .. }) => {
+                let text = text.unwrap_or_default();
+                Answer::SemanticTokens {
+                    document,
+                    seq,
+                    result: Ok(semantic_tokens(text.slice(..), &legend, &tokens, encoding)),
                 }
             }
             (Kind::PrepareRename, Event::PrepareRename { prepared, .. }) => Answer::Prepared {
@@ -925,15 +980,8 @@ impl Lsp {
             Answer::DocumentSymbols { seq, result } => {
                 editor.document_symbols_result(seq, result.map_err(|fault| fault.shown(&name)));
             }
-            Answer::DocumentColors {
-                document,
-                seq,
-                result,
-            } => {
-                // A failed request keeps the colors shown.
-                if let Ok(colors) = result {
-                    editor.document_colors_result(document, seq, colors);
-                }
+            answer @ (Answer::DocumentColors { .. } | Answer::SemanticTokens { .. }) => {
+                document_result(editor, answer);
             }
             Answer::WorkspaceSymbols { seq, result } => match result {
                 Ok(symbols) => self.locate_symbols(editor, workers, key, seq, symbols),

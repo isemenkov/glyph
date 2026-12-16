@@ -322,7 +322,7 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [282](plans/changes/282-replace-across-files.md) | Grep picker `A-r`: replace across files with a review list, applied unsaved with one undo step per document | planned | next patch (untagged) |
 | [283](plans/changes/283-user-snippets.md) | Snippet files in VS Code's JSON format under `~/.config/glyph/snippets/` in the completion menu | planned | next patch (untagged) |
 | [284](plans/changes/284-set-command.md) | `:set <key> <value>` changes a setting for this run, `:set <key>` shows it, `:set!` drops the override | planned | next patch (untagged) |
-| [285](plans/changes/285-semantic-tokens.md) | Language server semantic tokens color over Tree-sitter's where the theme has a key (`[lsp] semantic-tokens`) | planned | next patch (untagged) |
+| [285](plans/changes/285-semantic-tokens.md) | Language server semantic tokens color over Tree-sitter's where the theme has a key (`[lsp] semantic-tokens`) | done | 0.13.35 (untagged) |
 | [286](plans/changes/286-lsp-inlay-hints.md) | Language server inlay hints inside lines, `space t i` toggles them (off by default) | planned | next patch (untagged) |
 | [287](plans/changes/287-call-and-type-hierarchy.md) | `space C` call hierarchy, `space T` type hierarchy as lazy tree pickers | planned | next patch (untagged) |
 | [288](plans/changes/288-code-lens.md) | Code lenses as rows above their lines, `space A` runs one | planned | next patch (untagged) |

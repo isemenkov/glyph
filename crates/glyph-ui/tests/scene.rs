@@ -2,6 +2,7 @@ mod common;
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
+use std::sync::Arc;
 
 use common::{Case, TEXT_MARKS};
 use std::time::{Duration, Instant};
@@ -11,7 +12,7 @@ use glyph_core::{Range, Rope, Selection};
 use glyph_editor::{
     ActivityId, Affinity, Block, Diagnostic, Encoding, FileRequest, FileText, GitRequest, Hunk,
     HunkKind, Inlay, InlayContent, Mode, RANK_CAP, ReadOnly, Request, Role, RoleSpan,
-    SearchRequest, Severity, Stage, VirtualRow,
+    SearchRequest, SemanticToken, Severity, Stage, TokenKind, VirtualRow,
 };
 use glyph_render::Rgba;
 use glyph_ui::{
@@ -88,6 +89,80 @@ fn styled_highlights_draw_in_their_faces() {
     };
     let mut case = Case::themed(CODE, Some("main.rs"), common::SIZE, theme).parsed();
     assert_snapshot!(case.snapshot(true));
+}
+
+#[test]
+fn semantic_tokens_recolor_only_where_the_theme_has_a_key() {
+    let code = "fn f(a: u8) -> u8 {\n    a + B\n}\n";
+    let theme = Theme {
+        syntax: BTreeMap::from([
+            (
+                "keyword".to_owned(),
+                SyntaxStyle::from(Rgba::rgb(0xcf, 0x8e, 0x6d)),
+            ),
+            (
+                "function".to_owned(),
+                SyntaxStyle::from(Rgba::rgb(0x56, 0xa8, 0xf5)),
+            ),
+            (
+                "constant".to_owned(),
+                SyntaxStyle::from(Rgba::rgb(0xc7, 0x7d, 0xbb)),
+            ),
+            (
+                "semantic.parameter".to_owned(),
+                SyntaxStyle::from(Rgba::rgb(0xb1, 0x89, 0xf5)),
+            ),
+            (
+                "semantic.parameter.mutable".to_owned(),
+                SyntaxStyle {
+                    color: None,
+                    bold: true,
+                    italic: false,
+                },
+            ),
+        ]),
+        ..Theme::default()
+    };
+    let mut case = Case::themed(code, Some("main.rs"), common::SIZE, theme).parsed();
+    let doc = case.editor.focused_view().document();
+    case.editor
+        .sync(doc, glyph_core::position::Encoding::Utf16)
+        .unwrap_or_else(|err| panic!("{err}"));
+    case.editor
+        .set_server_features(
+            doc,
+            glyph_editor::ServerFeatures {
+                semantic_tokens: true,
+                ..glyph_editor::ServerFeatures::default()
+            },
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+    let seq = case
+        .editor
+        .take_requests()
+        .into_iter()
+        .find_map(|request| match request {
+            Request::Lsp(glyph_editor::LspRequest::SemanticTokens { seq, .. }) => Some(seq),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no semantic tokens request"));
+    let token = |start: usize, len: usize, kind: &str, modifiers: &[&str]| SemanticToken {
+        start,
+        end: start + len,
+        kind: Arc::new(TokenKind::new(kind, modifiers.iter().copied())),
+    };
+    case.editor.semantic_tokens_result(
+        doc,
+        seq,
+        vec![
+            token(3, 1, "function", &["declaration"]),
+            token(5, 1, "parameter", &["declaration"]),
+            token(8, 2, "builtinType", &[]),
+            token(24, 1, "parameter", &["mutable"]),
+            token(28, 1, "enumMember", &[]),
+        ],
+    );
+    assert_snapshot!(case.snapshot(false));
 }
 
 #[test]

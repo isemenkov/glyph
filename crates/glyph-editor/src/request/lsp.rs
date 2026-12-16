@@ -100,6 +100,14 @@ pub enum LspRequest {
         seq: u64,
         text: Rope,
     },
+    /// The semantic tokens of `document`, its changes sent first; the
+    /// answer goes to `Editor::semantic_tokens_result` with `seq`, in
+    /// chars of `text`.
+    SemanticTokens {
+        document: DocumentId,
+        seq: u64,
+        text: Rope,
+    },
     /// `workspace/symbol` for `query` through `document`'s server; the
     /// answer goes to `Editor::workspace_symbols_result` with `seq`, its
     /// places read as go-to locations are.

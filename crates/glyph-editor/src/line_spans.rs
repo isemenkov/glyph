@@ -208,12 +208,12 @@ impl LineSpans {
 /// The old lines one run of deletes and inserts touched, and how far the
 /// lines after it move.
 #[derive(Debug, PartialEq, Eq)]
-struct Touched {
-    old: Range<usize>,
-    shift: isize,
+pub(crate) struct Touched {
+    pub(crate) old: Range<usize>,
+    pub(crate) shift: isize,
 }
 
-fn touched_lines(changes: &ChangeSet, before: &Rope, after: &Rope) -> Vec<Touched> {
+pub(crate) fn touched_lines(changes: &ChangeSet, before: &Rope, after: &Rope) -> Vec<Touched> {
     let mut touched = Vec::new();
     let (mut old, mut new) = (0, 0);
     let mut run: Option<(usize, usize)> = None;

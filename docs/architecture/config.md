@@ -71,6 +71,7 @@ error.
 | `[colors]` | table of the color keys in [Colors](#colors); each is optional, over the theme's `[ui]` | the theme's |
 | `[panels]` | table of the [panel keys](#panels); each is optional (change [080](../plans/changes/080-panels.md)) | as listed there |
 | `[diagnostics]` | table of the [inline diagnostics keys](#diagnostics); each is optional (change [136](../plans/changes/136-inline-diagnostics.md)) | as listed there |
+| `[lsp]` | table of the [language server keys](#language-servers); each is optional (change [285](../plans/changes/285-semantic-tokens.md)) | as listed there |
 | `[experimental]` | table of [experiment](#experimental-features) name to `true` / `false` (change [043](../plans/changes/043-experimental-features.md)) | every one off |
 
 The font keys are read since change 014; line height follows the size
@@ -133,6 +134,18 @@ Another word names the list (`config.toml:2: diagnostics.cursor-line:
 "warn" is not a severity, use error, warning, info, hint or off`).
 `toggle_inline_diagnostics` (`space t d`) hides or shows both
 placements for the rest of the run; a reload does not reset it.
+
+### Language servers
+
+Change [285](../plans/changes/285-semantic-tokens.md); settings for
+every language server, over what `languages.toml` says per server.
+
+| Key | Values | Default |
+|---|---|---|
+| `semantic-tokens` | `true` colors the text by the servers' semantic tokens where the theme has a `semantic.*` key or a fallback for them ([syntax.md](syntax.md#semantic-tokens), [themes](#themes)); `false` asks no server and keeps the grammar's colors | `true` |
+
+A language's server entry can leave semantic tokens out with
+`except-features = ["semantic-tokens"]`.
 
 ### Experimental features
 
@@ -365,6 +378,26 @@ constant = { color = "#c77dbb", italic = true }
   italic grey, `markup.raw` green, `markup.link` blue with
   `markup.link.url` grey, `markup.list` cyan, `markup.strikethrough`
   grey (no strikethrough style: change 149's deferral).
+- Since change [285](../plans/changes/285-semantic-tokens.md)
+  `[syntax]` also holds `semantic.<type>` and
+  `semantic.<type>.<modifier>` keys for language servers' semantic
+  tokens, the type and modifier names as the server's legend gives
+  them (`parameter`, `variable.mutable`, `property.static`, …). They
+  are looked up whole, never by prefix: a token takes the first of
+  `semantic.<type>.<modifier>` (for each of its modifiers, by a fixed
+  order: `deprecated`, `mutable`, `static`, `readonly`, `async`,
+  `abstract`, `defaultLibrary`, `documentation`, `declaration`,
+  `definition`, `modification`, then others), `semantic.<type>`, and
+  for some types a highlight name (`parameter` → `variable.parameter`,
+  `typeParameter` → `type.parameter`, `enumMember` and `const` →
+  `constant`, `macro` → `function.macro`, `lifetime` → `label`,
+  `selfKeyword` → `variable.builtin`, `selfTypeKeyword` →
+  `type.builtin`, `namespace` → `module`) that the theme has; with
+  none the grammar's color stays. Built-in `dark` sets
+  `semantic.parameter` purple, `semantic.variable.mutable` bold,
+  `semantic.variable.static` and `semantic.property.static` italic
+  purple as the scheme's static fields, and `semantic.macro` olive as
+  the scheme's C macros.
 - Unknown keys outside `[syntax]`, unknown keys in a style table,
   non-boolean styles and bad colors are errors with file and line, as
   in `config.toml`.
@@ -603,7 +636,8 @@ provideFormatter = false
   not, from `diagnostics`, `completion`, `hover`, `signature-help`,
   `goto-definition`, `goto-declaration`, `goto-type-definition`,
   `goto-implementation`, `references`, `rename`, `code-action`,
-  `format`, `document-symbols`, `workspace-symbols`, `document-colors`;
+  `format`, `document-symbols`, `workspace-symbols`, `document-colors`,
+  `semantic-tokens` (change [285](../plans/changes/285-semantic-tokens.md));
   another word is an error with its line (`language.language-server.features:
   "lint" is not a feature, use one of …`), and an entry takes one of
   the two keys (`a: x takes features or except-features, not both`).

@@ -1,5 +1,8 @@
+use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 
+use glyph_config::Color;
 use glyph_core::position::{Encoding, LineCol, clamped_char};
 use glyph_core::{ChangeSet, Edit, Rope, RopeSlice, diff};
 use glyph_editor::lsp::completion::{Source, TextEdit as ItemEdit};
@@ -7,7 +10,7 @@ use glyph_editor::lsp::signature::{Parameter, ParameterLabel, Signature, Signatu
 use glyph_editor::lsp::symbols::SymbolNode;
 use glyph_editor::{
     CompletionItem, CompletionTrigger, Diagnostic, Doc as PopupDoc, DocumentId,
-    Location as NavLocation, Severity, SignatureTrigger, TextChange,
+    Location as NavLocation, SemanticToken, Severity, SignatureTrigger, TextChange, TokenKind,
 };
 use glyph_lsp::protocol::{self, CompletionTextEdit, Documentation};
 use glyph_lsp::{Level, Markup, Position, PositionEncoding};
@@ -78,6 +81,69 @@ pub(super) const fn line_col(pos: Position) -> LineCol {
 /// that char's start.
 pub(crate) fn char_at(text: RopeSlice<'_>, pos: Position, encoding: Encoding) -> usize {
     clamped_char(text, pos.line as usize, pos.character as usize, encoding)
+}
+
+/// Each color's start in chars of `text`.
+pub(super) fn document_colors(
+    text: RopeSlice<'_>,
+    colors: &[protocol::ColorInformation],
+    encoding: Encoding,
+) -> Vec<(usize, Color)> {
+    colors
+        .iter()
+        .map(|info| {
+            let [r, g, b, a] = info.color;
+            (
+                char_at(text, info.range.start, encoding),
+                Color::rgba(r, g, b, a),
+            )
+        })
+        .collect()
+}
+
+/// A server's semantic tokens in chars of `text`, their kinds named by
+/// `legend`; a token of a type the legend lacks is left out.
+pub(super) fn semantic_tokens(
+    text: RopeSlice<'_>,
+    legend: &protocol::SemanticTokensLegend,
+    tokens: &[protocol::SemanticToken],
+    encoding: Encoding,
+) -> Vec<SemanticToken> {
+    let mut kinds: HashMap<(u32, u32), Option<Arc<TokenKind>>> = HashMap::new();
+    tokens
+        .iter()
+        .filter_map(|token| {
+            let kind = kinds
+                .entry((token.kind, token.modifiers))
+                .or_insert_with(|| {
+                    let name = legend.token_types.get(token.kind as usize)?;
+                    let modifiers = legend
+                        .token_modifiers
+                        .iter()
+                        .take(32)
+                        .enumerate()
+                        .filter(|&(bit, _)| token.modifiers & (1 << bit) != 0)
+                        .map(|(_, modifier)| modifier.as_str());
+                    Some(Arc::new(TokenKind::new(name, modifiers)))
+                })
+                .clone()?;
+            let at = |character| {
+                char_at(
+                    text,
+                    Position {
+                        line: token.line,
+                        character,
+                    },
+                    encoding,
+                )
+            };
+            Some(SemanticToken {
+                start: at(token.start),
+                end: at(token.start.saturating_add(token.length)),
+                kind,
+            })
+        })
+        .collect()
 }
 
 pub(super) fn nav_location(

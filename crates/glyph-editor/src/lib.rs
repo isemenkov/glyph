@@ -110,6 +110,7 @@ pub use lsp::diagnostic::{Diagnostic, Severity};
 pub use lsp::format::{FORMAT_SAVE_WAIT, FormatSource};
 pub use lsp::inlays::{Affinity, Inlay, InlayContent, InlaySource, SWATCH_TEXT};
 pub use lsp::inline_diagnostics::{EndOfLine, InlineDiagnostics};
+pub use lsp::semantic::{SemanticSpan, SemanticToken, TokenKind};
 pub use lsp::server_messages::{
     MESSAGE_BYTES, MESSAGES_KEPT, MessageId, MessageLevel, ServerFailure, ServerMessage,
     ServerMessages, ServerState, ServerStatus, cleaned, first_line,

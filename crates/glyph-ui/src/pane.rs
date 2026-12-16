@@ -7,7 +7,7 @@ use glyph_core::{Range, RopeSlice};
 use glyph_editor::{
     Conflict, DiffMark, Document, DocumentId, Editor, EndOfLine, Focus, FollowX, Inlay,
     InlayContent, JumpMark, LineInfo, LogView, Marker, Mode, ROW_UNITS, Role, RowMap, Severity,
-    Stage, Top, View, ViewId, ViewRow, ViewRows, VirtualRow, conflicts_in, cursor_position,
+    Span, Stage, Top, View, ViewId, ViewRow, ViewRows, VirtualRow, conflicts_in, cursor_position,
     inlay_on_row,
 };
 use glyph_render::{Carets, ColorSpan, Face, Layer, Quad, Rect, Rgba, Shape, TextRun};
@@ -526,7 +526,9 @@ impl EditorPane {
             }
             return;
         }
-        let spans = editor.highlights(self.view, screen.lines());
+        let grammar = grammar_colors(&editor.highlights(self.view, screen.lines()), frame);
+        let semantic = semantic_colors(editor, self.view, screen.lines(), frame);
+        let mut next_semantic = 0;
         let markers = markers(editor, view.document(), screen.lines());
         let labels = shown_labels(&editor.jump_marks(self.view), table.chars());
         let mut next = 0;
@@ -558,21 +560,11 @@ impl EditorPane {
                 continue;
             }
             let (from, to) = (span.byte + b0, span.byte + b1);
-            while spans.get(next).is_some_and(|span| span.bytes.end <= from) {
-                next += 1;
-            }
-            let colors = spans[next..]
-                .iter()
-                .take_while(|span| span.bytes.start < to)
-                .filter_map(|span| {
-                    let bytes = span.bytes.start.max(from) - from..span.bytes.end.min(to) - from;
-                    if bytes.is_empty() {
-                        return None;
-                    }
-                    frame
-                        .theme
-                        .syntax_span(span.highlight.name(), bytes, frame.theme.foreground)
-                });
+            let colors = overlay(
+                row_spans(&grammar, &mut next, from..to),
+                &row_spans(&semantic, &mut next_semantic, from..to),
+            )
+            .into_iter();
             let row_end = if last {
                 span.content_end
             } else {
@@ -798,6 +790,77 @@ fn covered(
         .collect();
     out.sort_by_key(|bytes| bytes.start);
     out.dedup();
+    out
+}
+
+/// The highlight spans the theme colors.
+fn grammar_colors(spans: &[Span], frame: &Frame<'_>) -> Vec<ColorSpan> {
+    spans
+        .iter()
+        .filter_map(|span| {
+            frame.theme.syntax_span(
+                span.highlight.name(),
+                span.bytes.clone(),
+                frame.theme.foreground,
+            )
+        })
+        .collect()
+}
+
+/// The view's semantic tokens over `lines` that the theme colors, in
+/// bytes of the text.
+fn semantic_colors(
+    editor: &Editor,
+    view: ViewId,
+    lines: ops::Range<usize>,
+    frame: &Frame<'_>,
+) -> Vec<ColorSpan> {
+    editor
+        .semantic_spans(view, lines)
+        .into_iter()
+        .filter_map(|span| {
+            let style = frame.theme.semantic_style(&span.kind)?;
+            Some(ColorSpan {
+                bytes: span.bytes,
+                color: style.color.unwrap_or(frame.theme.foreground),
+                face: style.face(),
+            })
+        })
+        .collect()
+}
+
+/// The parts of `spans` within `bytes`, from the bytes' start, moving
+/// `next` past the ones ending before them.
+fn row_spans(spans: &[ColorSpan], next: &mut usize, bytes: ops::Range<usize>) -> Vec<ColorSpan> {
+    while spans
+        .get(*next)
+        .is_some_and(|span| span.bytes.end <= bytes.start)
+    {
+        *next += 1;
+    }
+    spans[*next..]
+        .iter()
+        .take_while(|span| span.bytes.start < bytes.end)
+        .filter_map(|span| {
+            let start = span.bytes.start.max(bytes.start) - bytes.start;
+            let end = span.bytes.end.min(bytes.end) - bytes.start;
+            (start < end).then_some(ColorSpan {
+                bytes: start..end,
+                ..*span
+            })
+        })
+        .collect()
+}
+
+/// `colors` with the spans of `over` drawn instead where they lie.
+fn overlay(colors: Vec<ColorSpan>, over: &[ColorSpan]) -> Vec<ColorSpan> {
+    if over.is_empty() {
+        return colors;
+    }
+    let covered: Vec<ops::Range<usize>> = over.iter().map(|span| span.bytes.clone()).collect();
+    let mut out = hide(colors.into_iter(), &covered);
+    out.extend_from_slice(over);
+    out.sort_by_key(|span| span.bytes.start);
     out
 }
 

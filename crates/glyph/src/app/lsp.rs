@@ -96,7 +96,8 @@ impl LspDomain {
             | LspRequest::ChooseAction { .. }
             | LspRequest::Format { .. }
             | LspRequest::EditDone { .. }
-            | LspRequest::DocumentColors { .. }) => {
+            | LspRequest::DocumentColors { .. }
+            | LspRequest::SemanticTokens { .. }) => {
                 self.servers.request(ctx.editor, ctx.workers, request);
             }
         }
@@ -144,6 +145,7 @@ pub(crate) fn shown(request: &LspRequest) -> Shown {
         | LspRequest::Resolve { .. }
         | LspRequest::SignatureHelp { .. }
         | LspRequest::DocumentColors { .. }
+        | LspRequest::SemanticTokens { .. }
         | LspRequest::EditDone { .. } => Shown::Nothing,
     }
 }
@@ -161,6 +163,7 @@ pub(super) const fn route(request: &LspRequest) -> Route {
         | LspRequest::SignatureHelp { .. }
         | LspRequest::DocumentSymbols { .. }
         | LspRequest::DocumentColors { .. }
+        | LspRequest::SemanticTokens { .. }
         | LspRequest::WorkspaceSymbols { .. }
         | LspRequest::Goto { .. }
         | LspRequest::PrepareRename { .. }

@@ -354,6 +354,38 @@ impl UserDiagnostics {
     }
 }
 
+/// The `[lsp]` settings in effect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct LspSettings {
+    /// Whether the language servers' semantic tokens color over the
+    /// grammar's colors.
+    pub semantic_tokens: bool,
+}
+
+impl Default for LspSettings {
+    fn default() -> Self {
+        Self {
+            semantic_tokens: true,
+        }
+    }
+}
+
+/// The `[lsp]` table; unset keys keep the value below.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case")]
+pub struct UserLspSettings {
+    pub semantic_tokens: Option<bool>,
+}
+
+impl UserLspSettings {
+    #[must_use]
+    pub fn apply(&self, below: &LspSettings) -> LspSettings {
+        LspSettings {
+            semantic_tokens: self.semantic_tokens.unwrap_or(below.semantic_tokens),
+        }
+    }
+}
+
 pub const FONT_SIZE_MIN: f32 = 6.0;
 pub const FONT_SIZE_MAX: f32 = 72.0;
 
@@ -854,6 +886,7 @@ pub struct Config {
     pub colors: Colors,
     pub panels: Panels,
     pub diagnostics: Diagnostics,
+    pub lsp: LspSettings,
     pub experimental: Experiments,
 }
 
@@ -894,6 +927,7 @@ impl Config {
             colors: Colors::default(),
             panels: Panels::default(),
             diagnostics: Diagnostics::default(),
+            lsp: LspSettings::default(),
             experimental: Experiments::default(),
         }
     }
@@ -942,6 +976,7 @@ pub struct UserConfig {
     pub colors: Option<UserColors>,
     pub panels: Option<UserPanels>,
     pub diagnostics: Option<UserDiagnostics>,
+    pub lsp: Option<UserLspSettings>,
     /// Unlike every other table, unknown names in it are warnings.
     pub experimental: Option<UserExperiments>,
 }
@@ -1248,6 +1283,7 @@ impl UserConfig {
             diagnostics: self.diagnostics.map_or(below.diagnostics, |diagnostics| {
                 diagnostics.apply(&below.diagnostics)
             }),
+            lsp: self.lsp.map_or(below.lsp, |lsp| lsp.apply(&below.lsp)),
             experimental: self.experimental.as_ref().map_or_else(
                 || below.experimental.clone(),
                 |table| table.apply(&below.experimental),
@@ -1317,7 +1353,7 @@ mod tests {
     use super::*;
 
     const FILE: &str = "/c/glyph/config.toml";
-    const KEYS: &str = "`log-level`, `font-family`, `font-size`, `line-height`, `ligatures`, `primary-selection`, `auto-pairs`, `soft-wrap`, `code-blocks`, `color-preview`, `mouse`, `scroll-lines`, `jump-labels`, `search-labels`, `auto-completion`, `completion-trigger-len`, `completion-delay`, `word-completion`, `path-completion`, `syntax-completion`, `restore-session`, `dashboard-on-last-close`, `auto-format`, `line-numbers`, `tab-bar`, `breadcrumbs`, `picker-preview`, `picker-hints`, `icons`, `theme`, `colors`, `panels`, `diagnostics`, `experimental`";
+    const KEYS: &str = "`log-level`, `font-family`, `font-size`, `line-height`, `ligatures`, `primary-selection`, `auto-pairs`, `soft-wrap`, `code-blocks`, `color-preview`, `mouse`, `scroll-lines`, `jump-labels`, `search-labels`, `auto-completion`, `completion-trigger-len`, `completion-delay`, `word-completion`, `path-completion`, `syntax-completion`, `restore-session`, `dashboard-on-last-close`, `auto-format`, `line-numbers`, `tab-bar`, `breadcrumbs`, `picker-preview`, `picker-hints`, `icons`, `theme`, `colors`, `panels`, `diagnostics`, `lsp`, `experimental`";
     const COLOR_KEYS: &str = "`background`, `foreground`, `current-line`, `selection`, `search-hit`, `cursor`, `secondary-cursor`, `status-background`, `status-foreground`, `status-inactive-foreground`, `separator`, `border`, `error`, `warning`, `info`, `hint`, `picker-background`, `picker-group`, `picker-match`, `tree-guide`, `gutter-background`, `line-number`, `line-number-current`, `mark`, `scrollbar`, `scrollbar-focused`, `scrollbar-hit`, `popup-background`, `markup-heading`, `markup-code`, `markup-link`, `signature-active`, `explorer-dir`, `explorer-error`, `panel-background`, `git-lane-1`, `git-lane-2`, `git-lane-3`, `git-lane-4`, `git-lane-5`, `git-lane-6`, `git-lane-7`, `git-lane-8`, `git-head`, `git-branch`, `git-remote`, `git-tag`, `diff-added`, `diff-changed`, `diff-deleted`, `diff-added-background`, `diff-added-word`, `diff-deleted-background`, `diff-deleted-word`, `conflict`, `conflict-ours-background`, `conflict-theirs-background`, `conflict-base-background`, `code-block-1`, `code-block-2`, `code-block-3`, `code-block-4`, `code-block-scope`, `jump-label`, `jump-label-background`, `jump-label-preview`, `jump-target`, `snippet-tabstop`, `inlay-foreground`, `inlay-background`, `file-icon`, `file-icon-rust`, `file-icon-config`, `file-icon-json`, `file-icon-markdown`, `file-icon-shell`, `file-icon-python`, `file-icon-javascript`, `file-icon-typescript`, `file-icon-vue`, `file-icon-html`, `file-icon-css`, `file-icon-c`, `file-icon-go`, `file-icon-lua`, `file-icon-php`, `file-icon-git`, `file-icon-docker`, `file-icon-make`, `file-icon-image`, `file-icon-archive`, `file-icon-lock`, `file-icon-license`";
 
     fn parse(source: &str) -> Result<UserConfig, String> {
@@ -1976,6 +2012,30 @@ mod tests {
                 ..Diagnostics::default()
             })
         );
+    }
+
+    #[test]
+    fn semantic_tokens_are_on_until_turned_off() {
+        assert!(Config::defaults().lsp.semantic_tokens);
+        let user = parse("[lsp]\nsemantic-tokens = false\n");
+        assert_eq!(
+            user.map(|user| user.apply(&Config::defaults()).lsp),
+            Ok(LspSettings {
+                semantic_tokens: false
+            })
+        );
+        let user = parse("[lsp]\n");
+        assert_eq!(
+            user.map(|user| user.apply(&Config::defaults()).lsp),
+            Ok(LspSettings::default())
+        );
+        assert_eq!(
+            parse("[lsp]\nsemantic-tokens = \"no\"\n"),
+            Err(format!(
+                "{FILE}:2: lsp.semantic-tokens: invalid type: string \"no\", expected a boolean"
+            ))
+        );
+        assert!(parse("[lsp]\ninlay-hints = true\n").is_err());
     }
 
     #[test]

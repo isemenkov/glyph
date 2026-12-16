@@ -442,6 +442,29 @@ language inside another parses as a layer of its own.
   dropped when an answer is kept (change
   [097](../plans/changes/097-frame-hot-paths.md)).
 
+### Semantic tokens
+
+Since change [285](../plans/changes/285-semantic-tokens.md) a language
+server's semantic tokens ([lsp.md](lsp.md#glyph-lsp)) color over the
+highlights where the theme has a key for them; elsewhere, and until
+the server answers, Tree-sitter's colors stay.
+
+- `Editor::semantic_spans(view, lines)` gives the view's document's
+  tokens over the lines, sorted, in bytes of the text, each with its
+  `TokenKind`. The tokens are kept per line in chars from the line
+  start, so a line's bytes are computed only when drawn.
+- The pane (`glyph-ui/src/pane.rs`) turns the highlights and the
+  tokens into color spans once per frame: a token takes the style of
+  the first of its kind's keys the theme has, each looked up whole
+  (`Theme::semantic_style`, unlike the dotted-prefix lookup of
+  highlights, so `semantic.variable.mutable` never falls back to a
+  bare `semantic` or a fallback key to its prefix); a token with none
+  is left out. Per row, the highlight spans under a token are cut and
+  the token's span drawn instead; a style without a color draws in the
+  text color, as a highlight does.
+- `[lsp] semantic-tokens = false` ([config.md](config.md)) drops every
+  document's tokens and stops asking.
+
 ## Text objects and indentation
 
 Since change [033](../plans/changes/033-syntax-text-objects.md); byte
@@ -1024,6 +1047,8 @@ after the parse, nearly all of it the query cursor's walk of the tree
   table.
 - User grammars: change 032's deferral table. Underline and
   strikethrough per highlight name: change 149's deferral table.
+- Semantic token range requests and tokens of injected layers: change
+  285's scope.
 - Code blocks of injected layers,
   tree-sitter-php's slow reparse of HTML-heavy files, JSDoc, regex,
   SQL and template injections: change 121's deferral table. Less,

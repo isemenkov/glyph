@@ -454,4 +454,17 @@ impl Lsp {
             .collect();
         editor.set_server_diagnostics(id, index, converted).ok();
     }
+
+    /// `workspace/semanticTokens/refresh`: the documents open on the
+    /// server that it colors ask for their tokens again.
+    pub(super) fn refresh_semantic_tokens(&self, editor: &mut Editor, key: &ServerKey) {
+        for (&id, doc) in &self.documents {
+            let colored = doc.attached(key).is_some_and(|(_, attached)| {
+                attached.open && attached.config.uses(ServerFeature::SemanticTokens)
+            });
+            if colored {
+                editor.refresh_semantic_tokens(id);
+            }
+        }
+    }
 }

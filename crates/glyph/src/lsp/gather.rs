@@ -28,6 +28,7 @@ pub(super) enum Route {
     DocumentSymbols,
     WorkspaceSymbols,
     Colors(DocumentId),
+    Semantic(DocumentId),
     Completion,
     Actions,
 }
@@ -47,6 +48,7 @@ impl Route {
             Self::DocumentSymbols => Kind::DocumentSymbols,
             Self::WorkspaceSymbols => Kind::WorkspaceSymbols,
             Self::Colors(_) => Kind::DocumentColors,
+            Self::Semantic(_) => Kind::SemanticTokens,
             Self::Completion => Kind::Completion,
             Self::Actions => Kind::Actions,
         }
@@ -116,6 +118,7 @@ pub(super) const fn route_of(answer: &Answer) -> Option<(Route, u64)> {
         Answer::DocumentSymbols { seq, .. } => (Route::DocumentSymbols, *seq),
         Answer::WorkspaceSymbols { seq, .. } => (Route::WorkspaceSymbols, *seq),
         Answer::DocumentColors { document, seq, .. } => (Route::Colors(*document), *seq),
+        Answer::SemanticTokens { document, seq, .. } => (Route::Semantic(*document), *seq),
         Answer::Completion { seq, .. } => (Route::Completion, *seq),
         Answer::Actions { seq, .. } => (Route::Actions, *seq),
         _ => return None,
@@ -146,6 +149,9 @@ fn is_empty(answer: &Answer) -> bool {
         Answer::DocumentColors { result, .. } => {
             !result.as_ref().is_ok_and(|found| !found.is_empty())
         }
+        Answer::SemanticTokens { result, .. } => {
+            !result.as_ref().is_ok_and(|found| !found.is_empty())
+        }
         _ => false,
     }
 }
@@ -166,6 +172,7 @@ pub(super) enum Kind {
     DocumentSymbols,
     WorkspaceSymbols,
     DocumentColors,
+    SemanticTokens,
     Raw,
 }
 
@@ -187,6 +194,7 @@ impl Kind {
             | Self::Execute
             | Self::Format
             | Self::DocumentColors
+            | Self::SemanticTokens
             | Self::Raw => None,
         }
     }
@@ -213,6 +221,7 @@ impl Kind {
             Self::DocumentSymbols => "document symbols",
             Self::WorkspaceSymbols => "workspace symbols",
             Self::DocumentColors => "document colors",
+            Self::SemanticTokens => "semantic tokens",
             Self::Raw => "request",
         }
     }

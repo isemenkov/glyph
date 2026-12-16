@@ -304,6 +304,47 @@ owns no sockets and depends on no Glyph crate; `serde` and
   failed request keeps the colors shown. The editor
   maps an answer through the edits since its request, as completion
   answers are, and drops one that is not the newest.
+- Semantic tokens (change [285](../plans/changes/285-semantic-tokens.md)):
+  `semantic_tokens(uri)` (`textDocument/semanticTokens/full`, or
+  `full/delta` on the document's last result id when the server
+  offers deltas), only with a `semanticTokensProvider` that has a
+  legend and `full` (`Features::semantic_tokens`: the legend, shared,
+  and whether deltas are answered; range-only servers are not asked).
+  The client declares the 23 standard types and 10 modifiers,
+  `relative` format, no overlapping or multi-line tokens,
+  `augmentsSyntaxTokens` and `workspace.semanticTokens.refreshSupport`.
+  The client keeps each document's last data and result id (dropped on
+  `didClose`, on an answer without a result id, and on a delta that
+  does not fit the data it was asked on, which fails as
+  `ContentModified` so the next request is full); a delta's edits
+  apply to that data, then the relative numbers become absolute tokens
+  (`Event::SemanticTokens` with the legend). `workspace/semanticTokens/refresh`
+  is answered null and becomes `Event::SemanticTokensRefresh`, after
+  which the documents open on that server whose entry uses
+  `semantic-tokens` are asked again, their tokens kept until then.
+  The editor asks (`LspRequest::SemanticTokens { document, seq, text }`)
+  as it asks for colors: once the server is ready, after an edit once
+  no edit came for 300 ms, changes sent first, one request per
+  document, a newer one cancelling the older. The task turns each
+  token into a char range of the request's rope and its type and
+  modifier names into a `TokenKind` (one per type and modifier set in
+  an answer), whose theme keys are `semantic.<type>.<modifier>` for
+  each modifier (by a fixed order, most telling first: `deprecated`,
+  `mutable`, `static`, `readonly`, …), then `semantic.<type>`, then a
+  `[syntax]` fallback for types a grammar cannot always tell apart
+  (`parameter` → `variable.parameter`, `typeParameter` →
+  `type.parameter`, `enumMember` and `const` → `constant`, `macro` →
+  `function.macro`, `lifetime` → `label`, `selfKeyword` →
+  `variable.builtin`, `selfTypeKeyword` → `type.builtin`, `namespace`
+  → `module`). The editor keeps the tokens per line (`SemanticState`,
+  `lsp/semantic.rs`), maps an answer through the edits since its
+  request, drops an older request's answer, and moves the tokens with
+  every edit until the next answer: tokens on touched lines move with
+  their text (typing inside one grows it, deleting it drops it, a
+  token split across lines is dropped), later lines are renumbered.
+  A failed request keeps the tokens shown; `[lsp] semantic-tokens =
+  false`, or a document losing its server, drops them. Drawing is in
+  [syntax.md](syntax.md#semantic-tokens).
 - Popup requests (change 050): `LspRequest::Hover`, `Completion`,
   `Resolve` and `SignatureHelp` become task commands carrying the
   request's rope (a cheap clone). The task keeps a map of request id
@@ -544,8 +585,8 @@ TypeScript and JavaScript files of a root share one
   length of each part are kept, so `completionItem/resolve` and a
   chosen action go to the server the item came from, with its index
   there. Hover, signature help, go to and references, rename and its
-  prepare, document and workspace symbols and document colors take the
-  first answer, in priority order, that is not empty, waiting only for
+  prepare, document and workspace symbols, document colors and semantic
+  tokens take the first answer, in priority order, that is not empty, waiting only for
   the servers before it; with nothing found the first failure stands
   (change [194](../plans/changes/194-lsp-messages.md)), which says why, else the
   first server's empty answer; a merged list without rows is the first
@@ -658,9 +699,10 @@ nothing.
 By priority: diagnostics (change 034), hover, completion and signature
 help (change 050), go to, references, formatting, code actions, rename
 (change 051), semantic tokens (on top of Tree-sitter highlights).
-Document and workspace symbols (change 079, the symbol pickers) and
-document colors (change 139, color swatches) are done;
-`textDocument/colorPresentation` is not. Change annotations, file operations inside workspace edits,
+Document and workspace symbols (change 079, the symbol pickers),
+document colors (change 139, color swatches) and full semantic tokens
+with deltas (change 285) are done; `textDocument/colorPresentation`,
+semantic token range requests and tokens for injected layers are not. Change annotations, file operations inside workspace edits,
 `workspaceSymbol/resolve`, call and type hierarchy, inlay hints and
 code lens are not done.
 Pull diagnostics, `window/workDoneProgress/cancel`, progress of
@@ -714,7 +756,8 @@ cancelled on the wire. One test runs the real `rust-analyzer` of
 the dev image on a temporary crate: a type error arrives on the right
 chars and clears after the fix is saved, and the server exits on
 shutdown; a second one hovers a function (markdown with a highlighted
-` ```rust ` fence) and completes `len` on a `String`; a third (change 051)
+` ```rust ` fence), sees a call colored as a `function` semantic
+token (change 285) and completes `len` on a `String`; a third (change 051)
 goes to a definition in another file of the crate, renames it in both
 files and formats one through rustfmt (in every `make ci` since change
 [036](../plans/changes/036-run-the-rust-analyzer-test.md)). Since

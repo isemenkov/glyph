@@ -5,6 +5,7 @@ pub(crate) mod diagnostic;
 pub mod format;
 pub(crate) mod inlays;
 pub(crate) mod inline_diagnostics;
+pub mod semantic;
 pub(crate) mod server_messages;
 pub mod signature;
 pub mod symbols;

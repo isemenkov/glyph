@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use std::ops::Range;
 
-use glyph_editor::{DiffMark, FileColor, HunkKind, Severity};
+use glyph_editor::{DiffMark, FileColor, HunkKind, Severity, TokenKind};
 use glyph_render::{ColorSpan, Face, Rgba};
 
 /// The colors panes draw with. The default is the built-in Dark theme,
@@ -166,6 +166,15 @@ impl Theme {
             }
             name = &name[..name.rfind('.')?];
         }
+    }
+
+    /// The style of the first of a semantic token's keys the theme has,
+    /// each whole; `None` keeps the grammar's colors.
+    #[must_use]
+    pub fn semantic_style(&self, kind: &TokenKind) -> Option<SyntaxStyle> {
+        kind.keys()
+            .iter()
+            .find_map(|key| self.syntax.get(key.as_str()).copied())
     }
 
     /// `bytes` drawn as the highlight `name`, in `text` when its style

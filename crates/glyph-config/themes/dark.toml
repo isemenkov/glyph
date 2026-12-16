@@ -118,6 +118,11 @@ label = "#32b8af"
 "markup.strong" = { bold = true }
 number = "#2aacb8"
 property = "#c77dbb"
+"semantic.macro" = "#908b25"
+"semantic.parameter" = "#b189f5"
+"semantic.property.static" = { color = "#c77dbb", italic = true }
+"semantic.variable.mutable" = { bold = true }
+"semantic.variable.static" = { color = "#c77dbb", italic = true }
 string = "#6aab73"
 "string.special" = "#42c3d4"
 "string.special.key" = "#cf8e6d"

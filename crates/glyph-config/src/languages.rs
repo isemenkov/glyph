@@ -235,10 +235,11 @@ pub enum ServerFeature {
     DocumentSymbols,
     WorkspaceSymbols,
     DocumentColors,
+    SemanticTokens,
 }
 
 /// Every feature by its name in `languages.toml`.
-pub const SERVER_FEATURES: [(&str, ServerFeature); 15] = [
+pub const SERVER_FEATURES: [(&str, ServerFeature); 16] = [
     ("diagnostics", ServerFeature::Diagnostics),
     ("completion", ServerFeature::Completion),
     ("hover", ServerFeature::Hover),
@@ -254,6 +255,7 @@ pub const SERVER_FEATURES: [(&str, ServerFeature); 15] = [
     ("document-symbols", ServerFeature::DocumentSymbols),
     ("workspace-symbols", ServerFeature::WorkspaceSymbols),
     ("document-colors", ServerFeature::DocumentColors),
+    ("semantic-tokens", ServerFeature::SemanticTokens),
 ];
 
 impl TryFrom<String> for ServerFeature {
@@ -1306,7 +1308,7 @@ mod tests {
         assert_eq!(
             entry("features = [\"hover\", \"lint\"]\n"),
             Err(vec![format!(
-                "{FILE}:6: language.language-server.features: \"lint\" is not a feature, use one of diagnostics, completion, hover, signature-help, goto-definition, goto-declaration, goto-type-definition, goto-implementation, references, rename, code-action, format, document-symbols, workspace-symbols, document-colors"
+                "{FILE}:6: language.language-server.features: \"lint\" is not a feature, use one of diagnostics, completion, hover, signature-help, goto-definition, goto-declaration, goto-type-definition, goto-implementation, references, rename, code-action, format, document-symbols, workspace-symbols, document-colors, semantic-tokens"
             )])
         );
         assert_eq!(

@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -36,6 +37,12 @@ use crate::protocol::{
     DocumentSymbolParams, DocumentSymbolResponse, FileOperationsCapabilities, FileRename, FileUri,
     FilesParams, RenameFilesParams, SymbolInformation, SymbolKindSet, WorkspaceSymbol,
     WorkspaceSymbolCapabilities, WorkspaceSymbolParams, WorkspaceSymbolResponse,
+};
+use crate::protocol::{
+    SEMANTIC_TOKEN_MODIFIERS, SEMANTIC_TOKEN_TYPES, SemanticToken, SemanticTokensAnswer,
+    SemanticTokensCapabilities, SemanticTokensDeltaParams, SemanticTokensFull,
+    SemanticTokensLegend, SemanticTokensOptions, SemanticTokensParams, SemanticTokensRequests,
+    SemanticTokensWorkspaceCapabilities,
 };
 
 /// The code unit positions are counted in, as the server chose it.
@@ -102,8 +109,17 @@ pub struct Features {
     pub workspace_symbols: bool,
     /// Whether `textDocument/documentColor` is answered.
     pub document_colors: bool,
+    /// Whether `textDocument/semanticTokens/full` is answered.
+    pub semantic_tokens: Option<SemanticTokensFeature>,
     /// The file operations the server hears of.
     pub file_operations: FileOperations,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SemanticTokensFeature {
+    /// Whether `textDocument/semanticTokens/full/delta` is answered.
+    pub delta: bool,
+    pub legend: Arc<SemanticTokensLegend>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -296,6 +312,16 @@ pub enum Event {
         id: RequestId,
         colors: Vec<ColorInformation>,
     },
+    /// The answer to a semantic tokens request, a delta applied to the
+    /// tokens before it; empty for null.
+    SemanticTokens {
+        id: RequestId,
+        legend: Arc<SemanticTokensLegend>,
+        tokens: Vec<SemanticToken>,
+    },
+    /// `workspace/semanticTokens/refresh`: every document's tokens are
+    /// to be asked again.
+    SemanticTokensRefresh,
     /// The answer to `workspace/symbol`; empty for null.
     WorkspaceSymbols {
         id: RequestId,
@@ -404,6 +430,7 @@ enum Pending {
     Formatting,
     DocumentSymbols,
     DocumentColors,
+    SemanticTokens,
     WorkspaceSymbols,
     WillRename,
     Tsserver,
@@ -435,6 +462,12 @@ pub struct Client {
     applying: Vec<Id>,
     /// The progress tokens the server created and did not end.
     tokens: BTreeSet<Id>,
+    /// Each document's last semantic tokens with their result id, the
+    /// base of the next delta.
+    semantic: HashMap<String, (String, Vec<u32>)>,
+    /// The document of each semantic tokens request and the result id
+    /// its delta is based on.
+    semantic_asked: HashMap<i64, (String, Option<String>)>,
 }
 
 const ENCODINGS: [PositionEncoding; 2] = [PositionEncoding::Utf8, PositionEncoding::Utf16];
@@ -455,6 +488,8 @@ impl Client {
             features: Features::default(),
             applying: Vec::new(),
             tokens: BTreeSet::new(),
+            semantic: HashMap::new(),
+            semantic_asked: HashMap::new(),
         };
         let params = InitializeParams {
             process_id: init.process_id,
@@ -818,6 +853,98 @@ impl Client {
         ))
     }
 
+    /// `textDocument/semanticTokens/full`, or `full/delta` on the last
+    /// tokens of `uri` when the server takes deltas; `None` before the
+    /// handshake or when the server lacks them.
+    pub fn semantic_tokens(&mut self, uri: &str) -> Option<RequestId> {
+        let delta = self.features.semantic_tokens.as_ref()?.delta;
+        if !self.is_ready() {
+            return None;
+        }
+        let text_document = TextDocumentIdentifier {
+            uri: uri.to_owned(),
+        };
+        let base = self
+            .semantic
+            .get(uri)
+            .filter(|_| delta)
+            .map(|(result_id, _)| result_id.clone());
+        let id = match &base {
+            Some(previous_result_id) => self.request(
+                Pending::SemanticTokens,
+                "textDocument/semanticTokens/full/delta",
+                &SemanticTokensDeltaParams {
+                    text_document,
+                    previous_result_id: previous_result_id.clone(),
+                },
+            ),
+            None => self.request(
+                Pending::SemanticTokens,
+                "textDocument/semanticTokens/full",
+                &SemanticTokensParams { text_document },
+            ),
+        };
+        self.semantic_asked.insert(id.0, (uri.to_owned(), base));
+        Some(id)
+    }
+
+    /// The event for a semantic tokens answer: a full one replaces the
+    /// document's tokens, a delta edits them. A delta on other tokens
+    /// than the last ones, or one that does not fit them, forgets them,
+    /// so the next request asks in full, and fails as `ContentModified`.
+    fn semantic_answer(&mut self, id: RequestId, raw: &str) -> Event {
+        let (uri, base) = self.semantic_asked.remove(&id.0).unwrap_or_default();
+        let answer = match protocol::decode_semantic_tokens(raw) {
+            Ok(answer) => answer,
+            Err(err) => {
+                self.semantic.remove(&uri);
+                return Event::RequestFailed {
+                    id,
+                    failure: Failure::Failed,
+                    message: format!("unreadable answer: {err}"),
+                };
+            }
+        };
+        let (result_id, data) = match answer {
+            SemanticTokensAnswer::Full { result_id, data } => (result_id, data),
+            SemanticTokensAnswer::Delta { result_id, edits } => {
+                let last = self
+                    .semantic
+                    .get(&uri)
+                    .filter(|(last, _)| base.as_ref() == Some(last));
+                let Some(data) =
+                    last.and_then(|(_, data)| protocol::apply_semantic_edits(data, &edits))
+                else {
+                    self.semantic.remove(&uri);
+                    return Event::RequestFailed {
+                        id,
+                        failure: Failure::ContentModified,
+                        message: "semantic tokens delta on other tokens".to_owned(),
+                    };
+                };
+                (result_id, data)
+            }
+        };
+        let tokens = protocol::semantic_tokens(&data);
+        match result_id {
+            Some(result_id) => {
+                self.semantic.insert(uri, (result_id, data));
+            }
+            None => {
+                self.semantic.remove(&uri);
+            }
+        }
+        Event::SemanticTokens {
+            id,
+            legend: self
+                .features
+                .semantic_tokens
+                .as_ref()
+                .map_or_else(Arc::default, |feature| Arc::clone(&feature.legend)),
+            tokens,
+        }
+    }
+
     /// `workspace/symbol` for `query`, which may be empty.
     pub fn workspace_symbols(&mut self, query: &str) -> Option<RequestId> {
         if !self.is_ready() || !self.features.workspace_symbols {
@@ -891,6 +1018,7 @@ impl Client {
     /// `$/cancelRequest` for a request still waiting; its answer, if one
     /// still comes, gives no event.
     pub fn cancel(&mut self, id: RequestId) {
+        self.semantic_asked.remove(&id.0);
         if self.pending.remove(&id.0).is_some() && self.is_ready() {
             self.out.extend(frame(&protocol::notification(
                 "$/cancelRequest",
@@ -982,6 +1110,7 @@ impl Client {
     }
 
     pub fn did_close(&mut self, uri: &str) {
+        self.semantic.remove(uri);
         let params = DidCloseTextDocumentParams {
             text_document: TextDocumentIdentifier {
                 uri: uri.to_owned(),
@@ -1094,6 +1223,10 @@ impl Client {
                 Ok(Value::Null)
             }
             "client/registerCapability" => Ok(Value::Null),
+            "workspace/semanticTokens/refresh" => {
+                event = Some(Event::SemanticTokensRefresh);
+                Ok(Value::Null)
+            }
             "window/showMessageRequest" => {
                 event = params.map(|params| message_of(method, params));
                 Ok(Value::Null)
@@ -1173,7 +1306,14 @@ impl Client {
             let id = id.map_or_else(|| "null".to_owned(), ToString::to_string);
             return vec![log(Level::Debug, format!("answer to unknown request {id}"))];
         };
+        if let (Pending::SemanticTokens, Some(Id::Number(n)), None) = (kind, id, &error) {
+            let raw = result.map_or("null", serde_json::value::RawValue::get);
+            return vec![self.semantic_answer(RequestId(*n), raw)];
+        }
         if let (true, Some(Id::Number(n))) = (kind.answered(), id) {
+            if kind == Pending::SemanticTokens {
+                self.semantic_asked.remove(n);
+            }
             return answer(kind, RequestId(*n), result, error.as_ref())
                 .into_iter()
                 .collect();
@@ -1385,6 +1525,19 @@ pub fn text_document_capabilities(snippets: bool) -> TextDocumentClientCapabilit
             label_support: false,
         },
         color_provider: Empty {},
+        semantic_tokens: SemanticTokensCapabilities {
+            requests: SemanticTokensRequests {
+                range: false,
+                full: SemanticTokensFull { delta: true },
+            },
+            token_types: SEMANTIC_TOKEN_TYPES.map(str::to_owned).to_vec(),
+            token_modifiers: SEMANTIC_TOKEN_MODIFIERS.map(str::to_owned).to_vec(),
+            formats: vec!["relative".to_owned()],
+            overlapping_token_support: false,
+            multiline_token_support: false,
+            server_cancel_support: true,
+            augments_syntax_tokens: true,
+        },
     }
 }
 
@@ -1419,6 +1572,9 @@ pub fn workspace_capabilities() -> WorkspaceClientCapabilities {
             tag_support: ValueSet {
                 value_set: vec![i64::from(protocol::DEPRECATED_TAG)],
             },
+        },
+        semantic_tokens: SemanticTokensWorkspaceCapabilities {
+            refresh_support: true,
         },
     }
 }
@@ -1496,6 +1652,11 @@ fn features_of(capabilities: &ServerCapabilities) -> Features {
         document_symbols: offered(capabilities.document_symbol_provider.as_ref()),
         workspace_symbols: offered(capabilities.workspace_symbol_provider.as_ref()),
         document_colors: offered(capabilities.color_provider.as_ref()),
+        semantic_tokens: SemanticTokensOptions::of(capabilities.semantic_tokens_provider.as_ref())
+            .map(|options| SemanticTokensFeature {
+                delta: options.delta,
+                legend: Arc::new(options.legend),
+            }),
         completion: capabilities
             .completion_provider
             .as_ref()

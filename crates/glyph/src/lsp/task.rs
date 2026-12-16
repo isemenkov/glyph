@@ -439,18 +439,34 @@ fn apply(client: &mut Client, command: Command, asked: &mut Asked) -> Option<Ans
             let waiting = Waiting::new(Kind::Signature, seq, document, Some(text));
             asked.sent(client, id, waiting);
         }
+        command @ (Command::DocumentColors { .. } | Command::SemanticTokens { .. }) => {
+            return ask_per_document(client, command, asked);
+        }
+        command => return apply_edit_command(client, command, asked),
+    }
+    None
+}
+
+/// A document's colors or semantic tokens, the request of its kind
+/// still waiting for it cancelled.
+fn ask_per_document(client: &mut Client, command: Command, asked: &mut Asked) -> Option<Answer> {
+    let (kind, document, uri, seq, text) = match command {
         Command::DocumentColors {
             document,
             uri,
             seq,
             text,
-        } => {
-            let waiting = Waiting::new(Kind::DocumentColors, seq, document, Some(text));
-            return asked.ask_colors(client, waiting, &uri);
-        }
-        command => return apply_edit_command(client, command, asked),
-    }
-    None
+        } => (Kind::DocumentColors, document, uri, seq, text),
+        Command::SemanticTokens {
+            document,
+            uri,
+            seq,
+            text,
+        } => (Kind::SemanticTokens, document, uri, seq, text),
+        _ => return None,
+    };
+    let waiting = Waiting::new(kind, seq, document, Some(text));
+    asked.ask_per_document(client, waiting, &uri)
 }
 
 /// The chosen code action resolved first when it has no edit and the

@@ -196,6 +196,7 @@ pub struct WorkspaceClientCapabilities {
     pub execute_command: Empty,
     pub file_operations: FileOperationsCapabilities,
     pub symbol: WorkspaceSymbolCapabilities,
+    pub semantic_tokens: SemanticTokensWorkspaceCapabilities,
 }
 
 /// The file operation messages the client sends, registered statically.
@@ -282,6 +283,81 @@ pub struct TextDocumentClientCapabilities {
     pub range_formatting: Empty,
     pub document_symbol: DocumentSymbolCapabilities,
     pub color_provider: Empty,
+    pub semantic_tokens: SemanticTokensCapabilities,
+}
+
+/// The token types of LSP 3.17, in the specification's order.
+pub const SEMANTIC_TOKEN_TYPES: [&str; 23] = [
+    "namespace",
+    "type",
+    "class",
+    "enum",
+    "interface",
+    "struct",
+    "typeParameter",
+    "parameter",
+    "variable",
+    "property",
+    "enumMember",
+    "event",
+    "function",
+    "method",
+    "macro",
+    "keyword",
+    "modifier",
+    "comment",
+    "string",
+    "number",
+    "regexp",
+    "operator",
+    "decorator",
+];
+
+/// The token modifiers of LSP 3.17, in the specification's order.
+pub const SEMANTIC_TOKEN_MODIFIERS: [&str; 10] = [
+    "declaration",
+    "definition",
+    "readonly",
+    "static",
+    "deprecated",
+    "abstract",
+    "async",
+    "modification",
+    "documentation",
+    "defaultLibrary",
+];
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+#[allow(clippy::struct_excessive_bools)]
+pub struct SemanticTokensCapabilities {
+    pub requests: SemanticTokensRequests,
+    pub token_types: Vec<String>,
+    pub token_modifiers: Vec<String>,
+    pub formats: Vec<String>,
+    pub overlapping_token_support: bool,
+    pub multiline_token_support: bool,
+    pub server_cancel_support: bool,
+    pub augments_syntax_tokens: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SemanticTokensRequests {
+    pub range: bool,
+    pub full: SemanticTokensFull,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SemanticTokensFull {
+    pub delta: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SemanticTokensWorkspaceCapabilities {
+    pub refresh_support: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -449,6 +525,9 @@ pub struct ServerCapabilities {
     pub workspace_symbol_provider: Option<Value>,
     #[serde(default)]
     pub color_provider: Option<Value>,
+    /// `SemanticTokensOptions`, read by `SemanticTokensOptions::of`.
+    #[serde(default)]
+    pub semantic_tokens_provider: Option<Value>,
     #[serde(default)]
     pub execute_command_provider: Option<ExecuteCommandOptions>,
     #[serde(default)]
@@ -1192,6 +1271,187 @@ pub fn decode_colors(raw: &str) -> Result<Vec<ColorInformation>, serde_json::Err
         .collect())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SemanticTokensParams {
+    pub text_document: TextDocumentIdentifier,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SemanticTokensDeltaParams {
+    pub text_document: TextDocumentIdentifier,
+    pub previous_result_id: String,
+}
+
+/// The names a server's token type and modifier numbers stand for.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SemanticTokensLegend {
+    #[serde(default)]
+    pub token_types: Vec<String>,
+    #[serde(default)]
+    pub token_modifiers: Vec<String>,
+}
+
+/// The parts of `SemanticTokensOptions` in use.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SemanticTokensOptions {
+    pub legend: SemanticTokensLegend,
+    /// Whether `textDocument/semanticTokens/full/delta` is answered.
+    pub delta: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawSemanticTokensOptions {
+    legend: SemanticTokensLegend,
+    #[serde(default)]
+    full: Option<Value>,
+}
+
+impl SemanticTokensOptions {
+    /// The options of a `semanticTokensProvider`; `None` when it has no
+    /// legend or no `full` requests (range-only servers are not asked).
+    #[must_use]
+    pub fn of(provider: Option<&Value>) -> Option<Self> {
+        let raw = RawSemanticTokensOptions::deserialize(provider?).ok()?;
+        let delta = match raw.full? {
+            Value::Bool(true) => false,
+            Value::Object(full) => full.get("delta").and_then(Value::as_bool) == Some(true),
+            _ => return None,
+        };
+        Some(Self {
+            legend: raw.legend,
+            delta,
+        })
+    }
+}
+
+/// One edit of a semantic tokens delta: `delete_count` numbers at
+/// `start` of the last data replaced by `data`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SemanticTokensEdit {
+    pub start: usize,
+    pub delete_count: usize,
+    #[serde(default)]
+    pub data: Vec<u32>,
+}
+
+/// The answer to `textDocument/semanticTokens/full` or `full/delta`; a
+/// delta request may be answered in full.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SemanticTokensAnswer {
+    Full {
+        result_id: Option<String>,
+        data: Vec<u32>,
+    },
+    Delta {
+        result_id: Option<String>,
+        edits: Vec<SemanticTokensEdit>,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawSemanticTokens {
+    #[serde(default)]
+    result_id: Option<String>,
+    #[serde(default)]
+    data: Option<Vec<u32>>,
+    #[serde(default)]
+    edits: Option<Vec<SemanticTokensEdit>>,
+}
+
+/// A semantic tokens answer, told apart by `data` or `edits`; null is
+/// no tokens.
+///
+/// # Errors
+///
+/// An answer that is neither tokens nor a delta.
+pub fn decode_semantic_tokens(raw: &str) -> Result<SemanticTokensAnswer, serde_json::Error> {
+    let answer: Option<RawSemanticTokens> = serde_json::from_str(raw)?;
+    let Some(answer) = answer else {
+        return Ok(SemanticTokensAnswer::Full {
+            result_id: None,
+            data: Vec::new(),
+        });
+    };
+    match (answer.data, answer.edits) {
+        (Some(data), _) => Ok(SemanticTokensAnswer::Full {
+            result_id: answer.result_id,
+            data,
+        }),
+        (None, Some(edits)) => Ok(SemanticTokensAnswer::Delta {
+            result_id: answer.result_id,
+            edits,
+        }),
+        (None, None) => Err(serde::de::Error::custom("neither data nor edits")),
+    }
+}
+
+/// `edits` applied to `data`, each counted in the data before any of
+/// them; `None` when one reaches past its end or they overlap.
+#[must_use]
+pub fn apply_semantic_edits(data: &[u32], edits: &[SemanticTokensEdit]) -> Option<Vec<u32>> {
+    let mut sorted: Vec<&SemanticTokensEdit> = edits.iter().collect();
+    sorted.sort_by_key(|edit| edit.start);
+    let mut out = Vec::with_capacity(data.len());
+    let mut at = 0;
+    for edit in sorted {
+        if edit.start < at {
+            return None;
+        }
+        let end = edit.start.checked_add(edit.delete_count)?;
+        out.extend_from_slice(data.get(at..edit.start)?);
+        if end > data.len() {
+            return None;
+        }
+        out.extend_from_slice(&edit.data);
+        at = end;
+    }
+    out.extend_from_slice(&data[at..]);
+    Some(out)
+}
+
+/// A semantic token with its line and start made absolute.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SemanticToken {
+    pub line: u32,
+    pub start: u32,
+    pub length: u32,
+    /// An index into the legend's token types.
+    pub kind: u32,
+    /// Bit `n` set for the legend's modifier `n`.
+    pub modifiers: u32,
+}
+
+/// The tokens of relative `data`, five numbers each; a trailing part
+/// of a token is left out.
+#[must_use]
+pub fn semantic_tokens(data: &[u32]) -> Vec<SemanticToken> {
+    let (chunks, _) = data.as_chunks::<5>();
+    let mut tokens = Vec::with_capacity(chunks.len());
+    let (mut line, mut start) = (0u32, 0u32);
+    for &[delta_line, delta_start, length, kind, modifiers] in chunks {
+        if delta_line > 0 {
+            line = line.saturating_add(delta_line);
+            start = delta_start;
+        } else {
+            start = start.saturating_add(delta_start);
+        }
+        tokens.push(SemanticToken {
+            line,
+            start,
+            length,
+            kind,
+            modifiers,
+        });
+    }
+    tokens
+}
+
 /// The answer to `textDocument/documentSymbol`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(untagged)]
@@ -1597,7 +1857,17 @@ pub(crate) fn text_document_json(snippets: bool) -> Value {
             "tagSupport": {"valueSet": [1]},
             "labelSupport": false
         },
-        "colorProvider": {}
+        "colorProvider": {},
+        "semanticTokens": {
+            "requests": {"range": false, "full": {"delta": true}},
+            "tokenTypes": SEMANTIC_TOKEN_TYPES,
+            "tokenModifiers": SEMANTIC_TOKEN_MODIFIERS,
+            "formats": ["relative"],
+            "overlappingTokenSupport": false,
+            "multilineTokenSupport": false,
+            "serverCancelSupport": true,
+            "augmentsSyntaxTokens": true
+        }
     })
 }
 
@@ -1622,7 +1892,8 @@ pub(crate) fn workspace_json() -> Value {
         "symbol": {
             "symbolKind": {"valueSet": (1..=26).collect::<Vec<i64>>()},
             "tagSupport": {"valueSet": [1]}
-        }
+        },
+        "semanticTokens": {"refreshSupport": true}
     })
 }
 
@@ -1922,5 +2193,117 @@ mod tests {
             assert_eq!(params.kind, kind);
             assert_eq!(params.message, "m");
         }
+    }
+
+    #[test]
+    fn semantic_tokens_decode_relative_to_absolute() {
+        let data = [0, 3, 4, 12, 1, 0, 6, 2, 7, 0, 2, 4, 3, 8, 3, 1, 9];
+        assert_eq!(
+            semantic_tokens(&data),
+            [
+                SemanticToken {
+                    line: 0,
+                    start: 3,
+                    length: 4,
+                    kind: 12,
+                    modifiers: 1
+                },
+                SemanticToken {
+                    line: 0,
+                    start: 9,
+                    length: 2,
+                    kind: 7,
+                    modifiers: 0
+                },
+                SemanticToken {
+                    line: 2,
+                    start: 4,
+                    length: 3,
+                    kind: 8,
+                    modifiers: 3
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn semantic_answers_are_told_apart_by_data_or_edits() {
+        assert_eq!(
+            decode_semantic_tokens(r#"{"resultId":"1","data":[0,0,1,2,0]}"#).ok(),
+            Some(SemanticTokensAnswer::Full {
+                result_id: Some("1".to_owned()),
+                data: vec![0, 0, 1, 2, 0]
+            })
+        );
+        assert_eq!(
+            decode_semantic_tokens(
+                r#"{"resultId":"2","edits":[{"start":5,"deleteCount":0,"data":[1,0,2,3,0]}]}"#
+            )
+            .ok(),
+            Some(SemanticTokensAnswer::Delta {
+                result_id: Some("2".to_owned()),
+                edits: vec![SemanticTokensEdit {
+                    start: 5,
+                    delete_count: 0,
+                    data: vec![1, 0, 2, 3, 0]
+                }]
+            })
+        );
+        assert_eq!(
+            decode_semantic_tokens("null").ok(),
+            Some(SemanticTokensAnswer::Full {
+                result_id: None,
+                data: Vec::new()
+            })
+        );
+        assert!(decode_semantic_tokens(r#"{"resultId":"3"}"#).is_err());
+    }
+
+    #[test]
+    fn semantic_edits_apply_in_order_and_refuse_bad_ranges() {
+        let data = [0, 0, 1, 2, 0, 1, 0, 3, 4, 0];
+        let edit = |start, delete_count, data: &[u32]| SemanticTokensEdit {
+            start,
+            delete_count,
+            data: data.to_vec(),
+        };
+        assert_eq!(
+            apply_semantic_edits(&data, &[edit(8, 1, &[5]), edit(0, 5, &[])]),
+            Some(vec![1, 0, 3, 5, 0])
+        );
+        assert_eq!(
+            apply_semantic_edits(&data, &[edit(10, 0, &[2, 0, 1, 1, 0])]),
+            Some(vec![0, 0, 1, 2, 0, 1, 0, 3, 4, 0, 2, 0, 1, 1, 0])
+        );
+        assert_eq!(apply_semantic_edits(&data, &[edit(9, 2, &[])]), None);
+        assert_eq!(apply_semantic_edits(&data, &[edit(11, 0, &[])]), None);
+        assert_eq!(
+            apply_semantic_edits(&data, &[edit(0, 3, &[]), edit(2, 1, &[])]),
+            None
+        );
+    }
+
+    #[test]
+    fn semantic_options_need_a_legend_and_full_requests() {
+        let legend = json!({"tokenTypes": ["function"], "tokenModifiers": ["static"]});
+        let of = |value: Value| SemanticTokensOptions::of(Some(&value));
+        let delta = of(json!({"legend": legend, "full": {"delta": true}}));
+        assert_eq!(delta.as_ref().map(|options| options.delta), Some(true));
+        assert_eq!(
+            delta.map(|options| options.legend.token_types),
+            Some(vec!["function".to_owned()])
+        );
+        assert_eq!(
+            of(json!({"legend": legend, "full": true})).map(|options| options.delta),
+            Some(false)
+        );
+        assert_eq!(
+            of(json!({"legend": legend, "full": {}})).map(|options| options.delta),
+            Some(false)
+        );
+        assert_eq!(of(json!({"legend": legend, "range": true})), None);
+        assert_eq!(of(json!({"legend": legend, "full": false})), None);
+        assert_eq!(of(json!({"full": true})), None);
+        assert_eq!(SemanticTokensOptions::of(None), None);
     }
 }

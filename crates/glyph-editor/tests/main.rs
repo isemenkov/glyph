@@ -62,6 +62,7 @@ mod rows;
 mod scroll;
 mod search;
 mod select;
+mod semantic_tokens;
 mod server_messages;
 mod session;
 mod snippets;
