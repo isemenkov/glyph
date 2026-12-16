@@ -11,7 +11,7 @@ becomes one or more change requests with a plan. Step order:
    Tree-sitter highlighting, LSP foundation, fuzzy picker, splits.
 3. **Polish:** surround, marks, sessions, status bar, completion and
    diagnostics popups, profiling.
-4. **Optional:** DAP, snippets, pipe to shell commands.
+4. **Optional:** snippets, pipe to shell commands.
 5. **Git:** diff signs and hunks against HEAD and the index, inline
    changes, stage and unstage hunks, copy location reference, a drawn
    read-only log, and the minimum flow without a terminal (status,
@@ -302,7 +302,7 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [262](plans/changes/262-insert-delete-word-and-line.md) | Insert mode `C-w` deletes the word before each cursor, `C-u` back to the indentation, then the line start | done | 0.13.27 (untagged) |
 | [263](plans/changes/263-replace-characters.md) | `r` then a character replaces each character of each selection with it | done | 0.13.31 (untagged) |
 | [264](plans/changes/264-extend-line-above.md) | `X` selects the whole line and extends the selection by the line above, as `x` does below | planned | next patch (untagged) |
-| [265](plans/changes/265-ideas-not-wanted.md) | DAP, embedded terminal, theme picker and middle-click paste listed as not wanted in `scope.md`; phase 4 drops DAP | planned | none (docs-only) |
+| [265](plans/changes/265-ideas-not-wanted.md) | DAP, embedded terminal, theme picker and middle-click paste listed as not wanted in `scope.md`; phase 4 drops DAP | done | none (docs-only) |
 | [266](plans/changes/266-repeat-last-change.md) | `.` repeats the last change: the editing command with its count, register and characters, and the text typed in the insert it started | done | 0.13.25 (untagged) |
 | [267](plans/changes/267-indent-and-dedent.md) | `>` / `<` indent and dedent the lines of each selection, insert `S-tab` dedents the cursor's line | done | 0.13.26 (untagged) |
 | [268](plans/changes/268-join-lines.md) | `J` joins lines with one space, `A-J` also selects the spaces | done | 0.13.32 (untagged) |

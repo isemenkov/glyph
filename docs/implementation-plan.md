@@ -110,9 +110,9 @@ Goal: open a file in a window, move, insert, delete, undo/redo, save.
 
 ## Phase 4 — Optional
 
-DAP, snippets, pipe selections through shell commands (worker with
+Snippets, pipe selections through shell commands (worker with
 timeout, one transaction, dropped if the document moved), file tree
-panel, embedded terminal. Each gets a step when picked.
+panel. Each gets a step when picked.
 
 ## Phase 5 — Git
 

@@ -57,10 +57,13 @@ None (Markdown only). Relative links checked by hand.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `scope.md` and `roadmap.md` only | `implementation-plan.md` phase 4 also drops DAP and the embedded terminal | It still offered both |
 
 ## Status
 
-Planned.
+Done. `scope.md` lists the four ideas under **Not**; phase 4 of
+`roadmap.md` and `implementation-plan.md` no longer names DAP.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| None | | |

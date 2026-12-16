@@ -31,8 +31,8 @@ feature priorities and phasing. Overridden there:
   replace, Tree-sitter highlighting, fuzzy file picker, splits.
 - **Should:** LSP (diagnostics, hover, go-to-definition, completion),
   auto-pairs, surround, marks, sessions.
-- **Could:** DAP, file tree panel, embedded terminal, snippets, pipe
-  selection through shell commands, recent projects (change
+- **Could:** file tree panel, snippets, pipe selection through shell
+  commands, recent projects (change
   [052](../plans/changes/052-recent-projects.md); switched to in place
   since change [157](../plans/changes/157-switch-project-in-place.md)),
   a start dashboard
@@ -43,8 +43,11 @@ feature priorities and phasing. Overridden there:
   (highlighting, indentation, folding; change
   [185](../plans/changes/185-sql-language.md)).
 - **Not:** scripting/plugin runtime, embedded AI tools, review mode
-  with line annotations for AI agents, database tools. Connections,
-  consoles, result grids and schema trees were phase 6 (change
+  with line annotations for AI agents, debugger (DAP), embedded
+  terminal, theme picker with live preview, middle-click paste of the
+  primary selection (decided in change
+  [265](../plans/changes/265-ideas-not-wanted.md)), database tools.
+  Connections, consoles, result grids and schema trees were phase 6 (change
   [078](../plans/changes/078-phase-6-databases.md)) and moved to
   Querion, a separate application, in change
   [236](../plans/changes/236-databases-to-querion.md).
