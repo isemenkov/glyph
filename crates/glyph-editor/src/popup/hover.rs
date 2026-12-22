@@ -34,7 +34,8 @@ impl HoverPopup {
 
 impl Editor {
     /// The hover popup at the primary cursor: the diagnostics there at
-    /// once, the server's documentation when it comes.
+    /// once, the server's documentation when it comes, then the tooltips
+    /// of the inlay hints on the cursor's line.
     pub(crate) fn open_hover(&mut self) {
         self.window.popups.close_hover();
         let view = self.window.focused;
@@ -83,7 +84,17 @@ impl Editor {
                 position: sync::position(text.slice(..), pos, encoding),
                 text,
             }));
-        } else if !diagnostics {
+        } else {
+            let tooltips = self.hint_tooltips(document, pos);
+            if !tooltips.is_empty() {
+                if diagnostics {
+                    markup.push_rule();
+                }
+                markup.append(tooltips);
+            }
+        }
+        let filled = !markup.is_empty();
+        if asked.is_none() && !filled {
             let message = match self.features(document) {
                 Some(_) => None,
                 None => self.no_server(document),
@@ -91,13 +102,13 @@ impl Editor {
             self.set_message(message.unwrap_or_else(|| "no hover information".to_owned()));
             return;
         }
-        if diagnostics {
+        if filled {
             self.window.popups.hover = Some(HoverPopup {
                 view,
                 document,
                 anchor: pos,
                 markup,
-                diagnostics,
+                diagnostics: filled,
                 scroll: 0,
                 target: None,
             });
@@ -120,7 +131,20 @@ impl Editor {
         }
         self.window.popups.hover_ask = None;
         let contents = contents.map(|doc| doc.markup(&self.languages));
-        let contents = contents.filter(|markup| !markup.is_empty());
+        let mut contents = contents.filter(|markup| !markup.is_empty());
+        if self.focused_view().document() == document {
+            let tooltips = self.hint_tooltips(document, self.primary_cursor());
+            if !tooltips.is_empty() {
+                contents = Some(match contents {
+                    Some(mut contents) => {
+                        contents.push_rule();
+                        contents.append(tooltips);
+                        contents
+                    }
+                    None => tooltips,
+                });
+            }
+        }
         match (&mut self.window.popups.hover, contents) {
             (Some(hover), Some(contents)) => {
                 if hover.diagnostics {

@@ -17,7 +17,7 @@ use smol::future::{self, FutureExt};
 use smol::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
 use super::answer::{Answer, Asked, FormatGroup, empty_answer};
-use super::convert::core_encoding;
+use super::convert::{core_encoding, lines_range};
 use super::fault::{Fault, Tail};
 use super::gather::{Kind, Waiting};
 use super::progress::Progress;
@@ -439,7 +439,9 @@ fn apply(client: &mut Client, command: Command, asked: &mut Asked) -> Option<Ans
             let waiting = Waiting::new(Kind::Signature, seq, document, Some(text));
             asked.sent(client, id, waiting);
         }
-        command @ (Command::DocumentColors { .. } | Command::SemanticTokens { .. }) => {
+        command @ (Command::DocumentColors { .. }
+        | Command::SemanticTokens { .. }
+        | Command::InlayHints { .. }) => {
             return ask_per_document(client, command, asked);
         }
         command => return apply_edit_command(client, command, asked),
@@ -447,9 +449,10 @@ fn apply(client: &mut Client, command: Command, asked: &mut Asked) -> Option<Ans
     None
 }
 
-/// A document's colors or semantic tokens, the request of its kind
+/// A document's colors, semantic tokens or inlay hints, the request of its kind
 /// still waiting for it cancelled.
 fn ask_per_document(client: &mut Client, command: Command, asked: &mut Asked) -> Option<Answer> {
+    let mut range = None;
     let (kind, document, uri, seq, text) = match command {
         Command::DocumentColors {
             document,
@@ -463,10 +466,21 @@ fn ask_per_document(client: &mut Client, command: Command, asked: &mut Asked) ->
             seq,
             text,
         } => (Kind::SemanticTokens, document, uri, seq, text),
+        Command::InlayHints {
+            document,
+            uri,
+            seq,
+            lines,
+            text,
+        } => {
+            let encoding = core_encoding(client.encoding());
+            range = Some(lines_range(text.slice(..), &lines, encoding));
+            (Kind::InlayHints, document, uri, seq, text)
+        }
         _ => return None,
     };
     let waiting = Waiting::new(kind, seq, document, Some(text));
-    asked.ask_per_document(client, waiting, &uri)
+    asked.ask_per_document(client, waiting, &uri, range)
 }
 
 /// The chosen code action resolved first when it has no edit and the

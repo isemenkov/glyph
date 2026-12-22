@@ -182,6 +182,24 @@ fn color_preview_comes_from_the_config_and_reload_keeps_the_toggle() {
 }
 
 #[test]
+fn inlay_hints_come_from_the_config_and_a_new_value_ends_the_toggle() {
+    let mut editor = Editor::with_builtin_commands();
+    let mut config = Config::defaults();
+    apply_settings(&mut editor, &config);
+    assert!(!editor.inlay_hints());
+    editor.set_inlay_hints_toggled(Some(true));
+    apply_settings(&mut editor, &config);
+    assert!(editor.inlay_hints(), "a reload keeps the toggle");
+    config.lsp.inlay_hints = true;
+    apply_settings(&mut editor, &config);
+    assert_eq!(editor.inlay_hints_toggled(), None);
+    assert!(editor.inlay_hints());
+    config.lsp.inlay_hints = false;
+    apply_settings(&mut editor, &config);
+    assert!(!editor.inlay_hints());
+}
+
+#[test]
 fn panel_settings_come_from_the_config() {
     assert_eq!(
         panel_settings(&Config::defaults()),

@@ -63,6 +63,72 @@ pub enum InlaySource {
     Test,
     /// Swatches before the colors written in the text.
     Colors,
+    /// The language server's type and parameter hints.
+    Hints,
+}
+
+/// Something at a char of the text that edits move as an inlay.
+pub(crate) trait Anchored {
+    fn anchor(&self) -> (usize, Affinity);
+    fn move_to(&mut self, pos: usize);
+}
+
+impl Anchored for Inlay {
+    fn anchor(&self) -> (usize, Affinity) {
+        (self.pos, self.affinity)
+    }
+
+    fn move_to(&mut self, pos: usize) {
+        self.pos = pos;
+    }
+}
+
+/// Moves every item through `changes` by its affinity, dropping those
+/// whose char they stick to was deleted: the one at the position for
+/// `After`, the one before it for `Before`. Leaves them sorted by
+/// position.
+pub(crate) fn move_anchored<T: Anchored>(items: &mut Vec<T>, changes: &ChangeSet) {
+    if items.is_empty() || changes.is_identity() {
+        return;
+    }
+    let len = changes.len_before();
+    let mut positions: Vec<(usize, Assoc)> = Vec::with_capacity(items.len() * 2);
+    for item in items.iter() {
+        let (pos, affinity) = item.anchor();
+        let assoc = affinity.assoc();
+        let pair = match affinity {
+            Affinity::After if pos < len => [(pos, assoc), (pos + 1, Assoc::Before)],
+            Affinity::Before if pos > 0 => [(pos - 1, Assoc::After), (pos, assoc)],
+            _ => [(pos, assoc), (pos, assoc)],
+        };
+        positions.extend(pair);
+    }
+    changes.map_positions(&mut positions);
+    let (pairs, _) = positions.as_chunks::<2>();
+    let mut kept = pairs.iter();
+    items.retain_mut(|item| {
+        let Some(&[(a, _), (b, _)]) = kept.next() else {
+            return false;
+        };
+        let (pos, affinity) = item.anchor();
+        let anchored = match affinity {
+            Affinity::After if pos < len => Some(a),
+            Affinity::Before if pos > 0 => Some(b),
+            _ => None,
+        };
+        match anchored {
+            Some(pos) if b == a + 1 => {
+                item.move_to(pos);
+                true
+            }
+            Some(_) => false,
+            None => {
+                item.move_to(a);
+                true
+            }
+        }
+    });
+    items.sort_by_key(|item| item.anchor().0);
 }
 
 /// A document's inlays per source, each sorted by position.
@@ -116,50 +182,13 @@ impl Inlays {
         }
     }
 
-    /// Moves every inlay through `changes` by its affinity, dropping
-    /// those whose char they stick to was deleted: the one at `pos` for
-    /// `After`, the one before it for `Before`.
+    /// Moves every inlay through `changes` as `move_anchored` does.
     pub(crate) fn edited(&mut self, changes: &ChangeSet) {
         if self.sources.is_empty() || changes.is_identity() {
             return;
         }
-        let len = changes.len_before();
         for (_, inlays) in &mut self.sources {
-            let mut positions: Vec<(usize, Assoc)> = Vec::with_capacity(inlays.len() * 2);
-            for inlay in inlays.iter() {
-                let (pos, assoc) = (inlay.pos, inlay.affinity.assoc());
-                let pair = match inlay.affinity {
-                    Affinity::After if pos < len => [(pos, assoc), (pos + 1, Assoc::Before)],
-                    Affinity::Before if pos > 0 => [(pos - 1, Assoc::After), (pos, assoc)],
-                    _ => [(pos, assoc), (pos, assoc)],
-                };
-                positions.extend(pair);
-            }
-            changes.map_positions(&mut positions);
-            let (pairs, _) = positions.as_chunks::<2>();
-            let mut kept = pairs.iter();
-            inlays.retain_mut(|inlay| {
-                let Some(&[(a, _), (b, _)]) = kept.next() else {
-                    return false;
-                };
-                let anchored = match inlay.affinity {
-                    Affinity::After if inlay.pos < len => Some(a),
-                    Affinity::Before if inlay.pos > 0 => Some(b),
-                    _ => None,
-                };
-                match anchored {
-                    Some(pos) if b == a + 1 => {
-                        inlay.pos = pos;
-                        true
-                    }
-                    Some(_) => false,
-                    None => {
-                        inlay.pos = a;
-                        true
-                    }
-                }
-            });
-            inlays.sort_by_key(|inlay| inlay.pos);
+            move_anchored(inlays, changes);
         }
         self.sources.retain(|(_, inlays)| !inlays.is_empty());
     }

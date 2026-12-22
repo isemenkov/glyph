@@ -380,12 +380,15 @@ pub struct LspSettings {
     /// Whether the language servers' semantic tokens color over the
     /// grammar's colors.
     pub semantic_tokens: bool,
+    /// Whether the language servers' inlay hints show inside lines.
+    pub inlay_hints: bool,
 }
 
 impl Default for LspSettings {
     fn default() -> Self {
         Self {
             semantic_tokens: true,
+            inlay_hints: false,
         }
     }
 }
@@ -395,6 +398,7 @@ impl Default for LspSettings {
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct UserLspSettings {
     pub semantic_tokens: Option<bool>,
+    pub inlay_hints: Option<bool>,
 }
 
 impl UserLspSettings {
@@ -402,6 +406,7 @@ impl UserLspSettings {
     pub fn apply(&self, below: &LspSettings) -> LspSettings {
         LspSettings {
             semantic_tokens: self.semantic_tokens.unwrap_or(below.semantic_tokens),
+            inlay_hints: self.inlay_hints.unwrap_or(below.inlay_hints),
         }
     }
 }
@@ -2133,7 +2138,8 @@ mod tests {
         assert_eq!(
             user.map(|user| user.apply(&Config::defaults()).lsp),
             Ok(LspSettings {
-                semantic_tokens: false
+                semantic_tokens: false,
+                ..LspSettings::default()
             })
         );
         let user = parse("[lsp]\n");
@@ -2147,7 +2153,20 @@ mod tests {
                 "{FILE}:2: lsp.semantic-tokens: invalid type: string \"no\", expected a boolean"
             ))
         );
-        assert!(parse("[lsp]\ninlay-hints = true\n").is_err());
+        assert!(parse("[lsp]\ninlays = true\n").is_err());
+    }
+
+    #[test]
+    fn inlay_hints_are_off_until_turned_on() {
+        assert!(!Config::defaults().lsp.inlay_hints);
+        let user = parse("[lsp]\ninlay-hints = true\n");
+        assert_eq!(
+            user.map(|user| user.apply(&Config::defaults()).lsp),
+            Ok(LspSettings {
+                inlay_hints: true,
+                ..LspSettings::default()
+            })
+        );
     }
 
     #[test]

@@ -847,6 +847,7 @@ mod tests {
             }],
             active: 0,
             marks: std::collections::BTreeMap::new(),
+            inlay_hints: None,
         });
         let mut disk = Disk::default();
         disk.opened(

@@ -4,6 +4,19 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.52] - 2026-12-22 (untagged)
+
+### Added
+
+- Inlay hints: `space t i` shows the language server's type and
+  parameter hints inside lines, for the lines near the screen, or stops
+  showing them; the project's session keeps the choice.
+  `[lsp] inlay-hints = true` shows them from the start (off by
+  default), and `except-features = ["inlay-hints"]` leaves a server
+  out. `space k` also shows the tooltips of the hints on the cursor's
+  line. Some servers send hints only when their own settings ask for
+  them.
+
 ## [0.13.51] - 2026-12-22 (untagged)
 
 ### Added

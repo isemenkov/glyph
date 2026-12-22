@@ -82,10 +82,18 @@ Inlays from hints, edits, key, config, session.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Swatch first where a color swatch and a hint share a position | A type hint goes after the swatch, a parameter's name before it | A parameter's name has to stay before typed text (`Before` affinity), and `Before` inlays show before `After` ones, since the cursor sits between them; the swatch also stays next to its color |
+| `inlay-hints = false` in `config.toml` | `[lsp] inlay-hints`, next to `semantic-tokens` | The table for language server settings came with change 285 |
+| The toggle is kept in the session | Kept in the workspace only when it differs from the setting; a new value of the setting, or `:set`, ends it | Else a session would hide a later change of `config.toml` |
+| Files listed | Also the `inlay-hints` server feature (`glyph-config/src/languages.rs`), `settings.rs`, the editor's `session.rs`, `popup/hover.rs`, `document.rs`, `editor.rs`, `lsp/colors.rs` (`shown_lines` shared), `request/lsp.rs`, and the binary's `lsp/`, `app.rs`, `app/lsp.rs`, `app/session.rs`; `docs/architecture/files.md` | Requests reach servers by feature, so a server entry can opt out as for every other one |
 
 ## Status
 
-Planned.
+Planned. Done 2026-12-22, 0.13.52 (untagged). Checked with the
+rust-analyzer test (`: String` after a `let` name), not in the GUI; the
+full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| `inlayHint/resolve`, clicking hints, hint text edits | Out of scope | A change after this one |
+| Settings that make servers send hints which do not by default (`typescript-language-server`'s `includeInlay…` preferences, `gopls`' `hints`, `lua-language-server`'s `hint.enable`) | Which hints to ask for per server is its own decision; `initialization-options` in `languages.toml` can set the first already | A change to `default_languages.toml` |

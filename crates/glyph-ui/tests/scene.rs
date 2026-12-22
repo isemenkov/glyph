@@ -3619,6 +3619,7 @@ fn a_restored_view_names_the_file_it_waits_for() {
         }],
         active: 0,
         marks: BTreeMap::new(),
+        inlay_hints: None,
     });
     case.resize();
     let status = |case: &Case| StatusBar::texts(&case.editor, case.editor.focused(), false).0;

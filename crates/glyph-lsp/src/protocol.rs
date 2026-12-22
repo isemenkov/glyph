@@ -197,6 +197,7 @@ pub struct WorkspaceClientCapabilities {
     pub file_operations: FileOperationsCapabilities,
     pub symbol: WorkspaceSymbolCapabilities,
     pub semantic_tokens: SemanticTokensWorkspaceCapabilities,
+    pub inlay_hint: InlayHintWorkspaceCapabilities,
 }
 
 /// The file operation messages the client sends, registered statically.
@@ -284,6 +285,7 @@ pub struct TextDocumentClientCapabilities {
     pub document_symbol: DocumentSymbolCapabilities,
     pub color_provider: Empty,
     pub semantic_tokens: SemanticTokensCapabilities,
+    pub inlay_hint: Empty,
 }
 
 /// The token types of LSP 3.17, in the specification's order.
@@ -357,6 +359,12 @@ pub struct SemanticTokensFull {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SemanticTokensWorkspaceCapabilities {
+    pub refresh_support: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InlayHintWorkspaceCapabilities {
     pub refresh_support: bool,
 }
 
@@ -528,6 +536,8 @@ pub struct ServerCapabilities {
     /// `SemanticTokensOptions`, read by `SemanticTokensOptions::of`.
     #[serde(default)]
     pub semantic_tokens_provider: Option<Value>,
+    #[serde(default)]
+    pub inlay_hint_provider: Option<Value>,
     #[serde(default)]
     pub execute_command_provider: Option<ExecuteCommandOptions>,
     #[serde(default)]
@@ -1452,6 +1462,104 @@ pub fn semantic_tokens(data: &[u32]) -> Vec<SemanticToken> {
     tokens
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InlayHintParams {
+    pub text_document: TextDocumentIdentifier,
+    pub range: Range,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum InlayHintKind {
+    Type,
+    Parameter,
+}
+
+/// A hint of `textDocument/inlayHint`, its label's parts joined.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InlayHint {
+    pub position: Position,
+    pub label: String,
+    /// `None` when the server gives none or one not in LSP 3.17.
+    pub kind: Option<InlayHintKind>,
+    /// The hint's tooltip, then its label parts'.
+    pub tooltips: Vec<Documentation>,
+    pub padding_left: bool,
+    pub padding_right: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawInlayHint {
+    position: Position,
+    label: RawInlayHintLabel,
+    #[serde(default)]
+    kind: Option<u32>,
+    #[serde(default)]
+    tooltip: Option<Documentation>,
+    #[serde(default)]
+    padding_left: Option<bool>,
+    #[serde(default)]
+    padding_right: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum RawInlayHintLabel {
+    Text(String),
+    Parts(Vec<RawInlayHintLabelPart>),
+}
+
+#[derive(Debug, Deserialize)]
+struct RawInlayHintLabelPart {
+    value: String,
+    #[serde(default)]
+    tooltip: Option<Documentation>,
+}
+
+impl From<RawInlayHint> for InlayHint {
+    fn from(raw: RawInlayHint) -> Self {
+        let mut tooltips: Vec<Documentation> = raw.tooltip.into_iter().collect();
+        let label = match raw.label {
+            RawInlayHintLabel::Text(text) => text,
+            RawInlayHintLabel::Parts(parts) => {
+                let mut label = String::new();
+                for part in parts {
+                    label.push_str(&part.value);
+                    tooltips.extend(part.tooltip);
+                }
+                label
+            }
+        };
+        Self {
+            position: raw.position,
+            label,
+            kind: match raw.kind {
+                Some(1) => Some(InlayHintKind::Type),
+                Some(2) => Some(InlayHintKind::Parameter),
+                _ => None,
+            },
+            tooltips,
+            padding_left: raw.padding_left == Some(true),
+            padding_right: raw.padding_right == Some(true),
+        }
+    }
+}
+
+/// The answer to `textDocument/inlayHint`; empty for null.
+///
+/// # Errors
+///
+/// An answer that is not a list of hints.
+pub fn decode_inlay_hints(raw: &str) -> Result<Vec<InlayHint>, serde_json::Error> {
+    let hints: Option<Vec<RawInlayHint>> = serde_json::from_str(raw)?;
+    Ok(hints
+        .unwrap_or_default()
+        .into_iter()
+        .map(InlayHint::from)
+        .collect())
+}
+
 /// The answer to `textDocument/documentSymbol`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(untagged)]
@@ -1867,7 +1975,8 @@ pub(crate) fn text_document_json(snippets: bool) -> Value {
             "multilineTokenSupport": false,
             "serverCancelSupport": true,
             "augmentsSyntaxTokens": true
-        }
+        },
+        "inlayHint": {}
     })
 }
 
@@ -1893,7 +2002,8 @@ pub(crate) fn workspace_json() -> Value {
             "symbolKind": {"valueSet": (1..=26).collect::<Vec<i64>>()},
             "tagSupport": {"valueSet": [1]}
         },
-        "semanticTokens": {"refreshSupport": true}
+        "semanticTokens": {"refreshSupport": true},
+        "inlayHint": {"refreshSupport": true}
     })
 }
 
@@ -2193,6 +2303,47 @@ mod tests {
             assert_eq!(params.kind, kind);
             assert_eq!(params.message, "m");
         }
+    }
+
+    #[test]
+    fn inlay_hints_join_their_label_parts_and_collect_tooltips() {
+        let raw = r#"[
+            {"position":{"line":1,"character":9},"label":": u32","kind":1},
+            {"position":{"line":2,"character":4},"kind":2,"paddingRight":true,"tooltip":"all",
+             "label":[{"value":"count"},{"value":":","tooltip":{"kind":"markdown","value":"**c**"}}]},
+            {"position":{"line":3,"character":0},"label":"x","kind":9,"paddingLeft":true,"data":{"id":1}}
+        ]"#;
+        let hint = |line, character, label: &str, kind| InlayHint {
+            position: Position::new(line, character),
+            label: label.to_owned(),
+            kind,
+            tooltips: Vec::new(),
+            padding_left: false,
+            padding_right: false,
+        };
+        assert_eq!(
+            decode_inlay_hints(raw).ok(),
+            Some(vec![
+                hint(1, 9, ": u32", Some(InlayHintKind::Type)),
+                InlayHint {
+                    tooltips: vec![
+                        Documentation::Plain("all".to_owned()),
+                        Documentation::Markup(MarkupContent {
+                            kind: "markdown".to_owned(),
+                            value: "**c**".to_owned(),
+                        }),
+                    ],
+                    padding_right: true,
+                    ..hint(2, 4, "count:", Some(InlayHintKind::Parameter))
+                },
+                InlayHint {
+                    padding_left: true,
+                    ..hint(3, 0, "x", None)
+                },
+            ])
+        );
+        assert_eq!(decode_inlay_hints("null").ok(), Some(Vec::new()));
+        assert!(decode_inlay_hints(r#"[{"label":"x"}]"#).is_err());
     }
 
     #[test]

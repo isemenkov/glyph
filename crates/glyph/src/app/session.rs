@@ -628,6 +628,9 @@ impl App {
             }
             Ok(settings) => {
                 self.apply_config(settings);
+                if key == "lsp.inlay-hints" {
+                    self.editor.set_inlay_hints_toggled(None);
+                }
                 self.resize_docks(key);
                 let restarted = self.apply_languages(self.session.config.languages.clone());
                 let mut message = self.shown_setting(key);
@@ -647,6 +650,9 @@ impl App {
         let value = config.settings.config.value(key).unwrap_or_default();
         if key == "log-level" && config.env_level.is_some() {
             return format!("{key} {value}, but GLYPH_LOG decides");
+        }
+        if key == "lsp.inlay-hints" {
+            return format!("{key} {}", self.editor.inlay_hints());
         }
         format!("{key} {value}")
     }

@@ -107,6 +107,13 @@ pub(super) enum Command {
         seq: u64,
         text: Rope,
     },
+    InlayHints {
+        document: DocumentId,
+        uri: String,
+        seq: u64,
+        lines: std::ops::Range<usize>,
+        text: Rope,
+    },
     PrepareRename {
         document: DocumentId,
         uri: String,
@@ -277,14 +284,16 @@ impl Lsp {
                 self.format(workers, document, seq, text, source, label);
             }
             LspRequest::EditDone { token, result } => self.edit_done(editor, token, &result),
-            request @ (LspRequest::DocumentColors { .. } | LspRequest::SemanticTokens { .. }) => {
+            request @ (LspRequest::DocumentColors { .. }
+            | LspRequest::SemanticTokens { .. }
+            | LspRequest::InlayHints { .. }) => {
                 self.document_request(request);
             }
             LspRequest::Run { .. } | LspRequest::WillRenameFiles { .. } => {}
         }
     }
 
-    /// A document's colors or semantic tokens, sent to its servers.
+    /// A document's colors, semantic tokens or inlay hints, sent to its servers.
     fn document_request(&mut self, request: LspRequest) {
         match request {
             LspRequest::DocumentColors {
@@ -321,6 +330,27 @@ impl Lsp {
                         document,
                         uri,
                         seq,
+                        text: text.clone(),
+                    },
+                );
+            }
+            LspRequest::InlayHints {
+                document,
+                seq,
+                lines,
+                text,
+            } => {
+                self.route(
+                    Route::Hints(document),
+                    document,
+                    seq,
+                    ServerFeature::InlayHints,
+                    |features| features.inlay_hints,
+                    |uri| Command::InlayHints {
+                        document,
+                        uri,
+                        seq,
+                        lines: lines.clone(),
                         text: text.clone(),
                     },
                 );

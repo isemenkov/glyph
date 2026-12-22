@@ -1,3 +1,4 @@
+use std::ops::Range;
 use std::path::PathBuf;
 
 use glyph_config::Language;
@@ -106,6 +107,15 @@ pub enum LspRequest {
     SemanticTokens {
         document: DocumentId,
         seq: u64,
+        text: Rope,
+    },
+    /// The inlay hints on `lines` of `document`, its changes sent first;
+    /// the answer goes to `Editor::inlay_hints_result` with `seq`, in
+    /// chars of `text`.
+    InlayHints {
+        document: DocumentId,
+        seq: u64,
+        lines: Range<usize>,
         text: Rope,
     },
     /// `workspace/symbol` for `query` through `document`'s server; the

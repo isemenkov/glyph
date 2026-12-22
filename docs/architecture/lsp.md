@@ -345,6 +345,28 @@ owns no sockets and depends on no Glyph crate; `serde` and
   A failed request keeps the tokens shown; `[lsp] semantic-tokens =
   false`, or a document losing its server, drops them. Drawing is in
   [syntax.md](syntax.md#semantic-tokens).
+- Inlay hints (change [286](../plans/changes/286-lsp-inlay-hints.md)):
+  `inlay_hints(uri, range)` (`textDocument/inlayHint`), only with an
+  `inlayHintProvider` (`Features::inlay_hints`); the client declares
+  `textDocument.inlayHint: {}`, so no resolving, and
+  `workspace.inlayHint.refreshSupport`. A label's parts are joined
+  when decoded, the hint's tooltip and its parts' kept in order.
+  `workspace/inlayHint/refresh` is answered null and becomes
+  `Event::InlayHintsRefresh`; the documents open on that server whose
+  entry uses `inlay-hints` are asked again at once. The editor
+  (`HintState`, `lsp/inlay_hints.rs`) asks
+  (`LspRequest::InlayHints { document, seq, lines, text }`) for the
+  lines on its views' screens and 64 around them: at once when the
+  server is ready, 300 ms after the last edit, and 80 ms after a line
+  not yet answered at this version comes within 32 lines of a screen.
+  One request per document is under way at a time; views far apart are
+  asked for one after another, and a request for lines no longer near
+  a screen or an older text is cancelled by the next. An answer
+  replaces the hints on the lines it was asked for, both mapped
+  through the edits since; hints outside those lines are left out. A
+  failed request keeps the hints shown and counts its lines as
+  answered until an edit or a refresh. What shows is in
+  [editing-model.md](editing-model.md#editor-state).
 - Popup requests (change 050): `LspRequest::Hover`, `Completion`,
   `Resolve` and `SignatureHelp` become task commands carrying the
   request's rope (a cheap clone). The task keeps a map of request id
@@ -701,10 +723,10 @@ help (change 050), go to, references, formatting, code actions, rename
 (change 051), semantic tokens (on top of Tree-sitter highlights).
 Document and workspace symbols (change 079, the symbol pickers),
 document colors (change 139, color swatches) and full semantic tokens
-with deltas (change 285) are done; `textDocument/colorPresentation`,
+with deltas (change 285) and inlay hints (change 286) are done; `textDocument/colorPresentation`,
 semantic token range requests and tokens for injected layers are not. Change annotations, file operations inside workspace edits,
-`workspaceSymbol/resolve`, call and type hierarchy, inlay hints and
-code lens are not done.
+`workspaceSymbol/resolve`, call and type hierarchy, `inlayHint/resolve`
+and code lens are not done.
 Pull diagnostics, `window/workDoneProgress/cancel`, progress of
 Glyph's own requests, `relatedInformation`, diagnostic tags,
 completion `commitCharacters`, item `command`s and `insertTextMode`

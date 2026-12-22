@@ -527,7 +527,8 @@ restore and history merge, pure); the recent projects since change
   view's index in leaf order, per view its path, selection (ranges as
   `[anchor, head]` char offsets and the primary's index), top line and
   jump list (entries and position), and the marks; every spot as path,
-  selection, line and grapheme column.
+  selection, line and grapheme column. `inlay-hints` is there only when
+  `space t i` chose other than the setting (change [286](../plans/changes/286-lsp-inlay-hints.md)).
 - **History**, one for every project: `<state dir>/history.json`. The
   `:`, search and, since change
   [275](../plans/changes/275-pipe-to-shell.md), `shell` command histories

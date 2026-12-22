@@ -403,8 +403,8 @@ commands. It builds on `glyph-core` for text and transactions,
   color }`, shaped as a no-break space and a thin space
   (`SWATCH_TEXT`). They belong to the document, so every view shows
   the same: `Editor::set_inlays(document, source, inlays)` replaces
-  one `InlaySource`'s (`Test`, and `Colors` since change 139; inlay
-  hints will be a source), each kept sorted by `pos`. At one char they show
+  one `InlaySource`'s (`Test`, `Colors` since change 139, `Hints`
+  since change 286), each kept sorted by `pos`. At one char they show
   `Before` ones first, then by source, then as given, which is the
   order typing there leaves them in. An edit maps each `pos` through
   the `ChangeSet` with its affinity and drops an inlay whose char was
@@ -447,6 +447,20 @@ commands. It builds on `glyph-core` for text and transactions,
   `color preview hidden`, for the run, not in sessions) both have to
   be on; off, no swatch shows and no server is asked. Documents Glyph
   generates get none.
+- **Inlay hints** (change [286](../plans/changes/286-lsp-inlay-hints.md),
+  module `lsp::inlay_hints`). `InlaySource::Hints` puts each of the
+  language server's hints ([lsp.md](lsp.md#servers-in-the-binary)) in
+  as text in `Role::Text`, a space before or after its label where the
+  server asks for padding. A parameter's name has `Before` affinity
+  (an argument is typed after it), a type `After` (the name before it
+  grows), one of no kind `Before` only when padded on the right alone.
+  So at one char a parameter's name shows before a swatch and a type
+  after it. The hints move with edits as every inlay does, those whose
+  char is deleted dropped, until the next answer for their lines.
+  They show with `[lsp] inlay-hints`, over which `toggle_inlay_hints`
+  (`space t i`, `inlay hints shown` / `inlay hints hidden`) chooses
+  for the project: the session keeps the choice, a new value of the
+  setting ends it. Off, every hint is dropped and no server is asked.
 - **Line ending.** `Document::line_ending()` is `Crlf` when the first
   line break on open or reload is `\r\n`, else `Lf` (also without a
   break). `insert_newline` and `open_below` insert it (change 021);
@@ -829,7 +843,8 @@ of keeping and restoring them.
   line, column). Views on documents without a path are removed from a
   copy of the layout first, so their splits collapse; jump entries and
   marks on such documents go, the position staying on its entry or the
-  next. `None` with no view left.
+  next. `inlay_hints` is what `toggle_inlay_hints` chose, if anything
+  (change 286). `None` with no view left.
 - **Restore.** `restore_session(workspace, fresh)` on a fresh editor
   builds each saved window (the first in the start window, the others
   as new windows, the saved one active) and its layout with new views
@@ -1130,7 +1145,9 @@ own state), `complete.rs` (completion from asking to accepting),
   and under it the server's documentation link in `Role::Link` when
   the diagnostic has one (change
   [137](../plans/changes/137-diagnostic-docs.md)); the server's
-  documentation comes after a rule when it arrives.
+  documentation comes after a rule when it arrives, then after
+  another the tooltips of the inlay hints on the cursor's line, each
+  under its hint.
   Without diagnostics it opens with the answer; with neither the
   message `no hover information`. `C-d` / `C-u` scroll half a box; any
   other key closes it and then does what it does; an edit closes it.

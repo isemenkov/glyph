@@ -38,6 +38,7 @@ use crate::protocol::{
     FilesParams, RenameFilesParams, SymbolInformation, SymbolKindSet, WorkspaceSymbol,
     WorkspaceSymbolCapabilities, WorkspaceSymbolParams, WorkspaceSymbolResponse,
 };
+use crate::protocol::{InlayHint, InlayHintParams, InlayHintWorkspaceCapabilities};
 use crate::protocol::{
     SEMANTIC_TOKEN_MODIFIERS, SEMANTIC_TOKEN_TYPES, SemanticToken, SemanticTokensAnswer,
     SemanticTokensCapabilities, SemanticTokensDeltaParams, SemanticTokensFull,
@@ -111,6 +112,8 @@ pub struct Features {
     pub document_colors: bool,
     /// Whether `textDocument/semanticTokens/full` is answered.
     pub semantic_tokens: Option<SemanticTokensFeature>,
+    /// Whether `textDocument/inlayHint` is answered.
+    pub inlay_hints: bool,
     /// The file operations the server hears of.
     pub file_operations: FileOperations,
 }
@@ -322,6 +325,14 @@ pub enum Event {
     /// `workspace/semanticTokens/refresh`: every document's tokens are
     /// to be asked again.
     SemanticTokensRefresh,
+    /// The answer to `textDocument/inlayHint`; empty for null.
+    InlayHints {
+        id: RequestId,
+        hints: Vec<InlayHint>,
+    },
+    /// `workspace/inlayHint/refresh`: every document's hints are to be
+    /// asked again.
+    InlayHintsRefresh,
     /// The answer to `workspace/symbol`; empty for null.
     WorkspaceSymbols {
         id: RequestId,
@@ -431,6 +442,7 @@ enum Pending {
     DocumentSymbols,
     DocumentColors,
     SemanticTokens,
+    InlayHints,
     WorkspaceSymbols,
     WillRename,
     Tsserver,
@@ -853,6 +865,21 @@ impl Client {
         ))
     }
 
+    /// `textDocument/inlayHint` for the hints in `range`; `None` before
+    /// the handshake or when the server lacks it.
+    pub fn inlay_hints(&mut self, uri: &str, range: Range) -> Option<RequestId> {
+        if !self.is_ready() || !self.features.inlay_hints {
+            return None;
+        }
+        let params = InlayHintParams {
+            text_document: TextDocumentIdentifier {
+                uri: uri.to_owned(),
+            },
+            range,
+        };
+        Some(self.request(Pending::InlayHints, "textDocument/inlayHint", &params))
+    }
+
     /// `textDocument/semanticTokens/full`, or `full/delta` on the last
     /// tokens of `uri` when the server takes deltas; `None` before the
     /// handshake or when the server lacks them.
@@ -1227,6 +1254,10 @@ impl Client {
                 event = Some(Event::SemanticTokensRefresh);
                 Ok(Value::Null)
             }
+            "workspace/inlayHint/refresh" => {
+                event = Some(Event::InlayHintsRefresh);
+                Ok(Value::Null)
+            }
             "window/showMessageRequest" => {
                 event = params.map(|params| message_of(method, params));
                 Ok(Value::Null)
@@ -1538,6 +1569,7 @@ pub fn text_document_capabilities(snippets: bool) -> TextDocumentClientCapabilit
             server_cancel_support: true,
             augments_syntax_tokens: true,
         },
+        inlay_hint: Empty {},
     }
 }
 
@@ -1574,6 +1606,9 @@ pub fn workspace_capabilities() -> WorkspaceClientCapabilities {
             },
         },
         semantic_tokens: SemanticTokensWorkspaceCapabilities {
+            refresh_support: true,
+        },
+        inlay_hint: InlayHintWorkspaceCapabilities {
             refresh_support: true,
         },
     }
@@ -1652,6 +1687,7 @@ fn features_of(capabilities: &ServerCapabilities) -> Features {
         document_symbols: offered(capabilities.document_symbol_provider.as_ref()),
         workspace_symbols: offered(capabilities.workspace_symbol_provider.as_ref()),
         document_colors: offered(capabilities.color_provider.as_ref()),
+        inlay_hints: offered(capabilities.inlay_hint_provider.as_ref()),
         semantic_tokens: SemanticTokensOptions::of(capabilities.semantic_tokens_provider.as_ref())
             .map(|options| SemanticTokensFeature {
                 delta: options.delta,
@@ -1835,6 +1871,10 @@ fn edit_answer(kind: Pending, id: RequestId, raw: &str) -> Option<Event> {
                 Err(err) => failed(&err),
             }
         }
+        Pending::InlayHints => match protocol::decode_inlay_hints(raw) {
+            Ok(hints) => Event::InlayHints { id, hints },
+            Err(err) => failed(&err),
+        },
         Pending::DocumentColors => match protocol::decode_colors(raw) {
             Ok(colors) => Event::DocumentColors { id, colors },
             Err(err) => failed(&err),

@@ -26,6 +26,8 @@ pub(crate) struct Settings {
     color_preview: bool,
     /// Whether `[lsp] semantic-tokens` is on.
     semantic_tokens: bool,
+    /// Whether `[lsp] inlay-hints` is on.
+    inlay_hints: bool,
     /// Whether shown documents keep their symbols for the breadcrumbs.
     breadcrumbs: bool,
     /// Whether saving formats first in a language that does not say.
@@ -52,6 +54,7 @@ impl Default for Settings {
             primary_selection: true,
             color_preview: true,
             semantic_tokens: true,
+            inlay_hints: false,
             breadcrumbs: false,
             auto_format: false,
             experiments: Experiments::default(),
@@ -150,6 +153,14 @@ impl Settings {
 
     pub(crate) const fn set_semantic_tokens(&mut self, on: bool) {
         self.semantic_tokens = on;
+    }
+
+    pub(crate) const fn inlay_hints(&self) -> bool {
+        self.inlay_hints
+    }
+
+    pub(crate) const fn set_inlay_hints(&mut self, on: bool) {
+        self.inlay_hints = on;
     }
 
     pub(crate) const fn breadcrumbs(&self) -> bool {

@@ -3,14 +3,17 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use glyph_config::Color;
-use glyph_core::position::{Encoding, LineCol, clamped_char};
+use glyph_core::position::{
+    Encoding, LineCol, char_to_line_col, clamped_char, line_col_to_encoded,
+};
 use glyph_core::{ChangeSet, Edit, Rope, RopeSlice, diff};
 use glyph_editor::lsp::completion::{Source, TextEdit as ItemEdit};
 use glyph_editor::lsp::signature::{Parameter, ParameterLabel, Signature, SignatureHelp};
 use glyph_editor::lsp::symbols::SymbolNode;
 use glyph_editor::{
-    CompletionItem, CompletionTrigger, Diagnostic, Doc as PopupDoc, DocumentId,
-    Location as NavLocation, SemanticToken, Severity, SignatureTrigger, TextChange, TokenKind,
+    Affinity, CompletionItem, CompletionTrigger, Diagnostic, Doc as PopupDoc, DocumentId,
+    InlayHint, Location as NavLocation, SemanticToken, Severity, SignatureTrigger, TextChange,
+    TokenKind,
 };
 use glyph_lsp::protocol::{self, CompletionTextEdit, Documentation};
 use glyph_lsp::{Level, Markup, Position, PositionEncoding};
@@ -81,6 +84,59 @@ pub(super) const fn line_col(pos: Position) -> LineCol {
 /// that char's start.
 pub(crate) fn char_at(text: RopeSlice<'_>, pos: Position, encoding: Encoding) -> usize {
     clamped_char(text, pos.line as usize, pos.character as usize, encoding)
+}
+
+/// From the start of the first of `lines` to the start of the line
+/// after them, or the end of `text` when they reach it.
+pub(super) fn lines_range(
+    text: RopeSlice<'_>,
+    lines: &std::ops::Range<usize>,
+    encoding: Encoding,
+) -> glyph_lsp::Range {
+    let end = if lines.end < text.len_lines() {
+        lsp_position(lines.end, 0)
+    } else {
+        let end = char_to_line_col(text, text.len_chars()).unwrap_or(LineCol::new(lines.end, 0));
+        lsp_position(
+            end.line,
+            line_col_to_encoded(text, end, encoding).unwrap_or(0),
+        )
+    };
+    glyph_lsp::Range {
+        start: lsp_position(lines.start, 0),
+        end,
+    }
+}
+
+/// A server's inlay hint in chars of `text`. One of no kind goes with
+/// the text its padding does not hold it off from, else with the text
+/// before it.
+pub(super) fn inlay_hint(
+    text: RopeSlice<'_>,
+    hint: &protocol::InlayHint,
+    encoding: Encoding,
+) -> InlayHint {
+    let affinity = match hint.kind {
+        Some(protocol::InlayHintKind::Parameter) => Affinity::Before,
+        None if hint.padding_right && !hint.padding_left => Affinity::Before,
+        Some(protocol::InlayHintKind::Type) | None => Affinity::After,
+    };
+    let pad = |on: bool| if on { " " } else { "" };
+    InlayHint {
+        pos: char_at(text, hint.position, encoding),
+        affinity,
+        text: if hint.label.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "{}{}{}",
+                pad(hint.padding_left),
+                hint.label,
+                pad(hint.padding_right)
+            )
+        },
+        tooltips: hint.tooltips.iter().map(documentation).collect(),
+    }
 }
 
 /// Each color's start in chars of `text`.
@@ -352,5 +408,73 @@ pub(super) fn diagnostic(
         code: item.code.as_ref().map(ToString::to_string),
         docs: item.href.clone(),
         server: 0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn hint(label: &str, kind: Option<protocol::InlayHintKind>) -> protocol::InlayHint {
+        protocol::InlayHint {
+            position: Position::new(1, 3),
+            label: label.to_owned(),
+            kind,
+            tooltips: vec![Documentation::Plain("tip".to_owned())],
+            padding_left: false,
+            padding_right: false,
+        }
+    }
+
+    #[test]
+    fn hints_get_their_padding_and_a_side_by_kind() {
+        let text = Rope::from_str("a\n\u{1f3a8}b\n");
+        let of = |hint: &protocol::InlayHint| {
+            let hint = inlay_hint(text.slice(..), hint, Encoding::Utf16);
+            (hint.pos, hint.affinity, hint.text)
+        };
+        let name = protocol::InlayHint {
+            padding_right: true,
+            ..hint("n:", Some(protocol::InlayHintKind::Parameter))
+        };
+        assert_eq!(of(&name), (4, Affinity::Before, "n: ".to_owned()));
+        let kind = hint(": u8", Some(protocol::InlayHintKind::Type));
+        assert_eq!(of(&kind), (4, Affinity::After, ": u8".to_owned()));
+        let after = protocol::InlayHint {
+            padding_left: true,
+            ..hint("x", None)
+        };
+        assert_eq!(of(&after), (4, Affinity::After, " x".to_owned()));
+        let before = protocol::InlayHint {
+            padding_right: true,
+            ..hint("x", None)
+        };
+        assert_eq!(of(&before), (4, Affinity::Before, "x ".to_owned()));
+        let empty = protocol::InlayHint {
+            padding_left: true,
+            ..hint("", None)
+        };
+        assert_eq!(of(&empty).2, "");
+        assert_eq!(
+            inlay_hint(text.slice(..), &kind, Encoding::Utf16).tooltips,
+            [PopupDoc {
+                markdown: false,
+                text: "tip".to_owned()
+            }]
+        );
+    }
+
+    #[test]
+    fn a_range_of_lines_ends_at_the_next_line_or_the_end_of_the_text() {
+        let text = Rope::from_str("a\nb\n\u{1f3a8}c");
+        let range = |lines| lines_range(text.slice(..), &lines, Encoding::Utf16);
+        assert_eq!(
+            range(0..2),
+            lsp_range(LineCol::new(0, 0), LineCol::new(2, 0))
+        );
+        assert_eq!(
+            range(1..3),
+            lsp_range(LineCol::new(1, 0), LineCol::new(2, 3))
+        );
     }
 }

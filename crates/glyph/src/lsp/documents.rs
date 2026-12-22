@@ -455,15 +455,20 @@ impl Lsp {
         editor.set_server_diagnostics(id, index, converted).ok();
     }
 
-    /// `workspace/semanticTokens/refresh`: the documents open on the
-    /// server that it colors ask for their tokens again.
-    pub(super) fn refresh_semantic_tokens(&self, editor: &mut Editor, key: &ServerKey) {
+    /// A `workspace/<feature>/refresh`: `again` for each document open
+    /// on the server that uses it for `feature`.
+    pub(super) fn refresh(
+        &self,
+        key: &ServerKey,
+        feature: ServerFeature,
+        mut again: impl FnMut(DocumentId),
+    ) {
         for (&id, doc) in &self.documents {
-            let colored = doc.attached(key).is_some_and(|(_, attached)| {
-                attached.open && attached.config.uses(ServerFeature::SemanticTokens)
-            });
-            if colored {
-                editor.refresh_semantic_tokens(id);
+            let used = doc
+                .attached(key)
+                .is_some_and(|(_, attached)| attached.open && attached.config.uses(feature));
+            if used {
+                again(id);
             }
         }
     }

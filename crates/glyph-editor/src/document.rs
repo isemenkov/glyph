@@ -8,6 +8,7 @@ use glyph_syntax::{Grammar, Syntax, Tree, input_edits};
 use crate::breadcrumbs::SymbolCache;
 use crate::code_block::Edges;
 use crate::lsp::colors::ColorState;
+use crate::lsp::inlay_hints::HintState;
 use crate::lsp::semantic::SemanticState;
 
 use crate::edit::indent::IndentUnit;
@@ -191,6 +192,8 @@ pub struct Document {
     pub(crate) colors: ColorState,
     /// The language server's semantic tokens, moved with every edit.
     pub(crate) semantic: SemanticState,
+    /// The language server's inlay hints, moved with every edit.
+    pub(crate) hints: HintState,
     /// The symbols the breadcrumbs show, moved with every edit.
     pub(crate) symbols: SymbolCache,
 }
@@ -236,6 +239,7 @@ impl Document {
             inlays: Inlays::default(),
             colors: ColorState::default(),
             semantic: SemanticState::default(),
+            hints: HintState::default(),
             symbols: SymbolCache::default(),
             rope,
             path,
@@ -422,13 +426,13 @@ impl Document {
 
     /// After `changes` turned `before` into the text, before the version
     /// is raised: moves the tree, the highlights, the block edges, the
-    /// diagnostics, the inlays, the semantic tokens, the symbols and the
-    /// git changes, and
-    /// queues the changes for the server.
+    /// diagnostics, the inlays, the inlay hints, the semantic tokens, the
+    /// symbols and the git changes, and queues the changes for the server.
     pub(crate) fn edited(&mut self, before: Option<Rope>, changes: &ChangeSet) {
         diagnostic::map_diagnostics(&mut self.diagnostics, changes);
         self.symbols.edited(changes);
         self.inlays.edited(changes);
+        self.hints.edited(changes);
         self.colors
             .edited(changes, before.as_ref(), &self.rope, self.version);
         self.semantic.edited(changes, before.as_ref(), &self.rope);

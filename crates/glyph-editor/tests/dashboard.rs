@@ -530,6 +530,7 @@ fn workspace(paths: &[&str]) -> Workspace {
         }],
         active: 0,
         marks: std::collections::BTreeMap::new(),
+        inlay_hints: None,
     }
 }
 

@@ -3,6 +3,7 @@ pub mod completion;
 pub mod completion_style;
 pub(crate) mod diagnostic;
 pub mod format;
+pub(crate) mod inlay_hints;
 pub(crate) mod inlays;
 pub(crate) mod inline_diagnostics;
 pub mod semantic;

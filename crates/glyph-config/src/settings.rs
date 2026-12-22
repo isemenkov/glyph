@@ -216,6 +216,11 @@ const KEYS: &[(&str, SettingValues, &str)] = &[
         Switch,
         "Language servers color the text over the grammar",
     ),
+    (
+        "lsp.inlay-hints",
+        Switch,
+        "Language servers' type and parameter hints show inside lines",
+    ),
 ];
 
 const COLORS: &[(&str, &str)] = &[

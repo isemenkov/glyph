@@ -12,6 +12,7 @@ use crate::cursor;
 use crate::document::{Document, DocumentId};
 use crate::editor::Editor;
 use crate::error::EditorError;
+use crate::lsp::inlay_hints::merged;
 use crate::lsp::inlays::{Affinity, Inlay, InlayContent, InlaySource, Inlays};
 use crate::mode::Mode;
 use crate::request::{LspRequest, Request};
@@ -448,27 +449,24 @@ impl Editor {
         }))
     }
 
-    /// The lines of the document on its views' screens with the margin
-    /// around them, sorted and merged.
-    fn color_lines(&self, document: DocumentId, lines: usize) -> Vec<ops::Range<usize>> {
-        let mut ranges: Vec<ops::Range<usize>> = self
-            .views
-            .values()
-            .filter(|v| v.document == document)
-            .map(|v| {
-                let top = v.top.line.min(lines);
-                top.saturating_sub(MARGIN)..(top + v.height + MARGIN).min(lines)
-            })
-            .collect();
-        ranges.sort_by_key(|range| range.start);
-        let mut merged: Vec<ops::Range<usize>> = Vec::with_capacity(ranges.len());
-        for range in ranges {
-            match merged.last_mut() {
-                Some(last) if range.start <= last.end => last.end = last.end.max(range.end),
-                _ => merged.push(range),
-            }
-        }
-        merged
+    /// The lines of the document on its views' screens with `margin`
+    /// lines around them, sorted and merged.
+    pub(crate) fn shown_lines(
+        &self,
+        document: DocumentId,
+        lines: usize,
+        margin: usize,
+    ) -> Vec<ops::Range<usize>> {
+        merged(
+            self.views
+                .values()
+                .filter(|v| v.document == document)
+                .map(|v| {
+                    let top = v.top.line.min(lines);
+                    top.saturating_sub(margin)..(top + v.height + margin).min(lines)
+                })
+                .collect(),
+        )
     }
 
     /// Gives every document the swatches of the colors on its views'
@@ -508,7 +506,7 @@ impl Editor {
         let key = ColorsKey {
             version: doc.version,
             server: doc.colors.server.generation(),
-            lines: self.color_lines(id, doc.rope.len_lines()),
+            lines: self.shown_lines(id, doc.rope.len_lines(), MARGIN),
             formats: self.color_formats(doc),
             frozen,
         };

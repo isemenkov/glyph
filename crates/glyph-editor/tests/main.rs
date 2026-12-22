@@ -33,6 +33,7 @@ mod grep;
 mod hex;
 mod history;
 mod indent;
+mod inlay_hints;
 mod inlays;
 mod inline_diagnostics;
 mod join;

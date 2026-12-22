@@ -194,6 +194,8 @@ pub struct Editor {
     pub(crate) inline_shown: bool,
     /// Whether swatches show this run.
     pub(crate) colors_shown: bool,
+    /// What `toggle_inlay_hints` chose over the setting.
+    pub(crate) hints_toggled: Option<bool>,
     pub(crate) languages: Languages,
     /// What `languages` calls the languages injected into a document.
     language_names: LanguageNames,
@@ -254,6 +256,7 @@ impl Editor {
             inline_diagnostics: InlineDiagnostics::default(),
             inline_shown: true,
             colors_shown: true,
+            hints_toggled: None,
             languages: Languages::builtin(),
             language_names: language_names(&Languages::builtin()),
             restoring: Restoring::default(),
@@ -477,7 +480,7 @@ impl Editor {
     /// not ranked yet, a `GitRequest::Diff` for every document whose git base
     /// changed, an `IndexWords` for every document never indexed, a
     /// `DocumentColors` and a `SemanticTokens` for every served document
-    /// never asked, and a `DidChange` for every synced document edited
+    /// never asked, an `InlayHints` for the shown lines of one, and a `DidChange` for every synced document edited
     /// since the last one.
     /// Documents get the swatches of their shown colors.
     pub fn take_requests(&mut self) -> Vec<Request> {
@@ -489,6 +492,7 @@ impl Editor {
         self.sync_diagnostic_blocks();
         self.queue_document_colors();
         self.queue_semantic_tokens();
+        self.queue_inlay_hints();
         self.queue_breadcrumb_symbols();
         self.sync_colors();
         self.sync_conflicts();

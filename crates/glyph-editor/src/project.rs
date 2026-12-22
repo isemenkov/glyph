@@ -113,7 +113,8 @@ impl Editor {
     /// that one, every view, popup, picker, panel and the explorer; the
     /// marks, jump lists, locations, a pending restore and the asks
     /// waiting for answers go too. The active window keeps its id and
-    /// shows one empty scratch. History, registers, settings, the theme,
+    /// shows one empty scratch, what `toggle_inlay_hints` chose is
+    /// forgotten. History, registers, settings, the theme,
     /// the recent projects and the explorer's place per root stay, and so
     /// does every id counter, so a late answer for what was closed
     /// matches nothing.
@@ -128,6 +129,7 @@ impl Editor {
         }
         self.views.clear();
         *self.histories.marks_mut() = crate::edit::jump::Marks::default();
+        self.hints_toggled = None;
         self.locations.places.clear();
         self.locations.current = None;
         self.locations.touched();

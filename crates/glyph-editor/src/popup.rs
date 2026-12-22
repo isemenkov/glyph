@@ -112,6 +112,7 @@ pub struct ServerFeatures {
     pub workspace_symbols: bool,
     pub document_colors: bool,
     pub semantic_tokens: bool,
+    pub inlay_hints: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -165,7 +166,8 @@ impl Default for CompletionSettings {
 }
 
 /// The hover popup: the diagnostics under the cursor, then the server's
-/// documentation once it comes.
+/// documentation once it comes and the tooltips of the line's inlay
+/// hints.
 #[derive(Debug, Clone)]
 pub struct HoverPopup {
     view: ViewId,
@@ -517,8 +519,8 @@ impl Editor {
 
     /// When `tick` has something to do: a delayed completion request,
     /// the selected item's documentation, a save giving up on its
-    /// formatting, or the diff, words, server colors, semantic tokens or
-    /// symbols of an edited document.
+    /// formatting, or the diff, words, server colors, semantic tokens,
+    /// inlay hints or symbols of an edited document.
     #[must_use]
     pub fn deadline(&self) -> Option<Instant> {
         [
@@ -531,6 +533,7 @@ impl Editor {
             self.grep_deadline(),
             self.colors_deadline(),
             self.semantic_deadline(),
+            self.hints_deadline(),
             self.breadcrumbs_deadline(),
             self.blame_deadline(),
         ]
@@ -564,6 +567,7 @@ impl Editor {
         self.grep_tick(now);
         self.colors_tick(now);
         self.semantic_tick(now);
+        self.hints_tick(now);
         self.breadcrumbs_tick(now);
         self.blame_tick(now);
     }

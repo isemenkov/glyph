@@ -87,6 +87,9 @@ pub struct Workspace {
     #[serde(default)]
     pub active: usize,
     pub marks: BTreeMap<char, SavedSpot>,
+    /// What `toggle_inlay_hints` chose over the setting.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inlay_hints: Option<bool>,
 }
 
 impl Workspace {
@@ -518,10 +521,11 @@ impl Editor {
 
     /// The workspace to keep: each window's layout with every view on a
     /// document with a path, as if the others were closed; their
-    /// selections, top lines and jump lists; the docks; the marks. Spots
-    /// on documents without a path are left out. A view still waiting for
-    /// a restored file is kept as it was saved. A window without such a
-    /// view is left out; `None` when none is left.
+    /// selections, top lines and jump lists; the docks; the marks; whether
+    /// inlay hints were toggled. Spots on documents without a path are
+    /// left out. A view still waiting for a restored file is kept as it
+    /// was saved. A window without such a view is left out; `None` when
+    /// none is left.
     #[must_use]
     pub fn session(&self) -> Option<Workspace> {
         let mut windows = Vec::new();
@@ -550,6 +554,7 @@ impl Editor {
             windows,
             active,
             marks,
+            inlay_hints: self.hints_toggled,
         })
     }
 
@@ -721,6 +726,7 @@ impl Editor {
         if shapes.is_empty() {
             return;
         }
+        self.set_inlay_hints_toggled(workspace.inlay_hints);
         self.serials.skip_views_to(next_view);
         self.views.clear();
         self.window.pending_jump = None;
@@ -1003,6 +1009,7 @@ mod tests {
             ],
             active: 1,
             marks: BTreeMap::from([('a', spot)]),
+            inlay_hints: Some(true),
         }
     }
 

@@ -124,6 +124,7 @@ fn workspace(layout: SavedLayout, focused: usize) -> Workspace {
         }],
         active: 0,
         marks: BTreeMap::new(),
+        inlay_hints: None,
     }
 }
 

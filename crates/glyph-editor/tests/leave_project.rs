@@ -125,6 +125,7 @@ fn a_restore_after_leaving_fills_the_kept_window_with_the_active_one() {
         windows: vec![saved_window("/q/one.txt"), saved_window("/q/two.txt")],
         active: 1,
         marks: BTreeMap::new(),
+        inlay_hints: None,
     };
     editor.restore_session(workspace.active_first());
     assert_eq!(editor.active_window(), kept);
@@ -161,6 +162,7 @@ fn the_active_window_comes_first() {
         ],
         active: 1,
         marks: BTreeMap::new(),
+        inlay_hints: None,
     };
     let first = workspace.clone().active_first();
     assert_eq!(first.active, 0);

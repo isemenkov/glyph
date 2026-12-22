@@ -976,7 +976,8 @@ done
 }
 
 /// rust-analyzer answers hover with a ` ```rust ` fence, colors a call
-/// as a function and completes a method once its workspace is loaded,
+/// as a function, hints a type and completes a method once its
+/// workspace is loaded,
 /// so each is asked again until it comes.
 #[test]
 fn rust_analyzer_hovers_and_completes() {
@@ -1030,6 +1031,19 @@ fn rust_analyzer_hovers_and_completes() {
     };
     fixture.retry("semantic tokens", function, |f| {
         f.editor.refresh_semantic_tokens(doc);
+        f.requests();
+    });
+    fixture.editor.set_inlay_hints(true);
+    let view = fixture.editor.focused();
+    let named = text.find("s = ").unwrap_or_default() + 1;
+    let hinted = |f: &Fixture| {
+        f.editor
+            .inlays(view, 0..9)
+            .iter()
+            .any(|inlay| inlay.pos == named && inlay.content.text() == ": String")
+    };
+    fixture.retry("inlay hints", hinted, |f| {
+        f.editor.refresh_inlay_hints(doc);
         f.requests();
     });
     fixture.editor.set_mode(glyph_editor::Mode::Insert);

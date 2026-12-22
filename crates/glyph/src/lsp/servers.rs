@@ -5,7 +5,7 @@ use std::process::ExitStatus;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use glyph_config::LanguageServer;
+use glyph_config::{LanguageServer, ServerFeature};
 use glyph_core::position::Encoding;
 use glyph_editor::{
     DocumentId, Editor, MessageLevel, ServerFeatures, ServerId, ServerState, ServerStatus, cleaned,
@@ -257,6 +257,7 @@ fn server_features(features: &Features, command: &str) -> ServerFeatures {
         workspace_symbols: features.workspace_symbols,
         document_colors: features.document_colors,
         semantic_tokens: features.semantic_tokens.is_some(),
+        inlay_hints: features.inlay_hints,
         completion: features
             .completion
             .as_ref()
@@ -527,7 +528,16 @@ impl Lsp {
                 items,
                 ..
             } => self.diagnostics(editor, key, &uri, version, &items),
-            Event::SemanticTokensRefresh => self.refresh_semantic_tokens(editor, key),
+            Event::SemanticTokensRefresh => {
+                self.refresh(key, ServerFeature::SemanticTokens, |id| {
+                    editor.refresh_semantic_tokens(id);
+                });
+            }
+            Event::InlayHintsRefresh => {
+                self.refresh(key, ServerFeature::InlayHints, |id| {
+                    editor.refresh_inlay_hints(id);
+                });
+            }
             Event::Log { level, text } => {
                 log!(target: "glyph::lsp", log_level(level), "{command}: {text}");
                 Self::said(editor, key, level, &text, false);

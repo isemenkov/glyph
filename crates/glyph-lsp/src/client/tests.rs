@@ -2296,6 +2296,60 @@ fn document_colors_come_as_eight_bit_channels() {
     );
 }
 
+#[test]
+fn inlay_hints_are_asked_for_a_range_when_the_server_has_them() {
+    let range = Range {
+        start: Position::new(3, 0),
+        end: Position::new(9, 0),
+    };
+    let mut bare = ready(&incremental());
+    assert!(!bare.features().inlay_hints);
+    assert_eq!(bare.inlay_hints(URI, range), None);
+    let mut client = ready(&json!({"inlayHintProvider": {"resolveProvider": true}}));
+    assert!(client.features().inlay_hints);
+    let id = client.inlay_hints(URI, range).map_or(0, |id| id.0);
+    let messages = sent(&mut client);
+    assert_eq!(methods(&messages), ["textDocument/inlayHint"]);
+    assert_eq!(
+        messages[0]["params"],
+        json!({"textDocument": {"uri": URI}, "range": {
+            "start": {"line": 3, "character": 0}, "end": {"line": 9, "character": 0}
+        }})
+    );
+    let events = answer(
+        &mut client,
+        id,
+        &json!([{"position": {"line": 3, "character": 5}, "label": ": u8", "kind": 1}]),
+    );
+    match events.as_slice() {
+        [Event::InlayHints { hints, .. }] => {
+            assert_eq!(hints.len(), 1);
+            assert_eq!(hints[0].label, ": u8");
+            assert_eq!(hints[0].position, Position::new(3, 5));
+        }
+        _ => panic!("{events:?}"),
+    }
+    let id = client.inlay_hints(URI, range).map_or(0, |id| id.0);
+    let events = answer(&mut client, id, &Value::Null);
+    assert!(
+        matches!(events.as_slice(), [Event::InlayHints { hints, .. }] if hints.is_empty()),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn inlay_hint_refresh_is_answered_and_becomes_an_event() {
+    let mut client = ready(&json!({"inlayHintProvider": true}));
+    let events = receive(
+        &mut client,
+        &json!({"jsonrpc": "2.0", "id": 8, "method": "workspace/inlayHint/refresh"}),
+    );
+    assert_eq!(events, [Event::InlayHintsRefresh]);
+    let messages = sent(&mut client);
+    assert_eq!(messages[0]["id"], 8);
+    assert_eq!(messages[0]["result"], Value::Null);
+}
+
 fn semantic(delta: bool) -> Client {
     let full = if delta {
         json!({"delta": true})

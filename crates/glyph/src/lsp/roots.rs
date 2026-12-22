@@ -262,6 +262,7 @@ fn limited(features: &ServerFeatures, config: &LanguageServer) -> ServerFeatures
         workspace_symbols: features.workspace_symbols && uses(ServerFeature::WorkspaceSymbols),
         document_colors: features.document_colors && uses(ServerFeature::DocumentColors),
         semantic_tokens: features.semantic_tokens && uses(ServerFeature::SemanticTokens),
+        inlay_hints: features.inlay_hints && uses(ServerFeature::InlayHints),
     }
 }
 
@@ -311,6 +312,7 @@ fn merge_features(into: &mut ServerFeatures, more: ServerFeatures) {
     into.workspace_symbols |= more.workspace_symbols;
     into.document_colors |= more.document_colors;
     into.semantic_tokens |= more.semantic_tokens;
+    into.inlay_hints |= more.inlay_hints;
 }
 
 impl Lsp {

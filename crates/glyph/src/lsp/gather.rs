@@ -29,6 +29,7 @@ pub(super) enum Route {
     WorkspaceSymbols,
     Colors(DocumentId),
     Semantic(DocumentId),
+    Hints(DocumentId),
     Completion,
     Actions,
 }
@@ -49,6 +50,7 @@ impl Route {
             Self::WorkspaceSymbols => Kind::WorkspaceSymbols,
             Self::Colors(_) => Kind::DocumentColors,
             Self::Semantic(_) => Kind::SemanticTokens,
+            Self::Hints(_) => Kind::InlayHints,
             Self::Completion => Kind::Completion,
             Self::Actions => Kind::Actions,
         }
@@ -119,6 +121,7 @@ pub(super) const fn route_of(answer: &Answer) -> Option<(Route, u64)> {
         Answer::WorkspaceSymbols { seq, .. } => (Route::WorkspaceSymbols, *seq),
         Answer::DocumentColors { document, seq, .. } => (Route::Colors(*document), *seq),
         Answer::SemanticTokens { document, seq, .. } => (Route::Semantic(*document), *seq),
+        Answer::InlayHints { document, seq, .. } => (Route::Hints(*document), *seq),
         Answer::Completion { seq, .. } => (Route::Completion, *seq),
         Answer::Actions { seq, .. } => (Route::Actions, *seq),
         _ => return None,
@@ -152,6 +155,7 @@ fn is_empty(answer: &Answer) -> bool {
         Answer::SemanticTokens { result, .. } => {
             !result.as_ref().is_ok_and(|found| !found.is_empty())
         }
+        Answer::InlayHints { result, .. } => !result.as_ref().is_ok_and(|found| !found.is_empty()),
         _ => false,
     }
 }
@@ -173,6 +177,7 @@ pub(super) enum Kind {
     WorkspaceSymbols,
     DocumentColors,
     SemanticTokens,
+    InlayHints,
     Raw,
 }
 
@@ -195,6 +200,7 @@ impl Kind {
             | Self::Format
             | Self::DocumentColors
             | Self::SemanticTokens
+            | Self::InlayHints
             | Self::Raw => None,
         }
     }
@@ -222,6 +228,7 @@ impl Kind {
             Self::WorkspaceSymbols => "workspace symbols",
             Self::DocumentColors => "document colors",
             Self::SemanticTokens => "semantic tokens",
+            Self::InlayHints => "inlay hints",
             Self::Raw => "request",
         }
     }

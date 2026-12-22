@@ -146,8 +146,11 @@ every language server, over what `languages.toml` says per server.
 |---|---|---|
 | `semantic-tokens` | `true` colors the text by the servers' semantic tokens where the theme has a `semantic.*` key or a fallback for them ([syntax.md](syntax.md#semantic-tokens), [themes](#themes)); `false` asks no server and keeps the grammar's colors | `true` |
 
-A language's server entry can leave semantic tokens out with
-`except-features = ["semantic-tokens"]`.
+| `inlay-hints` | `true` shows the servers' type and parameter hints inside lines ([editing-model.md](editing-model.md#editor-state), change [286](../plans/changes/286-lsp-inlay-hints.md)); `false` asks no server for them; `toggle_inlay_hints` (`space t i`) flips it until the value changes in the file or `:set` gives it one, and the project's session keeps the toggle | `false` |
+
+A language's server entry can leave either out with
+`except-features = ["semantic-tokens", "inlay-hints"]`. Some servers
+send hints only when their own settings ask for them.
 
 ### Experimental features
 
@@ -469,7 +472,7 @@ Since change [284](../plans/changes/284-set-command.md):
   They are laid over the file: defaults, theme, `config.toml`,
   overrides.
 - A change applies at once, without reading the files. `:theme` and
-  what commands toggled (`space t w`, `space t b`, `A-p`) stay, unless
+  what commands toggled (`space t w`, `space t b`, `space t i`, `A-p`) stay, unless
   it is that setting. `theme` is read on a worker as `:theme` is; its
   name must be a known one. A dock size also applies to a dock resized
   by hand. An experiment changes the languages and restarts servers as
@@ -671,7 +674,8 @@ provideFormatter = false
   `goto-definition`, `goto-declaration`, `goto-type-definition`,
   `goto-implementation`, `references`, `rename`, `code-action`,
   `format`, `document-symbols`, `workspace-symbols`, `document-colors`,
-  `semantic-tokens` (change [285](../plans/changes/285-semantic-tokens.md));
+  `semantic-tokens` (change [285](../plans/changes/285-semantic-tokens.md)),
+  `inlay-hints` (change [286](../plans/changes/286-lsp-inlay-hints.md));
   another word is an error with its line (`language.language-server.features:
   "lint" is not a feature, use one of …`), and an entry takes one of
   the two keys (`a: x takes features or except-features, not both`).

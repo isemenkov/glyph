@@ -10,7 +10,7 @@ use glyph_core::{ChangeSet, Rope};
 use glyph_editor::lsp::signature::SignatureHelp;
 use glyph_editor::lsp::symbols::{SymbolNode, WorkspaceSymbolRow};
 use glyph_editor::{
-    ActionRow, CompletionItem, Doc as PopupDoc, DocumentId, Editor, FileEdit,
+    ActionRow, CompletionItem, Doc as PopupDoc, DocumentId, Editor, FileEdit, InlayHint,
     Location as NavLocation, LspEdit, Prepared, SemanticToken, ServerFailure, WHOLE_FILE_LIMIT,
     WorkspaceEdit as EditorEdit,
 };
@@ -19,8 +19,8 @@ use glyph_lsp::{Client, Event, Position, RequestId};
 use log::{debug, warn};
 
 use super::convert::{
-    char_at, completion_item, doc_of, document_colors, documentation, formatted, line_col,
-    nav_location, semantic_tokens, signature_help, symbol_node,
+    char_at, completion_item, doc_of, document_colors, documentation, formatted, inlay_hint,
+    line_col, nav_location, semantic_tokens, signature_help, symbol_node,
 };
 use super::documents::Follow;
 use super::fault::{Fault, Why};
@@ -81,6 +81,12 @@ pub(crate) enum Answer {
         document: DocumentId,
         seq: u64,
         result: Result<Vec<SemanticToken>, Fault>,
+    },
+    /// The hints in chars of the text asked on.
+    InlayHints {
+        document: DocumentId,
+        seq: u64,
+        result: Result<Vec<InlayHint>, Fault>,
     },
     Prepared {
         seq: u64,
@@ -194,6 +200,11 @@ impl Answer {
                 seq,
                 result: Err(fault),
             },
+            Kind::InlayHints => Self::InlayHints {
+                document,
+                seq,
+                result: Err(fault),
+            },
             Kind::Raw => Self::Raw {
                 seq,
                 result: Err(fault),
@@ -218,6 +229,7 @@ impl Answer {
             }
             Command::DocumentColors { document, seq, .. } => (Kind::DocumentColors, document, seq),
             Command::SemanticTokens { document, seq, .. } => (Kind::SemanticTokens, document, seq),
+            Command::InlayHints { document, seq, .. } => (Kind::InlayHints, document, seq),
             Command::PrepareRename { document, seq, .. } => (Kind::PrepareRename, document, seq),
             Command::Rename { document, seq, .. } => (Kind::Rename, document, seq),
             Command::CodeActions { document, seq, .. } => (Kind::Actions, document, seq),
@@ -263,6 +275,7 @@ impl Answer {
             Self::WorkspaceSymbols { result, .. } => result.as_mut().err(),
             Self::DocumentColors { result, .. } => result.as_mut().err(),
             Self::SemanticTokens { result, .. } => result.as_mut().err(),
+            Self::InlayHints { result, .. } => result.as_mut().err(),
             Self::Prepared { result, .. } => result.as_mut().err(),
             Self::Renamed { result, .. } | Self::WillRenamed { result, .. } => {
                 result.as_mut().err()
@@ -286,6 +299,7 @@ impl Answer {
             Self::WorkspaceSymbols { result, .. } => result.is_err(),
             Self::DocumentColors { result, .. } => result.is_err(),
             Self::SemanticTokens { result, .. } => result.is_err(),
+            Self::InlayHints { result, .. } => result.is_err(),
             Self::Prepared { result, .. } => result.is_err(),
             Self::Renamed { result, .. } => result.is_err(),
             Self::Actions { result, .. } => result.is_err(),
@@ -294,8 +308,44 @@ impl Answer {
     }
 }
 
-/// A document's colors or semantic tokens handed to the editor; a failed
-/// request keeps the ones shown.
+/// The answer to a request for a document's colors, semantic tokens or
+/// inlay hints, made on `text`.
+fn document_answer(
+    kind: Kind,
+    event: Event,
+    document: DocumentId,
+    seq: u64,
+    text: &Rope,
+    encoding: Encoding,
+) -> Answer {
+    let text = text.slice(..);
+    match (kind, event) {
+        (Kind::DocumentColors, Event::DocumentColors { colors, .. }) => Answer::DocumentColors {
+            document,
+            seq,
+            result: Ok(document_colors(text, &colors, encoding)),
+        },
+        (Kind::SemanticTokens, Event::SemanticTokens { legend, tokens, .. }) => {
+            Answer::SemanticTokens {
+                document,
+                seq,
+                result: Ok(semantic_tokens(text, &legend, &tokens, encoding)),
+            }
+        }
+        (Kind::InlayHints, Event::InlayHints { hints, .. }) => Answer::InlayHints {
+            document,
+            seq,
+            result: Ok(hints
+                .iter()
+                .map(|hint| inlay_hint(text, hint, encoding))
+                .collect()),
+        },
+        _ => Answer::failed(kind, document, seq, unexpected(kind.what())),
+    }
+}
+
+/// A document's colors, semantic tokens or inlay hints handed to the
+/// editor; a failed request keeps the ones shown.
 fn document_result(editor: &mut Editor, answer: Answer) {
     match answer {
         Answer::DocumentColors {
@@ -308,6 +358,11 @@ fn document_result(editor: &mut Editor, answer: Answer) {
             seq,
             result: Ok(tokens),
         } => editor.semantic_tokens_result(document, seq, tokens),
+        Answer::InlayHints {
+            document,
+            seq,
+            result,
+        } => editor.inlay_hints_result(document, seq, result.ok()),
         _ => {}
     }
 }
@@ -444,6 +499,8 @@ pub(super) struct Asked {
     colors: BTreeMap<DocumentId, RequestId>,
     /// The semantic tokens request waiting for each document, likewise.
     semantic: BTreeMap<DocumentId, RequestId>,
+    /// The inlay hints request waiting for each document, likewise.
+    hints: BTreeMap<DocumentId, RequestId>,
     /// Volar's requests run here: the Volar server and its request id.
     pub(super) tsserver: BTreeMap<RequestId, (ServerKey, RawJson)>,
     /// What shows for the command being carried out.
@@ -536,6 +593,7 @@ impl Asked {
             | Event::WorkspaceSymbols { id, .. }
             | Event::DocumentColors { id, .. }
             | Event::SemanticTokens { id, .. }
+            | Event::InlayHints { id, .. }
             | Event::Answered { id, .. }
             | Event::RequestFailed { id, .. } => *id,
             _ => return Err(event),
@@ -592,6 +650,7 @@ impl Asked {
         self.latest = [None; SLOTS];
         self.colors.clear();
         self.semantic.clear();
+        self.hints.clear();
         let waiting = std::mem::take(&mut self.waiting);
         let mut answers: Vec<Answer> = waiting
             .into_values()
@@ -620,18 +679,20 @@ impl Asked {
         match kind {
             Kind::DocumentColors => Some(&mut self.colors),
             Kind::SemanticTokens => Some(&mut self.semantic),
+            Kind::InlayHints => Some(&mut self.hints),
             _ => None,
         }
     }
 
-    /// `textDocument/documentColor` or `semanticTokens` for `waiting`'s
-    /// document, cancelling the request of its kind still waiting for
+    /// `textDocument/documentColor`, `semanticTokens` or, in `range`,
+    /// `inlayHint` for `waiting`'s document, cancelling the request of its kind still waiting for
     /// it; the answer at once when the server has none.
     pub(super) fn ask_per_document(
         &mut self,
         client: &mut Client,
         waiting: Waiting,
         uri: &str,
+        range: Option<glyph_lsp::Range>,
     ) -> Option<Answer> {
         let old = self
             .per_document(waiting.kind)
@@ -643,6 +704,7 @@ impl Asked {
         }
         let id = match waiting.kind {
             Kind::SemanticTokens => client.semantic_tokens(uri),
+            Kind::InlayHints => range.and_then(|range| client.inlay_hints(uri, range)),
             _ => client.document_colors(uri),
         };
         let Some(id) = id else {
@@ -766,21 +828,9 @@ impl Asked {
                     result: Ok(symbols),
                 }
             }
-            (Kind::DocumentColors, Event::DocumentColors { colors, .. }) => {
+            (Kind::DocumentColors | Kind::SemanticTokens | Kind::InlayHints, event) => {
                 let text = text.unwrap_or_default();
-                Answer::DocumentColors {
-                    document,
-                    seq,
-                    result: Ok(document_colors(text.slice(..), &colors, encoding)),
-                }
-            }
-            (Kind::SemanticTokens, Event::SemanticTokens { legend, tokens, .. }) => {
-                let text = text.unwrap_or_default();
-                Answer::SemanticTokens {
-                    document,
-                    seq,
-                    result: Ok(semantic_tokens(text.slice(..), &legend, &tokens, encoding)),
-                }
+                return Some(document_answer(kind, event, document, seq, &text, encoding));
             }
             (Kind::PrepareRename, Event::PrepareRename { prepared, .. }) => Answer::Prepared {
                 seq,
@@ -980,7 +1030,9 @@ impl Lsp {
             Answer::DocumentSymbols { seq, result } => {
                 editor.document_symbols_result(seq, result.map_err(|fault| fault.shown(&name)));
             }
-            answer @ (Answer::DocumentColors { .. } | Answer::SemanticTokens { .. }) => {
+            answer @ (Answer::DocumentColors { .. }
+            | Answer::SemanticTokens { .. }
+            | Answer::InlayHints { .. }) => {
                 document_result(editor, answer);
             }
             Answer::WorkspaceSymbols { seq, result } => match result {
