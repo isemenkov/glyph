@@ -154,6 +154,7 @@ fn ranked_on(
         | PickerKind::CodeActions
         | PickerKind::Refs { .. }
         | PickerKind::Remotes { .. }
+        | PickerKind::Stashes { .. }
         | PickerKind::Symbols { .. }
         | PickerKind::WorkspaceSymbols { .. }
         | PickerKind::Grep { .. }

@@ -4,6 +4,19 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.48] - 2026-12-22 (untagged)
+
+### Added
+
+- Git stash: `space g z` stashes the changes with an optional message,
+  untracked files included unless `A-u` leaves them out. `space g Z`
+  lists the stashes with their files and changes previewed: `ret`
+  applies one, `A-P` pops it, `A-d` drops it after asking.
+
+### Changed
+
+- A branch switch stopped by local changes says how to stash them.
+
 ## [0.13.47] - 2026-12-22 (untagged)
 
 ### Added

@@ -181,8 +181,12 @@ fn refusals_and_outcomes_say_what_happened() {
         (BranchOutcome::Invalid, "not a valid branch name"),
         (BranchOutcome::Exists("main".into()), "branch main exists"),
         (
-            BranchOutcome::SwitchFailed("Your local changes would be overwritten".into()),
-            "cannot switch: Your local changes would be overwritten",
+            BranchOutcome::Blocked,
+            "cannot switch: local changes are in the way, space g z stashes them",
+        ),
+        (
+            BranchOutcome::SwitchFailed("invalid reference: dev".into()),
+            "cannot switch: invalid reference: dev",
         ),
     ] {
         editor.git_branch_done(outcome);

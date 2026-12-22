@@ -305,6 +305,8 @@ of the run;
 | `space g x` | `git_cancel` | Stop the running push, pull or fetch |
 | `space g b` | `git_switch` | Switch to a branch, a remote branch or a tag |
 | `space g B` | `git_branch_create` | Create a branch at HEAD and switch to it |
+| `space g z` | `git_stash` | Stash the work tree's changes, untracked files too, asking for a message |
+| `space g Z` | `git_stash_list` | Pick a stash to apply, pop or drop |
 | `space g o` | `git_conflict_ours` | Resolve the conflicts the selections touch with our side |
 | `space g t` | `git_conflict_theirs` | Resolve the conflicts the selections touch with their side |
 | `space g O` | `git_conflict_both` | Resolve with our side, then theirs |
@@ -542,6 +544,7 @@ marked *many* applies to all of them):
 | Commit files (log `d`) | `ret` open (a folder: fold); `A-h` / `A-l` fold / unfold the folder, `A-H` / `A-L` fold / unfold all; `A-J` / `A-K` next / previous file |
 | Branches (`space g b`, log `p`, `P`) | `ret` switch / go to / show |
 | Remotes (`space g P` without upstream) | `ret` push |
+| Stashes (`space g Z`) | `ret` apply, `A-P` pop, `A-d` drop (asks first) |
 | Language servers (`space L`) | `ret` copy the row's text |
 | Line, prefixes | `ret` go to / type |
 
@@ -603,6 +606,7 @@ marked *many* applies to all of them):
 | `C-u` / `C-w` | Delete to the start / the word before the cursor |
 | `up` / `down` | Older / newer line of the history (`:`, search and shell commands, each its own) |
 | `tab` / `S-tab` | Complete the command name, the theme after `theme`, or the setting and then its value after `set`, which lists them with what they do, forward / back (`:` only) |
+| `A-u` | Take untracked files or leave them (the message of `git_stash` only) |
 | `C-v`, `C-V` | Paste the system clipboard at the cursor, as one line |
 | `C-r` then a register | Insert that register at the cursor, as one line; `esc` / `C-c` after `C-r` drop the `C-r` only |
 
@@ -614,6 +618,7 @@ marked *many* applies to all of them):
 | Restore unsaved documents from a crash | `y` restore, `n` discard, `esc` / `C-c` later (the files stay) |
 | A file operation (overwrite, move to trash) | `y` yes, any other key no |
 | Abort the merge, rebase, … | `y` abort, any other key keeps it |
+| Drop a stash | `y` drop, any other key keeps it |
 | Git asks (password, passphrase) | Type or paste (`C-v`, `C-r`) the answer, `ret` sends it, `esc` refuses, `C-c` refuses and stops the job |
 
 ### Mouse
@@ -704,7 +709,6 @@ Each moves into the tables above when its change lands.
 |---|---|---|---|
 | `] f` `[ f` `] F` `[ F`, same with `t` `a` `c` | `[normal]` | `goto_next_function` … `goto_first_comment` | [271](plans/changes/271-object-motions.md) |
 | `[ i` / `] i` | `[normal]` | `goto_block_start` / `goto_block_end` | [271](plans/changes/271-object-motions.md) |
-| `space g z` / `space g Z` | `[normal]` | `git_stash` / `git_stash_list` | [278](plans/changes/278-git-stash.md) |
 | `space g D` | `[normal]` | `git_diff_split` | [280](plans/changes/280-side-by-side-diff.md) |
 | `space g L` | `[normal]` | `git_log_file` | [281](plans/changes/281-file-history.md) |
 | `space t i` | `[normal]` | `toggle_inlay_hints` | [286](plans/changes/286-lsp-inlay-hints.md) |

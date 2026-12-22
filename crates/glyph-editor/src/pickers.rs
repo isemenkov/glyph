@@ -533,6 +533,7 @@ impl Editor {
             | PickerKind::Refs { .. }
             | PickerKind::GitStatus { .. }
             | PickerKind::Remotes { .. }
+            | PickerKind::Stashes { .. }
             | PickerKind::Symbols { .. }
             | PickerKind::WorkspaceSymbols { .. }
             | PickerKind::Grep { .. }
@@ -583,6 +584,10 @@ impl Editor {
             PickerKind::GitStatus { root } => {
                 let root = root.clone();
                 self.resume_git_status(&root)
+            }
+            PickerKind::Stashes { root } => {
+                let root = root.clone();
+                self.resume_stash_picker(root)
             }
             PickerKind::Commands { count, register } => {
                 self.command_palette(*count, *register);
@@ -921,6 +926,12 @@ impl Editor {
         if let PickerKind::GitStatus { .. } = kind {
             return self.open_status_rows(&targets, selected, place);
         }
+        if let (PickerKind::Stashes { root }, [Target::Stash(stash)]) = (&kind, targets.as_slice())
+        {
+            self.close_picker();
+            self.stash_chosen(root.clone(), stash, id);
+            return Ok(());
+        }
         if let [target] = targets.as_slice() {
             return self.accept_target(&kind, target.clone(), place, now);
         }
@@ -1048,6 +1059,7 @@ impl Editor {
             | Target::Prefix(_)
             | Target::ServerMessage { .. }
             | Target::CommitFile(_)
+            | Target::Stash(_)
             | Target::CommitDir { .. } => Ok(()),
         }
     }
@@ -1148,7 +1160,7 @@ impl Editor {
                 self.copy_server_message(&text);
                 return Ok(());
             }
-            Target::Change { .. } | Target::CommitDir { .. } => return Ok(()),
+            Target::Change { .. } | Target::CommitDir { .. } | Target::Stash(_) => return Ok(()),
             Target::CommitFile(file) => {
                 self.close_picker();
                 self.open_commit_file(*file);
@@ -1247,6 +1259,8 @@ impl Editor {
             | ActionId::Split(_)
             | ActionId::SendToList
             | ActionId::NewWindow
+            | ActionId::PopStash
+            | ActionId::DropStash
             | ActionId::Replace => {}
         }
     }
@@ -1319,8 +1333,13 @@ impl Editor {
         }) else {
             return false;
         };
-        let Some((_, before, _)) = self.overlay_preview() else {
+        let Some((preview, before, _)) = self.overlay_preview() else {
             return false;
+        };
+        let line = if matches!(preview, Preview::Stash { .. }) {
+            0
+        } else {
+            line
         };
         let scroll = clamp_scroll(line, rows, before.saturating_add(lines), len);
         if let Some(picker) = &mut self.window.picker {
@@ -1402,6 +1421,7 @@ impl Editor {
             | Target::Remote(_)
             | Target::Change { .. }
             | Target::Prefix(_)
+            | Target::Stash(_)
             | Target::CommitDir { .. } => None,
         }
     }
@@ -1417,6 +1437,14 @@ impl Editor {
             let target = picker.target()?;
             let preview = match picker.kind() {
                 PickerKind::GitStatus { root } => self.status_preview(root, target),
+                PickerKind::Stashes { root } => match target {
+                    Target::Stash(stash) => Some(Preview::Stash {
+                        root: root.clone(),
+                        id: stash.id.clone(),
+                        title: stash.message.clone(),
+                    }),
+                    _ => None,
+                },
                 _ => self.preview_of(target),
             }?;
             return Some((preview, picker.preview_scroll(), picker.id()));
@@ -1506,6 +1534,7 @@ impl Editor {
             Preview::Commit { root, path, at, .. } => {
                 self.commit_pane(&root, &path, at, rows, scroll)
             }
+            Preview::Stash { root, id, title } => self.stash_pane(&root, id, title, rows, scroll),
             Preview::Text { title, text } => PreviewPane {
                 title,
                 body: PreviewBody::Plain(text),
@@ -1586,6 +1615,31 @@ impl Editor {
         PreviewPane { title, body }
     }
 
+    /// The files and changes of the stash of commit `id`, from the top.
+    fn stash_pane(
+        &self,
+        root: &Path,
+        id: crate::git::ObjectId,
+        title: String,
+        rows: usize,
+        scroll: isize,
+    ) -> PreviewPane<'_> {
+        let kept = self.pickers.cache.get(root, &Kept::Stash(id));
+        let body = match kept.map(AsRef::as_ref) {
+            None | Some(PreviewFile::Listing(_)) => PreviewBody::Loading,
+            Some(PreviewFile::Message(message)) => PreviewBody::Message(message),
+            Some(PreviewFile::Text { text, .. }) => PreviewBody::Text {
+                text,
+                syntax: None,
+                top: top(0, rows, scroll, text.len_lines()),
+                line: first_hunk(text),
+                range: None,
+                diff: true,
+            },
+        };
+        PreviewPane { title, body }
+    }
+
     /// Asks for the selected row's closed file when the preview shows and
     /// has room, the file is not kept and was not asked for last; for the
     /// colors of a kept plain file whose parse was stopped.
@@ -1620,6 +1674,10 @@ impl Editor {
                 id,
             )) => {
                 self.queue_commit_preview(id, root, path, at, blob);
+                return;
+            }
+            Some((Preview::Stash { root, id: at, .. }, _, id)) => {
+                self.queue_stash_preview(id, root, at);
                 return;
             }
             _ => return,
@@ -1743,6 +1801,33 @@ impl Editor {
             }));
     }
 
+    /// Asks for the preview of the stash of commit `id` when it is not
+    /// kept and was not asked for last.
+    fn queue_stash_preview(&mut self, picker: PickerId, root: PathBuf, id: crate::git::ObjectId) {
+        let kept = Kept::Stash(id.clone());
+        if self.pickers.cache.get(&root, &kept).is_some() {
+            self.pickers.cache.touch(&root, &kept);
+            return;
+        }
+        if self
+            .pickers
+            .asked
+            .as_ref()
+            .is_some_and(|(_, which, _)| *which == kept)
+        {
+            return;
+        }
+        self.pickers.generation += 1;
+        let generation = self.pickers.generation;
+        self.pickers.asked = Some((root.clone(), kept, generation));
+        self.requests.push(Request::File(FileRequest::PreviewStash {
+            picker,
+            generation,
+            root,
+            id,
+        }));
+    }
+
     fn preview_grammar(&self, path: &Path) -> Option<crate::Grammar> {
         self.languages
             .language_for(path)
@@ -1803,7 +1888,7 @@ impl Editor {
             return false;
         };
         if let PreviewFile::Text { text, syntax: None } = &file
-            && !matches!(kept, Kept::Diff { .. })
+            && !matches!(kept, Kept::Diff { .. } | Kept::Stash(_))
             && wants_colors(text, self.preview_grammar(&path))
         {
             self.pickers.coloring = Some((path.clone(), kept.clone(), generation));

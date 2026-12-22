@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use glyph_core::Rope;
-use glyph_git::{ObjectId, Order, Repo, SyncCommand};
+use glyph_git::{ObjectId, Order, Repo, StashStep, SyncCommand};
 
 use crate::document::DocumentId;
 use crate::git::branch::SwitchRef;
@@ -154,6 +154,29 @@ pub enum GitRequest {
     /// `at` names, switched to; the outcome goes to
     /// `Editor::git_branch_done`.
     BranchCreate { at: StatusAt, name: String },
+    /// `git stash push` in the repository `at` names, with untracked files
+    /// too when `untracked`, refused when `modified`, the paths of the
+    /// modified documents, has one in it, or a sync runs there; an empty
+    /// `message` leaves git's own. The outcome goes to
+    /// `Editor::git_stash_done`.
+    Stash {
+        at: StatusAt,
+        message: String,
+        untracked: bool,
+        modified: Vec<PathBuf>,
+    },
+    /// The stashes of the repository `at` names; the answer goes to
+    /// `Editor::git_stashes` with `seq`.
+    Stashes { seq: u64, at: StatusAt },
+    /// Apply, pop or drop the stash of commit `id` in the repository at
+    /// `root`, the first two refused as `Stash` is; the outcome goes to
+    /// `Editor::git_stash_done`.
+    StashStep {
+        root: PathBuf,
+        id: ObjectId,
+        step: StashStep,
+        modified: Vec<PathBuf>,
+    },
     /// `git fetch`, `pull` or `push` in the repository
     /// `at` names, a push with `remote` pushing there and setting the
     /// upstream; a pull is refused when `modified`, the paths of the

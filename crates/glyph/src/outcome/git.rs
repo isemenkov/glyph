@@ -9,6 +9,7 @@ use crate::git::branch::BranchDone;
 use crate::git::commit::CommitDone;
 use crate::git::log::LogDone;
 use crate::git::reword::RewordDone;
+use crate::git::stash::StashDone;
 use crate::git::status::StatusDone;
 use crate::git::sync::SyncDone;
 
@@ -22,6 +23,7 @@ pub(crate) enum GitOutcome {
     Reword(RewordDone),
     Sync(SyncDone),
     Branch(BranchDone),
+    Stash(StashDone),
     Operation(OperationOutcome),
     Watched(Changed<PathBuf>),
 }
@@ -47,6 +49,12 @@ impl From<OperationOutcome> for Outcome {
 impl From<BranchDone> for Outcome {
     fn from(done: BranchDone) -> Self {
         Self::Git(GitOutcome::Branch(done))
+    }
+}
+
+impl From<StashDone> for Outcome {
+    fn from(done: StashDone) -> Self {
+        Self::Git(GitOutcome::Stash(done))
     }
 }
 

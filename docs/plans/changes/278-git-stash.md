@@ -82,10 +82,21 @@ Prompt, picker, preview, actions, reload of open documents.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `A-p` pop | `A-P` pop | `A-p` toggles the preview in every picker; decided by the maintainer's "make the best" |
+| Unsaved documents: the prompt says so, or asks to save first | Refused with `save or close modified files first`, as a branch switch; apply and pop too | The files change on disk under the unsaved text |
+| `stash pop` / `drop` by the row's index | The job finds the stash's index again by its commit | A stash made or dropped meanwhile would make them take another one |
+| — | Stash, apply and pop refused while files are conflicted | Git refuses too, and conflicts found afterwards are then the stash's |
+| — | The preview lists the changed files before the diffs; `diff_line` tells the header lines of a later file | A stash's diff has several files, whose `---` / `+++` lines read as changes |
+| The switch error names `space g z` | Names the keys bound to `git_stash`, else `:git_stash` | The keys can be bound anew |
+| — | `FileDomain::request_git_preview` split out of `file_request` | Clippy's line limit |
+| — | Three command palette snapshots show the two new commands in their count | The count of commands changed |
 
 ## Status
 
-Planned.
+Done in 0.13.48 (untagged). `cargo nextest run -p glyph-git -p
+glyph-editor -p glyph` passes in the dev container, `-p glyph-ui -p
+glyph-config` too; `make lint` clean; the full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| Restoring what was staged (`git stash apply --index`) | The plan names plain `apply`; `--index` fails when the index conflicts and needs a fallback | A new change |

@@ -105,6 +105,7 @@ impl BranchJobs {
                     outcome,
                     BranchOutcome::Switched(_)
                         | BranchOutcome::Created(_)
+                        | BranchOutcome::Blocked
                         | BranchOutcome::SwitchFailed(_)
                 );
                 editor.git_branch_done(outcome);
@@ -205,7 +206,11 @@ fn run_switch(
                 "git switch failed: {}",
                 String::from_utf8_lossy(&stderr).trim_end()
             );
-            BranchOutcome::SwitchFailed(line)
+            if glyph_git::switch_blocked(&stderr) {
+                BranchOutcome::Blocked
+            } else {
+                BranchOutcome::SwitchFailed(line)
+            }
         }
         Err(err) => failed(&err.into()),
     }
@@ -470,7 +475,7 @@ mod tests {
     }
 
     #[test]
-    fn local_changes_in_the_way_block_the_switch_with_gits_line() {
+    fn local_changes_in_the_way_block_the_switch() {
         let (_dir, root) = cloned("branch-blocked");
         let (runner, busy) = (runner().untimed(), BusyRoots::default());
         write(&root.join("a.txt"), "edited\n");
@@ -482,10 +487,7 @@ mod tests {
                 &to(RefKind::Remote, "origin/feature/x"),
                 &[]
             ),
-            BranchOutcome::SwitchFailed(
-                "Your local changes to the following files would be overwritten by checkout:"
-                    .to_owned()
-            )
+            BranchOutcome::Blocked
         );
         assert_eq!(branch(&root), "main");
     }

@@ -25,6 +25,7 @@ mod git_inline;
 mod git_log;
 mod git_reword;
 mod git_stage;
+mod git_stash;
 mod git_status;
 mod git_sync;
 mod grep;

@@ -108,6 +108,16 @@ pub enum FileRequest {
         blob: Option<ObjectId>,
         grammar: Option<Grammar>,
     },
+    /// The files and changes of the stash of commit `id` of the
+    /// repository at `root`, for the preview of `picker`'s selected row;
+    /// the text goes to `Editor::preview_result` with `picker`,
+    /// `generation` and `root` as its path.
+    PreviewStash {
+        picker: PickerId,
+        generation: u64,
+        root: PathBuf,
+        id: ObjectId,
+    },
     /// The parse with `grammar` of `text`, the kept preview of `path`
     /// whose earlier parse was stopped; the answer goes to
     /// `Editor::preview_colors` with `picker` and `generation`.

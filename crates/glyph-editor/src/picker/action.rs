@@ -29,6 +29,10 @@ pub enum ActionId {
     Replace,
     /// Drop the rows' changes from the replace review.
     DropChange,
+    /// Apply the stash, then drop it.
+    PopStash,
+    /// Drop the stash, after asking.
+    DropStash,
 }
 
 /// The rows an action applies to.
@@ -65,6 +69,7 @@ const C_Q: Key = key(KeyCode::Char('q'), Modifiers::CTRL);
 const C_O: Key = key(KeyCode::Char('o'), Modifiers::CTRL);
 const A_S: Key = key(KeyCode::Char('s'), Modifiers::ALT);
 const A_U: Key = key(KeyCode::Char('u'), Modifiers::ALT);
+const A_SHIFT_P: Key = key(KeyCode::Char('P'), Modifiers::ALT);
 const A_SHIFT_R: Key = key(KeyCode::Char('R'), Modifiers::ALT);
 
 const fn action(key: Key, label: &'static str, id: ActionId, marks: Marks) -> Action {
@@ -178,6 +183,12 @@ const SERVER_MESSAGES: [Action; 1] = [action(RET, "copy", ActionId::Accept, Mark
 
 const COMMIT_FILES: [Action; 1] = [action(RET, "open", ActionId::Accept, Marks::One)];
 
+const STASHES: [Action; 3] = [
+    action(RET, "apply", ActionId::Accept, Marks::One),
+    action(A_SHIFT_P, "pop", ActionId::PopStash, Marks::One),
+    action(A_D, "drop", ActionId::DropStash, Marks::One),
+];
+
 const GIT_STATUS: [Action; 5] = [
     action(RET, "open", ActionId::Accept, Marks::Many),
     SPLITS_MANY[0],
@@ -210,6 +221,7 @@ impl PickerKind {
             } => &SWITCH,
             Self::GitStatus { .. } => &GIT_STATUS,
             Self::Remotes { .. } => &REMOTES,
+            Self::Stashes { .. } => &STASHES,
             Self::Symbols { .. } | Self::WorkspaceSymbols { .. } => &SYMBOLS,
             Self::Grep { .. } => &GREP,
             Self::Replace { .. } => &REPLACE,
@@ -350,7 +362,7 @@ mod tests {
     use crate::document::DocumentId;
     use crate::picker::GrepOptions;
 
-    fn kinds() -> [PickerKind; 21] {
+    fn kinds() -> [PickerKind; 22] {
         [
             PickerKind::Files {
                 root: PathBuf::from("/r"),
@@ -411,6 +423,9 @@ mod tests {
             PickerKind::Replace {
                 pattern: "a".to_owned(),
                 with: "b".to_owned(),
+            },
+            PickerKind::Stashes {
+                root: PathBuf::from("/r"),
             },
         ]
     }
@@ -490,7 +505,7 @@ mod tests {
             sending,
             [
                 false, false, false, true, true, false, true, false, false, false, false, false,
-                false, false, true, true, false, false, false, false, false
+                false, false, true, true, false, false, false, false, false, false
             ]
         );
     }
@@ -502,7 +517,7 @@ mod tests {
             marking,
             [
                 true, true, false, true, true, false, true, false, false, false, false, true,
-                false, false, true, true, false, false, false, false, true
+                false, false, true, true, false, false, false, false, true, false
             ]
         );
         let previews: Vec<bool> = kinds().iter().map(PickerKind::previews).collect();
@@ -510,7 +525,7 @@ mod tests {
             previews,
             [
                 true, true, true, true, true, false, true, false, false, false, false, true, true,
-                true, true, true, true, false, true, true, true
+                true, true, true, true, false, true, true, true, true
             ]
         );
     }
@@ -556,6 +571,7 @@ mod tests {
                 "ret copy  A-p preview",
                 "ret open  A-h/A-l fold  A-H/A-L all  A-J/A-K file  A-p preview",
                 "ret apply all  tab mark  A-d drop  A-J/A-K file  A-p preview",
+                "ret apply  A-P pop  A-d drop  A-p preview",
             ]
         );
     }

@@ -1,7 +1,7 @@
 use std::env;
 use std::path::PathBuf;
 
-use glyph_editor::{DocumentId, GitRequest, OperationOutcome, OperationStep};
+use glyph_editor::{DocumentId, GitRequest, OperationOutcome, OperationStep, StashStep};
 use log::warn;
 
 use super::ssh::Route;
@@ -13,6 +13,7 @@ use crate::git::commit::{CommitDone, CommitJobs};
 use crate::git::conflict::OperationJobs;
 use crate::git::log::{GitLogJobs, LogDone};
 use crate::git::reword::{RewordDone, RewordJobs};
+use crate::git::stash::{StashDone, StashJobs};
 use crate::git::status::{StatusDone, StatusJobs};
 use crate::git::sync::{SyncDone, SyncJobs};
 use crate::git::{Git, GitDone, Runner};
@@ -30,6 +31,7 @@ pub(super) struct GitDomain {
     reword: RewordJobs,
     sync: SyncJobs,
     branch: BranchJobs,
+    stash: StashJobs,
     conflict: OperationJobs,
     jump: Option<Guard>,
 }
@@ -38,6 +40,7 @@ impl GitDomain {
     pub(super) fn new(groups: &Groups, loader: &Loader) -> Self {
         let runner = || Runner::new(groups.clone());
         let (sync, branch, conflict, reword) = sync_jobs(groups);
+        let stash = StashJobs::new(runner().untimed(), sync.busy());
         let mut domain = Self {
             base: Git::new(groups.clone()),
             log: GitLogJobs::new(runner()),
@@ -46,6 +49,7 @@ impl GitDomain {
             reword,
             sync,
             branch,
+            stash,
             conflict,
             jump: None,
         };
@@ -56,6 +60,7 @@ impl GitDomain {
         domain.reword.set_loader(loader.clone());
         domain.sync.set_loader(loader.clone());
         domain.branch.set_loader(loader.clone());
+        domain.stash.set_loader(loader.clone());
         domain.conflict.set_loader(loader.clone());
         domain
     }
@@ -87,6 +92,11 @@ impl GitDomain {
             | GitRequest::Switch { .. }
             | GitRequest::BranchCreate { .. }) => {
                 self.branch.request(ctx.workers, request);
+            }
+            request @ (GitRequest::Stash { .. }
+            | GitRequest::Stashes { .. }
+            | GitRequest::StashStep { .. }) => {
+                self.stash.request(ctx.workers, request);
             }
             request @ GitRequest::Operation { .. } => {
                 self.conflict.request(ctx.workers, request);
@@ -120,6 +130,7 @@ impl GitDomain {
             GitOutcome::Reword(done) => self.reword_done(ctx, done),
             GitOutcome::Sync(done) => self.sync_done(ctx, done),
             GitOutcome::Branch(done) => self.branch_done(ctx, done),
+            GitOutcome::Stash(done) => self.stash_done(ctx, done),
             GitOutcome::Operation(outcome) => self.operation_done(ctx, outcome),
             GitOutcome::Watched(changed) => self.watched(ctx, changed),
         }
@@ -188,6 +199,18 @@ impl GitDomain {
     /// have changed the files.
     fn branch_done(&mut self, ctx: &mut Ctx<'_>, done: BranchDone) {
         if BranchJobs::finished(ctx.editor, done) {
+            self.base.refresh_all(ctx.editor, ctx.workers);
+            ctx.editor.refresh_git_log();
+            ctx.then(Then::CheckFiles);
+        }
+        ctx.then(Then::Requests);
+        ctx.then(Then::Redraw);
+    }
+
+    /// A stash job answered; a stash, apply or pop changed the index and
+    /// the files.
+    fn stash_done(&mut self, ctx: &mut Ctx<'_>, done: StashDone) {
+        if StashJobs::finished(ctx.editor, done) {
             self.base.refresh_all(ctx.editor, ctx.workers);
             ctx.editor.refresh_git_log();
             ctx.then(Then::CheckFiles);
@@ -274,6 +297,7 @@ pub(super) const fn job_kind(outcome: &GitOutcome) -> Option<JobKind> {
         GitOutcome::Commit(_) => JobKind::GitCommit,
         GitOutcome::Reword(_) => JobKind::GitReword,
         GitOutcome::Branch(_) => JobKind::GitBranch,
+        GitOutcome::Stash(_) => JobKind::GitStash,
         GitOutcome::Sync(_) => JobKind::GitSync,
         GitOutcome::Operation(_) => JobKind::GitOperation,
         GitOutcome::Watched(_) => return None,
@@ -316,6 +340,13 @@ pub(crate) fn shown(request: &GitRequest) -> Shown {
         GitRequest::SwitchRefs { .. } => label("reading branches"),
         GitRequest::Switch { to, .. } => Shown::Label(format!("switching to {}", to.label())),
         GitRequest::BranchCreate { name, .. } => Shown::Label(format!("creating {name}")),
+        GitRequest::Stash { .. } => label("stashing"),
+        GitRequest::Stashes { .. } => label("reading stashes"),
+        GitRequest::StashStep { step, .. } => label(match step {
+            StashStep::Apply => "applying the stash",
+            StashStep::Pop => "popping the stash",
+            StashStep::Drop => "dropping the stash",
+        }),
         GitRequest::Operation { step, .. } => label(match step {
             OperationStep::Continue => "continuing",
             OperationStep::CheckAbort | OperationStep::Abort => "aborting",
@@ -368,6 +399,9 @@ pub(super) const fn route(request: &GitRequest) -> Route {
         | GitRequest::SwitchRefs { .. }
         | GitRequest::Switch { .. }
         | GitRequest::BranchCreate { .. }
+        | GitRequest::Stash { .. }
+        | GitRequest::Stashes { .. }
+        | GitRequest::StashStep { .. }
         | GitRequest::Sync { .. }
         | GitRequest::SyncAnswer { .. }
         | GitRequest::SyncCancel { .. }

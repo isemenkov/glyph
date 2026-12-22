@@ -65,6 +65,13 @@ pub enum Preview {
         at: ObjectId,
         blob: Option<ObjectId>,
     },
+    /// The files and changes of the stash of commit `id` of the
+    /// repository at `root`, read on a worker.
+    Stash {
+        root: PathBuf,
+        id: ObjectId,
+        title: String,
+    },
 }
 
 /// Which preview of a path the cache keeps.
@@ -77,6 +84,8 @@ pub(crate) enum Kept {
     },
     /// The file as it is in a commit.
     Commit(ObjectId),
+    /// The stash of this commit of the repository at the path.
+    Stash(ObjectId),
 }
 
 /// A closed file as read for its preview.
@@ -196,8 +205,8 @@ impl PreviewBody<'_> {
 /// How a line of a diff preview is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiffLine {
-    /// A header line before the first hunk, a hunk's `@@` line or a
-    /// `\ No newline` note.
+    /// A line of a file's header or before the first hunk, a hunk's `@@`
+    /// line or a `\ No newline` note.
     Meta,
     Added,
     Deleted,
@@ -220,11 +229,23 @@ pub fn diff_line(text: &Rope, first: usize, n: usize) -> DiffLine {
     }
     let line = text.line(n);
     match line.chars().next() {
+        Some('+') if n > 0 && header_names_at(text, n - 1) => DiffLine::Meta,
+        Some('-') if header_names_at(text, n) => DiffLine::Meta,
         Some('+') => DiffLine::Added,
         Some('-') => DiffLine::Deleted,
-        Some('@' | '\\') => DiffLine::Meta,
-        _ => DiffLine::Context,
+        None | Some(' ' | '\t' | '\n' | '\r') => DiffLine::Context,
+        Some(_) => DiffLine::Meta,
     }
+}
+
+/// Whether line `n` is the `---` line of a later file's header, its
+/// `+++` line and first hunk following.
+fn header_names_at(text: &Rope, n: usize) -> bool {
+    let starts = |n: usize, with: &str| {
+        text.get_line(n)
+            .is_some_and(|line| line.chars().take(with.len()).eq(with.chars()))
+    };
+    starts(n, "--- ") && starts(n + 1, "+++ ") && starts(n + 2, "@@")
 }
 
 /// The first line shown of a text of `len` lines with `line` a third from
@@ -325,6 +346,30 @@ mod tests {
             ]
         );
         assert_eq!(first_hunk(&Rope::from_str("Binary files differ\n")), 0);
+    }
+
+    #[test]
+    fn a_later_files_header_is_no_change() {
+        let text = Rope::from_str(
+            "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1 @@\n--- gone\n old\ndiff --git a/y b/y\nindex 1..2\n--- a/y\n+++ b/y\n@@ -1 +1 @@\n-old\n+++ new\n",
+        );
+        let first = first_hunk(&text);
+        let lines: Vec<DiffLine> = (first..13).map(|n| diff_line(&text, first, n)).collect();
+        assert_eq!(
+            lines,
+            [
+                DiffLine::Meta,
+                DiffLine::Deleted,
+                DiffLine::Context,
+                DiffLine::Meta,
+                DiffLine::Meta,
+                DiffLine::Meta,
+                DiffLine::Meta,
+                DiffLine::Meta,
+                DiffLine::Deleted,
+                DiffLine::Added,
+            ]
+        );
     }
 
     #[test]

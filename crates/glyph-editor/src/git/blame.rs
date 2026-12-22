@@ -137,7 +137,7 @@ fn zoned_time(time: i64, zone: i32) -> String {
 
 /// How long before `now` `time` was: `now`, `5 min ago`, `3 h ago`,
 /// `2 d ago`, `4 mo ago`, `2 y ago`.
-fn age(now: i64, time: i64) -> String {
+pub(crate) fn age(now: i64, time: i64) -> String {
     let seconds = now.saturating_sub(time).max(0);
     let days = seconds / 86_400;
     match seconds {

@@ -84,6 +84,8 @@ pub enum PickerKind {
     /// The remotes a first push of `branch` in the repository at `root`
     /// can go to.
     Remotes { root: PathBuf, branch: String },
+    /// The stashes of the repository at `root`, newest first.
+    Stashes { root: PathBuf },
     /// The outline of `document`, its symbols as a tree.
     Symbols { document: DocumentId },
     /// The symbols the server of `document` finds in the workspace.
@@ -202,6 +204,12 @@ pub(crate) const GIT_STATUS: [Column; 7] = [
     Column::up_to(2).right(),
 ];
 const REMOTES: [Column; 2] = [Column::up_to(24).named("name"), Column::fill(Cut::Left)];
+const STASHES: [Column; 4] = [
+    Column::up_to(4).right(),
+    Column::up_to(24).named("branch"),
+    Column::fill(Cut::Right).named("message"),
+    Column::up_to(10).right(),
+];
 const SYMBOLS: [Column; 7] = [
     Column::inline(),
     Column::inline(),
@@ -270,6 +278,7 @@ impl PickerKind {
             Self::Refs { .. } => &REFS,
             Self::GitStatus { .. } => &GIT_STATUS,
             Self::Remotes { .. } => &REMOTES,
+            Self::Stashes { .. } => &STASHES,
             Self::Symbols { .. } => &SYMBOLS,
             Self::WorkspaceSymbols { .. } => &WORKSPACE_SYMBOLS,
             Self::Grep { .. } => &GREP,
@@ -302,6 +311,7 @@ impl PickerKind {
             | Self::CodeActions
             | Self::Refs { .. }
             | Self::Remotes { .. }
+            | Self::Stashes { .. }
             | Self::Replace { .. }
             | Self::Line { .. }
             | Self::Prefixes
@@ -331,6 +341,7 @@ impl PickerKind {
             Self::Refs { .. } => "refs",
             Self::GitStatus { .. } => "git-status",
             Self::Remotes { .. } => "remotes",
+            Self::Stashes { .. } => "stashes",
             Self::Symbols { .. } => "symbols",
             Self::WorkspaceSymbols { .. } => "workspace-symbols",
             Self::Grep { .. } => "grep",

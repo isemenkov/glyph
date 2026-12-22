@@ -86,6 +86,9 @@ pub enum PromptKind {
     /// Whether to reword commit `id` of `repo`, which a remote branch
     /// contains: `y` opens its message, any other key does nothing.
     GitReword { repo: Repo, id: ObjectId },
+    /// Whether to drop the stash of commit `id` of the repository at
+    /// `root`: `y` drops it, any other key keeps it.
+    StashDrop { root: PathBuf, id: ObjectId },
     /// The tag of a surround command: its name and attributes.
     SurroundTag(TagAction),
     /// The new name of the symbol `rename_symbol` renames.
@@ -94,6 +97,9 @@ pub enum PromptKind {
     ReplaceFiles,
     /// The name of a branch to create.
     Branch,
+    /// The message of a stash, taking untracked files too with
+    /// `untracked`, which `A-u` turns.
+    Stash { untracked: bool },
     /// The `ssh://` target `ssh_connect` starts a Glyph on.
     SshTarget,
     /// An answer git or ssh asks for during a push, pull or fetch: a
@@ -117,6 +123,7 @@ impl PromptKind {
             | Self::Rename
             | Self::ReplaceFiles
             | Self::Branch
+            | Self::Stash { .. }
             | Self::SshTarget
             | Self::Answer
             | Self::Secret => true,
@@ -125,7 +132,8 @@ impl PromptKind {
             | Self::FileQuestion
             | Self::GitAbort
             | Self::GitDetach { .. }
-            | Self::GitReword { .. } => false,
+            | Self::GitReword { .. }
+            | Self::StashDrop { .. } => false,
         }
     }
 }
@@ -213,6 +221,12 @@ impl Prompt {
     #[must_use]
     pub fn label(&self) -> &str {
         &self.label
+    }
+
+    /// Asks for `kind` under `label` from now on, what was typed kept.
+    pub(crate) fn turn_into(&mut self, kind: PromptKind, label: impl Into<String>) {
+        self.kind = kind;
+        self.label = label.into();
     }
 
     #[must_use]

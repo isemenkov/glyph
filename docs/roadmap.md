@@ -315,7 +315,7 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [275](plans/changes/275-pipe-to-shell.md) | `\|` / `A-\|` / `!` / `A-!` pipe selections through a shell command, run it, insert its output before or after | done | 0.13.43 (untagged) |
 | [276](plans/changes/276-macros.md) | `Q` records keys into a register (`@` by default), `q` replays them | done | 0.13.33 (untagged) |
 | [277](plans/changes/277-git-blame.md) | `space g a` blame popup for the cursor's line, `space t a` blame note after the cursor's line | done | 0.13.34 (untagged) |
-| [278](plans/changes/278-git-stash.md) | `space g z` stash with untracked files, `space g Z` stash picker to apply, pop or drop | planned | next patch (untagged) |
+| [278](plans/changes/278-git-stash.md) | `space g z` stash with untracked files, `space g Z` stash picker to apply, pop or drop | done | 0.13.48 (untagged) |
 | [279](plans/changes/279-delete-and-rename-branches.md) | Branch picker `A-d` deletes (asks again before losing commits), `A-r` renames | planned | next patch (untagged) |
 | [280](plans/changes/280-side-by-side-diff.md) | `space g D` shows the base text read-only beside the document, aligned with filler rows and scrolled together | planned | next patch (untagged) |
 | [281](plans/changes/281-file-history.md) | `space g L` git log of the focused file, following renames, with that file's diff per commit | planned | next patch (untagged) |

@@ -1,6 +1,7 @@
 //! The preview of a closed file for the picker, read and parsed on a
 //! worker.
 
+use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, Read as _};
 use std::path::{Path, PathBuf};
@@ -50,6 +51,12 @@ pub(crate) enum PreviewWork {
         root: PathBuf,
         blob: Option<glyph_editor::ObjectId>,
         grammar: Option<Grammar>,
+    },
+    /// Read what the stash of commit `id` changed in the repository at
+    /// the path.
+    Stash {
+        runner: Runner,
+        id: glyph_editor::ObjectId,
     },
 }
 
@@ -139,6 +146,10 @@ impl PreviewJob {
                 let file = diff(runner, root, &self.path, old.as_deref(), *staged);
                 return self.answer(PreviewAnswer::File(file), true);
             }
+            PreviewWork::Stash { runner, id } => {
+                let file = diff_of(runner, &self.path, &glyph_git::stash_show_args(id));
+                return self.answer(PreviewAnswer::File(file), true);
+            }
         };
         let syntax = colors(grammar, &text, &self.names, stop);
         self.answer(PreviewAnswer::Colors(syntax), true)
@@ -152,6 +163,7 @@ impl PreviewJob {
                 | PreviewWork::List { .. }
                 | PreviewWork::Diff { .. }
                 | PreviewWork::Commit { .. }
+                | PreviewWork::Stash { .. }
         )
     }
 
@@ -194,7 +206,12 @@ pub(crate) fn diff(
     let rel = |path: &Path| path.strip_prefix(root).unwrap_or(path).to_path_buf();
     let paths: Vec<PathBuf> = std::iter::once(path).chain(old).map(rel).collect();
     let args = glyph_git::diff_args(staged, paths.iter().map(PathBuf::as_path));
-    match runner.run(root, &args, None, PREVIEW_BYTES) {
+    diff_of(runner, root, &args)
+}
+
+/// The diff `git <args>` writes in `root`, or a message as `diff` gives.
+pub(crate) fn diff_of<A: AsRef<OsStr>>(runner: &Runner, root: &Path, args: &[A]) -> PreviewFile {
+    match runner.run(root, args, None, PREVIEW_BYTES) {
         Ok(out) if out.len() > PREVIEW_BYTES => {
             PreviewFile::Message("diff too large to preview".to_owned())
         }

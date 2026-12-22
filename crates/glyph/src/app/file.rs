@@ -209,6 +209,54 @@ impl FileDomain {
         }
     }
 
+    /// As `request_preview`, for the previews git reads; others are
+    /// ignored.
+    fn request_git_preview(&mut self, ctx: &mut Ctx<'_>, request: FileRequest) {
+        let runner = self.runner.clone();
+        let (picker, generation, path, work) = match request {
+            FileRequest::PreviewDiff {
+                picker,
+                generation,
+                root,
+                path,
+                old,
+                staged,
+            } => {
+                let work = PreviewWork::Diff {
+                    runner,
+                    root,
+                    old,
+                    staged,
+                };
+                (picker, generation, path, work)
+            }
+            FileRequest::PreviewCommit {
+                picker,
+                generation,
+                root,
+                path,
+                blob,
+                grammar,
+            } => {
+                let work = PreviewWork::Commit {
+                    runner,
+                    root,
+                    blob,
+                    grammar,
+                };
+                (picker, generation, path, work)
+            }
+            FileRequest::PreviewStash {
+                picker,
+                generation,
+                root,
+                id,
+            } => (picker, generation, root, PreviewWork::Stash { runner, id }),
+            _ => return,
+        };
+        self.request_preview(ctx, picker, generation, path, work);
+    }
+
     /// Reads and parses a preview on a worker; one that cannot start lets
     /// the waiting one try. A panic after the text was sent leaves it
     /// plain.
@@ -407,21 +455,10 @@ impl App {
                 path,
                 PreviewWork::Read(grammar)
             )),
-            FileRequest::PreviewCommit {
-                picker,
-                generation,
-                root,
-                path,
-                blob,
-                grammar,
-            } => {
-                let work = PreviewWork::Commit {
-                    runner: self.file.runner.clone(),
-                    root,
-                    blob,
-                    grammar,
-                };
-                domain!(self.file.request_preview(picker, generation, path, work));
+            request @ (FileRequest::PreviewDiff { .. }
+            | FileRequest::PreviewCommit { .. }
+            | FileRequest::PreviewStash { .. }) => {
+                domain!(self.file.request_git_preview(request));
             }
             FileRequest::PreviewColors {
                 picker,
@@ -435,22 +472,6 @@ impl App {
                 path,
                 PreviewWork::Colors(grammar, text)
             )),
-            FileRequest::PreviewDiff {
-                picker,
-                generation,
-                root,
-                path,
-                old,
-                staged,
-            } => {
-                let work = PreviewWork::Diff {
-                    runner: self.file.runner.clone(),
-                    root,
-                    old,
-                    staged,
-                };
-                domain!(self.file.request_preview(picker, generation, path, work));
-            }
         }
     }
 
@@ -896,7 +917,8 @@ pub(crate) fn shown(request: &FileRequest, host: Option<&str>) -> Shown {
         | FileRequest::Preview { .. }
         | FileRequest::PreviewDir { .. }
         | FileRequest::PreviewDiff { .. }
-        | FileRequest::PreviewCommit { .. } => Shown::Rows,
+        | FileRequest::PreviewCommit { .. }
+        | FileRequest::PreviewStash { .. } => Shown::Rows,
         FileRequest::ListPathDir { .. }
         | FileRequest::PreviewColors { .. }
         | FileRequest::KeepUndo(_) => Shown::Nothing,
@@ -917,6 +939,8 @@ pub(super) const fn route(request: &FileRequest) -> Route {
         FileRequest::ResolveFileOps { .. } | FileRequest::FileOp { .. } => {
             Route::Refused("file operations are not available over ssh")
         }
-        FileRequest::PreviewDiff { .. } | FileRequest::PreviewCommit { .. } => Route::Idle,
+        FileRequest::PreviewDiff { .. }
+        | FileRequest::PreviewCommit { .. }
+        | FileRequest::PreviewStash { .. } => Route::Idle,
     }
 }

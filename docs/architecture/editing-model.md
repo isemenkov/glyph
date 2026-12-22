@@ -2344,7 +2344,10 @@ for whether to detach `HEAD` at a git log row's commit
 ([git.md](git.md#branches), change
 [199](../plans/changes/199-git-log-switch.md)), `GitReword { repo, id
 }` for whether to rewrite a pushed commit ([git.md](git.md#reword),
-change [198](../plans/changes/198-git-log-reword.md)), a label, the
+change [198](../plans/changes/198-git-log-reword.md)), `Stash {
+untracked }` for a stash's message and `StashDrop { root, id }` for
+whether to drop one ([git.md](git.md#stashes), change
+[278](../plans/changes/278-git-stash.md)), a label, the
 input and its cursor (a char index on a grapheme boundary, boundaries
 from `glyph_core::grapheme` over a `RopeSlice` of the input). It is an
 overlay, not a `Mode`: the mode under it stays and the status bar
@@ -2366,7 +2369,8 @@ not used; the keys are fixed:
 
 **Paste** (change [179](../plans/changes/179-prompt-paste.md)). Every
 prompt that takes text (`PromptKind::takes_text`: all but `Quit`,
-`Recover`, `FileQuestion`, `GitAbort`, `GitDetach`, `KeepPassword`,
+`Recover`, `FileQuestion`, `GitAbort`, `GitDetach`, `GitReword`,
+`StashDrop`, `KeepPassword`,
 `ForgetPassword`) takes `C-v` / `C-V` and `C-r`,
 `Answer` and `Secret` too. `Prompt::insert_pasted` makes the text one
 line: one trailing line break is cut, every other break (`\r\n`, `\n`,
@@ -2902,7 +2906,8 @@ do nothing.
   keeps a plain word. Columns: files, projects, buffers and changed
   files `path`; commands `name`, `keys`, `doc`; jumps, locations and
   grep `path`, `text`; marks `letter`, `path`, `text`; branches and
-  tags, remotes and symbols `name`; workspace symbols `name`, `path`;
+  tags, remotes and symbols `name`; stashes `branch`, `message`;
+  workspace symbols `name`, `path`;
   code actions `title`; prefixes `name`, `doc`; go to line none. A word naming no column of the kind matches
   nothing, and the count starts `unknown column %<name>, columns:
   <names> · `. A word without its `:` yet does not narrow the next
@@ -2953,6 +2958,7 @@ do nothing.
 | Locations | go to | go to in splits (many) | `A-J` / `A-K` file (kind keys, not actions) |
 | Code actions | apply | — | — |
 | Changed files | open (many) | open in splits (many) | `A-s` stage, `A-u` unstage (many); `A-j` / `A-k` group, `A-J` / `A-K` file (kind keys, not actions) |
+| Stashes | apply | — | `A-P` pop, `A-d` drop after asking |
 | Symbols | go to | go to in a split | `A-h` / `A-l` fold / unfold, `A-H` / `A-L` all (kind keys, not actions) |
 | Workspace symbols | go to | go to in a split | — |
 | Grep | go to (many) | go to in splits (many) | `C-q` to Locations (many), `A-R` replace across files (many, else every row); `A-r` `A-c` `A-w` options, `A-f` freeze, `A-J` / `A-K` file (grep keys, not actions) |
@@ -3004,7 +3010,8 @@ do nothing.
   colors and is not awaited asks `FileRequest::PreviewColors { picker,
   generation, path, grammar, text }` with a new generation. A changed
   file previews its diff (`Preview::Diff`, [git.md](git.md#status-picker)),
-  asked as `FileRequest::PreviewDiff` through the same generation and cache.
+  asked as `FileRequest::PreviewDiff` through the same generation and cache;
+  a stash its files and diffs (`Preview::Stash`, [git.md](git.md#stashes)).
   Commands preview
   their doc, then `keys: <keys>`. Since change 082 a grep or go-to-line
   row previews its place, a closed file with the match's range. The body is `Text { text, syntax,

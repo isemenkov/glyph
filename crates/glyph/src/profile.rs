@@ -45,6 +45,7 @@ pub(crate) enum JobKind {
     GitCommit,
     GitReword,
     GitBranch,
+    GitStash,
     GitSync,
     GitOperation,
     Logo,
@@ -52,7 +53,7 @@ pub(crate) enum JobKind {
 }
 
 impl JobKind {
-    const ALL: [Self; 30] = [
+    const ALL: [Self; 31] = [
         Self::Fonts,
         Self::Open,
         Self::Save,
@@ -79,6 +80,7 @@ impl JobKind {
         Self::GitCommit,
         Self::GitReword,
         Self::GitBranch,
+        Self::GitStash,
         Self::GitSync,
         Self::GitOperation,
         Self::Logo,
@@ -113,6 +115,7 @@ impl JobKind {
             Self::GitCommit => "git commit",
             Self::GitReword => "git reword",
             Self::GitBranch => "git branch",
+            Self::GitStash => "git stash",
             Self::GitSync => "git sync",
             Self::GitOperation => "git operation",
             Self::Logo => "logo",

@@ -171,6 +171,13 @@ pub fn switch_error(stderr: &[u8]) -> String {
         .to_owned()
 }
 
+/// Whether a failed switch was stopped by local changes or untracked
+/// files it would overwrite, which a stash takes out of the way.
+#[must_use]
+pub fn switch_blocked(stderr: &[u8]) -> bool {
+    String::from_utf8_lossy(stderr).contains("would be overwritten by checkout")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -270,6 +277,8 @@ mod tests {
             switch_error(stderr),
             "Your local changes to the following files would be overwritten by checkout:"
         );
+        assert!(switch_blocked(stderr));
+        assert!(!switch_blocked(b"fatal: invalid reference: x\n"));
         assert_eq!(switch_error(b"\nsomething odd\n"), "something odd");
         assert_eq!(switch_error(b""), "git switch failed");
     }

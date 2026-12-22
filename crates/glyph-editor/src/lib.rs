@@ -93,6 +93,7 @@ pub use git::log::{
     RefsState, SharedGraph,
 };
 pub use git::reword::{Reword, RewordHead, RewordMessage, RewordOutcome, RewordRefusal};
+pub use git::stash::StashOutcome;
 pub use git::status::{StageFile, StageOutcome, StatusAt};
 pub use git::sync::{Answer, SyncOutcome};
 pub use git::tree::{ChangeGroup, ChangeTree};
@@ -103,7 +104,9 @@ pub use glyph_git::{
     Commit, Cut as GraphCut, CutKind, Edge, Half, Ref, RefKind, Row as GraphRow, RowKind, RowSet,
     Segment,
 };
-pub use glyph_git::{Head as GitHead, Operation as GitOperation, RefEntry, Remote, SyncCommand};
+pub use glyph_git::{
+    Head as GitHead, Operation as GitOperation, RefEntry, Remote, Stash, StashStep, SyncCommand,
+};
 pub use grep::{GREP_CAP, GrepAnswer, GrepMatch};
 pub use input::{INSERT_REGISTER, KeyPress, MAX_COUNT, Pending, REGISTER_PREFIX};
 pub use keymap::{Keymap, Lookup};

@@ -30,7 +30,7 @@ pub(crate) const BUILTIN: [Command; 2] = [
     },
 ];
 
-const UNSAVED: &str = "save or close modified files first";
+pub(crate) const UNSAVED: &str = "save or close modified files first";
 
 /// What to switch to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,6 +75,8 @@ pub enum BranchOutcome {
     Invalid,
     /// A branch of that name exists.
     Exists(String),
+    /// Local changes or untracked files would be overwritten.
+    Blocked,
     /// `git switch` failed: the first line it wrote.
     SwitchFailed(String),
     /// Reading the repository failed.
@@ -320,6 +322,7 @@ impl Editor {
             BranchOutcome::Busy(running) => format!("{} is running", running.name()),
             BranchOutcome::Invalid => "not a valid branch name".to_owned(),
             BranchOutcome::Exists(name) => format!("branch {name} exists"),
+            BranchOutcome::Blocked => self.stash_hint(),
             BranchOutcome::SwitchFailed(line) => format!("cannot switch: {line}"),
             BranchOutcome::Failed(line) => line,
         };

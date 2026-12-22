@@ -7,6 +7,7 @@ pub(crate) mod diff;
 pub mod explorer;
 pub mod log;
 pub(crate) mod reword;
+pub(crate) mod stash;
 pub(crate) mod status;
 pub(crate) mod sync;
 pub(crate) mod tree;
@@ -31,6 +32,7 @@ pub(crate) struct GitStates {
     reword: reword::RewordState,
     sync: sync::SyncState,
     branch: branch::BranchState,
+    stash: stash::StashState,
     conflict: conflict::ConflictState,
     pub(crate) blame: blame::BlameState,
     /// Loads of the git log asked for so far.
@@ -47,6 +49,7 @@ impl GitStates {
         self.reword.leave();
         self.sync.leave();
         self.branch.leave();
+        self.stash.leave();
         self.conflict = conflict::ConflictState::default();
         self.blame.leave();
     }

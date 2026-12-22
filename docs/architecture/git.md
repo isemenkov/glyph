@@ -39,7 +39,8 @@ missing `git` binary is one message.
   arguments and the porcelain v2 reader (`status.rs`); the switch,
   check-ref-format and head arguments, the head state and the remote
   branch split (`branch.rs`); the `diff-tree` arguments and reader of a
-  commit's files (`commit_files.rs`).
+  commit's files (`commit_files.rs`); the stash arguments and the
+  reader of `git stash list` (`stash.rs`).
 - `glyph-core`: `diff::lines`, the line diff ([core.md](core.md#diff)).
 - `glyph-editor`: `Document::git_repo`, `git_base` and
   `git_base_generation`; `Editor::set_git_repo` and `set_git_base`
@@ -418,8 +419,9 @@ changes` and opens nothing. Only the newest read's answer
   cache keeps a file and its staged and work tree diffs apart. At most
   `PREVIEW_BYTES` (`diff too large to preview`), none `no changes`.
   Drawn without line numbers, a third from the top at the first hunk:
-  lines before it and `@@` lines dim, `+` lines in `diff-added`, `-`
-  lines in `diff-deleted`. The cache is emptied each time the rows are
+  lines before it, `@@` lines and the header lines of a later file (a
+  stash's diff has several) dim, `+` lines in `diff-added`, `-` lines
+  in `diff-deleted`. The cache is emptied each time the rows are
   read again.
 - **Resume and history**: `space .` reads the status again, the tree
   of the rows read last shown until it answers, and puts back query,
@@ -741,9 +743,13 @@ a time limit, `git switch` with `WRITE_ENV` (it takes `index.lock`).
   local one is checked out) runs nothing: `already on <name>`
   (change [199](../plans/changes/199-git-log-switch.md)). Success:
   `switched to <name>`; failure
-  (local changes in the way included): `cannot switch: <line>`, the
+  `cannot switch: <line>`, the
   first `error:` or `fatal:` line with its prefix cut, else the first,
-  the whole stderr logged at `warn`.
+  the whole stderr logged at `warn`. Local changes or untracked files
+  in the way (`switch_blocked`, `BranchOutcome::Blocked`, change
+  [278](../plans/changes/278-git-stash.md)): `cannot switch:
+  local changes are in the way, space g z stashes them`, with the keys
+  bound to `git_stash`, else `:git_stash`.
 - **Create**: a plain prompt `new branch: ` (`PromptKind::Branch`, no
   history, input trimmed, empty does nothing), then
   `GitRequest::BranchCreate { at, name }`: a name starting with `-`, or
@@ -793,6 +799,55 @@ a time limit, `git switch` with `WRITE_ENV` (it takes `index.lock`).
   window shows a dashboard. A missing `git` goes through the one
   `git not found` message; any other failure logs at `debug` and shows
   no branch.
+
+### Stashes
+
+Change [278](../plans/changes/278-git-stash.md); `stash.rs` in `glyph-git`
+(arguments, list reader), `git/stash.rs` in `glyph-editor` (commands,
+prompt, picker) and `git/stash.rs` in the binary (jobs). `git_stash`
+and `git_stash_list` (`Scope::Global`, `space g z` / `space g Z`) work
+in the focused document's repository, else the working directory's. The
+writes run without a time limit with `STASH_ENV`: git runs pathspecs of
+its own, which `GIT_LITERAL_PATHSPECS` would break, and Git LFS files
+come back with their content.
+
+- **Refusals**: `not a git repository`; `<cmd> is running` while a sync
+  runs there; for a stash, apply or pop `save or close modified files
+  first` with a modified document in the repository (`git_stash` says so
+  before it asks when the focused document's repository is known) and
+  `resolve the conflicted files first` with files already conflicted, so
+  a conflict found afterwards is the stash's.
+- **Stash**: the prompt `stash with untracked files (A-u): `
+  (`PromptKind::Stash { untracked }`, no history); `A-u` turns it to
+  `stash without untracked files (A-u): `, the text kept. Then
+  `GitRequest::Stash { at, message, untracked, modified }`: `git stash
+  push --include-untracked` or `--no-include-untracked`, `-m <message>`
+  unless empty. Git exits 0 without a change too, so `refs/stash` is
+  read before and after: the same commit is `no changes to stash`.
+- **Picker**: `GitRequest::Stashes { seq, at }` reads `git stash list -z
+  --format=%H%x00%ct%x00%gs`; only the newest answer is taken
+  (`Editor::git_stashes`), in the window that asked. None: `no stashes`.
+  `PickerKind::Stashes { root }` rows: the index, the branch, the message
+  (`On <branch>: ` or `WIP on <branch>: ` cut), the age as in the blame
+  popup. `space .` reads them again.
+- **Preview**: `Preview::Stash`, `FileRequest::PreviewStash`: `git stash
+  show --include-untracked --stat -p <id>` from its top, the changed
+  files and then their diffs, drawn as the status picker's diffs.
+- **Actions**: `ret` applies, `A-P` pops, `A-d` drops after `drop stash
+  <n>: <message>? (y/n)` (`PromptKind::StashDrop`).
+  `GitRequest::StashStep { root, id, step, modified }` carries the
+  stash's commit: the job reads the list again and finds its index, so a
+  stash made or dropped meanwhile never makes it take another one; one no
+  longer listed is `the stash is gone`. An apply does not restore what
+  was staged, as `git stash apply` without `--index`. A drop names the
+  commit (`dropped stash <hash7>`), which `git stash apply` still takes
+  until git collects it.
+- **Conflicts**: an apply or pop that leaves conflicted files says `stash
+  applied and kept: <n> conflicted files`; the files reload with their
+  markers and are resolved as [below](#conflicts). Nothing is stopped, so
+  there is nothing to continue or abort.
+- **After** a write, failed or not, everything is read again as after a
+  switch.
 
 ### Conflicts
 

@@ -481,7 +481,7 @@ impl Editor {
 
     /// The normal-mode keys bound to `name` with the fewest keys, the
     /// first of those in key order; empty when unbound.
-    fn bound_keys(&self, name: &str) -> String {
+    pub(crate) fn bound_keys(&self, name: &str) -> String {
         self.keymap()
             .bindings(Mode::Normal)
             .filter(|&(_, bound)| bound == name)

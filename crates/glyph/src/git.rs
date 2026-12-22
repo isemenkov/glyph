@@ -10,6 +10,7 @@ pub(crate) mod conflict;
 pub(crate) mod diff;
 pub(crate) mod log;
 pub(crate) mod reword;
+pub(crate) mod stash;
 pub(crate) mod status;
 pub(crate) mod sync;
 

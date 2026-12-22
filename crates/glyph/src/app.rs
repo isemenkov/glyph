@@ -609,6 +609,7 @@ const fn ime_prompt(kind: &PromptKind) -> bool {
         | PromptKind::Rename
         | PromptKind::ReplaceFiles
         | PromptKind::Branch
+        | PromptKind::Stash { .. }
         | PromptKind::SshTarget
         | PromptKind::Answer => true,
         PromptKind::Quit { .. }
@@ -617,6 +618,7 @@ const fn ime_prompt(kind: &PromptKind) -> bool {
         | PromptKind::GitAbort
         | PromptKind::GitDetach { .. }
         | PromptKind::GitReword { .. }
+        | PromptKind::StashDrop { .. }
         | PromptKind::Secret => false,
     }
 }

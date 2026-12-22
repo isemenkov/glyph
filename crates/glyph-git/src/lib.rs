@@ -15,6 +15,7 @@ mod refs;
 mod repo;
 mod reword;
 mod show;
+mod stash;
 mod status;
 mod sync;
 
@@ -24,7 +25,7 @@ pub use blob::{
 };
 pub use branch::{
     Head, SHORT_HEAD_ARGS, SwitchTo, branch_exists_args, check_branch_args, parse_head_state,
-    split_remote, switch_args, switch_error, valid_branch,
+    split_remote, switch_args, switch_blocked, switch_error, valid_branch,
 };
 pub use commit::{
     BRANCH_ARGS, COMMENT_CHAR_ARGS, COMMITTED_ARGS, CONFLICTED_ARGS, CommentChar,
@@ -57,6 +58,10 @@ pub use reword::{
     update_ref_args,
 };
 pub use show::{Details, FileStat, SHOWN_FILES, parse_show, show_args};
+pub use stash::{
+    STASH_ENV, STASH_LIST_ARGS, STASH_TOP_ARGS, Stash, StashStep, parse_stashes, stash_push_args,
+    stash_show_args, stash_step_args,
+};
 pub use status::{
     ADD_ARGS, EntryKind, REMOVE_CACHED_ARGS, RESTORE_ARGS, Status, StatusEntry, StatusReader,
     diff_args, parse_status, pathspec_input, status_args,
