@@ -8,7 +8,7 @@ use glyph_editor::{
 };
 use log::info;
 
-use super::{App, file, git, lsp, remote, search, session, syntax, ui};
+use super::{App, file, git, lsp, remote, search, session, shell, syntax, ui};
 
 /// What a remote Glyph does with a request.
 #[derive(Debug, PartialEq, Eq)]
@@ -35,6 +35,7 @@ const fn route(request: &Request) -> Route {
         Request::Syntax(request) => syntax::route(request),
         Request::Remote(request) => remote::route(request),
         Request::Session(request) => session::route(request),
+        Request::Shell(request) => shell::route(request),
         Request::Ui(request) => ui::route(request),
     }
 }

@@ -527,6 +527,30 @@ impl TryFrom<i64> for ScrollLines {
     }
 }
 
+/// The program that runs shell commands and its arguments; the command
+/// line is added as the last one.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "Vec<String>")]
+pub struct Shell(Vec<String>);
+
+impl Shell {
+    #[must_use]
+    pub fn get(&self) -> &[String] {
+        &self.0
+    }
+}
+
+impl TryFrom<Vec<String>> for Shell {
+    type Error = String;
+
+    fn try_from(value: Vec<String>) -> Result<Self, String> {
+        if value.first().is_none_or(String::is_empty) {
+            return Err("needs a program, as in [\"sh\", \"-c\"]".to_owned());
+        }
+        Ok(Self(value))
+    }
+}
+
 /// The characters label jumps use by default, in order of preference.
 pub const JUMP_LABELS_DEFAULT: &str = "sfnjklhodweimbuyvrgtaqpcxz";
 
@@ -928,6 +952,9 @@ pub struct Config {
     /// Whether saving formats the document first; a language's own
     /// `auto-format` wins.
     pub auto_format: bool,
+    /// The program that runs shell commands and its arguments, before
+    /// the command line.
+    pub shell: Vec<String>,
     pub line_numbers: LineNumbers,
     pub tab_bar: TabBar,
     pub breadcrumbs: Breadcrumbs,
@@ -987,6 +1014,7 @@ impl Config {
             restore_session: true,
             dashboard_on_last_close: true,
             auto_format: false,
+            shell: vec!["sh".to_owned(), "-c".to_owned()],
             line_numbers: LineNumbers::Absolute,
             tab_bar: TabBar::Multiple,
             breadcrumbs: Breadcrumbs::Full,
@@ -1037,6 +1065,7 @@ pub struct UserConfig {
     pub restore_session: Option<bool>,
     pub dashboard_on_last_close: Option<bool>,
     pub auto_format: Option<bool>,
+    pub shell: Option<Shell>,
     pub line_numbers: Option<LineNumbers>,
     pub tab_bar: Option<TabBar>,
     pub breadcrumbs: Option<Breadcrumbs>,
@@ -1339,6 +1368,10 @@ impl UserConfig {
                 .dashboard_on_last_close
                 .unwrap_or(below.dashboard_on_last_close),
             auto_format: self.auto_format.unwrap_or(below.auto_format),
+            shell: self
+                .shell
+                .as_ref()
+                .map_or_else(|| below.shell.clone(), |shell| shell.get().to_vec()),
             line_numbers: self.line_numbers.unwrap_or(below.line_numbers),
             tab_bar: self.tab_bar.unwrap_or(below.tab_bar),
             breadcrumbs: self.breadcrumbs.unwrap_or(below.breadcrumbs),
@@ -1425,7 +1458,7 @@ mod tests {
     use super::*;
 
     const FILE: &str = "/c/glyph/config.toml";
-    const KEYS: &str = "`log-level`, `font-family`, `font-size`, `line-height`, `tab-width`, `ligatures`, `primary-selection`, `auto-pairs`, `soft-wrap`, `code-blocks`, `color-preview`, `mouse`, `scroll-lines`, `jump-labels`, `search-labels`, `auto-completion`, `completion-trigger-len`, `completion-delay`, `word-completion`, `path-completion`, `syntax-completion`, `restore-session`, `dashboard-on-last-close`, `auto-format`, `line-numbers`, `tab-bar`, `breadcrumbs`, `picker-preview`, `picker-hints`, `icons`, `theme`, `colors`, `panels`, `diagnostics`, `lsp`, `experimental`";
+    const KEYS: &str = "`log-level`, `font-family`, `font-size`, `line-height`, `tab-width`, `ligatures`, `primary-selection`, `auto-pairs`, `soft-wrap`, `code-blocks`, `color-preview`, `mouse`, `scroll-lines`, `jump-labels`, `search-labels`, `auto-completion`, `completion-trigger-len`, `completion-delay`, `word-completion`, `path-completion`, `syntax-completion`, `restore-session`, `dashboard-on-last-close`, `auto-format`, `shell`, `line-numbers`, `tab-bar`, `breadcrumbs`, `picker-preview`, `picker-hints`, `icons`, `theme`, `colors`, `panels`, `diagnostics`, `lsp`, `experimental`";
     const COLOR_KEYS: &str = "`background`, `foreground`, `current-line`, `selection`, `search-hit`, `cursor`, `secondary-cursor`, `status-background`, `status-foreground`, `status-inactive-foreground`, `separator`, `border`, `error`, `warning`, `info`, `hint`, `picker-background`, `picker-group`, `picker-match`, `tree-guide`, `gutter-background`, `line-number`, `line-number-current`, `mark`, `scrollbar`, `scrollbar-focused`, `scrollbar-hit`, `popup-background`, `markup-heading`, `markup-code`, `markup-link`, `signature-active`, `explorer-dir`, `explorer-error`, `panel-background`, `git-lane-1`, `git-lane-2`, `git-lane-3`, `git-lane-4`, `git-lane-5`, `git-lane-6`, `git-lane-7`, `git-lane-8`, `git-head`, `git-branch`, `git-remote`, `git-tag`, `diff-added`, `diff-changed`, `diff-deleted`, `diff-added-background`, `diff-added-word`, `diff-deleted-background`, `diff-deleted-word`, `conflict`, `conflict-ours-background`, `conflict-theirs-background`, `conflict-base-background`, `code-block-1`, `code-block-2`, `code-block-3`, `code-block-4`, `code-block-scope`, `jump-label`, `jump-label-background`, `jump-label-preview`, `jump-target`, `snippet-tabstop`, `inlay-foreground`, `inlay-background`, `file-icon`, `file-icon-rust`, `file-icon-config`, `file-icon-json`, `file-icon-markdown`, `file-icon-shell`, `file-icon-python`, `file-icon-javascript`, `file-icon-typescript`, `file-icon-vue`, `file-icon-html`, `file-icon-css`, `file-icon-c`, `file-icon-go`, `file-icon-lua`, `file-icon-php`, `file-icon-git`, `file-icon-docker`, `file-icon-make`, `file-icon-image`, `file-icon-archive`, `file-icon-lock`, `file-icon-license`";
 
     fn parse(source: &str) -> Result<UserConfig, String> {

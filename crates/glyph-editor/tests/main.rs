@@ -68,6 +68,7 @@ mod select;
 mod semantic_tokens;
 mod server_messages;
 mod session;
+mod shell;
 mod snippets;
 mod splits;
 mod surround;

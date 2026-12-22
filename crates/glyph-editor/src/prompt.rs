@@ -5,9 +5,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use glyph_git::{ObjectId, Repo};
 
 use crate::line::{self, LineInput};
+use crate::shell::ShellAction;
 
-/// Accepted lines kept for `up` / `down`, apart for `:` lines and
-/// patterns.
+/// Accepted lines kept for `up` / `down`, apart for `:` lines,
+/// patterns and shell commands.
 pub const HISTORY_LEN: usize = 100;
 
 /// What a pattern prompt does with the pattern.
@@ -66,6 +67,8 @@ pub enum PromptKind {
     Command,
     /// A regex pattern, previewed while typed.
     Search(SearchKind),
+    /// A shell command, run over the selections.
+    Shell(ShellAction),
     /// Whether to quit with unsaved documents; `save` is false when one of
     /// them cannot be saved, so `y` is not offered.
     Quit { save: bool },
@@ -109,6 +112,7 @@ impl PromptKind {
         match self {
             Self::Command
             | Self::Search(_)
+            | Self::Shell(_)
             | Self::SurroundTag(_)
             | Self::Rename
             | Self::ReplaceFiles

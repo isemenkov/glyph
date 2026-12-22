@@ -28,6 +28,7 @@ mod project;
 mod recovery;
 mod remote;
 mod session;
+mod shell;
 mod switch;
 #[cfg(test)]
 mod test_dir;

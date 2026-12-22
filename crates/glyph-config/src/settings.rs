@@ -21,6 +21,8 @@ pub enum SettingValues {
     Color,
     /// The name of a theme.
     Theme,
+    /// Strings in brackets, as `["sh", "-c"]`.
+    List,
 }
 
 impl SettingValues {
@@ -28,7 +30,7 @@ impl SettingValues {
     /// its quotes.
     const fn quoted(self) -> bool {
         match self {
-            Self::Switch | Self::Number => false,
+            Self::Switch | Self::Number | Self::List => false,
             Self::Words(_) | Self::Text | Self::Color | Self::Theme => true,
         }
     }
@@ -44,7 +46,7 @@ pub struct Setting {
     pub values: SettingValues,
 }
 
-use SettingValues::{Color, Number, Switch, Text, Theme, Words};
+use SettingValues::{Color, List, Number, Switch, Text, Theme, Words};
 
 const KEYS: &[(&str, SettingValues, &str)] = &[
     (
@@ -135,6 +137,11 @@ const KEYS: &[(&str, SettingValues, &str)] = &[
         "Closing the last document shows the dashboard",
     ),
     ("auto-format", Switch, "Saving formats the document first"),
+    (
+        "shell",
+        List,
+        "The program shell commands run with, before the command",
+    ),
     (
         "line-numbers",
         Words(&LINE_NUMBER_NAMES),
@@ -355,7 +362,12 @@ impl Config {
             toml::Value::Integer(number) => Some(number.to_string()),
             toml::Value::Float(number) => Some(number.to_string()),
             toml::Value::Boolean(on) => Some(on.to_string()),
-            toml::Value::Datetime(_) | toml::Value::Array(_) | toml::Value::Table(_) => None,
+            toml::Value::Array(items) => {
+                let items: toml_edit::Array =
+                    items.iter().filter_map(toml::Value::as_str).collect();
+                Some(items.to_string())
+            }
+            toml::Value::Datetime(_) | toml::Value::Table(_) => None,
         }
     }
 }
@@ -490,7 +502,7 @@ mod tests {
             let words: &[&str] = match setting.values {
                 Words(words) => words,
                 Switch => &["false", "true"],
-                Number | Text | Color | Theme => &[],
+                Number | Text | Color | Theme | List => &[],
             };
             for &word in words {
                 assert_eq!(
@@ -516,6 +528,7 @@ mod tests {
             ("colors.cursor", "#ff0000", "#ff0000"),
             ("colors.cursor", "#FF000080", "#ff000080"),
             ("panels.bottom-size", "20", "20"),
+            ("shell", "[\"bash\", \"-c\"]", "[\"bash\", \"-c\"]"),
         ] {
             assert_eq!(shown(key, typed).as_deref(), Ok(value), "{key} {typed}");
         }
@@ -533,6 +546,9 @@ mod tests {
             ("soft-wrap", "1"),
             ("panels.left-size", "1"),
             ("colors.cursor", "\"red\""),
+            ("shell", "bash"),
+            ("shell", "[]"),
+            ("shell", "[\"\"]"),
         ] {
             let error = UserConfig::parse(&format!("{key} = {typed}\n"), Path::new("c"))
                 .err()

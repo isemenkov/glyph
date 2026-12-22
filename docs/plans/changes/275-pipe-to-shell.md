@@ -93,10 +93,26 @@ Prompt, the four commands, one transaction, keys, docs.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Concurrent runs capped at the worker count | Capped at the number of cores | The workers are 2 threads; the runs are processes, waited for by one job of its own |
+| `src/request/` and a process job | A `Shell` domain: `request/shell.rs`, `app/shell.rs`, `outcome/shell.rs`, the runner in `crates/glyph/src/shell.rs` | None of the domains fits; `format.rs` has a 5 s limit and one run |
+| A prompt with its own history | The history is also kept across runs, `shell` in `history.json` | As the `:` and search histories |
+| `config.rs` only | Also `settings.rs`: a list kind of value, so `:set shell ["bash", "-c"]` works | Every key is listed for `:set` since change [284](284-set-command.md) |
+| Not named | An edit to the document while the command runs drops the output; a run over 64 MiB is killed | The ranges would no longer be those asked for; memory |
+| Not named | A run ends when the shell exits; programs left in the background are neither waited for nor killed | `A-\| wl-copy` leaves one running that holds the clipboard |
+| Not named | `esc` / `C-c` reach a prompt, picker, panel or popup first; `.` does not repeat a shell command and a macro does not wait for one | Closing what is open comes first; both replay keys at once |
+| Tests in three crates | Also the count in three `glyph-ui` palette snapshots, and the keymap test's table reader takes `\|` in a cell | Every command is counted there; the test could not read the new rows |
 
 ## Status
 
-Planned.
+Done 2026-12-22, 0.13.43 (untagged). `cargo nextest run -p glyph-editor
+-p glyph -p glyph-config -p glyph-ui` passes in the dev container but
+for `commands_keep_the_cursor_model`, and `make lint` is clean. That
+test's random cases found a bug from before this change, seen on the
+commit before it too: `join_selections` with a second cursor on the
+blank line it joins leaves that cursor on the line break. Not tried in the GUI; the full check is left to
+`CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| The `join_selections` bug above | Not part of this change | A change of its own |
+| Commands on the remote host, `:sh` with output in a buffer | Out of scope | Changes of their own |

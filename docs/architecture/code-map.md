@@ -47,6 +47,7 @@ gives the result back to `Editor` ([concurrency.md](concurrency.md)).
 | `Syntax` | `request/syntax.rs` | `app/syntax.rs` | `outcome/syntax.rs` |
 | `Remote` | `request/remote.rs` | `app/remote.rs` | `outcome/remote.rs` |
 | `Session` | `request/session.rs` | `app/session.rs` | `outcome/session.rs` |
+| `Shell` | `request/shell.rs` | `app/shell.rs` | `outcome/shell.rs` |
 | `Ui` | `request/ui.rs` | `app/ui.rs` | `outcome/ui.rs` |
 
 Shared by every domain:
@@ -163,13 +164,14 @@ and [Mouse](editing-model.md#mouse).
 
 Mostly no domain: commands change `Editor` in place. Parses and edits a
 server hears of go out as `Syntax` and `Lsp`, the system clipboard as
-`Ui`. Topics: [editing-model.md](editing-model.md), [core.md](core.md).
+`Ui`, shell commands as `Shell`. Topics: [editing-model.md](editing-model.md), [core.md](core.md).
 
 | Crate | Files |
 |---|---|
 | `glyph-core` | All of it: `text.rs` (the rope), `change.rs`, `transaction.rs`, `selection.rs`, `history.rs`, `position.rs`, `line_table.rs`, `grapheme.rs`, `diff.rs`, `diff/slide.rs`, `search.rs` |
-| `glyph-editor` | `command.rs` (registry, `Context`), `commands.rs` (built-in commands), `keymap.rs`, `input.rs` and `editor/input.rs` (keys, counts, pending keys), `mode.rs`, `cursor.rs`, `register.rs`, `edit.rs`, `edit/` (motions, objects, surround, pairs, indentation, moving text, comments, joining lines, numbers, snippets, labels, jumps, selections), `tag.rs` (HTML and XML elements), `editor/spots.rs` (jump lists, marks), `repeat.rs` (`.`: recording and repeating the last change), `macros.rs` (`Q` / `q`: recording keys into a register and replaying them) |
+| `glyph-editor` | `command.rs` (registry, `Context`), `commands.rs` (built-in commands), `keymap.rs`, `input.rs` and `editor/input.rs` (keys, counts, pending keys), `mode.rs`, `cursor.rs`, `register.rs`, `edit.rs`, `edit/` (motions, objects, surround, pairs, indentation, moving text, comments, joining lines, numbers, snippets, labels, jumps, selections), `tag.rs` (HTML and XML elements), `editor/spots.rs` (jump lists, marks), `repeat.rs` (`.`: recording and repeating the last change), `macros.rs` (`Q` / `q`: recording keys into a register and replaying them), `shell.rs` (selections through shell commands) |
 | `glyph-config` | `keymap.rs` and `key.rs`, `default_keymap.toml` |
+| `glyph` | `shell.rs` (running a shell command once per selection), `app/shell.rs` |
 | `glyph-ui` | `status_bar.rs` (mode, pending keys, the register a macro records into) |
 
 ## Panels

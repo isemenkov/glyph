@@ -1493,6 +1493,7 @@ key bindings are in the [keymap](#keymap) section.
 | `replace_char` | Wait for a character, then replace every grapheme of every range with it, line breaks kept; one transaction, each range then covers its replaced text and the mode stays. `esc`, `ret` or a key that types nothing cancels; does nothing in insert mode (change [263](../plans/changes/263-replace-characters.md)) | |
 | `switch_case`, `switch_to_lowercase`, `switch_to_uppercase` | Every grapheme of every range in the other, lower or upper case, by Unicode's full mappings: `ß` becomes `SS`, `Σ` becomes `ς` at the end of a word, judged by the text around it, selected or not. One transaction, each range then covers its new text and the mode stays; text without case changes nothing; does nothing in insert mode (change [269](../plans/changes/269-change-case.md)) | |
 | `increment`, `decrement` | Add / subtract the count at the first integer each range touches, else the first after it on the line (`edit::number`), and select the new number; one several ranges share changes once, one transaction. The form stays: `0x` / `0o` / `0b` numbers keep their digit count and letter case, decimals their leading zeros, `_` separators go on at the same group size. A `-` is a decimal's sign unless it follows a word, `)` or `]` (`2026-12`); inside a word digits are a plain decimal (`x86_64`), but `_0x40` is hex. Prefixed numbers stop at 0, all at the `i128` limits; larger ones stay. When nothing changes the status bar says so; does nothing in insert mode (change [270](../plans/changes/270-increment-numbers.md)) | amount |
+| `shell_pipe`, `shell_pipe_to`, `shell_insert_output`, `shell_append_output` | Ask for a command line and run it over the ranges ([shell commands](#shell-commands), change [275](../plans/changes/275-pipe-to-shell.md)) | |
 | `yank_to_clipboard`, `paste_clipboard_after`, `paste_clipboard_before` | The same with `+` | times |
 | `insert_register` | Paste the register at the cursor; input reads `C-r` and the name in insert mode and runs it, it has no binding | |
 | `delete_char_backward`, `delete_char_forward` | Delete the grapheme before / after each cursor; backward between an empty pair deletes both ([auto-pairs](#auto-pairs)) | |
@@ -2290,7 +2291,8 @@ Control keys are also tried through the key's `fallback`, so `C-w`
 works on a non-Latin layout. History: the last 100 accepted lines of
 the session (`HISTORY_LEN`), no blank lines and no repeat of the
 newest; `Editor::history()`. Pattern prompts keep their own history
-(`Editor::search_history()`) and `tab` does nothing there. Both are
+(`Editor::search_history()`) and `tab` does nothing there; so do the
+four shell command prompts, which share one history. All are
 kept across runs since change [045](../plans/changes/045-sessions.md)
 ([sessions](#sessions)). The surround tag prompt keeps no history: `up`,
 `down` and `tab` do nothing, and `ret` makes the surround edit instead
@@ -2363,6 +2365,37 @@ read-only one) and applies `changes` as one sealed revision: the
 document reads modified, one undo gives `base` and reads unmodified,
 and it is shown in the focused view with its views settled in the
 mode ([files.md](files.md#crash-recovery)).
+
+## Shell commands
+
+Change [275](../plans/changes/275-pipe-to-shell.md),
+`crates/glyph-editor/src/shell.rs`. `|`, `A-|`, `!` and `A-!` open a
+`PromptKind::Shell(ShellAction)` prompt; `ret` pushes
+`ShellRequest::Run` with one input per range (a rope of its text for
+the pipes, none for the inserts), and `Editor::shell_result` takes the
+answer ([concurrency.md](concurrency.md)). A blank line runs nothing.
+
+- **Where**: the `shell` setting, in the project root. A remote Glyph
+  runs it on this machine in the home directory and says
+  `running on this machine in ~, not on <host>`.
+- **Applying**: once every run ended, all outputs go in as one undo
+  step. `|` replaces the range, `!` inserts at its start, `A-!` at its
+  end; `A-|` applies nothing. One line break at the end of an output is
+  dropped, unless `|` was given a range that ends in one. Line breaks
+  become the document's. The outputs are selected and the mode stays;
+  a view whose selection moved meanwhile keeps its own, mapped.
+- **Nothing changes** when a run fails (a non-zero exit, or stderr
+  output with an empty stdout: the first stderr line is shown, of the
+  first range that failed), when the document was edited while the
+  command ran, or when the outputs would make a file too large to open.
+  `|` with a command that succeeds and prints nothing deletes the range.
+- **Not UTF-8**: bad bytes become U+FFFD and the status bar says so.
+- **Stopping**: `esc` or `C-c` with no prompt, picker, panel or popup
+  taking the key and no key pending stops every running command
+  (`ShellRequest::Stop`); in insert mode `esc` also leaves it. Leaving
+  the project stops them too. A stopped job's late answer is dropped.
+- `.` does not repeat a shell command, and a [macro](#macros) does not
+  wait for one: the keys after it run before its output arrives.
 
 ## Pickers
 

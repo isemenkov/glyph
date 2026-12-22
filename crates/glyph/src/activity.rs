@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use glyph_editor::{ActivityId, DocumentId, Editor, GitRequest, Origin, Request};
 
-use crate::app::{file, git, lsp, remote, search, session, syntax, ui};
+use crate::app::{file, git, lsp, remote, search, session, shell, syntax, ui};
 
 /// What happened to an activity, for the editor on the UI thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -411,6 +411,7 @@ pub(crate) fn shown(request: &Request, host: Option<&str>) -> Shown {
         Request::Syntax(request) => syntax::shown(request),
         Request::Remote(request) => remote::shown(request, host),
         Request::Session(request) => session::shown(request),
+        Request::Shell(request) => shell::shown(request),
         Request::Ui(request) => ui::shown(request),
     }
 }
@@ -427,7 +428,7 @@ pub(crate) mod tests {
     use glyph_editor::{
         FileOp, FileRequest, GotoKind, LspRequest, ObjectId, OperationStep, PickerId, Place,
         ProjectAt, ProjectOpen, RefKind, RefsFor, RemoteRequest, Repo, Reword, RewordHead,
-        SearchRequest, SessionRequest, StatusAt, SwitchRef, SyncCommand, UiRequest,
+        SearchRequest, SessionRequest, ShellRequest, StatusAt, SwitchRef, SyncCommand, UiRequest,
     };
 
     use super::*;
@@ -775,6 +776,14 @@ pub(crate) mod tests {
             label(&Request::Remote(RemoteRequest::SshReconnect), Some("box")),
             "connecting to box"
         );
+        let shell = Request::Shell(ShellRequest::Run {
+            job: 1,
+            line: "sort -u".to_owned(),
+            dir: PathBuf::from("/w"),
+            inputs: vec![None],
+            output: true,
+        });
+        assert_eq!(label(&shell, None), "running sort -u");
     }
 
     #[test]
@@ -993,6 +1002,7 @@ pub(crate) mod tests {
             }),
             Request::Git(GitRequest::SyncCancel { jobs: Vec::new() }),
             Request::Search(SearchRequest::CancelGrep { picker: picker() }),
+            Request::Shell(ShellRequest::Stop { jobs: vec![1] }),
         ] {
             assert_eq!(shown(&request, None), Shown::Nothing, "{request:?}");
         }

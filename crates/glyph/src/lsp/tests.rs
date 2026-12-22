@@ -160,6 +160,7 @@ impl Fixture {
                     | Request::Syntax(_)
                     | Request::Remote(_)
                     | Request::Session(_)
+                    | Request::Shell(_)
                     | Request::Ui(_) => {}
                 }
             }

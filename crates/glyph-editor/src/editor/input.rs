@@ -211,6 +211,9 @@ impl Editor {
         {
             return result;
         }
+        if self.window.pending.is_empty() && self.stop_shell_key(press) {
+            return Ok(());
+        }
         if let Some(result) = self.dashboard_key(press.key, now) {
             return result;
         }
@@ -512,6 +515,7 @@ impl Editor {
                 prompt.kind(),
                 PromptKind::Command
                     | PromptKind::Search(_)
+                    | PromptKind::Shell(_)
                     | PromptKind::SurroundTag(_)
                     | PromptKind::Rename
                     | PromptKind::ReplaceFiles

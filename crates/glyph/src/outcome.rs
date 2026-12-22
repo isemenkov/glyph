@@ -5,6 +5,7 @@ mod git;
 mod remote;
 mod search;
 mod session;
+mod shell;
 mod syntax;
 mod ui;
 
@@ -13,6 +14,7 @@ pub(crate) use self::git::GitOutcome;
 pub(crate) use self::remote::RemoteOutcome;
 pub(crate) use self::search::SearchOutcome;
 pub(crate) use self::session::SessionOutcome;
+pub(crate) use self::shell::ShellOutcome;
 pub(crate) use self::syntax::SyntaxOutcome;
 pub(crate) use self::ui::UiOutcome;
 
@@ -28,6 +30,7 @@ pub(crate) enum Outcome {
     Syntax(SyntaxOutcome),
     Remote(RemoteOutcome),
     Session(SessionOutcome),
+    Shell(ShellOutcome),
     Ui(UiOutcome),
 }
 

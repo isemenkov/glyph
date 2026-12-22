@@ -4,6 +4,21 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.43] - 2026-12-22 (untagged)
+
+### Added
+
+- Shell commands over the selections, each asked for in a prompt with a
+  history of its own: `|` (`shell_pipe`) replaces each selection with
+  what the command prints given it as input, `A-|` (`shell_pipe_to`)
+  runs it and keeps the text, `!` (`shell_insert_output`) and `A-!`
+  (`shell_append_output`) insert its output before and after each
+  selection. A failed command changes nothing and shows its first error
+  line; `esc` or `C-c` stops a running one. In a remote project it runs
+  on this machine, in the home directory.
+- `shell` in `config.toml`: the program they run with, `["sh", "-c"]`
+  by default.
+
 ## [0.13.42] - 2026-12-22 (untagged)
 
 ### Added

@@ -78,6 +78,7 @@ pub(crate) mod lsp;
 pub(crate) mod remote;
 pub(crate) mod search;
 pub(crate) mod session;
+pub(crate) mod shell;
 mod ssh;
 pub(crate) mod syntax;
 pub(crate) mod ui;
@@ -89,6 +90,7 @@ use self::remote::RemoteDomain;
 pub(crate) use self::remote::RemoteEvent;
 use self::search::SearchDomain;
 use self::session::{ConfigState, SessionDomain};
+use self::shell::ShellDomain;
 use self::syntax::SyntaxDomain;
 use self::ui::{UiDomain, connect_clipboard, load_fonts};
 
@@ -187,6 +189,7 @@ pub(crate) fn run(
         file: FileDomain::new(&groups, &loader, host),
         search: SearchDomain::default(),
         syntax: SyntaxDomain::default(),
+        shell: ShellDomain::new(&groups),
         remote: RemoteDomain::default(),
         session: SessionDomain::new(config_state, shared.clone(), session, instance, opening),
         ui: UiDomain::new(clipboard, log),
@@ -218,6 +221,7 @@ fn finish(
     ran: Result<(), String>,
     shared: Option<Arc<Shared>>,
 ) -> Result<(), String> {
+    app.shell.stop_all();
     domain!(app.lsp.stop());
     let saving = app.file.disk.busy();
     let fatal = app.fatal.take();
@@ -589,6 +593,7 @@ const fn ime_prompt(kind: &PromptKind) -> bool {
     match kind {
         PromptKind::Command
         | PromptKind::Search(_)
+        | PromptKind::Shell(_)
         | PromptKind::SurroundTag(_)
         | PromptKind::Rename
         | PromptKind::ReplaceFiles
@@ -621,6 +626,7 @@ const fn job_kind(outcome: &Outcome) -> Option<JobKind> {
         Outcome::Session(outcome) => session::job_kind(outcome),
         Outcome::Ui(outcome) => ui::job_kind(outcome),
         Outcome::Lsp(_)
+        | Outcome::Shell(_)
         | Outcome::Remote(RemoteOutcome::Event(_) | RemoteOutcome::SshHosts { .. }) => None,
     }
 }
@@ -725,6 +731,7 @@ struct App {
     file: FileDomain,
     search: SearchDomain,
     syntax: SyntaxDomain,
+    shell: ShellDomain,
     remote: RemoteDomain,
     session: SessionDomain,
     ui: UiDomain,
@@ -984,6 +991,7 @@ impl App {
             Outcome::Syntax(outcome) => domain!(self.syntax.finished(outcome)),
             Outcome::Remote(outcome) => self.remote_finished(outcome),
             Outcome::Session(outcome) => self.session_finished(outcome),
+            Outcome::Shell(outcome) => domain!(self.shell.finished(outcome)),
             Outcome::Ui(outcome) => self.ui_finished(event_loop, outcome),
         }
     }
@@ -1125,6 +1133,10 @@ impl App {
                 Request::Syntax(request) => domain!(self.syntax.request(request)),
                 Request::Remote(request) => self.remote_request(request),
                 Request::Session(request) => self.session_request(request),
+                Request::Shell(request) => {
+                    let program = self.session.config.settings.config.shell.clone();
+                    domain!(self.shell.request(request, program));
+                }
                 Request::Ui(request) => self.ui_request(request),
             }
         }

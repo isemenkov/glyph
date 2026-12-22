@@ -133,6 +133,7 @@ impl Editor {
         self.locations.touched();
         self.restoring = crate::session::Restoring::default();
         self.asks.leave();
+        self.stop_shells();
         self.file_ops.leave();
         self.pickers.leave();
         self.git.leave();

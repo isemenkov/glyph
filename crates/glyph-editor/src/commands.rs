@@ -531,6 +531,7 @@ pub fn builtin() -> impl Iterator<Item = Command> {
         .chain(crate::lsp::server_messages::BUILTIN)
         .chain(crate::repeat::BUILTIN)
         .chain(crate::macros::BUILTIN)
+        .chain(crate::shell::BUILTIN)
 }
 
 /// One edit at the cursor position of every range, at most one per

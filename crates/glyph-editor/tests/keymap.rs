@@ -53,7 +53,7 @@ fn builtin_keymap_resolves_against_builtin_commands() {
         })
         .collect();
     assert_eq!(bound, commands);
-    assert_eq!(keymap.len(), 464);
+    assert_eq!(keymap.len(), 472);
 }
 
 #[test]
@@ -108,6 +108,21 @@ fn case_commands_have_default_keys() {
             assert_eq!(keymap.lookup(mode, &keys(k)), Lookup::Command(command));
         }
         assert_eq!(keymap.lookup(Mode::Insert, &keys(k)), Lookup::None);
+    }
+}
+
+#[test]
+fn shell_commands_have_default_keys() {
+    let keymap = builtin();
+    for (k, command) in [
+        ("|", "shell_pipe"),
+        ("A-|", "shell_pipe_to"),
+        ("!", "shell_insert_output"),
+        ("A-!", "shell_append_output"),
+    ] {
+        for mode in [Mode::Normal, Mode::Select] {
+            assert_eq!(keymap.lookup(mode, &keys(k)), Lookup::Command(command));
+        }
     }
 }
 
@@ -411,7 +426,7 @@ fn empty_registry_rejects_every_binding() {
         &KeymapFile::default(),
         editor.registry(),
     );
-    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(276));
+    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(280));
 }
 
 #[test]
@@ -548,15 +563,15 @@ fn documented_bindings(text: &str) -> Tables {
         let Some(name) = &table else {
             continue;
         };
-        let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+        let cells = cells(line);
         if cells.len() < 4 || !cells[0].is_empty() || cells[1].starts_with("---") {
             continue;
         }
-        let commands = quoted(cells[2]);
+        let commands = quoted(&cells[2]);
         let [command] = commands.as_slice() else {
             continue;
         };
-        for typed in quoted(cells[1]) {
+        for typed in quoted(&cells[1]) {
             let parsed = KeySequence::parse(&typed);
             assert!(parsed.is_ok(), "{name}: {typed}: {parsed:?}");
             let keys = parsed.map_or_default(|keys| keys.to_string());
@@ -603,6 +618,31 @@ fn quoted_reads_code_spans() {
     assert_eq!(quoted("none"), Vec::<String>::new());
 }
 
+/// A table line cut at its `|`; `\|` is a `|` inside a cell.
+fn cells(line: &str) -> Vec<String> {
+    let mut cells = vec![String::new()];
+    let mut parts = line.split('|').peekable();
+    while let Some(part) = parts.next() {
+        let escaped = part.strip_suffix('\\').filter(|_| parts.peek().is_some());
+        if let Some(cell) = cells.last_mut() {
+            cell.push_str(escaped.unwrap_or(part));
+            if escaped.is_some() {
+                cell.push('|');
+            }
+        }
+        if escaped.is_none() && parts.peek().is_some() {
+            cells.push(String::new());
+        }
+    }
+    cells.iter().map(|cell| cell.trim().to_owned()).collect()
+}
+
+#[test]
+fn cells_keep_escaped_bars() {
+    assert_eq!(cells("| `a` | b |"), ["", "`a`", "b", ""]);
+    assert_eq!(cells(r"| `A-\|` | b |"), ["", "`A-|`", "b", ""]);
+}
+
 /// The cells of the rows of the table headed by `header` under the
 /// heading that starts with `heading`, up to the next heading.
 fn table_rows(text: &str, heading: &str, header: &str) -> Vec<Vec<String>> {
@@ -617,22 +657,17 @@ fn table_rows(text: &str, heading: &str, header: &str) -> Vec<Vec<String>> {
                 .starts_with(heading);
             continue;
         }
-        let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+        let cells = cells(line);
         if cells.len() < 4 || !cells[0].is_empty() {
             table = None;
             continue;
         }
         let Some(first) = &table else {
-            table = Some(cells[1].to_owned());
+            table = Some(cells[1].clone());
             continue;
         };
         if inside && first == header && !cells[1].starts_with("---") {
-            rows.push(
-                cells[1..cells.len() - 1]
-                    .iter()
-                    .map(|&c| c.to_owned())
-                    .collect(),
-            );
+            rows.push(cells[1..cells.len() - 1].to_vec());
         }
     }
     rows

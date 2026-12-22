@@ -142,7 +142,8 @@ system with a remote path:
 - **Over the backend**: `Open`, `Reread`, `Save`, `Recover`,
   `ScanRecovery`, `Preview`, and, once placed, `ListFiles`, `ListDir`,
   `PreviewDir`, `ListPathDir`.
-- **Unchanged**: in-memory work (`FindAll`, `IndexWords`, `Parse`,
+- **Unchanged**: shell commands (`Shell`), which run on this machine in
+  the home directory, in-memory work (`FindAll`, `IndexWords`, `Parse`,
   `RankPicker`, …), windows, clipboard, themes, the local config,
   `OpenUrl`, `CopyLocation`, `ProfileReport`, and the LSP document
   requests, which find no server.

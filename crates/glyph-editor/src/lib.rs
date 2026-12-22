@@ -45,6 +45,7 @@ mod route;
 mod rows;
 mod search;
 mod session;
+mod shell;
 mod sync;
 mod tag;
 mod typed;
@@ -142,7 +143,7 @@ pub use register::{
 };
 pub use request::{
     FileRequest, GitRequest, LspRequest, PasteError, Place, ProjectOpen, RemoteRequest, Request,
-    SearchRequest, SessionRequest, SettingChange, SyntaxRequest, UiRequest,
+    SearchRequest, SessionRequest, SettingChange, ShellRequest, SyntaxRequest, UiRequest,
 };
 pub use rows::{
     Block, BlockSource, Guide, MAX_GAP, ROW_UNITS, RowGuide, RowMap, Top, ViewRow, ViewRows,
@@ -154,6 +155,7 @@ pub use session::{
     SavedDocks, SavedLayout, SavedPanel, SavedSelection, SavedSpot, SavedView, SavedWindow,
     VersionError, Versioned, Workspace, is_kept_register,
 };
+pub use shell::{ShellAction, ShellOutput};
 pub use sync::TextChange;
 pub use typed::{ArgKind, Completes, Line, TypedCommand, typed_commands};
 pub use view::{FollowX, View, ViewId};

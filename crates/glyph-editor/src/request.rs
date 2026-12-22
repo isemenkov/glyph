@@ -10,6 +10,7 @@ mod lsp;
 mod remote;
 mod search;
 mod session;
+mod shell;
 mod syntax;
 mod ui;
 
@@ -19,6 +20,7 @@ pub use lsp::LspRequest;
 pub use remote::RemoteRequest;
 pub use search::SearchRequest;
 pub use session::{SessionRequest, SettingChange};
+pub use shell::ShellRequest;
 pub use syntax::SyntaxRequest;
 pub use ui::UiRequest;
 
@@ -42,6 +44,7 @@ pub enum Request {
     Syntax(SyntaxRequest),
     Remote(RemoteRequest),
     Session(SessionRequest),
+    Shell(ShellRequest),
     Ui(UiRequest),
 }
 

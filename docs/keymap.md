@@ -169,6 +169,10 @@ Not in `keymap.toml`; no binding may start with them.
 | `` A-` `` | `switch_to_uppercase` | Make each selection upper case |
 | `C-a` | `increment` | Add the count to the number at each selection, or to the next one on the line |
 | `C-x` | `decrement` | Subtract the count from it |
+| `\|` | `shell_pipe` | Ask for a shell command and replace each selection with what it prints given the selection as input; `esc` / `C-c` stops a running one |
+| `A-\|` | `shell_pipe_to` | Run a shell command with each selection as input, the text kept |
+| `!` | `shell_insert_output` | Insert what a shell command prints before each selection |
+| `A-!` | `shell_append_output` | Insert what a shell command prints after each selection |
 | `J` | `join_selections` | Join the lines of each selection, or count lines below a cursor, with one space |
 | `A-J` | `join_selections_space` | Join lines as `J`, then select the inserted spaces |
 | `=` | `format_selections` | Format each selected range through the language server |
@@ -562,12 +566,12 @@ marked *many* applies to all of them):
 
 | Keys | What it does |
 |---|---|
-| `ret` | Run the line, search, rename or answer |
+| `ret` | Run the line, search, rename, shell command or answer |
 | `esc`, `C-c` | Close without running |
 | `backspace` / `del` | Delete before / after the cursor; `backspace` on an empty line closes |
 | `left` `right`, `home` / `C-a`, `end` / `C-e` | Move the cursor |
 | `C-u` / `C-w` | Delete to the start / the word before the cursor |
-| `up` / `down` | Older / newer line of the history (`:` and search only) |
+| `up` / `down` | Older / newer line of the history (`:`, search and shell commands, each its own) |
 | `tab` / `S-tab` | Complete the command name, the theme after `theme`, or the setting and then its value after `set`, which lists them with what they do, forward / back (`:` only) |
 | `C-v`, `C-V` | Paste the system clipboard at the cursor, as one line |
 | `C-r` then a register | Insert that register at the cursor, as one line; `esc` / `C-c` after `C-r` drop the `C-r` only |
@@ -671,7 +675,6 @@ Each moves into the tables above when its change lands.
 | `C-w A-h` `C-w A-l` `C-w A-k` `C-w A-j` | `[normal]` | `shrink_view_width` `grow_view_width` `shrink_view_height` `grow_view_height` | [274](plans/changes/274-resize-and-move-splits.md) |
 | `C-w =` | `[normal]` | `equalize_views` | [274](plans/changes/274-resize-and-move-splits.md) |
 | `C-w H` `C-w J` `C-w K` `C-w L` | `[normal]` | `move_view_far_left` `_down` `_up` `_right` | [274](plans/changes/274-resize-and-move-splits.md) |
-| `\|` / `A-\|` / `!` / `A-!` | `[normal]` | `shell_pipe` / `shell_pipe_to` / `shell_insert_output` / `shell_append_output` | [275](plans/changes/275-pipe-to-shell.md) |
 | `space g z` / `space g Z` | `[normal]` | `git_stash` / `git_stash_list` | [278](plans/changes/278-git-stash.md) |
 | `space g D` | `[normal]` | `git_diff_split` | [280](plans/changes/280-side-by-side-diff.md) |
 | `space g L` | `[normal]` | `git_log_file` | [281](plans/changes/281-file-history.md) |

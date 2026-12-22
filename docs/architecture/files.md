@@ -526,7 +526,9 @@ restore and history merge, pure); the recent projects since change
   jump list (entries and position), and the marks; every spot as path,
   selection, line and grapheme column.
 - **History**, one for every project: `<state dir>/history.json`. The
-  `:` and search histories (100 lines each), the registers `a`–`z`
+  `:`, search and, since change
+  [275](../plans/changes/275-pipe-to-shell.md), `shell` command histories
+  (100 lines each; `shell` may be missing), the registers `a`–`z`
   and `"` (one string per range; none over 64 KiB in all; `_`, `+`,
   `*` and `/` never), and up to 50 palette labels of commands run from
   the palette, newest first. Since change

@@ -16,6 +16,7 @@ use crate::session::{History, RECENT_COMMANDS};
 pub(crate) struct Histories {
     commands: VecDeque<String>,
     searches: VecDeque<String>,
+    shell: VecDeque<String>,
     /// Palette labels of the commands run from it, newest first.
     recent_commands: VecDeque<String>,
     registers: Registers,
@@ -42,12 +43,20 @@ impl Histories {
         &self.searches
     }
 
+    pub(crate) const fn shell(&self) -> &VecDeque<String> {
+        &self.shell
+    }
+
     pub(crate) fn remember_command(&mut self, line: &str) {
         prompt::remember(&mut self.commands, line);
     }
 
     pub(crate) fn remember_search(&mut self, line: &str) {
         prompt::remember(&mut self.searches, line);
+    }
+
+    pub(crate) fn remember_shell(&mut self, line: &str) {
+        prompt::remember(&mut self.shell, line);
     }
 
     pub(crate) const fn recent_commands(&self) -> &VecDeque<String> {
@@ -65,6 +74,7 @@ impl Histories {
     pub(crate) fn save(&self, history: &mut History) {
         history.commands = self.commands.iter().cloned().collect();
         history.searches = self.searches.iter().cloned().collect();
+        history.shell = self.shell.iter().cloned().collect();
         history.palette = self.recent_commands.iter().cloned().collect();
     }
 
@@ -77,6 +87,7 @@ impl Histories {
         }
         self.commands = newest(std::mem::take(&mut history.commands), HISTORY_LEN);
         self.searches = newest(std::mem::take(&mut history.searches), HISTORY_LEN);
+        self.shell = newest(std::mem::take(&mut history.shell), HISTORY_LEN);
         self.recent_commands = std::mem::take(&mut history.palette)
             .into_iter()
             .take(RECENT_COMMANDS)

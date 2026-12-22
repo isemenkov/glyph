@@ -30,6 +30,7 @@ use crate::prompt::{Prompt, PromptKind};
 use crate::request::Request;
 use crate::rows::Top;
 use crate::session::Restoring;
+use crate::shell::ShellState;
 use crate::view::{View, ViewId};
 use crate::window::{WindowId, WindowState};
 
@@ -209,6 +210,7 @@ pub struct Editor {
     pub(crate) caches: ViewCaches,
     pub(crate) project: Project,
     pub(crate) git: GitStates,
+    pub(crate) shell: ShellState,
 }
 
 impl Default for Editor {
@@ -228,6 +230,7 @@ impl Editor {
         };
         Self {
             git: GitStates::default(),
+            shell: ShellState::default(),
             project: Project::default(),
             caches: ViewCaches::default(),
             histories: Histories::default(),

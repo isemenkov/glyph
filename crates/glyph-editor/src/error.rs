@@ -44,6 +44,8 @@ pub enum EditorError {
     /// A macro replaying the register it is replayed from.
     MacroReplaysItself(char),
     PasteTooLarge,
+    /// What a shell command printed.
+    OutputTooLarge,
     Paste(PasteError),
     /// Input that came while a paste was read, beyond what is held.
     InputDropped,
@@ -111,6 +113,7 @@ impl fmt::Display for EditorError {
                 write!(f, "the macro in register {name} replays itself")
             }
             Self::PasteTooLarge => write!(f, "the paste is too large"),
+            Self::OutputTooLarge => write!(f, "the command's output is too large"),
             Self::Paste(err) => write!(f, "{err}"),
             Self::InputDropped => write!(f, "input dropped while waiting for the clipboard"),
             Self::OnlySelection => write!(f, "cannot remove the only selection"),

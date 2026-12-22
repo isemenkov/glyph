@@ -236,6 +236,9 @@ pub struct History {
     pub commands: Vec<String>,
     /// Accepted search patterns, oldest first.
     pub searches: Vec<String>,
+    /// Accepted shell commands, oldest first.
+    #[serde(default)]
+    pub shell: Vec<String>,
     /// The kept registers, one string per selection range.
     pub registers: BTreeMap<char, Vec<String>>,
     /// Palette labels of the commands run from it, newest first.
@@ -292,6 +295,7 @@ impl RunHistory {
             version: SESSION_VERSION,
             commands: merge_list(&file.commands, &run.commands, HISTORY_LEN),
             searches: merge_list(&file.searches, &run.searches, HISTORY_LEN),
+            shell: merge_list(&file.shell, &run.shell, HISTORY_LEN),
             registers,
             palette,
             picker: merge_lists(&file.picker, &run.picker),
@@ -449,7 +453,7 @@ fn closed_spot(saved: SavedSpot) -> Spot {
 }
 
 impl Editor {
-    /// This run's `:` and search history, kept registers (none over
+    /// This run's `:`, search and shell history, kept registers (none over
     /// `REGISTER_CAP`) and recent palette commands, with the registers
     /// set since start.
     #[must_use]
@@ -995,6 +999,7 @@ mod tests {
             version: SESSION_VERSION,
             commands: lines(&["w", "q"]),
             searches: lines(&["fn"]),
+            shell: lines(&["sort -u"]),
             registers: BTreeMap::from([('a', lines(&["x", "y\n"])), ('"', lines(&["z"]))]),
             palette: lines(&["split_vertical", ":write"]),
             picker: BTreeMap::from([("files".to_owned(), lines(&["main"]))]),

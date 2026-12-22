@@ -30,14 +30,14 @@ The terminal blueprint's `tokio` is not used.
     [245](../plans/changes/245-requests-by-domain.md)): `Request` in
     `glyph-editor` (`request.rs`, one enum per file in `request/`) has
     one variant per domain, `Git(GitRequest)`, `Lsp`, `File`,
-    `Search`, `Syntax`, `Remote`, `Session` and `Ui`; `Outcome` in
+    `Search`, `Syntax`, `Remote`, `Session`, `Shell` and `Ui`; `Outcome` in
     `glyph` (`outcome.rs`, `outcome/`) has the same ones, `Lsp`
     holding `LspDone` itself. No wildcard arm at either level: a new
     request or outcome does not compile until each match over them
     decides. A worker takes its domain's enum, not `Request`.
   - Each domain has one module in `glyph/src/app/` (change
     [246](../plans/changes/246-app-domain-controllers.md)): `git`,
-    `lsp`, `file`, `search`, `syntax`, `remote`, `session`, `ui`. It
+    `lsp`, `file`, `search`, `syntax`, `remote`, `session`, `shell`, `ui`. It
     holds the domain's state (`GitDomain`, …, a field of `App` each),
     what carries out its requests and takes its outcomes, and its
     parts of `job_kind`, `activity::shown` and `ssh::route`, whose
@@ -50,7 +50,7 @@ The terminal blueprint's `tokio` is not used.
     method returned. `domain!(self.git.request(request))` builds the
     `Ctx`, calls and does the rest; a job keeping no state is a
     function called as `domain!(self, open_link(url))`.
-  - `git`, `lsp`, `search` and `syntax` take requests and outcomes on
+  - `git`, `lsp`, `search`, `shell` and `syntax` take requests and outcomes on
     the domain itself. In `file`, `remote`, `session` and `ui` the
     match is an `App` method in the domain's file (`file_request`,
     `file_finished`, …), since some of their arms work on the windows
@@ -391,6 +391,17 @@ The terminal blueprint's `tokio` is not used.
   of the run (the server dropped: stop flag, a wake-up connection, the
   thread joined) refuses it. Cancel marks the job in a shared map and
   kills its process group.
+- **Shell commands** (change
+  [275](../plans/changes/275-pipe-to-shell.md), `shell.rs`): one
+  blocking job per command line, without a time limit. In it a local
+  `smol` executor runs the shell once per range, as many at once as
+  there are cores; after a failure no more start. Each run has its own
+  process group, listed in `Groups` (killed on quit) and in the job's
+  `Stop`, which the UI thread holds to kill them. Stdin is written while
+  stdout and stderr are read, so no pipe fills up; a run printing over
+  64 MiB is killed. A run ends when the shell exits, not when its pipes
+  close: a program it left in the background (`wl-copy`) goes on and is
+  not waited for.
 - **Loader** (change [192](../plans/changes/192-activity-loader.md),
   [ui.md](ui.md#loader)): work the user waits for is an *activity*.
   `crates/glyph/src/activity.rs` starts one with `Loader::start` from

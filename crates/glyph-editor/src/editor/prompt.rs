@@ -209,6 +209,7 @@ impl Editor {
         match kind {
             PromptKind::Command
             | PromptKind::Search(_)
+            | PromptKind::Shell(_)
             | PromptKind::SurroundTag(_)
             | PromptKind::Rename
             | PromptKind::ReplaceFiles
@@ -396,10 +397,12 @@ impl Editor {
         };
         let kind = prompt.kind().clone();
         let search = matches!(kind, PromptKind::Search(_));
+        let shell = matches!(kind, PromptKind::Shell(_));
         let ssh = kind == PromptKind::SshTarget;
         let history: &VecDeque<String> = match &own_history {
             Some(own) => own,
             None if search => histories.searches(),
+            None if shell => histories.shell(),
             None => histories.commands(),
         };
         let unlisted = matches!(
@@ -436,7 +439,7 @@ impl Editor {
             KeyCode::Up | KeyCode::Down | KeyCode::Tab if unlisted => {}
             KeyCode::Up if plain => prompt.browse(history, true),
             KeyCode::Down if plain => prompt.browse(history, false),
-            KeyCode::Tab if search || ssh => {}
+            KeyCode::Tab if search || shell || ssh => {}
             KeyCode::Tab if plain || key.mods == Modifiers::SHIFT => {
                 complete_prompt(
                     prompt,
@@ -473,6 +476,10 @@ impl Editor {
             PromptKind::Search(kind) => {
                 self.histories.remember_search(line);
                 return self.accept_search(*kind, line, now);
+            }
+            PromptKind::Shell(action) => {
+                self.histories.remember_shell(line);
+                self.run_shell(*action, line);
             }
             PromptKind::Command
             | PromptKind::Quit { .. }
@@ -610,7 +617,10 @@ impl Candidates {
                 SettingValues::Switch => vec!["false", "true"],
                 SettingValues::Words(words) => words.to_vec(),
                 SettingValues::Theme => themes(),
-                SettingValues::Number | SettingValues::Text | SettingValues::Color => Vec::new(),
+                SettingValues::Number
+                | SettingValues::Text
+                | SettingValues::Color
+                | SettingValues::List => Vec::new(),
             },
         }
     }

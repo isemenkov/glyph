@@ -14,9 +14,9 @@ pub use config::{
     CompletionDelay, Config, Diagnostics, FONT_SIZE_MAX, FONT_SIZE_MIN, FontSize,
     JUMP_LABELS_DEFAULT, JumpLabels, LINE_HEIGHT_DEFAULT, LINE_HEIGHT_MAX, LINE_HEIGHT_MIN,
     LineHeight, LineNumbers, LogLevel, LspSettings, PanelDock, Panels, SCROLL_LINES_MAX,
-    SCROLL_LINES_MIN, SIDE_DOCK_MAX, SIDE_DOCK_MIN, ScrollLines, SideDockSize, TAB_WIDTH_MAX,
-    TAB_WIDTH_MIN, TRIGGER_LEN_MAX, TRIGGER_LEN_MIN, TabBar, TabWidth, Threshold, TriggerLen,
-    UserColors, UserConfig, UserDiagnostics, UserLspSettings, UserPanels,
+    SCROLL_LINES_MIN, SIDE_DOCK_MAX, SIDE_DOCK_MIN, ScrollLines, Shell, SideDockSize,
+    TAB_WIDTH_MAX, TAB_WIDTH_MIN, TRIGGER_LEN_MAX, TRIGGER_LEN_MIN, TabBar, TabWidth, Threshold,
+    TriggerLen, UserColors, UserConfig, UserDiagnostics, UserLspSettings, UserPanels,
 };
 pub use error::{ConfigError, Location};
 pub use experimental::{

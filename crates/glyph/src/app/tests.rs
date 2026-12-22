@@ -3,11 +3,12 @@ use glyph_core::Rope;
 
 #[test]
 fn the_input_method_takes_text_prompts_only() {
-    use glyph_editor::{SearchKind, TagAction};
+    use glyph_editor::{SearchKind, ShellAction, TagAction};
 
     for kind in [
         PromptKind::Command,
         PromptKind::Search(SearchKind::Forward),
+        PromptKind::Shell(ShellAction::Pipe),
         PromptKind::SurroundTag(TagAction::Add),
         PromptKind::Rename,
         PromptKind::Branch,
