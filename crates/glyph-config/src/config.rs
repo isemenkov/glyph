@@ -946,6 +946,9 @@ pub struct Config {
     /// Whether a start without a file brings back the project's last
     /// layout.
     pub restore_session: bool,
+    /// Whether a file's undo history is kept and comes back when it is
+    /// opened again unchanged.
+    pub undo_history: bool,
     /// Whether closing the last open document shows the dashboard
     /// instead of an empty scratch.
     pub dashboard_on_last_close: bool,
@@ -1012,6 +1015,7 @@ impl Config {
             path_completion: true,
             syntax_completion: true,
             restore_session: true,
+            undo_history: true,
             dashboard_on_last_close: true,
             auto_format: false,
             shell: vec!["sh".to_owned(), "-c".to_owned()],
@@ -1063,6 +1067,7 @@ pub struct UserConfig {
     pub path_completion: Option<bool>,
     pub syntax_completion: Option<bool>,
     pub restore_session: Option<bool>,
+    pub undo_history: Option<bool>,
     pub dashboard_on_last_close: Option<bool>,
     pub auto_format: Option<bool>,
     pub shell: Option<Shell>,
@@ -1364,6 +1369,7 @@ impl UserConfig {
             path_completion: self.path_completion.unwrap_or(below.path_completion),
             syntax_completion: self.syntax_completion.unwrap_or(below.syntax_completion),
             restore_session: self.restore_session.unwrap_or(below.restore_session),
+            undo_history: self.undo_history.unwrap_or(below.undo_history),
             dashboard_on_last_close: self
                 .dashboard_on_last_close
                 .unwrap_or(below.dashboard_on_last_close),
@@ -1458,7 +1464,7 @@ mod tests {
     use super::*;
 
     const FILE: &str = "/c/glyph/config.toml";
-    const KEYS: &str = "`log-level`, `font-family`, `font-size`, `line-height`, `tab-width`, `ligatures`, `primary-selection`, `auto-pairs`, `soft-wrap`, `code-blocks`, `color-preview`, `mouse`, `scroll-lines`, `jump-labels`, `search-labels`, `auto-completion`, `completion-trigger-len`, `completion-delay`, `word-completion`, `path-completion`, `syntax-completion`, `restore-session`, `dashboard-on-last-close`, `auto-format`, `shell`, `line-numbers`, `tab-bar`, `breadcrumbs`, `picker-preview`, `picker-hints`, `icons`, `theme`, `colors`, `panels`, `diagnostics`, `lsp`, `experimental`";
+    const KEYS: &str = "`log-level`, `font-family`, `font-size`, `line-height`, `tab-width`, `ligatures`, `primary-selection`, `auto-pairs`, `soft-wrap`, `code-blocks`, `color-preview`, `mouse`, `scroll-lines`, `jump-labels`, `search-labels`, `auto-completion`, `completion-trigger-len`, `completion-delay`, `word-completion`, `path-completion`, `syntax-completion`, `restore-session`, `undo-history`, `dashboard-on-last-close`, `auto-format`, `shell`, `line-numbers`, `tab-bar`, `breadcrumbs`, `picker-preview`, `picker-hints`, `icons`, `theme`, `colors`, `panels`, `diagnostics`, `lsp`, `experimental`";
     const COLOR_KEYS: &str = "`background`, `foreground`, `current-line`, `selection`, `search-hit`, `cursor`, `secondary-cursor`, `status-background`, `status-foreground`, `status-inactive-foreground`, `separator`, `border`, `error`, `warning`, `info`, `hint`, `picker-background`, `picker-group`, `picker-match`, `tree-guide`, `gutter-background`, `line-number`, `line-number-current`, `mark`, `scrollbar`, `scrollbar-focused`, `scrollbar-hit`, `popup-background`, `markup-heading`, `markup-code`, `markup-link`, `signature-active`, `explorer-dir`, `explorer-error`, `panel-background`, `git-lane-1`, `git-lane-2`, `git-lane-3`, `git-lane-4`, `git-lane-5`, `git-lane-6`, `git-lane-7`, `git-lane-8`, `git-head`, `git-branch`, `git-remote`, `git-tag`, `diff-added`, `diff-changed`, `diff-deleted`, `diff-added-background`, `diff-added-word`, `diff-deleted-background`, `diff-deleted-word`, `conflict`, `conflict-ours-background`, `conflict-theirs-background`, `conflict-base-background`, `code-block-1`, `code-block-2`, `code-block-3`, `code-block-4`, `code-block-scope`, `jump-label`, `jump-label-background`, `jump-label-preview`, `jump-target`, `snippet-tabstop`, `inlay-foreground`, `inlay-background`, `file-icon`, `file-icon-rust`, `file-icon-config`, `file-icon-json`, `file-icon-markdown`, `file-icon-shell`, `file-icon-python`, `file-icon-javascript`, `file-icon-typescript`, `file-icon-vue`, `file-icon-html`, `file-icon-css`, `file-icon-c`, `file-icon-go`, `file-icon-lua`, `file-icon-php`, `file-icon-git`, `file-icon-docker`, `file-icon-make`, `file-icon-image`, `file-icon-archive`, `file-icon-lock`, `file-icon-license`";
 
     fn parse(source: &str) -> Result<UserConfig, String> {
@@ -1635,6 +1641,7 @@ mod tests {
         assert!(config.primary_selection);
         assert!(config.auto_pairs);
         assert!(config.restore_session);
+        assert!(config.undo_history);
         assert!(config.dashboard_on_last_close);
         assert_eq!(config.line_numbers, LineNumbers::Absolute);
         assert_eq!(config.tab_bar, TabBar::Multiple);
@@ -2374,6 +2381,21 @@ mod tests {
             parse("\n\nrestore-session = 1\n"),
             Err(format!(
                 "{FILE}:3: restore-session: invalid type: integer `1`, expected a boolean"
+            ))
+        );
+    }
+
+    #[test]
+    fn undo_history_can_be_turned_off() {
+        let user = parse("undo-history = false\n");
+        assert_eq!(
+            user.map(|user| user.apply(&Config::defaults()).undo_history),
+            Ok(false)
+        );
+        assert_eq!(
+            parse("undo-history = 1\n"),
+            Err(format!(
+                "{FILE}:1: undo-history: invalid type: integer `1`, expected a boolean"
             ))
         );
     }

@@ -6,7 +6,7 @@ mod common;
 use std::hint::black_box;
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use common::{Input, check, generate};
 use divan::Bencher;
@@ -17,7 +17,7 @@ use glyph_core::grapheme::{
 use glyph_core::position::{
     Encoding, char_to_line_col, encoded_to_line_col, line_col_to_char, line_col_to_encoded,
 };
-use glyph_core::{Edit, History, Rope, Selection, Transaction};
+use glyph_core::{Edit, EditTime, History, Rope, Selection, Transaction};
 
 #[global_allocator]
 static ALLOC: divan::AllocProfiler = divan::AllocProfiler::system();
@@ -65,6 +65,13 @@ fn fixture(input: Input) -> Arc<Fixture> {
     fixture
 }
 
+fn edit_time(instant: Instant) -> EditTime {
+    EditTime {
+        instant,
+        clock: SystemTime::UNIX_EPOCH,
+    }
+}
+
 fn typed(rope: &Rope, before: &Selection) -> Transaction {
     Transaction::change_by_selection(rope.len_chars(), before, |range| {
         Edit::insert(range.head, "x")
@@ -80,7 +87,7 @@ fn keystroke(history: &mut History, rope: &mut Rope, at: usize, now: Instant) {
     let before = Selection::point(at);
     let tx = typed(rope, &before);
     history
-        .apply(&tx, &before, rope, now)
+        .apply(&tx, &before, rope, edit_time(now))
         .expect("the rope is the history's text");
 }
 
@@ -166,7 +173,7 @@ fn history_apply_undo(bencher: Bencher, input: Input) {
         .bench_local_values(|(mut rope, mut history)| {
             let tx = typed(&rope, &before);
             history
-                .apply(&tx, &before, &mut rope, now)
+                .apply(&tx, &before, &mut rope, edit_time(now))
                 .expect("the rope is the history's text");
             history
                 .undo(&mut rope)

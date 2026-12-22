@@ -294,15 +294,18 @@ rejects a selection past the new length.
 - Layout: an arena of nodes, node 0 the root (the text the history was
   created for). Each node stores its change set, the inverse (computed
   from the rope before the edit), the selections before and after it,
-  its parent, depth, the child last visited, and the time of its last
-  edit. Nodes are never removed; a `Revision` is the node's index, so
+  its parent, depth, the child last visited, and the instant and clock
+  time of its last edit. Nodes are shared (`Arc`), so a clone for a
+  worker costs a pointer per revision. Nodes are never removed; a `Revision` is the node's index, so
   ids follow creation order.
 - `History::apply(tx, selection_before, rope, now)` checks the rope and
   the selection against the current revision, applies the transaction
   and records it; on error rope and history are unchanged. The
   selection after is the transaction's, or `selection_before` mapped.
   Change sets that change nothing are not recorded. The caller passes
-  the time; the core never reads the clock.
+  the time as an `EditTime`: the `Instant` decides merging, the
+  `SystemTime` is what `revision_at` and a later run go by. The core
+  never reads the clock.
 - Grouping: an edit merges into the current revision (changes composed,
   inverses composed in reverse order) while the group is open, less
   than the pause (default 1 s, `Duration::ZERO` turns it off) has
@@ -330,14 +333,24 @@ rejects a selection past the new length.
   undone. `earlier(n)` / `later(n)` jump by creation order across
   branches (Vim `g-` / `g+`); `revision_at(time)` gives the newest
   revision edited at or before `time`, `edited_at(revision)` the time
-  of its last edit. Both use `Instant`, which stands still while the
-  machine sleeps.
+  of its last edit. Both use the clock time (since change
+  [273](../plans/changes/273-persistent-undo.md)), so time the machine
+  slept counts.
 - Every move returns the applied `Transaction`, so the document layer
   updates syntax, LSP and other views' selections without recomputing.
 - The stored selections belong to the view that made the edit; other
   views map theirs through the returned transaction (S06).
-- No limit on history size yet; every revision keeps its inserted and
-  deleted text.
+- No limit on the size in memory yet; every revision keeps its
+  inserted and deleted text.
+- As bytes (`history/saved.rs`, change 273): `to_bytes(limits)` writes
+  every revision with `postcard`, cut to a size and an age: the oldest
+  revision goes until the rest fits. One on the way to the current
+  revision becomes the root, and the old root's other branches go with
+  it; any other takes its descendants along. `from_bytes` checks that
+  every revision fits its parent (lengths, selections, links) and gives
+  back the history at the same revision, sealed: no edit merges into a
+  revision of an earlier run. That the texts belong together is the
+  caller's to check ([files.md](files.md#undo-histories)).
 
 ## Large files
 

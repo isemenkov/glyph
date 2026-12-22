@@ -43,6 +43,7 @@ use crate::outcome::{Outcome, RemoteOutcome, SessionOutcome, UiOutcome};
 use crate::profile::{FrameSample, JobKind};
 use crate::recovery::Shared;
 use crate::remote::{Backend, Remote};
+use crate::undo::UndoFiles;
 use crate::workers::{WakeFn, Workers};
 use crate::{keys, project};
 
@@ -110,6 +111,7 @@ pub(crate) fn run(
     let StateFiles {
         log,
         recovery: shared,
+        undo,
         groups,
         session,
         workspace,
@@ -186,7 +188,7 @@ pub(crate) fn run(
         spin: None,
         git: GitDomain::new(&groups, &loader),
         lsp: LspDomain::new(&groups, &editor, &config.experimental, &loader),
-        file: FileDomain::new(&groups, &loader, host),
+        file: FileDomain::new(&groups, &loader, host, undo),
         search: SearchDomain::default(),
         syntax: SyntaxDomain::default(),
         shell: ShellDomain::new(&groups),
@@ -198,6 +200,7 @@ pub(crate) fn run(
     };
     app.start_remote();
     domain!(app.session.watch_config());
+    app.file.sweep_undo();
     app.requests();
     domain!(app.session.scan_recovery(false));
     let ran = event_loop
@@ -214,8 +217,8 @@ fn activity_loader(workers: &Workers<Outcome>) -> Loader {
     }))
 }
 
-/// Stops the servers once the event loop is gone, writes the session
-/// taken at quit and ends the recovery session.
+/// Stops the servers once the event loop is gone, writes the session and
+/// the undo histories taken at quit and ends the recovery session.
 fn finish(
     mut app: App,
     ran: Result<(), String>,
@@ -226,6 +229,7 @@ fn finish(
     let saving = app.file.disk.busy();
     let fatal = app.fatal.take();
     let quit_write = app.session.quit_write.take();
+    let undo = app.file.undo.take();
     drop(app);
     ran?;
     if let Some(message) = fatal {
@@ -235,6 +239,11 @@ fn finish(
         && let Err(err) = job.run()
     {
         warn!("cannot save the session: {err}");
+    }
+    if let Some(undo) = undo
+        && let Err(err) = undo.write()
+    {
+        warn!("cannot keep an undo history: {err}");
     }
     if let Some(shared) = shared {
         end_session(&shared, saving);
@@ -254,14 +263,15 @@ pub(crate) struct ConfigFiles {
     pub(crate) languages: Languages,
 }
 
-/// Where the log goes, the recovery session and the session files, all
-/// in the state dir, the workspace read to restore, the language
-/// servers' process groups the panic hook kills, and the activation
-/// token the window takes the focus with.
+/// Where the log goes, the recovery session, the undo histories and the
+/// session files, all in the state dir, the workspace read to restore,
+/// the language servers' process groups the panic hook kills, and the
+/// activation token the window takes the focus with.
 #[derive(Debug)]
 pub(crate) struct StateFiles {
     pub(crate) log: Option<PathBuf>,
     pub(crate) recovery: Option<Arc<Shared>>,
+    pub(crate) undo: Option<Arc<UndoFiles>>,
     pub(crate) groups: Groups,
     pub(crate) session: Option<crate::session::Files>,
     pub(crate) workspace: Option<Workspace>,
@@ -458,6 +468,7 @@ pub(crate) fn theme(
 fn apply_settings(editor: &mut Editor, config: &Config) {
     editor.set_primary_selection(config.primary_selection);
     editor.set_auto_pairs(config.auto_pairs);
+    editor.set_undo_history(config.undo_history);
     editor.set_soft_wrap(config.soft_wrap);
     editor.set_code_blocks(config.code_blocks);
     editor.set_tab_width(config.tab_width.into());
@@ -1286,6 +1297,7 @@ impl App {
     fn exit(&mut self, event_loop: &ActiveEventLoop) {
         info!("quit");
         self.session.quit_write = self.session.saver.quit(&self.editor);
+        self.queue_undo();
         self.quitting = None;
         self.running = None;
         self.parked.clear();

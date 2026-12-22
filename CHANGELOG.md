@@ -4,6 +4,25 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.46] - 2026-12-22 (untagged)
+
+### Added
+
+- Undo history is kept across runs: `u`, `A-u` and `:earlier` reach
+  edits from before a file was closed or Glyph quit, as long as the file
+  was not changed elsewhere. Edits not saved then are a redo away. Kept
+  for 90 days and up to 16 MiB a file in the state directory;
+  `undo-history = false` in `config.toml` turns it off.
+
+### Changed
+
+- `:earlier 2h` and `:later 2h` count the time the machine slept.
+
+### Fixed
+
+- The time `:earlier` and `:later` show is right after a language
+  server's edit or a replace across files.
+
 ## [0.13.45] - 2026-12-22 (untagged)
 
 ### Added

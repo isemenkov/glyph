@@ -38,6 +38,8 @@ pub(crate) enum FileOutcome {
     Reread(RereadDone),
     Saved(SaveDone),
     Checked(Vec<Checked>),
+    /// The undo histories queued were written.
+    UndoKept(io::Result<()>),
     DirListed(DirListed),
     /// A directory's entries for path completion, for `seq`.
     PathListed {

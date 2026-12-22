@@ -32,6 +32,7 @@ mod shell;
 mod switch;
 #[cfg(test)]
 mod test_dir;
+mod undo;
 mod words;
 mod workers;
 
@@ -40,6 +41,7 @@ use std::env;
 use std::ffi::OsString;
 use std::path::{self, Path, PathBuf};
 use std::process;
+use std::sync::Arc;
 use std::thread;
 use std::time::Instant;
 
@@ -51,6 +53,7 @@ use crate::files::walk;
 use crate::log_file::{FileLogger, PanicLog, StderrLogger};
 use crate::paths::{Paths, PathsError};
 use crate::recovery::Shared;
+use crate::undo::UndoFiles;
 use winit::window::ActivationToken;
 
 const USAGE: &str = "usage: glyph [--] [FILE | ssh://[USER@]HOST[:PORT][/PATH]]";
@@ -137,6 +140,7 @@ fn main() {
         app::StateFiles {
             log: log_path,
             recovery: shared.clone(),
+            undo: undo_files(&paths, target.as_ref()),
             groups,
             session: session_files,
             workspace,
@@ -152,6 +156,18 @@ fn main() {
         log::logger().flush();
         process::exit(1);
     }
+}
+
+/// The kept undo histories, for the files of `target` or local ones.
+fn undo_files(
+    paths: &Result<Paths, PathsError>,
+    target: Option<&glyph_remote::Target>,
+) -> Option<Arc<UndoFiles>> {
+    let paths = paths.as_ref().ok()?;
+    Some(UndoFiles::new(
+        paths.undo_dir(),
+        target.map(remote::authority),
+    ))
 }
 
 /// The config files over the defaults, their problems logged and the

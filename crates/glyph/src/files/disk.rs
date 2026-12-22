@@ -94,7 +94,10 @@ pub(crate) struct Check {
 pub(crate) enum Found {
     Same,
     Deleted,
-    Changed { changes: ChangeSet, loaded: Loaded },
+    Changed {
+        changes: ChangeSet,
+        loaded: Box<Loaded>,
+    },
     Failed(io::Error),
 }
 
@@ -484,7 +487,7 @@ fn compare(backend: &Backend, check: &Check, stamp: io::Result<Option<Stamp>>) -
         Ok(Some(_)) => match backend.read(&check.path, check.read_as) {
             Ok(loaded) => Found::Changed {
                 changes: file::diff(&check.text, &loaded.file.text),
-                loaded,
+                loaded: Box::new(loaded),
             },
             Err(err) if err.kind() == io::ErrorKind::NotFound => missing(check.stamp),
             Err(err) => Found::Failed(err),

@@ -248,6 +248,8 @@ skipped, with no message.
   older builds still read them. `scan_on` offers each Glyph only the
   entries of its own target, and an unknown version is refused and
   left alone. Restoring reads the base from the remote path.
+- Undo histories stay local, keyed by authority and path
+  ([files.md](files.md#undo-histories)).
 
 ## Limits
 

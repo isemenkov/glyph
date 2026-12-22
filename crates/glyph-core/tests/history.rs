@@ -1,10 +1,12 @@
 #[allow(dead_code)]
 mod common;
 
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use common::{HistoryOp, edits_from, history_ops, model_apply, text};
-use glyph_core::{ChangeSet, DEFAULT_PAUSE, History, Revision, Rope, Selection, Transaction};
+use glyph_core::{
+    ChangeSet, DEFAULT_PAUSE, EditTime, History, Limits, Revision, Rope, Selection, Transaction,
+};
 use proptest::prelude::*;
 
 const STEP: Duration = Duration::from_millis(10);
@@ -15,6 +17,7 @@ struct Run {
     history: History,
     rope: Rope,
     selection: Selection,
+    start: Instant,
     now: Instant,
     texts: Vec<String>,
     parents: Vec<usize>,
@@ -30,6 +33,7 @@ impl Run {
             history: History::new(rope.len_chars()),
             rope,
             selection: Selection::point(0),
+            start: now,
             now,
             texts: vec![model],
             parents: vec![0],
@@ -127,8 +131,12 @@ impl Run {
             && self.now.duration_since(self.last_edit) < DEFAULT_PAUSE
             && self.last_after.as_ref() == Some(&self.selection);
         let selection_before = self.selection.clone();
+        let now = EditTime {
+            instant: self.now,
+            clock: SystemTime::UNIX_EPOCH + self.now.duration_since(self.start),
+        };
         self.history
-            .apply(&tx, &selection_before, &mut self.rope, self.now)?;
+            .apply(&tx, &selection_before, &mut self.rope, now)?;
         let after = selection_before.map(tx.changes());
         if identity {
             prop_assert_eq!(self.current(), old);
@@ -183,6 +191,61 @@ proptest! {
             let mut rope = run.rope.clone();
             history.jump_to(Revision::new(target), &mut rope)?;
             prop_assert_eq!(rope.to_string(), run.texts[target].clone());
+        }
+    }
+    #[test]
+    fn a_saved_history_comes_back((model, rope) in text(), ops in history_ops()) {
+        let mut run = Run::new(model, rope);
+        run.run(ops)?;
+        let limits = Limits { bytes: usize::MAX, oldest: SystemTime::UNIX_EPOCH };
+        let Some(bytes) = run.history.to_bytes(limits) else {
+            prop_assert_eq!(run.history.revision_count(), 1);
+            return Ok(());
+        };
+        let back = History::from_bytes(&bytes)?;
+        prop_assert_eq!(back.current(), run.history.current());
+        prop_assert_eq!(back.revision_count(), run.texts.len());
+        prop_assert_eq!(back.to_bytes(limits), Some(bytes));
+        for target in 0..run.texts.len() {
+            let revision = Revision::new(target);
+            prop_assert_eq!(back.edited_at(revision), run.history.edited_at(revision));
+            let (mut old, mut old_rope) = (run.history.clone(), run.rope.clone());
+            let (mut new, mut new_rope) = (back.clone(), run.rope.clone());
+            let expected = old.jump_to(revision, &mut old_rope)?;
+            prop_assert_eq!(new.jump_to(revision, &mut new_rope)?, expected);
+            prop_assert_eq!(new_rope.to_string(), run.texts[target].clone());
+            prop_assert_eq!(new.redo(&mut new_rope)?, old.redo(&mut old_rope)?);
+        }
+    }
+
+    #[test]
+    fn a_cut_history_keeps_its_texts(
+        (model, rope) in text(),
+        ops in history_ops(),
+        share in 0..100_usize,
+        age in 0..100_u64,
+    ) {
+        let mut run = Run::new(model, rope);
+        run.run(ops)?;
+        let all = Limits { bytes: usize::MAX, oldest: SystemTime::UNIX_EPOCH };
+        let Some(whole) = run.history.to_bytes(all) else {
+            return Ok(());
+        };
+        let limits = Limits {
+            bytes: whole.len() * share / 100,
+            oldest: SystemTime::UNIX_EPOCH + STEP * u32::try_from(age)?,
+        };
+        let Some(bytes) = run.history.to_bytes(limits) else {
+            return Ok(());
+        };
+        prop_assert!(bytes.len() <= limits.bytes);
+        let back = History::from_bytes(&bytes)?;
+        for id in 0..back.revision_count() {
+            let (mut history, mut rope) = (back.clone(), run.rope.clone());
+            history.jump_to(Revision::new(id), &mut rope)?;
+            prop_assert!(run.texts.contains(&rope.to_string()));
+            let edited = back.edited_at(Revision::new(id));
+            prop_assert!(id == 0 || edited.is_some());
         }
     }
 }

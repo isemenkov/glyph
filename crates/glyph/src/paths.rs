@@ -50,6 +50,11 @@ impl Paths {
         self.state.join("recovery")
     }
 
+    /// Where the undo histories of files are kept.
+    pub(crate) fn undo_dir(&self) -> PathBuf {
+        self.state.join("undo")
+    }
+
     /// Where each project's workspace is kept.
     pub(crate) fn sessions_dir(&self) -> PathBuf {
         self.state.join("sessions")

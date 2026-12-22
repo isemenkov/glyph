@@ -144,8 +144,8 @@ Domain `Session`; `:theme` and `:log` are `Ui`. Topics:
 | Crate | Files |
 |---|---|
 | `glyph-config` | `config.rs` (the user's settings file), `settings.rs` (every key with its description, `:set` values over the file), `experimental.rs`, `languages.rs` with `default_languages.toml`, `keymap.rs` and `key.rs` with `default_keymap.toml`, `theme.rs` and `color.rs`, `error.rs`, `lib.rs`; built-in themes in `../themes/` |
-| `glyph-editor` | `session.rs` (workspace and shared history), `project.rs` (leaving a project), `projects.rs` (recent projects), `editor/settings.rs`, `editor/history.rs` |
-| `glyph` | `session.rs` (session files), `recovery.rs`, `project.rs`, `switch.rs` (another project in this run), `instance.rs` (one Glyph per project), `config_files.rs`, `config_watch.rs`, `paths.rs`, `log_file.rs` |
+| `glyph-editor` | `session.rs` (workspace and shared history), `project.rs` (leaving a project), `projects.rs` (recent projects), `editor/settings.rs`, `editor/history.rs`, `undo_file.rs` (a kept undo history's bytes) |
+| `glyph` | `session.rs` (session files), `recovery.rs`, `undo.rs` (undo histories kept between runs), `project.rs`, `switch.rs` (another project in this run), `instance.rs` (one Glyph per project), `config_files.rs`, `config_watch.rs`, `paths.rs`, `log_file.rs` |
 
 ## UI
 
@@ -168,8 +168,8 @@ server hears of go out as `Syntax` and `Lsp`, the system clipboard as
 
 | Crate | Files |
 |---|---|
-| `glyph-core` | All of it: `text.rs` (the rope), `change.rs`, `transaction.rs`, `selection.rs`, `history.rs`, `position.rs`, `line_table.rs`, `grapheme.rs`, `diff.rs`, `diff/slide.rs`, `search.rs` |
-| `glyph-editor` | `command.rs` (registry, `Context`), `commands.rs` (built-in commands), `keymap.rs`, `input.rs` and `editor/input.rs` (keys, counts, pending keys), `mode.rs`, `cursor.rs`, `register.rs`, `edit.rs`, `edit/` (motions, objects, surround, pairs, indentation, moving text, comments, joining lines, numbers, snippets, labels, jumps, selections), `tag.rs` (HTML and XML elements), `editor/spots.rs` (jump lists, marks), `repeat.rs` (`.`: recording and repeating the last change), `edit/history.rs` (`earlier`, `later`), `macros.rs` (`Q` / `q`: recording keys into a register and replaying them), `shell.rs` (selections through shell commands) |
+| `glyph-core` | All of it: `text.rs` (the rope), `change.rs`, `transaction.rs`, `selection.rs`, `history.rs`, `history/saved.rs` (the history as bytes), `position.rs`, `line_table.rs`, `grapheme.rs`, `diff.rs`, `diff/slide.rs`, `search.rs` |
+| `glyph-editor` | `command.rs` (registry, `Context`), `commands.rs` (built-in commands), `keymap.rs`, `input.rs` and `editor/input.rs` (keys, counts, pending keys), `mode.rs`, `cursor.rs`, `clock.rs` (clock times of edits), `register.rs`, `edit.rs`, `edit/` (motions, objects, surround, pairs, indentation, moving text, comments, joining lines, numbers, snippets, labels, jumps, selections), `tag.rs` (HTML and XML elements), `editor/spots.rs` (jump lists, marks), `repeat.rs` (`.`: recording and repeating the last change), `edit/history.rs` (`earlier`, `later`), `macros.rs` (`Q` / `q`: recording keys into a register and replaying them), `shell.rs` (selections through shell commands) |
 | `glyph-config` | `keymap.rs` and `key.rs`, `default_keymap.toml` |
 | `glyph` | `shell.rs` (running a shell command once per selection), `app/shell.rs` |
 | `glyph-ui` | `status_bar.rs` (mode, pending keys, the register a macro records into) |

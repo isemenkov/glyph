@@ -6,10 +6,10 @@ mod common;
 use std::env;
 use std::fs;
 use std::process::Command;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use common::{Input, check, generate};
-use glyph_core::{Edit, History, Rope, Selection, Transaction};
+use glyph_core::{Edit, EditTime, History, Rope, Selection, Transaction};
 
 const CHILD_INPUT: &str = "GLYPH_BENCH_MEMORY_INPUT";
 const CHILD_HISTORY: &str = "GLYPH_BENCH_MEMORY_HISTORY";
@@ -111,6 +111,13 @@ fn measure(input: Input, with_history: bool) -> Measured {
     }
 }
 
+fn edit_time(instant: Instant) -> EditTime {
+    EditTime {
+        instant,
+        clock: SystemTime::UNIX_EPOCH,
+    }
+}
+
 fn edit_bytes(mut rope: Rope, with_history: bool) -> usize {
     let len = rope.len_chars();
     let mut history = History::with_pause(len, Duration::ZERO);
@@ -125,7 +132,7 @@ fn edit_bytes(mut rope: Rope, with_history: bool) -> usize {
         if with_history {
             history.seal();
             history
-                .apply(&tx, &selection, &mut rope, now)
+                .apply(&tx, &selection, &mut rope, edit_time(now))
                 .expect("the rope is the history's text");
         } else {
             tx.apply(&mut rope).expect("the edit fits the rope");

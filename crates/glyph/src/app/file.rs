@@ -2,10 +2,12 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 use std::{env, fs, io};
 
-use glyph_editor::{DocumentId, Editor, FileRequest, PickerId, Place, PreviewFile, ProjectAt, hex};
+use glyph_editor::{
+    DocumentId, Editor, FileRequest, PickerId, Place, PreviewFile, ProjectAt, UndoSnapshot, hex,
+};
 use log::{debug, info, warn};
 
 use super::ssh::Route;
@@ -21,7 +23,8 @@ use crate::git::Runner;
 use crate::lsp::Groups;
 use crate::outcome::{FileOutcome, Outcome, RereadDone};
 use crate::profile::JobKind;
-use crate::{paths, project};
+use crate::undo::UndoFiles;
+use crate::{paths, project, workers};
 
 /// What waits for the saves running.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -65,11 +68,20 @@ pub(super) struct FileDomain {
     /// The batch of file operations the editor waits for, and what shows
     /// meanwhile.
     batch: Option<(u64, Guard)>,
+    /// The undo histories kept between runs; `None` without a state dir.
+    pub(super) undo: Option<Arc<UndoFiles>>,
+    /// A failed write of them was told.
+    undo_told: bool,
 }
 
 impl FileDomain {
     /// With the `host` of a remote Glyph.
-    pub(super) fn new(groups: &Groups, loader: &Loader, host: Option<String>) -> Self {
+    pub(super) fn new(
+        groups: &Groups,
+        loader: &Loader,
+        host: Option<String>,
+        undo: Option<Arc<UndoFiles>>,
+    ) -> Self {
         Self {
             disk: Disk::default(),
             saves: Saves::default(),
@@ -78,6 +90,46 @@ impl FileDomain {
             runner: Runner::new(groups.clone()),
             restoring: loader.group(activity::restored(host)),
             batch: None,
+            undo,
+            undo_told: false,
+        }
+    }
+
+    /// Removes undo histories no longer kept, on a worker.
+    pub(super) fn sweep_undo(&self) {
+        let Some(undo) = self.undo.clone() else {
+            return;
+        };
+        if let Err(message) = workers::detached(move || undo.sweep(SystemTime::now())) {
+            warn!("{message}");
+        }
+    }
+
+    /// Keeps a document's undo history on a worker.
+    fn keep_undo(&mut self, ctx: &mut Ctx<'_>, snapshot: UndoSnapshot) {
+        let Some(undo) = self.undo.clone() else {
+            return;
+        };
+        undo.keep(snapshot);
+        let started = ctx.workers.blocking(
+            move || Outcome::File(FileOutcome::UndoKept(undo.write())),
+            |message| Outcome::File(FileOutcome::UndoKept(Err(io::Error::other(message)))),
+        );
+        if let Err(message) = started {
+            self.undo_kept(ctx, Err(io::Error::other(message)));
+        }
+    }
+
+    /// Tells the first failure to keep an undo history.
+    fn undo_kept(&mut self, ctx: &mut Ctx<'_>, result: io::Result<()>) {
+        let Err(err) = result else {
+            return;
+        };
+        let message = format!("cannot keep the undo history: {err}");
+        warn!("{message}");
+        if !std::mem::replace(&mut self.undo_told, true) {
+            ctx.editor.set_message(message);
+            ctx.then(Then::Redraw);
         }
     }
 
@@ -311,7 +363,11 @@ impl App {
                 version,
                 path,
                 hex,
-            } => domain!(self, reread(document, version, path, hex)),
+            } => {
+                let undo = self.undo_files();
+                domain!(self, reread(document, version, path, hex, undo));
+            }
+            FileRequest::KeepUndo(undo) => domain!(self.file.keep_undo(*undo)),
             request @ FileRequest::Save { .. } => domain!(self.file.save(request)),
             FileRequest::ResolveFileOps { op, ops } => domain!(self, resolve_file_ops(op, ops)),
             FileRequest::FileOp { op, ops } => {
@@ -420,6 +476,7 @@ impl App {
                 self.file.disk.checked(&mut self.editor, results);
                 self.redraw_soon();
             }
+            FileOutcome::UndoKept(result) => domain!(self.file.undo_kept(result)),
             FileOutcome::DirListed(listed) => domain!(self, dir_listed(listed)),
             FileOutcome::PathListed { seq, entries } => {
                 domain!(self, path_listed(seq, entries));
@@ -431,6 +488,28 @@ impl App {
                 self.redraw_soon();
             }
             FileOutcome::FileOps(done) => self.file_ops_done(done),
+        }
+    }
+
+    /// The kept undo histories, unless `undo-history` is off.
+    pub(super) fn undo_files(&self) -> Option<Arc<UndoFiles>> {
+        self.file
+            .undo
+            .clone()
+            .filter(|_| self.editor.undo_history())
+    }
+
+    /// Queues the undo history of every document, for the write at quit.
+    pub(super) fn queue_undo(&mut self) {
+        let Some(undo) = &self.file.undo else {
+            return;
+        };
+        let documents: Vec<DocumentId> = self.editor.documents().map(|(id, _)| id).collect();
+        for snapshot in documents
+            .into_iter()
+            .filter_map(|id| self.editor.take_undo(id))
+        {
+            undo.keep(snapshot);
         }
     }
 
@@ -475,6 +554,7 @@ impl App {
         let window = self.editor.active_window();
         let epoch = self.session.switch.epoch();
         let backend = self.backend.clone();
+        let undo = self.undo_files();
         let label = opening(&path, self.backend.host());
         let shown = if place == Place::Restored {
             (None, Some(self.file.restoring.part(label)))
@@ -484,7 +564,10 @@ impl App {
         let started = self.workers.blocking_held(
             shown,
             move || {
-                let result = backend.read(&path, ReadAs::BinaryAsHex);
+                let mut result = backend.read(&path, ReadAs::BinaryAsHex);
+                if let (Ok(loaded), Some(undo)) = (&mut result, undo) {
+                    undo.load(&path, &mut loaded.file);
+                }
                 let project = (place != Place::Hidden)
                     .then(|| {
                         if backend.is_remote() {
@@ -586,6 +669,9 @@ impl App {
             domain!(self.file.start_save(next));
         }
         if let Some(document) = committed {
+            if let Some(undo) = self.editor.take_undo(document) {
+                domain!(self.file.keep_undo(undo));
+            }
             self.editor.commit_saved(document);
             self.editor.conflict_saved(document);
             self.requests();
@@ -626,7 +712,14 @@ impl App {
 
 /// Reads a document's file again on a worker, as its hex dump with
 /// `hex`; a file over the dump's limit is not read.
-fn reread(ctx: &mut Ctx<'_>, document: DocumentId, version: u64, path: PathBuf, hex: bool) {
+fn reread(
+    ctx: &mut Ctx<'_>,
+    document: DocumentId,
+    version: u64,
+    path: PathBuf,
+    hex: bool,
+    undo: Option<Arc<UndoFiles>>,
+) {
     let window = ctx.editor.active_window();
     let failed = path.clone();
     let backend = ctx.backend.clone();
@@ -641,7 +734,12 @@ fn reread(ctx: &mut Ctx<'_>, document: DocumentId, version: u64, path: PathBuf, 
             let result = if over {
                 Ok(None)
             } else {
-                backend.read(&path, read_as).map(Some)
+                backend.read(&path, read_as).map(|mut loaded| {
+                    if let Some(undo) = undo {
+                        undo.load(&path, &mut loaded.file);
+                    }
+                    Some(loaded)
+                })
             };
             Outcome::File(FileOutcome::Reread(RereadDone {
                 window,
@@ -776,6 +874,7 @@ pub(super) const fn job_kind(outcome: &FileOutcome) -> JobKind {
         FileOutcome::Opened { .. } | FileOutcome::Reread(_) => JobKind::Open,
         FileOutcome::Saved(_) => JobKind::Save,
         FileOutcome::Checked(_) => JobKind::Check,
+        FileOutcome::UndoKept(_) => JobKind::UndoWrite,
         FileOutcome::DirListed(_) | FileOutcome::PathListed { .. } => JobKind::ListDir,
         FileOutcome::Previewed(_) => JobKind::Preview,
         FileOutcome::FileOpsResolved { .. } | FileOutcome::FileOps(_) => JobKind::FileOps,
@@ -798,7 +897,9 @@ pub(crate) fn shown(request: &FileRequest, host: Option<&str>) -> Shown {
         | FileRequest::PreviewDir { .. }
         | FileRequest::PreviewDiff { .. }
         | FileRequest::PreviewCommit { .. } => Shown::Rows,
-        FileRequest::ListPathDir { .. } | FileRequest::PreviewColors { .. } => Shown::Nothing,
+        FileRequest::ListPathDir { .. }
+        | FileRequest::PreviewColors { .. }
+        | FileRequest::KeepUndo(_) => Shown::Nothing,
     }
 }
 
@@ -807,6 +908,7 @@ pub(super) const fn route(request: &FileRequest) -> Route {
         FileRequest::Open { .. }
         | FileRequest::Reread { .. }
         | FileRequest::Save { .. }
+        | FileRequest::KeepUndo(_)
         | FileRequest::Preview { .. }
         | FileRequest::PreviewColors { .. } => Route::Here,
         FileRequest::ListDir { .. }

@@ -753,6 +753,7 @@ impl Editor {
             },
             |id| self.views[&id].selection.clone(),
         );
+        let now = self.clock.at(now);
         let doc = self.writable(document)?;
         let fix = keep_breaks(&doc.rope, changes, doc.line_ending.as_str())
             .map_err(HistoryError::from)?;

@@ -1972,11 +1972,13 @@ no change for `.`.
 - **By time** (`History::revision_at`): counted from the last edit of
   the revision shown, so a second `:earlier 10m` goes on; back from the
   newest revision from now, on from the root from the first edit.
-  Time the machine slept is not counted, as `Instant` stands still.
+  Clock times count, so time the machine slept does too, and so do
+  edits of [earlier runs](files.md#undo-histories) (change 273). The
+  editor's `Clock` turns the `Instant` of an input into the clock time
+  and reads the clock anew when the two drift over 1 s apart.
 - **Message**: `3 changes back`, `1 change forward`; by time `at 14:02`,
   with the date on another day, the clock time of the revision's last
-  edit (`Document::edit_time`, kept beside the history, so right after a
-  sleep too), or `before the first change` for the root. When nothing
+  edit (`Document::edit_time`), or `before the first change` for the root. When nothing
   moves `already at the oldest change`, `already at the newest change`
   or `no change in that time`. Anything but a positive whole number
   with an optional unit is `not a number of changes or a time such as

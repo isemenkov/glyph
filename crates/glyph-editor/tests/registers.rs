@@ -587,6 +587,7 @@ fn a_read_only_document_refuses_a_paste() {
         text: Rope::from_str("ro"),
         encoding: glyph_editor::Encoding::Utf8,
         read_only: Some(glyph_editor::ReadOnly::InvalidUtf8),
+        history: None,
     };
     editor.open_file("/ro".into(), file, Place::Focused);
     let result = try_keys(&mut editor, "p");
@@ -723,6 +724,7 @@ fn replace_with_yanked_is_refused_on_a_read_only_document() {
         text: Rope::from_str("ro"),
         encoding: glyph_editor::Encoding::Utf8,
         read_only: Some(glyph_editor::ReadOnly::InvalidUtf8),
+        history: None,
     };
     editor.open_file("/ro".into(), file, Place::Focused);
     let result = try_keys(&mut editor, "R");

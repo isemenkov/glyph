@@ -132,6 +132,11 @@ const KEYS: &[(&str, SettingValues, &str)] = &[
         "Keep the project's layout at quit and bring it back at start",
     ),
     (
+        "undo-history",
+        Switch,
+        "Keep undo histories, so undo reaches edits of earlier runs",
+    ),
+    (
         "dashboard-on-last-close",
         Switch,
         "Closing the last document shows the dashboard",

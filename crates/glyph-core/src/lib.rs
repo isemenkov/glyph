@@ -10,7 +10,7 @@ pub mod text;
 pub mod transaction;
 
 pub use change::{Assoc, ChangeError, ChangeSet, Edit, Operation};
-pub use history::{DEFAULT_PAUSE, History, HistoryError, Revision};
+pub use history::{DEFAULT_PAUSE, EditTime, History, HistoryError, Limits, Revision, SavedError};
 pub use selection::{Direction, Range, Selection, SelectionError};
 pub use text::{Rope, RopeBuilder, RopeSlice};
 pub use transaction::Transaction;

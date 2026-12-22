@@ -173,6 +173,26 @@ impl ChangeSet {
         self.ops.iter().all(|op| matches!(op, Op::Retain(_)))
     }
 
+    /// The change set of `ops`; `None` when their lengths do not fit in a
+    /// `usize`.
+    pub(crate) fn from_ops<'a>(ops: impl Iterator<Item = Operation<'a>>) -> Option<Self> {
+        let mut builder = Builder::default();
+        for op in ops {
+            let len = match op {
+                Operation::Retain(n) | Operation::Delete(n) => n,
+                Operation::Insert(text) => text.chars().count(),
+            };
+            builder.len_before.checked_add(len)?;
+            builder.len_after.checked_add(len)?;
+            match op {
+                Operation::Retain(n) => builder.retain(n),
+                Operation::Delete(n) => builder.delete(n),
+                Operation::Insert(text) => builder.insert(text, len),
+            }
+        }
+        Some(builder.finish())
+    }
+
     pub fn ops(&self) -> impl Iterator<Item = Operation<'_>> {
         self.ops.iter().map(|op| match op {
             Op::Retain(n) => Operation::Retain(*n),

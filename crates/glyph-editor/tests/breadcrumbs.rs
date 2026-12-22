@@ -466,6 +466,7 @@ fn the_path_starts_at_the_root_home_or_slash_with_its_marks() {
         text: Rope::from_str("x"),
         encoding: FileEncoding::Utf8,
         read_only: Some(ReadOnly::Binary),
+        history: None,
     };
     editor.open_file(PathBuf::from("/etc/hosts"), file, Place::Focused);
     let shown = crumbs(&editor);

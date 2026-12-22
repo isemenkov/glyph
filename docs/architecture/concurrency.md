@@ -283,6 +283,14 @@ The terminal blueprint's `tokio` is not used.
   one shared `Mutex` with the newest written sequence number: the quit
   write waits for a running idle job, and an idle job that runs after
   it writes nothing.
+- **Undo histories** (change
+  [273](../plans/changes/273-persistent-undo.md),
+  [files.md](files.md#undo-histories)): the UI thread queues a clone of
+  the history (a pointer per revision) and starts a blocking job;
+  `UndoFiles` writes one at a time under a `Mutex`, the newest per
+  file. Opening a file whose history is queued or being written waits
+  for that write. `exit()` queues only histories that changed since,
+  and `finish` writes them on the UI thread once the window is gone.
 - **Switching project** (change
   [157](../plans/changes/157-switch-project-in-place.md),
   [editing-model.md](editing-model.md#switching-project)): the new

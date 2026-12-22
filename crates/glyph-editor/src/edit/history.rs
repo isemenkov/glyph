@@ -2,7 +2,7 @@
 //! changes were made, by a number of changes or a time.
 
 use std::num::NonZeroU64;
-use std::time::{Duration, Instant};
+use std::time::{Duration, SystemTime};
 
 use glyph_core::grapheme::snap_to_grapheme_prev;
 use glyph_core::{History, Revision};
@@ -71,6 +71,8 @@ fn parse(text: &str) -> Option<Distance> {
 
 fn travel(ctx: &mut Context<'_>, way: Way, distance: Distance) -> Result<(), EditorError> {
     ctx.not_a_change();
+    let instant = ctx.now();
+    let now = ctx.editor_mut().clock.at(instant).clock;
     let history = ctx.document().history();
     let from = history.current();
     let newest = Revision::new(history.revision_count() - 1);
@@ -79,7 +81,7 @@ fn travel(ctx: &mut Context<'_>, way: Way, distance: Distance) -> Result<(), Edi
             Way::Earlier => from.index().saturating_sub(n),
             Way::Later => from.index().saturating_add(n).min(newest.index()),
         }),
-        Distance::Time(time) => at_distance(history, way, time, ctx.now()),
+        Distance::Time(time) => at_distance(history, way, time, now),
     };
     let view = ctx.view_id();
     let message = if ctx.editor_mut().go_to_revision(view, to)? {
@@ -107,7 +109,7 @@ fn travel(ctx: &mut Context<'_>, way: Way, distance: Distance) -> Result<(), Edi
 /// last edit, so that a repeated step goes on. Back from the newest
 /// revision counts from `now`; on from the root, which has no time,
 /// counts from the first edit.
-fn at_distance(history: &History, way: Way, time: Duration, now: Instant) -> Revision {
+fn at_distance(history: &History, way: Way, time: Duration, now: SystemTime) -> Revision {
     let from = history.current();
     let newest = Revision::new(history.revision_count() - 1);
     match way {

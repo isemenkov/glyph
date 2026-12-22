@@ -11,6 +11,7 @@ use glyph_core::{Rope, RopeSlice, Selection};
 use glyph_syntax::{LanguageNames, Span};
 
 use crate::activity::{Activities, Loading};
+use crate::clock::Clock;
 use crate::command::{Command, Registry};
 use crate::commands::{self, Placement};
 use crate::document::{Document, DocumentId};
@@ -211,6 +212,7 @@ pub struct Editor {
     pub(crate) project: Project,
     pub(crate) git: GitStates,
     pub(crate) shell: ShellState,
+    pub(crate) clock: Clock,
 }
 
 impl Default for Editor {
@@ -231,6 +233,7 @@ impl Editor {
         Self {
             git: GitStates::default(),
             shell: ShellState::default(),
+            clock: Clock::new(),
             project: Project::default(),
             caches: ViewCaches::default(),
             histories: Histories::default(),
@@ -435,6 +438,16 @@ impl Editor {
     /// Whether typing pairs brackets and quotes in insert mode.
     pub const fn set_auto_pairs(&mut self, on: bool) {
         self.settings.set_auto_pairs(on);
+    }
+
+    /// Whether undo histories are kept for the next run.
+    pub const fn set_undo_history(&mut self, on: bool) {
+        self.settings.set_undo_history(on);
+    }
+
+    #[must_use]
+    pub const fn undo_history(&self) -> bool {
+        self.settings.undo_history()
     }
 
     /// Whether closing the last open document shows the dashboard.

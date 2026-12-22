@@ -28,6 +28,7 @@ pub(crate) enum JobKind {
     RecoveryScan,
     RecoveryRestore,
     SessionWrite,
+    UndoWrite,
     Find,
     Words,
     ListFiles,
@@ -51,7 +52,7 @@ pub(crate) enum JobKind {
 }
 
 impl JobKind {
-    const ALL: [Self; 29] = [
+    const ALL: [Self; 30] = [
         Self::Fonts,
         Self::Open,
         Self::Save,
@@ -61,6 +62,7 @@ impl JobKind {
         Self::RecoveryScan,
         Self::RecoveryRestore,
         Self::SessionWrite,
+        Self::UndoWrite,
         Self::Find,
         Self::Words,
         Self::ListFiles,
@@ -94,6 +96,7 @@ impl JobKind {
             Self::RecoveryScan => "recovery scan",
             Self::RecoveryRestore => "recovery restore",
             Self::SessionWrite => "session write",
+            Self::UndoWrite => "undo write",
             Self::Find => "search",
             Self::Words => "word index",
             Self::ListFiles => "file list",

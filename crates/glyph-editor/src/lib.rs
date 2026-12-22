@@ -1,5 +1,6 @@
 mod activity;
 mod breadcrumbs;
+mod clock;
 mod code_block;
 mod command;
 pub mod commands;
@@ -49,6 +50,7 @@ mod shell;
 mod sync;
 mod tag;
 mod typed;
+mod undo_file;
 mod view;
 mod window;
 mod wrap;
@@ -158,6 +160,7 @@ pub use session::{
 pub use shell::{ShellAction, ShellOutput};
 pub use sync::TextChange;
 pub use typed::{ArgKind, Completes, Line, TypedCommand, typed_commands};
+pub use undo_file::{UNDO_AGE, UNDO_BYTES, UNDO_HEADER, UndoSnapshot, decode_undo, fnv};
 pub use view::{FollowX, View, ViewId};
 pub use window::WindowId;
 pub use wrap::{Measure, inlay_on_row};

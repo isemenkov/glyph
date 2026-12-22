@@ -93,10 +93,28 @@ check, caps, config key.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Serialize in `history.rs` | `history/saved.rs` in `glyph-core`, over `postcard` 1.2 | `history.rs` is long already; 2.0 of `postcard` is a release candidate |
+| `SystemTime` saved beside `Instant` | `History::apply` takes an `EditTime` with both; the times `Document` kept beside the history are gone; the editor's `Clock` (`clock.rs`) makes the pair | One place for the times. The old list missed edits of language servers and replaces across files, so the time shown could be another revision's |
+| Not named | `:earlier 2h` counts time the machine slept | Deferred here by change 272 |
+| Not named | Revisions are shared (`Arc`) between clones of a history | Each save hands the history to a worker; copying a long one would stall the UI thread |
+| Histories older than 90 days are not written | Revisions older than 90 days are cut as those over 16 MiB are; at start files not written for 90 days are removed | Without the removal files of documents never opened again would stay for good |
+| Not named | The history is kept at the saved revision, edits not saved a redo away | The text on disk must be the one the history is at |
+| Load on open | Also by `hex_toggle` back to text and by crash recovery | Both replace the document's history; the next save would have written the shorter one over the kept one |
+| Not named | A read waits for a queued write of the same file | A file closed and opened again at once would miss its history |
+| Canonical path as the key | The path as opened for remote files | The host may be gone when the history is written at close or quit |
+| Not named | A hash of the history itself in the file | Tells damaged files from good ones |
 
 ## Status
 
-Planned.
+Done 2026-12-22, 0.13.46 (untagged). `cargo nextest run -p glyph-core
+-p glyph-editor -p glyph -p glyph-config -p glyph-ui` in the dev
+container passes but for `commands_keep_the_cursor_model`, which fails
+on `join_selections` over `\r\r\n`: the recorded case `7571b221`,
+failing since before change 272. `make lint`'s commands, `cargo deny`,
+`ci/test.sh` and `ci/code-map-paths.sh` are clean. Not tried in the GUI:
+the wiring in `app/` (writes on save, close and quit) has no test of
+its own. The full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| A limit on the history in memory | Out of the request; the caps hold for the files | Later change |

@@ -11,6 +11,7 @@ use crate::error::EditorError;
 use crate::request::{FileRequest, LspRequest, Place, Request};
 use crate::rows::Top;
 use crate::sync::Synced;
+use crate::undo_file::UndoSnapshot;
 use crate::view::ViewId;
 
 impl Editor {
@@ -168,6 +169,7 @@ impl Editor {
             return;
         };
         self.close_spots(id, doc.path(), doc.rope.slice(..));
+        self.keep_undo_of(&doc);
         for view in self.views.values_mut() {
             view.changes_shown.remove(&id);
         }
@@ -175,6 +177,29 @@ impl Editor {
             window.preview_document.take_if(|preview| *preview == id);
         }
         self.serials.next_diagnostics();
+    }
+
+    /// Asks to keep the undo history of a document that closes.
+    fn keep_undo_of(&mut self, doc: &Document) {
+        if self.settings.undo_history()
+            && let Some(undo) = doc.undo_to_keep()
+        {
+            self.requests
+                .push(Request::File(FileRequest::KeepUndo(Box::new(undo))));
+        }
+    }
+
+    /// The document's undo history to keep for the next run, once per
+    /// state of it; `None` with `undo-history` off, without edits and
+    /// without a file.
+    pub fn take_undo(&mut self, document: DocumentId) -> Option<UndoSnapshot> {
+        if !self.settings.undo_history() {
+            return None;
+        }
+        let doc = self.documents.get_mut(&document)?;
+        let undo = doc.undo_to_keep()?;
+        doc.note_undo_kept();
+        Some(undo)
     }
 
     /// Asks to read the focused document's file again as its hex dump,
@@ -226,8 +251,12 @@ impl Editor {
         let mut fresh = Document::from_file(file, doc.path.clone());
         fresh.version = doc.version + 1;
         fresh.shown = doc.shown;
+        if fresh.history.revision_count() > 1 {
+            fresh.note_undo_kept();
+        }
         let old = std::mem::replace(doc, fresh);
         self.close_spots(document, old.path(), old.rope.slice(..));
+        self.keep_undo_of(&old);
         drop(old);
         self.pick_language(document);
         self.reopen_spots(document);
@@ -495,12 +524,11 @@ impl Editor {
             .find(|view| view.document == document)
             .map_or_else(|| Selection::point(0), |view| view.selection.clone());
         let tx = Transaction::new(changes.clone());
-        let now = Instant::now();
+        let now = self.clock.at(Instant::now());
         let doc = self.document_mut(document)?;
         doc.history.seal();
         let text_before = doc.before_edit();
         doc.history.apply(&tx, &before, &mut doc.rope, now)?;
-        doc.note_edit_time(now);
         doc.edited(text_before, changes);
         doc.history.seal();
         if !changes.is_identity() {
@@ -626,14 +654,13 @@ impl Editor {
         encoding: Encoding,
     ) -> Result<DocumentId, EditorError> {
         let tx = Transaction::new(changes.clone());
-        let now = Instant::now();
+        let now = self.clock.at(Instant::now());
         let open = path.as_deref().and_then(|path| self.document_at(path));
         let Some(id) = open else {
             let mut doc = Document::from_file(base, path);
             doc.encoding = encoding;
             doc.history
                 .apply(&tx, &Selection::point(0), &mut doc.rope, now)?;
-            doc.note_edit_time(now);
             doc.history.seal();
             doc.indent_unit = IndentUnit::detect(doc.rope.slice(..));
             if !changes.is_identity() {
@@ -655,7 +682,6 @@ impl Editor {
         doc.history.seal();
         let text_before = doc.before_edit();
         doc.history.apply(&tx, &before, &mut doc.rope, now)?;
-        doc.note_edit_time(now);
         doc.edited(text_before, changes);
         doc.history.seal();
         if !changes.is_identity() {

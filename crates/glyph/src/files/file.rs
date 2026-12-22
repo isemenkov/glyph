@@ -154,6 +154,7 @@ pub(crate) fn decode<R: Read + Seek>(
                     text: hex::dump(&bytes),
                     encoding: Encoding::Utf8,
                     read_only: Some(ReadOnly::Hex),
+                    history: None,
                 },
                 false,
             ));
@@ -184,6 +185,7 @@ pub(crate) fn decode<R: Read + Seek>(
             Encoding::Utf8
         },
         read_only,
+        history: None,
     };
     Ok((file, too_large))
 }

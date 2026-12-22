@@ -1,7 +1,6 @@
 use std::cell::RefCell;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::time::Instant;
 
 use glyph_core::{ChangeSet, History, Revision, Rope, RopeSlice, Selection};
 use glyph_syntax::{Grammar, Syntax, Tree, input_edits};
@@ -20,12 +19,21 @@ use crate::lsp::inlays::Inlays;
 use crate::lsp::server_messages::ServerStatus;
 use crate::popup::ServerFeatures;
 use crate::sync::{self, Synced};
+use crate::undo_file::UndoSnapshot;
 
 /// Documents larger than this many bytes get no whole-file features
 /// (highlighting, LSP).
 pub const WHOLE_FILE_LIMIT: usize = 256 * 1024 * 1024;
 
 const SCRATCH: &str = "[scratch]";
+
+/// The state of a document its undo history was kept in.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct UndoKept {
+    version: u64,
+    saved: Option<Revision>,
+    path: Option<PathBuf>,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct DocumentId(pub(crate) u32);
@@ -110,6 +118,8 @@ pub struct FileText {
     pub text: Rope,
     pub encoding: Encoding,
     pub read_only: Option<ReadOnly>,
+    /// The undo history of an earlier run, at this text.
+    pub history: Option<History>,
 }
 
 impl FileText {
@@ -119,6 +129,7 @@ impl FileText {
             text,
             encoding: Encoding::Utf8,
             read_only: None,
+            history: None,
         }
     }
 }
@@ -129,10 +140,8 @@ impl FileText {
 pub struct Document {
     pub(crate) rope: Rope,
     pub(crate) history: History,
-    /// The clock time of each revision's last edit, the root left out.
-    /// `Instant` stands still while the machine sleeps, so the clock
-    /// cannot be read back from the history's times.
-    edit_times: Vec<jiff::Timestamp>,
+    /// What the kept undo history was taken at; `None` before the first.
+    undo_kept: Option<UndoKept>,
     pub(crate) path: Option<PathBuf>,
     pub(crate) version: u64,
     whole_file: bool,
@@ -191,15 +200,19 @@ impl Document {
 
     pub(crate) fn from_file(file: FileText, path: Option<PathBuf>) -> Self {
         let rope = file.text;
-        Self {
-            history: History::new(rope.len_chars()),
-            edit_times: Vec::new(),
+        let kept = file.history.is_some();
+        let history = file
+            .history
+            .unwrap_or_else(|| History::new(rope.len_chars()));
+        let mut doc = Self {
             whole_file: fits_whole_file(rope.len_bytes()),
             line_ending: detect_line_ending(rope.slice(..)),
             indent_unit: IndentUnit::detect(rope.slice(..)),
             encoding: file.encoding,
             read_only: file.read_only,
-            saved: Some(Revision::ROOT),
+            saved: Some(history.current()),
+            history,
+            undo_kept: None,
             shown: 0,
             syntax: None,
             line_spans: RefCell::default(),
@@ -224,7 +237,11 @@ impl Document {
             rope,
             path,
             version: 0,
+        };
+        if kept {
+            doc.note_undo_kept();
         }
+        doc
     }
 
     #[must_use]
@@ -237,24 +254,42 @@ impl Document {
         &self.history
     }
 
-    /// After an edit at `now` went into the history: keeps its clock time.
-    pub(crate) fn note_edit_time(&mut self, now: Instant) {
-        let current = self.history.current();
-        if self.history.edited_at(current) != Some(now) {
-            return;
-        }
-        let at = jiff::Timestamp::now();
-        match self.edit_times.get_mut(current.index() - 1) {
-            Some(time) => *time = at,
-            None => self.edit_times.push(at),
-        }
-    }
-
     /// When `revision` was last edited, in the local time zone; `None`
     /// for the root.
     pub(crate) fn edit_time(&self, revision: Revision) -> Option<jiff::ZonedDateTime> {
-        let at = self.edit_times.get(revision.index().checked_sub(1)?)?;
+        let at = self.history.edited_at(revision)?;
+        let at = jiff::Timestamp::try_from(at).ok()?;
         Some(at.to_zoned_datetime(jiff::tz::TimeZone::system()))
+    }
+
+    fn undo_state(&self) -> UndoKept {
+        UndoKept {
+            version: self.version,
+            saved: self.saved,
+            path: self.path.clone(),
+        }
+    }
+
+    /// The undo history as it is now is the kept one.
+    pub(crate) fn note_undo_kept(&mut self) {
+        self.undo_kept = Some(self.undo_state());
+    }
+
+    /// The undo history to keep: `None` without edits, without a file
+    /// that holds one of its revisions, and when it is kept already.
+    pub(crate) fn undo_to_keep(&self) -> Option<UndoSnapshot> {
+        if self.history.revision_count() == 1
+            || self.read_only.is_some()
+            || self.undo_kept.as_ref() == Some(&self.undo_state())
+        {
+            return None;
+        }
+        Some(UndoSnapshot {
+            path: self.path.clone()?,
+            text: self.rope.clone(),
+            history: self.history.clone(),
+            saved: self.saved?,
+        })
     }
 
     #[must_use]
@@ -297,7 +332,6 @@ impl Document {
         self.rope.insert(self.rope.len_chars(), text);
         self.line_spans.get_mut().clear();
         self.history = History::new(self.rope.len_chars());
-        self.edit_times.clear();
         self.saved = Some(self.history.current());
         self.version += 1;
     }
@@ -485,6 +519,7 @@ mod tests {
             text: Rope::from_str("a\r\n"),
             encoding: Encoding::Utf8Bom,
             read_only: Some(ReadOnly::Binary),
+            history: None,
         };
         let doc = Document::from_file(file, None);
         assert_eq!(doc.encoding(), Encoding::Utf8Bom);

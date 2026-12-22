@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use glyph_editor::frecency::unwritten;
 use glyph_editor::{
-    Editor, History, RecentProjects, RunHistory, RunProjects, Versioned, Visit, Workspace,
+    Editor, History, RecentProjects, RunHistory, RunProjects, Versioned, Visit, Workspace, fnv,
 };
 use log::{debug, warn};
 use serde::de::DeserializeOwned;
@@ -30,12 +30,11 @@ pub(crate) fn key(root: &Path) -> String {
 /// As `key`, for a root on the host of `target`, an `ssh://` authority:
 /// it never equals a local root's key.
 pub(crate) fn key_in(target: Option<&str>, root: &Path) -> String {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let prefix = target.map(|target| [target.as_bytes(), b"\0"].concat());
-    for &byte in prefix.iter().flatten().chain(root.as_os_str().as_bytes()) {
-        hash ^= u64::from(byte);
-        hash = hash.wrapping_mul(0x0100_0000_01b3);
-    }
+    let hash = fnv([
+        prefix.as_deref().unwrap_or_default(),
+        root.as_os_str().as_bytes(),
+    ]);
     format!("{hash:016x}")
 }
 
@@ -191,7 +190,7 @@ fn read<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
 
 /// `.<name>.<pid>` next to `file`, written, synced and renamed over it,
 /// mode `0600` in a `0700` dir; the temp goes on failure.
-fn write_atomic(file: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_atomic(file: &Path, bytes: &[u8]) -> io::Result<()> {
     let (Some(dir), Some(name)) = (file.parent(), file.file_name()) else {
         return Err(io::Error::other("no directory to write in"));
     };

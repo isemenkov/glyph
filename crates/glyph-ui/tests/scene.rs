@@ -381,6 +381,7 @@ fn status_bar_shows_read_only_and_the_bom() {
         text: Rope::from_str("a\0b\n"),
         encoding: Encoding::Utf8Bom,
         read_only: Some(ReadOnly::Binary),
+        history: None,
     };
     let mut case = Case::file(file, "/data.bin");
     assert_snapshot!(case.snapshot(true));
@@ -1844,6 +1845,7 @@ fn tabs_and_status_bar_marks_as_icons() {
             text: Rope::from_str("a\0b\n"),
             encoding: Encoding::Utf8,
             read_only: Some(ReadOnly::Binary),
+            history: None,
         },
         "/data.bin",
     );

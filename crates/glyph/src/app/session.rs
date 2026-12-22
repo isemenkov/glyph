@@ -23,6 +23,7 @@ use crate::profile::JobKind;
 use crate::recovery::{self, OpenDoc, Recovered, Recovery, Restored, Shared};
 use crate::session::{self, Saver, SessionWrite};
 use crate::switch::{Claimed, Next, Switch};
+use crate::undo::UndoFiles;
 use crate::{instance, laravel, log_file, project, workers};
 
 /// The settings in use and what reloads them.
@@ -153,7 +154,7 @@ impl SessionDomain {
     }
 
     /// The answer to the offer: restore on a worker, or remove the files.
-    fn recover(&mut self, ctx: &mut Ctx<'_>, restore: bool) {
+    fn recover(&mut self, ctx: &mut Ctx<'_>, restore: bool, undo: Option<Arc<UndoFiles>>) {
         let found = std::mem::take(&mut self.found);
         if found.is_empty() {
             return;
@@ -190,7 +191,10 @@ impl SessionDomain {
             ctx.loader.start("restoring documents"),
             move || {
                 Outcome::Session(SessionOutcome::Restored(recovery::restore_in(
-                    &backend, found, &open,
+                    &backend,
+                    undo.as_deref(),
+                    found,
+                    &open,
                 )))
             },
             |message| {
@@ -384,7 +388,10 @@ impl App {
             SessionRequest::ScanRecovery => domain!(self.session.scan_recovery(true)),
             SessionRequest::ReloadConfig => domain!(self.session.reload_config(true)),
             SessionRequest::Setting { key, change } => self.setting(&key, change),
-            SessionRequest::Recover { restore } => domain!(self.session.recover(restore)),
+            SessionRequest::Recover { restore } => {
+                let undo = self.undo_files();
+                domain!(self.session.recover(restore, undo));
+            }
         }
     }
 

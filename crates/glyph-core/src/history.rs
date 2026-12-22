@@ -1,14 +1,27 @@
 use std::error::Error;
 use std::fmt;
-use std::time::{Duration, Instant};
+use std::sync::Arc;
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::change::{ChangeError, ChangeSet};
 use crate::selection::{Range, Selection};
 use crate::text::Rope;
 use crate::transaction::Transaction;
 
+mod saved;
+
+pub use saved::{Limits, SavedError};
+
 /// Edits closer together than this merge into one revision.
 pub const DEFAULT_PAUSE: Duration = Duration::from_secs(1);
+
+/// When an edit was made: `instant` says whether it merges, `clock` is
+/// kept with the revision, also across runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EditTime {
+    pub instant: Instant,
+    pub clock: SystemTime,
+}
 
 /// A node of the undo tree; ids are given in creation order, the root is 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -69,7 +82,7 @@ impl From<ChangeError> for HistoryError {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Node {
     parent: usize,
     depth: usize,
@@ -78,7 +91,27 @@ struct Node {
     inverse: ChangeSet,
     selection_before: Selection,
     selection_after: Selection,
+    /// `None` for the root and for a revision of an earlier run, which no
+    /// edit merges into.
     created: Option<Instant>,
+    /// The clock time of the last edit; `None` for the root.
+    edited: Option<SystemTime>,
+}
+
+impl Node {
+    fn root(len: usize) -> Self {
+        Self {
+            parent: 0,
+            depth: 0,
+            last_child: None,
+            changes: ChangeSet::identity(len),
+            inverse: ChangeSet::identity(len),
+            selection_before: Selection::point(0),
+            selection_after: Selection::point(0),
+            created: None,
+            edited: None,
+        }
+    }
 }
 
 /// Branching undo history of one document.
@@ -88,9 +121,11 @@ struct Node {
 /// `seal` closes it, and so does every move through the tree. Between
 /// `start_group` and `end_group` every edit merges into the revision the
 /// first one made, whatever the seal, the pause and the selection.
-#[derive(Debug, Clone)]
+///
+/// Clones share their revisions, so a clone costs a pointer per revision.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct History {
-    nodes: Vec<Node>,
+    nodes: Vec<Arc<Node>>,
     current: usize,
     open: bool,
     pause: Duration,
@@ -116,18 +151,8 @@ impl History {
     /// `Duration::ZERO` turns grouping by time off.
     #[must_use]
     pub fn with_pause(len: usize, pause: Duration) -> Self {
-        let root = Node {
-            parent: 0,
-            depth: 0,
-            last_child: None,
-            changes: ChangeSet::identity(len),
-            inverse: ChangeSet::identity(len),
-            selection_before: Selection::point(0),
-            selection_after: Selection::point(0),
-            created: None,
-        };
         Self {
-            nodes: vec![root],
+            nodes: vec![Arc::new(Node::root(len))],
             current: 0,
             open: false,
             pause,
@@ -203,7 +228,7 @@ impl History {
         tx: &Transaction,
         selection_before: &Selection,
         rope: &mut Rope,
-        now: Instant,
+        now: EditTime,
     ) -> Result<(), HistoryError> {
         let merge = match self.group {
             Group::Off => self.merges(selection_before, now),
@@ -228,7 +253,7 @@ impl History {
         tx: &Transaction,
         selection_before: &Selection,
         rope: &mut Rope,
-        now: Instant,
+        now: EditTime,
         saved: Option<Revision>,
     ) -> Result<bool, HistoryError> {
         let grouped = match self.group {
@@ -249,7 +274,7 @@ impl History {
         tx: &Transaction,
         selection_before: &Selection,
         rope: &mut Rope,
-        now: Instant,
+        now: EditTime,
         merge: bool,
     ) -> Result<(), HistoryError> {
         let len = self.nodes[self.current].changes.len_after();
@@ -277,15 +302,16 @@ impl History {
         };
         tx.apply(rope)?;
         if let Some((changes, inverse)) = merged {
-            let node = &mut self.nodes[self.current];
+            let node = self.node_mut(self.current);
             node.changes = changes;
             node.inverse = inverse;
             node.selection_after = selection_after;
-            node.created = Some(now);
+            node.created = Some(now.instant);
+            node.edited = Some(now.clock);
         } else {
             let id = self.nodes.len();
             let depth = self.nodes[self.current].depth + 1;
-            self.nodes.push(Node {
+            self.nodes.push(Arc::new(Node {
                 parent: self.current,
                 depth,
                 last_child: None,
@@ -293,9 +319,10 @@ impl History {
                 inverse,
                 selection_before: selection_before.clone(),
                 selection_after,
-                created: Some(now),
-            });
-            self.nodes[self.current].last_child = Some(id);
+                created: Some(now.instant),
+                edited: Some(now.clock),
+            }));
+            self.node_mut(self.current).last_child = Some(id);
             self.current = id;
         }
         if self.group != Group::Off {
@@ -321,7 +348,7 @@ impl History {
             Transaction::new(node.inverse.clone()).with_selection(node.selection_before.clone());
         tx.apply(rope)?;
         let parent = node.parent;
-        self.nodes[parent].last_child = Some(self.current);
+        self.node_mut(parent).last_child = Some(self.current);
         self.current = parent;
         self.seal();
         Ok(Some(tx))
@@ -389,7 +416,7 @@ impl History {
         tx.apply(rope)?;
         for &id in up.iter().chain(down.iter().rev()) {
             let parent = self.nodes[id].parent;
-            self.nodes[parent].last_child = Some(id);
+            self.node_mut(parent).last_child = Some(id);
         }
         self.current = target;
         self.seal();
@@ -428,23 +455,31 @@ impl History {
     /// The newest revision whose last edit was at or before `time`; the
     /// root if there is none.
     #[must_use]
-    pub fn revision_at(&self, time: Instant) -> Revision {
-        Revision(self.nodes[1..].partition_point(|node| node.created.is_some_and(|at| at <= time)))
+    pub fn revision_at(&self, time: SystemTime) -> Revision {
+        let at = self
+            .nodes
+            .iter()
+            .rposition(|node| node.edited.is_some_and(|at| at <= time));
+        Revision(at.unwrap_or_default())
     }
 
     /// When `revision` was last edited; `None` for the root and for one the
     /// history has not given out.
     #[must_use]
-    pub fn edited_at(&self, revision: Revision) -> Option<Instant> {
-        self.nodes.get(revision.0)?.created
+    pub fn edited_at(&self, revision: Revision) -> Option<SystemTime> {
+        self.nodes.get(revision.0)?.edited
     }
 
-    fn merges(&self, selection_before: &Selection, now: Instant) -> bool {
+    fn node_mut(&mut self, id: usize) -> &mut Node {
+        Arc::make_mut(&mut self.nodes[id])
+    }
+
+    fn merges(&self, selection_before: &Selection, now: EditTime) -> bool {
         let node = &self.nodes[self.current];
         self.open
             && node
                 .created
-                .is_some_and(|at| now.saturating_duration_since(at) < self.pause)
+                .is_some_and(|at| now.instant.saturating_duration_since(at) < self.pause)
             && *selection_before == node.selection_after
     }
 
@@ -491,11 +526,18 @@ mod tests {
 
     const STEP: Duration = Duration::from_millis(10);
 
+    fn edit_time(instant: Instant) -> EditTime {
+        EditTime {
+            instant,
+            clock: SystemTime::UNIX_EPOCH,
+        }
+    }
+
     struct Doc {
         history: History,
         rope: Rope,
         selection: Selection,
-        now: Instant,
+        now: EditTime,
     }
 
     impl Doc {
@@ -509,7 +551,7 @@ mod tests {
                 history: History::with_pause(rope.len_chars(), pause),
                 rope,
                 selection: Selection::point(0),
-                now: Instant::now(),
+                now: edit_time(Instant::now()),
             }
         }
 
@@ -518,7 +560,8 @@ mod tests {
         }
 
         fn edit_after(&mut self, edit: Edit, wait: Duration) {
-            self.now += wait;
+            self.now.instant += wait;
+            self.now.clock += wait;
             let changes = ChangeSet::from_edits(self.rope.len_chars(), [edit]).unwrap();
             let tx = Transaction::new(changes);
             let before = self.selection.clone();
@@ -603,7 +646,12 @@ mod tests {
         let changes = ChangeSet::from_edits(2, [Edit::insert(2, "c")]).unwrap();
         let tx = Transaction::new(changes).with_selection(Selection::single(0, 3));
         history
-            .apply(&tx, &Selection::point(2), &mut rope, Instant::now())
+            .apply(
+                &tx,
+                &Selection::point(2),
+                &mut rope,
+                edit_time(Instant::now()),
+            )
             .unwrap();
         history.undo(&mut rope).unwrap();
         let redo = history.redo(&mut rope).unwrap().unwrap();
@@ -769,7 +817,7 @@ mod tests {
 
     impl Doc {
         fn join(&mut self, edit: Edit, saved: Option<Revision>) -> bool {
-            self.now += DEFAULT_PAUSE * 10;
+            self.now.instant += DEFAULT_PAUSE * 10;
             let changes = ChangeSet::from_edits(self.rope.len_chars(), [edit]).unwrap();
             let tx = Transaction::new(changes);
             let before = self.selection.clone();
@@ -982,15 +1030,15 @@ mod tests {
     #[test]
     fn revision_at_finds_the_newest_before() {
         let mut doc = Doc::new("");
-        let start = doc.now;
+        let start = doc.now.clock;
         assert_eq!(doc.history.revision_at(start), Revision::ROOT);
         doc.type_at(0, "a");
-        let first = doc.now;
+        let first = doc.now.clock;
         doc.edit(Edit::insert(1, "b"));
-        let merged = doc.now;
+        let merged = doc.now.clock;
         doc.history.seal();
         doc.edit(Edit::insert(2, "c"));
-        let second = doc.now;
+        let second = doc.now.clock;
         assert_eq!(doc.history.revision_at(start), Revision::ROOT);
         assert_eq!(doc.history.revision_at(first), Revision::ROOT);
         assert_eq!(doc.history.revision_at(merged), Revision::new(1));

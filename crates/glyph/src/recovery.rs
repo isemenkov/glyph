@@ -22,6 +22,7 @@ use crate::log_file::PanicLog;
 use crate::lsp::Groups;
 use crate::paths::create_private_dir;
 use crate::remote::Backend;
+use crate::undo::UndoFiles;
 
 /// Pause after the last input before unwritten documents are written.
 pub(crate) const PAUSE: Duration = Duration::from_secs(4);
@@ -931,12 +932,14 @@ type Group = (Option<PathBuf>, Vec<(Recovered, Rope)>);
 /// against the file at the path now or the document open there.
 #[cfg(test)]
 pub(crate) fn restore(found: Vec<Recovered>, open: &BTreeMap<PathBuf, OpenDoc>) -> Restored {
-    restore_in(&Backend::Local, found, open)
+    restore_in(&Backend::Local, None, found, open)
 }
 
-/// As `restore`, the files read from `backend`.
+/// As `restore`, the files read from `backend` with their undo
+/// histories.
 pub(crate) fn restore_in(
     backend: &Backend,
+    undo: Option<&UndoFiles>,
     found: Vec<Recovered>,
     open: &BTreeMap<PathBuf, OpenDoc>,
 ) -> Restored {
@@ -974,7 +977,7 @@ pub(crate) fn restore_in(
             .map_or(Encoding::Utf8, |(r, _)| r.header.encoding);
         let mut notes = Vec::new();
         let (base, stamp, open_doc, known) =
-            base(backend, path.as_deref(), open, encoding, &mut notes);
+            base((backend, undo), path.as_deref(), open, encoding, &mut notes);
         if let Some(path) = path.as_deref()
             && changed_after(backend, path, newest)
         {
@@ -1014,7 +1017,7 @@ pub(crate) fn restore_in(
 /// The base text, its stamp, the open document and whether the base is
 /// the real text at the path (not an empty stand-in).
 fn base(
-    backend: &Backend,
+    (backend, undo): (&Backend, Option<&UndoFiles>),
     path: Option<&Path>,
     open: &BTreeMap<PathBuf, OpenDoc>,
     encoding: Encoding,
@@ -1032,8 +1035,13 @@ fn base(
         return (base, None, Some((doc.id, doc.version)), true);
     }
     match backend.read(path, crate::files::file::ReadAs::Text) {
-        Ok(loaded) => match loaded.file.read_only {
-            None => (loaded.file, Some(loaded.stamp), None, true),
+        Ok(mut loaded) => match loaded.file.read_only {
+            None => {
+                if let Some(undo) = undo {
+                    undo.load(path, &mut loaded.file);
+                }
+                (loaded.file, Some(loaded.stamp), None, true)
+            }
             Some(why) => {
                 notes.push(format!(
                     "{} is {} on disk, restored over empty text",

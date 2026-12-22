@@ -13,6 +13,7 @@ fn dump(bytes: &[u8]) -> FileText {
         text: hex::dump(bytes),
         encoding: Encoding::Utf8,
         read_only: Some(ReadOnly::Hex),
+        history: None,
     }
 }
 

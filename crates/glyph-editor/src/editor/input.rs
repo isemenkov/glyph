@@ -351,6 +351,7 @@ impl Editor {
         if self.window.preview_document == Some(document) {
             self.window.preview_document = None;
         }
+        let now = self.clock.at(now);
         let doc = self.writable(document)?;
         let fix = keep_breaks(&doc.rope, tx.changes(), doc.line_ending.as_str())
             .map_err(HistoryError::from)?;
@@ -385,7 +386,6 @@ impl Editor {
                 doc.history.apply(tx, &before, &mut doc.rope, now)?;
             }
         }
-        doc.note_edit_time(now);
         doc.edited(text_before, tx.changes());
         let after = tx.selection().cloned().unwrap_or(after);
         self.land(view, document, tx.changes(), after);

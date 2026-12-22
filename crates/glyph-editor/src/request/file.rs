@@ -8,6 +8,7 @@ use super::Place;
 use crate::document::DocumentId;
 use crate::file_ops::FileOp;
 use crate::picker::PickerId;
+use crate::undo_file::UndoSnapshot;
 
 /// Reading, writing, listing and previewing files, local or remote.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -38,6 +39,9 @@ pub enum FileRequest {
         force: bool,
         rename: bool,
     },
+    /// The undo history of a closed document, kept for when its file is
+    /// opened again.
+    KeepUndo(Box<UndoSnapshot>),
     /// The entries of `dir`, which a path before the cursor names, at
     /// most `PATH_ENTRIES`; the answer goes to `Editor::path_dir_result`
     /// with `seq`, empty when the directory cannot be read.

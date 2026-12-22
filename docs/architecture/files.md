@@ -645,6 +645,39 @@ could not be opened` (`1 file …`), each logged with its error. The
 start-up recovery offer waits for every restored open, so a crashed
 document meets the document the workspace reopened at its path.
 
+## Undo histories
+
+Change [273](../plans/changes/273-persistent-undo.md),
+`crates/glyph/src/undo.rs`, with the bytes in
+`crates/glyph-editor/src/undo_file.rs`. With `undo-history` on
+([config.md](config.md)), undo reaches edits of earlier runs.
+
+- `<state dir>/undo/<key>` (dir `0700`, file `0600`), the key being the
+  [session](#sessions) key of the file's canonical path, so links share
+  one. A remote Glyph's files stay local under the host's authority and
+  the path as opened: the host may be gone when they are written.
+- Format: the line `glyph-undo 1`, then three little-endian `u64`s (the
+  text's length in bytes, its FNV-1a hash, the hash of the rest), then
+  the history ([core.md](core.md#history)). The text is without a byte
+  order mark. The history holds deleted text, hence the modes.
+- Kept at the revision on disk: edits not saved when the document
+  closed are a redo away. Cut to 16 MiB (`UNDO_BYTES`) and to edits of
+  the last 90 days (`UNDO_AGE`), oldest first; with nothing left the
+  file goes. At start a worker removes files not written for 90 days,
+  also with the key off.
+- Written after each save, when a document closes and at quit, only
+  when its text, saved revision or path changed since. Not for
+  read-only and generated documents, scratches, and a document whose
+  file was deleted.
+- Read with the file on open, by `hex_toggle` going back to text and
+  by crash recovery, whose restored text becomes one more step. A
+  history whose length or hash is not the text's, a damaged one or one
+  of another format version is ignored with a `debug` line and stays
+  until the next write.
+- A failed write logs at `warn` and says `cannot keep the undo history:
+  <error>` once per run.
+- Two Glyphs with one file open: the last writer wins.
+
 ## Logging
 
 Facade: `log`. Only the binary depends on it now; other crates add the

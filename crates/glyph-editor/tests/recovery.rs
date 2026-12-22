@@ -331,6 +331,7 @@ fn a_read_only_open_document_is_not_restored_over() {
         text: Rope::from_str("a\0"),
         encoding: Encoding::Utf8,
         read_only: Some(ReadOnly::Binary),
+        history: None,
     };
     editor.open_file(path.clone(), file, Place::Focused);
     let result = editor.restore(

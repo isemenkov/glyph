@@ -8,6 +8,8 @@ use crate::panels::PanelSettings;
 #[allow(clippy::struct_excessive_bools)]
 pub(crate) struct Settings {
     auto_pairs: bool,
+    /// Whether undo histories are kept for the next run.
+    undo_history: bool,
     /// Whether views wrap lines wider than their text area.
     soft_wrap: bool,
     /// Whether document views tint their blocks.
@@ -40,6 +42,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             auto_pairs: true,
+            undo_history: true,
             soft_wrap: false,
             code_blocks: true,
             tab_width: 4,
@@ -67,6 +70,14 @@ impl Settings {
 
     pub(crate) const fn set_auto_pairs(&mut self, on: bool) {
         self.auto_pairs = on;
+    }
+
+    pub(crate) const fn undo_history(&self) -> bool {
+        self.undo_history
+    }
+
+    pub(crate) const fn set_undo_history(&mut self, on: bool) {
+        self.undo_history = on;
     }
 
     pub(crate) const fn soft_wrap(&self) -> bool {
