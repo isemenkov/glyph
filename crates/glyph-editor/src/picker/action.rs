@@ -152,6 +152,7 @@ const LOCATIONS: [Action; 4] = [
 ];
 
 const CODE_ACTIONS: [Action; 1] = [action(RET, "apply", ActionId::Accept, Marks::One)];
+const CODE_LENSES: [Action; 1] = [action(RET, "run", ActionId::Accept, Marks::One)];
 
 const REFS: [Action; 1] = [action(RET, "go to", ActionId::Accept, Marks::One)];
 
@@ -219,6 +220,7 @@ impl PickerKind {
             Self::Projects => &PROJECTS,
             Self::Locations { .. } => &LOCATIONS,
             Self::CodeActions => &CODE_ACTIONS,
+            Self::CodeLenses => &CODE_LENSES,
             Self::Refs {
                 mode: RefsMode::Jump,
             } => &REFS,
@@ -276,6 +278,7 @@ impl PickerKind {
             self,
             Self::Projects
                 | Self::CodeActions
+                | Self::CodeLenses
                 | Self::Refs { .. }
                 | Self::Remotes { .. }
                 | Self::Prefixes
@@ -371,7 +374,7 @@ mod tests {
     use crate::document::DocumentId;
     use crate::picker::GrepOptions;
 
-    fn kinds() -> [PickerKind; 22] {
+    fn kinds() -> [PickerKind; 23] {
         [
             PickerKind::Files {
                 root: PathBuf::from("/r"),
@@ -388,6 +391,7 @@ mod tests {
                 title: "references",
             },
             PickerKind::CodeActions,
+            PickerKind::CodeLenses,
             PickerKind::Refs {
                 mode: RefsMode::Jump,
             },
@@ -514,7 +518,7 @@ mod tests {
             sending,
             [
                 false, false, false, true, true, false, true, false, false, false, false, false,
-                false, false, true, true, false, false, false, false, false, false
+                false, false, false, true, true, false, false, false, false, false, false
             ]
         );
     }
@@ -525,16 +529,16 @@ mod tests {
         assert_eq!(
             marking,
             [
-                true, true, false, true, true, false, true, false, false, false, false, true,
-                false, false, true, true, false, false, false, false, true, false
+                true, true, false, true, true, false, true, false, false, false, false, false,
+                true, false, false, true, true, false, false, false, false, true, false
             ]
         );
         let previews: Vec<bool> = kinds().iter().map(PickerKind::previews).collect();
         assert_eq!(
             previews,
             [
-                true, true, true, true, true, false, true, false, false, false, false, true, true,
-                true, true, true, true, false, true, true, true, true
+                true, true, true, true, true, false, true, false, false, false, false, false, true,
+                true, true, true, true, true, false, true, true, true, true
             ]
         );
     }
@@ -567,6 +571,7 @@ mod tests {
                 "ret open  C-o new window  A-d forget",
                 "ret go to  C-v/C-s split  tab mark  C-q list  A-J/A-K file  A-p preview",
                 "ret apply",
+                "ret run",
                 "ret go to",
                 "ret show",
                 "ret switch  A-d delete  A-r rename",

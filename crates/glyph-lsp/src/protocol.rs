@@ -198,6 +198,7 @@ pub struct WorkspaceClientCapabilities {
     pub symbol: WorkspaceSymbolCapabilities,
     pub semantic_tokens: SemanticTokensWorkspaceCapabilities,
     pub inlay_hint: InlayHintWorkspaceCapabilities,
+    pub code_lens: CodeLensWorkspaceCapabilities,
 }
 
 /// The file operation messages the client sends, registered statically.
@@ -286,6 +287,7 @@ pub struct TextDocumentClientCapabilities {
     pub color_provider: Empty,
     pub semantic_tokens: SemanticTokensCapabilities,
     pub inlay_hint: Empty,
+    pub code_lens: Empty,
 }
 
 /// The token types of LSP 3.17, in the specification's order.
@@ -365,6 +367,12 @@ pub struct SemanticTokensWorkspaceCapabilities {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InlayHintWorkspaceCapabilities {
+    pub refresh_support: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodeLensWorkspaceCapabilities {
     pub refresh_support: bool,
 }
 
@@ -538,6 +546,8 @@ pub struct ServerCapabilities {
     pub semantic_tokens_provider: Option<Value>,
     #[serde(default)]
     pub inlay_hint_provider: Option<Value>,
+    #[serde(default)]
+    pub code_lens_provider: Option<Value>,
     #[serde(default)]
     pub execute_command_provider: Option<ExecuteCommandOptions>,
     #[serde(default)]
@@ -1560,6 +1570,48 @@ pub fn decode_inlay_hints(raw: &str) -> Result<Vec<InlayHint>, serde_json::Error
         .collect())
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodeLensParams {
+    pub text_document: TextDocumentIdentifier,
+}
+
+/// A lens of `textDocument/codeLens`; one without a command is resolved
+/// before it shows.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct CodeLens {
+    pub range: Range,
+    #[serde(default)]
+    pub command: Option<Command>,
+}
+
+/// A lens and the JSON the server wrote, sent back unchanged to resolve
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CodeLensItem {
+    pub lens: CodeLens,
+    pub raw: RawJson,
+}
+
+/// The answer to `textDocument/codeLens`; empty for null.
+///
+/// # Errors
+///
+/// An answer that is not a list of lenses.
+pub fn decode_code_lenses(raw: &str) -> Result<Vec<CodeLensItem>, serde_json::Error> {
+    let items: Option<Vec<Box<RawValue>>> = serde_json::from_str(raw)?;
+    items
+        .unwrap_or_default()
+        .iter()
+        .map(|item| {
+            Ok(CodeLensItem {
+                lens: serde_json::from_str(item.get())?,
+                raw: RawJson(item.get().to_owned()),
+            })
+        })
+        .collect()
+}
+
 /// The answer to `textDocument/documentSymbol`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(untagged)]
@@ -1976,7 +2028,8 @@ pub(crate) fn text_document_json(snippets: bool) -> Value {
             "serverCancelSupport": true,
             "augmentsSyntaxTokens": true
         },
-        "inlayHint": {}
+        "inlayHint": {},
+        "codeLens": {}
     })
 }
 
@@ -2003,7 +2056,8 @@ pub(crate) fn workspace_json() -> Value {
             "tagSupport": {"valueSet": [1]}
         },
         "semanticTokens": {"refreshSupport": true},
-        "inlayHint": {"refreshSupport": true}
+        "inlayHint": {"refreshSupport": true},
+        "codeLens": {"refreshSupport": true}
     })
 }
 

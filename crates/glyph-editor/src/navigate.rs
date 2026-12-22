@@ -292,6 +292,8 @@ pub(crate) struct Asks {
     pub(crate) goto: Option<(GotoKind, Ask, Instant)>,
     pub(crate) rename: Option<RenameAsk>,
     pub(crate) actions: Option<ActionList>,
+    /// The `code_lens` that waits for its lenses.
+    pub(crate) lens: Option<Ask>,
     pub(crate) edit: Option<PendingEdit>,
     pub(crate) formats: BTreeMap<DocumentId, FormatAsk>,
     /// A quit asked for while saves wait for formatting; true when

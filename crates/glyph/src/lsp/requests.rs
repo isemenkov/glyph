@@ -114,6 +114,19 @@ pub(super) enum Command {
         lines: std::ops::Range<usize>,
         text: Rope,
     },
+    CodeLenses {
+        document: DocumentId,
+        uri: String,
+        seq: u64,
+        text: Rope,
+    },
+    /// Resolve the lens `raw`, answered as `Answer::LensResolved` with
+    /// `seq`.
+    ResolveLens {
+        document: DocumentId,
+        seq: u64,
+        raw: RawJson,
+    },
     PrepareRename {
         document: DocumentId,
         uri: String,
@@ -142,6 +155,8 @@ pub(super) enum Command {
     Execute {
         document: DocumentId,
         command: protocol::Command,
+        /// `Kind::Execute` or `Kind::ExecuteLens`, by where it is from.
+        kind: Kind,
     },
     Format {
         document: DocumentId,
@@ -247,6 +262,7 @@ impl Lsp {
                 }
             }
             LspRequest::DidClose { document } => {
+                self.lenses.remove(&document);
                 if let Some(doc) = self.documents.remove(&document) {
                     for attached in doc.servers.iter().filter(|attached| attached.open) {
                         let uri = doc.uri.clone();
@@ -286,14 +302,26 @@ impl Lsp {
             LspRequest::EditDone { token, result } => self.edit_done(editor, token, &result),
             request @ (LspRequest::DocumentColors { .. }
             | LspRequest::SemanticTokens { .. }
-            | LspRequest::InlayHints { .. }) => {
+            | LspRequest::InlayHints { .. }
+            | LspRequest::CodeLenses { .. }) => {
                 self.document_request(request);
             }
+            LspRequest::ResolveCodeLenses {
+                document,
+                seq,
+                lenses,
+            } => self.resolve_lenses(editor, document, seq, &lenses),
+            LspRequest::RunCodeLens {
+                document,
+                seq,
+                index,
+            } => self.run_lens(editor, document, seq, index),
             LspRequest::Run { .. } | LspRequest::WillRenameFiles { .. } => {}
         }
     }
 
-    /// A document's colors, semantic tokens or inlay hints, sent to its servers.
+    /// A document's colors, semantic tokens, inlay hints or code lenses,
+    /// sent to its servers.
     fn document_request(&mut self, request: LspRequest) {
         match request {
             LspRequest::DocumentColors {
@@ -351,6 +379,25 @@ impl Lsp {
                         uri,
                         seq,
                         lines: lines.clone(),
+                        text: text.clone(),
+                    },
+                );
+            }
+            LspRequest::CodeLenses {
+                document,
+                seq,
+                text,
+            } => {
+                self.route(
+                    Route::Lenses(document),
+                    document,
+                    seq,
+                    ServerFeature::CodeLens,
+                    |features| features.code_lens,
+                    |uri| Command::CodeLenses {
+                        document,
+                        uri,
+                        seq,
                         text: text.clone(),
                     },
                 );
@@ -642,18 +689,20 @@ impl Lsp {
         if result.is_ok()
             && let Some((document, command)) = follow.command
         {
-            self.run_command(editor, &follow.key, document, command);
+            self.run_command(editor, &follow.key, document, command, Kind::Execute);
         }
     }
 
-    /// `workspace/executeCommand` for a command the server lists; any
-    /// other is said to be unsupported.
+    /// `workspace/executeCommand` for the command of a code action or,
+    /// as `kind` says, a code lens, when the server lists it; any other
+    /// is said to be unsupported.
     pub(super) fn run_command(
         &self,
         editor: &mut Editor,
         key: &ServerKey,
         document: DocumentId,
         command: protocol::Command,
+        kind: Kind,
     ) {
         let listed = self
             .servers
@@ -661,14 +710,21 @@ impl Lsp {
             .is_some_and(|server| server.commands.contains(&command.command));
         if listed {
             let shown = self.shown(
-                format!("{}: code action", key.name()),
-                "code action",
+                format!("{}: {}", key.name(), kind.what()),
+                kind.what(),
                 document,
             );
-            if !self.send_shown(key, Command::Execute { document, command }, Some(shown)) {
-                let fault = Fault::new(Kind::Execute.what(), Why::Ended);
+            let execute = Command::Execute {
+                document,
+                command,
+                kind,
+            };
+            if !self.send_shown(key, execute, Some(shown)) {
+                let fault = Fault::new(kind.what(), Why::Ended);
                 editor.set_message(fault.line(&key.name()));
             }
+        } else if kind == Kind::ExecuteLens {
+            editor.set_message(format!("Glyph cannot run {}", command.command));
         } else {
             editor.set_message(format!("{} is not supported", command.command));
         }

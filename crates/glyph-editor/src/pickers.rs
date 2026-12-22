@@ -534,6 +534,7 @@ impl Editor {
             PickerKind::Files { .. }
             | PickerKind::Locations { .. }
             | PickerKind::CodeActions
+            | PickerKind::CodeLenses
             | PickerKind::Refs { .. }
             | PickerKind::GitStatus { .. }
             | PickerKind::Remotes { .. }
@@ -551,8 +552,8 @@ impl Editor {
     /// Opens the last closed picker again with its query, selection,
     /// scroll, marks and preview scroll, its items listed again; places a
     /// language server named and the files of a commit (their tree and
-    /// folds) are kept as they were. Code actions are not
-    /// resumed: their edits are for the text they were asked for; nor are
+    /// folds) are kept as they were. Code actions and lenses are not
+    /// resumed: they are for the text they were asked for; nor are
     /// remotes, which belong to one push.
     pub(crate) fn resume_picker(&mut self) {
         let Some(resume) = self.pickers.last.clone() else {
@@ -560,7 +561,7 @@ impl Editor {
             return;
         };
         let opened = match &resume.kind {
-            PickerKind::CodeActions | PickerKind::Remotes { .. } => {
+            PickerKind::CodeActions | PickerKind::CodeLenses | PickerKind::Remotes { .. } => {
                 self.set_message("nothing to resume");
                 return;
             }
@@ -1077,6 +1078,7 @@ impl Editor {
             Target::Command(_)
             | Target::Project(_)
             | Target::Action { .. }
+            | Target::Lens { .. }
             | Target::Ref { .. }
             | Target::AllRefs
             | Target::Remote(_)
@@ -1169,6 +1171,15 @@ impl Editor {
             } => {
                 self.close_picker();
                 self.choose_action(seq, index, disabled);
+                return Ok(());
+            }
+            Target::Lens {
+                document,
+                seq,
+                index,
+            } => {
+                self.close_picker();
+                self.run_lens(document, seq, index);
                 return Ok(());
             }
             Target::Remote(remote) => {
@@ -1443,6 +1454,7 @@ impl Editor {
             Target::CommitFile(file) => crate::git::commit_files::commit_preview(file),
             Target::Project(_)
             | Target::Action { .. }
+            | Target::Lens { .. }
             | Target::Ref { .. }
             | Target::AllRefs
             | Target::Remote(_)

@@ -14,7 +14,7 @@ use glyph_editor::{
     Location as NavLocation, LspEdit, Prepared, SemanticToken, ServerFailure, WHOLE_FILE_LIMIT,
     WorkspaceEdit as EditorEdit,
 };
-use glyph_lsp::protocol::{self, CodeActionItem, DocumentChange, RawJson};
+use glyph_lsp::protocol::{self, CodeActionItem, CodeLensItem, DocumentChange, RawJson};
 use glyph_lsp::{Client, Event, Position, RequestId};
 use log::{debug, warn};
 
@@ -25,6 +25,7 @@ use super::convert::{
 use super::documents::Follow;
 use super::fault::{Fault, Why};
 use super::gather::{Kind, Parts, Route, SLOTS, Waiting, route_of};
+use super::lenses;
 use super::requests::{Command, FILE_RENAME};
 use super::servers::{ServerKey, State};
 use super::{Lsp, LspDone, component};
@@ -87,6 +88,18 @@ pub(crate) enum Answer {
         document: DocumentId,
         seq: u64,
         result: Result<Vec<InlayHint>, Fault>,
+    },
+    /// The lenses, each with its start in chars of the text asked on.
+    CodeLenses {
+        document: DocumentId,
+        seq: u64,
+        result: Result<Vec<(usize, CodeLensItem)>, Fault>,
+    },
+    /// The command of a lens; `None` when it got none.
+    LensResolved {
+        document: DocumentId,
+        seq: u64,
+        result: Result<Option<protocol::Command>, Fault>,
     },
     Prepared {
         seq: u64,
@@ -176,7 +189,7 @@ impl Answer {
                 seq,
                 result: Err(fault),
             },
-            Kind::Execute => Self::Executed { result: Err(fault) },
+            Kind::Execute | Kind::ExecuteLens => Self::Executed { result: Err(fault) },
             Kind::Format => Self::Formatted {
                 document,
                 seq,
@@ -201,6 +214,16 @@ impl Answer {
                 result: Err(fault),
             },
             Kind::InlayHints => Self::InlayHints {
+                document,
+                seq,
+                result: Err(fault),
+            },
+            Kind::CodeLenses => Self::CodeLenses {
+                document,
+                seq,
+                result: Err(fault),
+            },
+            Kind::ResolveLens => Self::LensResolved {
                 document,
                 seq,
                 result: Err(fault),
@@ -230,11 +253,13 @@ impl Answer {
             Command::DocumentColors { document, seq, .. } => (Kind::DocumentColors, document, seq),
             Command::SemanticTokens { document, seq, .. } => (Kind::SemanticTokens, document, seq),
             Command::InlayHints { document, seq, .. } => (Kind::InlayHints, document, seq),
+            Command::CodeLenses { document, seq, .. } => (Kind::CodeLenses, document, seq),
+            Command::ResolveLens { document, seq, .. } => (Kind::ResolveLens, document, seq),
             Command::PrepareRename { document, seq, .. } => (Kind::PrepareRename, document, seq),
             Command::Rename { document, seq, .. } => (Kind::Rename, document, seq),
             Command::CodeActions { document, seq, .. } => (Kind::Actions, document, seq),
             Command::ChooseAction { document, seq, .. } => (Kind::ResolveAction, document, seq),
-            Command::Execute { document, .. } => (Kind::Execute, document, 0),
+            Command::Execute { document, kind, .. } => (kind, document, 0),
             Command::Format { document, seq, .. } => (Kind::Format, document, seq),
             Command::Raw { document, seq, .. } => (Kind::Raw, document, seq),
             Command::WillRename { op, .. } => {
@@ -276,6 +301,8 @@ impl Answer {
             Self::DocumentColors { result, .. } => result.as_mut().err(),
             Self::SemanticTokens { result, .. } => result.as_mut().err(),
             Self::InlayHints { result, .. } => result.as_mut().err(),
+            Self::CodeLenses { result, .. } => result.as_mut().err(),
+            Self::LensResolved { result, .. } => result.as_mut().err(),
             Self::Prepared { result, .. } => result.as_mut().err(),
             Self::Renamed { result, .. } | Self::WillRenamed { result, .. } => {
                 result.as_mut().err()
@@ -300,6 +327,7 @@ impl Answer {
             Self::DocumentColors { result, .. } => result.is_err(),
             Self::SemanticTokens { result, .. } => result.is_err(),
             Self::InlayHints { result, .. } => result.is_err(),
+            Self::CodeLenses { result, .. } => result.is_err(),
             Self::Prepared { result, .. } => result.is_err(),
             Self::Renamed { result, .. } => result.is_err(),
             Self::Actions { result, .. } => result.is_err(),
@@ -308,8 +336,8 @@ impl Answer {
     }
 }
 
-/// The answer to a request for a document's colors, semantic tokens or
-/// inlay hints, made on `text`.
+/// The answer to a request for a document's colors, semantic tokens,
+/// inlay hints or code lenses, made on `text`.
 fn document_answer(
     kind: Kind,
     event: Event,
@@ -318,6 +346,13 @@ fn document_answer(
     text: &Rope,
     encoding: Encoding,
 ) -> Answer {
+    if let (Kind::CodeLenses, Event::CodeLenses { lenses, .. }) = (kind, &event) {
+        return Answer::CodeLenses {
+            document,
+            seq,
+            result: Ok(lenses::placed(text, lenses, encoding)),
+        };
+    }
     let text = text.slice(..);
     match (kind, event) {
         (Kind::DocumentColors, Event::DocumentColors { colors, .. }) => Answer::DocumentColors {
@@ -501,6 +536,8 @@ pub(super) struct Asked {
     semantic: BTreeMap<DocumentId, RequestId>,
     /// The inlay hints request waiting for each document, likewise.
     hints: BTreeMap<DocumentId, RequestId>,
+    /// The code lenses request waiting for each document, likewise.
+    lenses: BTreeMap<DocumentId, RequestId>,
     /// Volar's requests run here: the Volar server and its request id.
     pub(super) tsserver: BTreeMap<RequestId, (ServerKey, RawJson)>,
     /// What shows for the command being carried out.
@@ -594,6 +631,8 @@ impl Asked {
             | Event::DocumentColors { id, .. }
             | Event::SemanticTokens { id, .. }
             | Event::InlayHints { id, .. }
+            | Event::CodeLenses { id, .. }
+            | Event::ResolvedLens { id, .. }
             | Event::Answered { id, .. }
             | Event::RequestFailed { id, .. } => *id,
             _ => return Err(event),
@@ -651,6 +690,7 @@ impl Asked {
         self.colors.clear();
         self.semantic.clear();
         self.hints.clear();
+        self.lenses.clear();
         let waiting = std::mem::take(&mut self.waiting);
         let mut answers: Vec<Answer> = waiting
             .into_values()
@@ -680,13 +720,15 @@ impl Asked {
             Kind::DocumentColors => Some(&mut self.colors),
             Kind::SemanticTokens => Some(&mut self.semantic),
             Kind::InlayHints => Some(&mut self.hints),
+            Kind::CodeLenses => Some(&mut self.lenses),
             _ => None,
         }
     }
 
-    /// `textDocument/documentColor`, `semanticTokens` or, in `range`,
-    /// `inlayHint` for `waiting`'s document, cancelling the request of its kind still waiting for
-    /// it; the answer at once when the server has none.
+    /// `textDocument/documentColor`, `semanticTokens`, `codeLens` or, in
+    /// `range`, `inlayHint` for `waiting`'s document, cancelling the
+    /// request of its kind still waiting for it; the answer at once when
+    /// the server has none.
     pub(super) fn ask_per_document(
         &mut self,
         client: &mut Client,
@@ -705,6 +747,7 @@ impl Asked {
         let id = match waiting.kind {
             Kind::SemanticTokens => client.semantic_tokens(uri),
             Kind::InlayHints => range.and_then(|range| client.inlay_hints(uri, range)),
+            Kind::CodeLenses => client.code_lenses(uri),
             _ => client.document_colors(uri),
         };
         let Some(id) = id else {
@@ -828,7 +871,10 @@ impl Asked {
                     result: Ok(symbols),
                 }
             }
-            (Kind::DocumentColors | Kind::SemanticTokens | Kind::InlayHints, event) => {
+            (
+                Kind::DocumentColors | Kind::SemanticTokens | Kind::InlayHints | Kind::CodeLenses,
+                event,
+            ) => {
                 let text = text.unwrap_or_default();
                 return Some(document_answer(kind, event, document, seq, &text, encoding));
             }
@@ -870,7 +916,14 @@ impl Asked {
                 seq,
                 result: Ok((action.edit, action.command.or(command))),
             },
-            (Kind::Execute, Event::Executed { .. }) => Answer::Executed { result: Ok(()) },
+            (Kind::ResolveLens, Event::ResolvedLens { lens, .. }) => Answer::LensResolved {
+                document,
+                seq,
+                result: Ok(lens.command),
+            },
+            (Kind::Execute | Kind::ExecuteLens, Event::Executed { .. }) => {
+                Answer::Executed { result: Ok(()) }
+            }
             (Kind::Raw, Event::Answered { result, .. }) => Answer::Raw {
                 seq,
                 result: Ok(result),
@@ -1035,6 +1088,9 @@ impl Lsp {
             | Answer::InlayHints { .. }) => {
                 document_result(editor, answer);
             }
+            answer @ (Answer::CodeLenses { .. } | Answer::LensResolved { .. }) => {
+                self.lens_answer(editor, key, answer);
+            }
             Answer::WorkspaceSymbols { seq, result } => match result {
                 Ok(symbols) => self.locate_symbols(editor, workers, key, seq, symbols),
                 Err(fault) => {
@@ -1077,7 +1133,7 @@ impl Lsp {
                         editor.action_edit(seq, result.map_err(ServerFailure::from));
                     }
                     Ok((None, Some(command))) => {
-                        self.run_command(editor, key, document, command);
+                        self.run_command(editor, key, document, command, Kind::Execute);
                     }
                     Ok((None, None)) => {}
                 }

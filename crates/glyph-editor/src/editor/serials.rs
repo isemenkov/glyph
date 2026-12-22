@@ -16,6 +16,8 @@ pub(crate) struct Serials {
     semantic_serial: u64,
     /// The sequence number of the last `LspRequest::InlayHints`.
     hints_serial: u64,
+    /// The sequence number of the last `LspRequest::CodeLenses`.
+    lenses_serial: u64,
     /// Raised whenever a document's diagnostics or the open documents
     /// change, for the Problems panel.
     diagnostics_serial: u64,
@@ -40,6 +42,7 @@ impl Default for Serials {
             colors_serial: 0,
             semantic_serial: 0,
             hints_serial: 0,
+            lenses_serial: 0,
             diagnostics_serial: 0,
             popup_seq: 0,
             focus_count: 1,
@@ -71,6 +74,11 @@ impl Serials {
     pub(crate) const fn next_hints(&mut self) -> u64 {
         self.hints_serial += 1;
         self.hints_serial
+    }
+
+    pub(crate) const fn next_lenses(&mut self) -> u64 {
+        self.lenses_serial += 1;
+        self.lenses_serial
     }
 
     pub(crate) const fn next_semantic(&mut self) -> u64 {

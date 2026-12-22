@@ -475,6 +475,7 @@ fn apply_settings(editor: &mut Editor, config: &Config) {
     editor.set_color_preview(config.color_preview);
     editor.set_semantic_tokens(config.lsp.semantic_tokens);
     editor.set_inlay_hints(config.lsp.inlay_hints);
+    editor.set_code_lens(config.lsp.code_lens);
     editor.set_breadcrumbs(config.breadcrumbs != Breadcrumbs::Off);
     editor.set_jump_labels(config.jump_labels.clone());
     editor.set_search_labels(config.search_labels);

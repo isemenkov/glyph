@@ -258,6 +258,7 @@ fn server_features(features: &Features, command: &str) -> ServerFeatures {
         document_colors: features.document_colors,
         semantic_tokens: features.semantic_tokens.is_some(),
         inlay_hints: features.inlay_hints,
+        code_lens: features.code_lens.is_some(),
         completion: features
             .completion
             .as_ref()
@@ -536,6 +537,11 @@ impl Lsp {
             Event::InlayHintsRefresh => {
                 self.refresh(key, ServerFeature::InlayHints, |id| {
                     editor.refresh_inlay_hints(id);
+                });
+            }
+            Event::CodeLensesRefresh => {
+                self.refresh(key, ServerFeature::CodeLens, |id| {
+                    editor.refresh_code_lenses(id);
                 });
             }
             Event::Log { level, text } => {

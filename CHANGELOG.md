@@ -4,6 +4,18 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.53] - 2026-12-22 (untagged)
+
+### Added
+
+- Code lenses: the language server's lenses (`run test`,
+  `3 references`) show in a dim row above their line, asked when a file
+  opens and after each save. `space A` runs the lens of the cursor's
+  line, or the nearest above, and lists them when there are several. A
+  lens only an editor can carry out says that Glyph cannot run it.
+  `[lsp] code-lens = false` turns them off, and
+  `except-features = ["code-lens"]` leaves a server out.
+
 ## [0.13.52] - 2026-12-22 (untagged)
 
 ### Added

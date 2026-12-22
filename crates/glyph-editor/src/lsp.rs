@@ -1,3 +1,4 @@
+pub(crate) mod code_lens;
 pub(crate) mod colors;
 pub mod completion;
 pub mod completion_style;

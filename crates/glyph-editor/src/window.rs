@@ -181,6 +181,7 @@ impl Editor {
             selection: old.selection.clone(),
             top: old.top,
             rows: old.rows.without(BlockSource::DiffSplit),
+            lens_key: old.lens_key,
             height: old.height,
             width: old.width,
             jumps: old.jumps.clone(),

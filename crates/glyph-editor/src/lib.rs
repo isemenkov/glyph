@@ -112,6 +112,7 @@ pub use grep::{GREP_CAP, GrepAnswer, GrepMatch};
 pub use input::{INSERT_REGISTER, KeyPress, MAX_COUNT, Pending, REGISTER_PREFIX};
 pub use keymap::{Keymap, Lookup};
 pub use layout::{Area, Axis, Direction, Gaps, Layout, LayoutRoom, ViewEdge};
+pub use lsp::code_lens::CodeLens;
 pub use lsp::colors::scan_colors;
 pub use lsp::completion::CompletionItem;
 pub use lsp::diagnostic::{Diagnostic, Severity};

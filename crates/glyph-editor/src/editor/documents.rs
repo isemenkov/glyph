@@ -450,6 +450,7 @@ impl Editor {
             self.flush_changes(document);
             self.requests
                 .push(Request::Lsp(LspRequest::DidSave { document }));
+            self.refresh_code_lenses(document);
         }
         if let Some(path) = self.documents[&document].path().map(Path::to_path_buf) {
             self.refresh_explorer_for(&path);

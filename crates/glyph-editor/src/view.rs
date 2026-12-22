@@ -8,6 +8,7 @@ use crate::document::DocumentId;
 use crate::edit::jump::JumpList;
 use crate::git::diff::{ChangesBase, ChangesKey};
 use crate::git::diff_split::Paired;
+use crate::lsp::code_lens::LensKey;
 use crate::lsp::inline_diagnostics::DiagnosticsKey;
 use crate::mode::Mode;
 use crate::rows::{RowMap, Top};
@@ -59,6 +60,9 @@ pub struct View {
     pub(crate) diagnostics_key: Option<DiagnosticsKey>,
     /// The lines with diagnostics rows under them, sorted.
     pub(crate) diagnostic_lines: Vec<usize>,
+    /// What the view's code lens rows were last built from; `None`
+    /// without lenses.
+    pub(crate) lens_key: Option<LensKey>,
     /// Logical pixels of text scrolled off the left edge.
     pub(crate) left: f32,
     /// Whether the next `Editor::follow_x` moves `left` to the primary
@@ -138,6 +142,7 @@ impl View {
             changes_key: None,
             diagnostics_key: None,
             diagnostic_lines: Vec::new(),
+            lens_key: None,
             left: 0.0,
             follow: true,
             measured: FollowX::default(),

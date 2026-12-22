@@ -98,7 +98,10 @@ impl LspDomain {
             | LspRequest::EditDone { .. }
             | LspRequest::DocumentColors { .. }
             | LspRequest::SemanticTokens { .. }
-            | LspRequest::InlayHints { .. }) => {
+            | LspRequest::InlayHints { .. }
+            | LspRequest::CodeLenses { .. }
+            | LspRequest::ResolveCodeLenses { .. }
+            | LspRequest::RunCodeLens { .. }) => {
                 self.servers.request(ctx.editor, ctx.workers, request);
             }
         }
@@ -148,6 +151,9 @@ pub(crate) fn shown(request: &LspRequest) -> Shown {
         | LspRequest::DocumentColors { .. }
         | LspRequest::SemanticTokens { .. }
         | LspRequest::InlayHints { .. }
+        | LspRequest::CodeLenses { .. }
+        | LspRequest::ResolveCodeLenses { .. }
+        | LspRequest::RunCodeLens { .. }
         | LspRequest::EditDone { .. } => Shown::Nothing,
     }
 }
@@ -167,6 +173,9 @@ pub(super) const fn route(request: &LspRequest) -> Route {
         | LspRequest::DocumentColors { .. }
         | LspRequest::SemanticTokens { .. }
         | LspRequest::InlayHints { .. }
+        | LspRequest::CodeLenses { .. }
+        | LspRequest::ResolveCodeLenses { .. }
+        | LspRequest::RunCodeLens { .. }
         | LspRequest::WorkspaceSymbols { .. }
         | LspRequest::Goto { .. }
         | LspRequest::PrepareRename { .. }

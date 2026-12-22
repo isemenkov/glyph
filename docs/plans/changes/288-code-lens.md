@@ -82,10 +82,20 @@ Virtual rows, `space A`, execute command.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Lenses resolved | Only those within 32 lines of a screen, or that `space A` is about to run; one not resolved yet keeps the title it had before a save | Resolving a reference count makes the server search the project; rows would vanish and return at every save |
+| Requests after saves and on open | Also when an edited text is the file's again (reload, undo), and only for documents in a view | Lenses are then of the text on disk; hidden documents show none |
+| The cursor's row fixed when rows above it change | A view at the start of its text stays there, its text moving down | Else a lens above the first line would be hidden above the screen |
+| `inlay-foreground` for the rows | A new `Role::Inlay` | `Role::Text` is the text color in virtual rows |
+| Client commands say they cannot be run, `rust-analyzer.runSingle` among them | They do, but rust-analyzer sends no lenses at all to Glyph | It sends them only to clients that declare its commands (checked with and without declaring them); declaring commands Glyph cannot run would show rows that do nothing |
+| Files listed | Also the `code-lens` server feature (`glyph-config/src/languages.rs`), `settings.rs`, the `CodeLenses` picker kind, `editor/rows.rs`, `view.rs`, `document.rs`, `request/lsp.rs`, `glyph-ui/src/popup.rs`, and the binary's `lsp/lenses.rs` (new), the rest of `lsp/`, `app.rs`, `app/lsp.rs` | Requests reach servers by feature; lenses of several servers are merged, each run on its own |
 
 ## Status
 
-Planned.
+Planned. Done 2026-12-22, 0.13.53 (untagged). Checked with scripted
+servers, not in the GUI nor with a real server that sends lenses; the
+full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| rust-analyzer's lenses (`Run Tests`, `Debug`, references) | They need Glyph to declare and carry out its commands: a runner and a references list | A change after this one |
+| `editor.action.showReferences` of `typescript-language-server` | A client command, out of scope | The same change |

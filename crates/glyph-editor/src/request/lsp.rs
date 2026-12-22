@@ -118,6 +118,27 @@ pub enum LspRequest {
         lines: Range<usize>,
         text: Rope,
     },
+    /// The code lenses of `document`, its changes sent first; the answer
+    /// goes to `Editor::code_lenses_result` with `seq`, in chars of
+    /// `text`.
+    CodeLenses {
+        document: DocumentId,
+        seq: u64,
+        text: Rope,
+    },
+    /// Resolve `lenses` of the answer `seq`, each by its place in it; the
+    /// answers go to `Editor::code_lens_resolved`.
+    ResolveCodeLenses {
+        document: DocumentId,
+        seq: u64,
+        lenses: Vec<usize>,
+    },
+    /// Run the command of lens `index` of the answer `seq`.
+    RunCodeLens {
+        document: DocumentId,
+        seq: u64,
+        index: usize,
+    },
     /// `workspace/symbol` for `query` through `document`'s server; the
     /// answer goes to `Editor::workspace_symbols_result` with `seq`, its
     /// places read as go-to locations are.

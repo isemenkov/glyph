@@ -250,7 +250,7 @@ fn every_server_request_is_answered() {
         json!({"jsonrpc": "2.0", "id": "r", "method": "client/registerCapability", "params": {"registrations": []}}),
         json!({"jsonrpc": "2.0", "id": 6, "method": "workspace/configuration", "params": {"items": [{"section": "a"}, {}]}}),
         json!({"jsonrpc": "2.0", "id": 7, "method": "workspace/configuration"}),
-        json!({"jsonrpc": "2.0", "id": 8, "method": "workspace/codeLens/refresh"}),
+        json!({"jsonrpc": "2.0", "id": 8, "method": "workspace/foldingRange/refresh"}),
     ] {
         assert_eq!(receive(&mut client, &request), []);
     }
@@ -261,7 +261,7 @@ fn every_server_request_is_answered() {
             json!({"jsonrpc": "2.0", "id": "r", "result": null}),
             json!({"jsonrpc": "2.0", "id": 6, "result": [null, null]}),
             json!({"jsonrpc": "2.0", "id": 7, "result": []}),
-            json!({"jsonrpc": "2.0", "id": 8, "error": {"code": -32601, "message": "workspace/codeLens/refresh is not supported"}}),
+            json!({"jsonrpc": "2.0", "id": 8, "error": {"code": -32601, "message": "workspace/foldingRange/refresh is not supported"}}),
         ]
     );
 }
@@ -2345,6 +2345,79 @@ fn inlay_hint_refresh_is_answered_and_becomes_an_event() {
         &json!({"jsonrpc": "2.0", "id": 8, "method": "workspace/inlayHint/refresh"}),
     );
     assert_eq!(events, [Event::InlayHintsRefresh]);
+    let messages = sent(&mut client);
+    assert_eq!(messages[0]["id"], 8);
+    assert_eq!(messages[0]["result"], Value::Null);
+}
+
+#[test]
+fn code_lenses_are_asked_and_resolved_with_the_json_the_server_wrote() {
+    let mut bare = ready(&incremental());
+    assert_eq!(bare.features().code_lens, None);
+    assert_eq!(bare.code_lenses(URI), None);
+    let mut plain = ready(&json!({"codeLensProvider": {}}));
+    assert_eq!(
+        plain.features().code_lens,
+        Some(CodeLensFeature { resolve: false })
+    );
+    let raw = RawJson("{}".to_owned());
+    assert_eq!(plain.resolve_code_lens(&raw), None);
+    let mut client = ready(&json!({"codeLensProvider": {"resolveProvider": true}}));
+    let id = client.code_lenses(URI).map_or(0, |id| id.0);
+    let messages = sent(&mut client);
+    assert_eq!(methods(&messages), ["textDocument/codeLens"]);
+    assert_eq!(messages[0]["params"], json!({"textDocument": {"uri": URI}}));
+    let body = r#"{"jsonrpc":"2.0","id":ID,"result":[{"range":{"start":{"line":1,"character":4},"end":{"line":1,"character":8}},"command":{"title":"run test","command":"x.test","arguments":["t"]}},{"range":{"start":{"line":3,"character":0},"end":{"line":3,"character":2}},"data":{"n":[1, 2]}}]}"#
+        .replace("ID", &id.to_string());
+    let events = client.receive(body.as_bytes());
+    let [Event::CodeLenses { lenses, .. }] = events.as_slice() else {
+        panic!("{events:?}");
+    };
+    assert_eq!(lenses.len(), 2);
+    assert_eq!(lenses[0].lens.range.start, Position::new(1, 4));
+    assert_eq!(
+        lenses[0].lens.command,
+        Some(Command {
+            title: "run test".to_owned(),
+            command: "x.test".to_owned(),
+            arguments: Some(RawJson(r#"["t"]"#.to_owned())),
+        })
+    );
+    assert_eq!(lenses[1].lens.command, None);
+    let raw = lenses[1].raw.clone();
+    let id = client.resolve_code_lens(&raw).map_or(0, |id| id.0);
+    let out = String::from_utf8_lossy(&client.outgoing()).into_owned();
+    assert!(out.contains(r#""method":"codeLens/resolve""#), "{out}");
+    assert!(out.contains(r#""data":{"n":[1, 2]}"#), "{out}");
+    let events = answer(
+        &mut client,
+        id,
+        &json!({"range": {"start": {"line": 3, "character": 0}, "end": {"line": 3, "character": 2}},
+            "command": {"title": "2 references", "command": "x.refs"}}),
+    );
+    let [Event::ResolvedLens { lens, .. }] = events.as_slice() else {
+        panic!("{events:?}");
+    };
+    assert_eq!(
+        lens.command.as_ref().map(|command| command.title.as_str()),
+        Some("2 references")
+    );
+    let id = client.code_lenses(URI).map_or(0, |id| id.0);
+    let events = answer(&mut client, id, &Value::Null);
+    assert!(
+        matches!(events.as_slice(), [Event::CodeLenses { lenses, .. }] if lenses.is_empty()),
+        "{events:?}"
+    );
+}
+
+#[test]
+fn code_lens_refresh_is_answered_and_becomes_an_event() {
+    let mut client = ready(&json!({"codeLensProvider": {}}));
+    let events = receive(
+        &mut client,
+        &json!({"jsonrpc": "2.0", "id": 8, "method": "workspace/codeLens/refresh"}),
+    );
+    assert_eq!(events, [Event::CodeLensesRefresh]);
     let messages = sent(&mut client);
     assert_eq!(messages[0]["id"], 8);
     assert_eq!(messages[0]["result"], Value::Null);

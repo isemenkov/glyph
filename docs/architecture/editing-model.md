@@ -372,7 +372,8 @@ commands. It builds on `glyph-core` for text and transactions,
   [065](../plans/changes/065-inline-changes.md),
   [git.md](git.md#inline-changes)), `BlockSource::DiffSplit` for the
   filler rows of a [side-by-side diff](git.md#side-by-side-diff)
-  (change 280). `Editor::blocks(view)` and `View::rows()` give them
+  (change 280), `BlockSource::Lenses` for the code lenses of the line
+  below, last so they touch it. `Editor::blocks(view)` and `View::rows()` give them
   merged per line, sorted, empty ones dropped. A `RowMap` over them
   answers in `O(log blocks)` for any line count, so an edit needs no
   rebuild: `total`, `row_of(line)` (after its block), `block_start`,
@@ -389,7 +390,10 @@ commands. It builds on `glyph-core` for text and transactions,
   it, the line and the scroll-off below fit the view. New blocks keep
   the first shown row in its block (at its line when the block is
   gone) and keep a cursor line that was on screen there, without
-  pulling a block into view. Motions, edits and the cursor stay on
+  pulling a block into view. Code lens rows keep the cursor's row at
+  its height instead when it is on screen
+  (`set_blocks_holding_cursor`); a view at the start of its text stays
+  there, so a row above the first line shows. Motions, edits and the cursor stay on
   lines and never land on a virtual row; sessions keep the top line,
   with no block row. A split copies the blocks; showing another
   document drops them.
@@ -461,6 +465,23 @@ commands. It builds on `glyph-core` for text and transactions,
   (`space t i`, `inlay hints shown` / `inlay hints hidden`) chooses
   for the project: the session keeps the choice, a new value of the
   setting ends it. Off, every hint is dropped and no server is asked.
+- **Code lenses** (change [288](../plans/changes/288-code-lens.md),
+  module `lsp::code_lens`). Each line with lenses of the language
+  server ([lsp.md](lsp.md#servers-in-the-binary)) has a virtual row
+  above it, indented like the line, their titles joined by ` | ` in
+  `Role::Inlay` (the theme's `inlay-foreground`). A lens belongs to
+  the char it starts at and moves with edits; deleting that char drops
+  it until the next answer. One with no title shows nothing; one still
+  to be resolved shows the title the lens at its place had before. On
+  with `[lsp] code-lens`; off, every row goes and no server is asked.
+  `code_lens` (`space A`) takes the lenses of the cursor's line, else
+  of the nearest line above with any: one sends
+  `LspRequest::RunCodeLens`, several open the `CodeLenses` picker
+  (`Target::Lens { document, seq, index }`). Lenses not resolved yet
+  are first, and run if the cursor did not move meanwhile. Messages:
+  `no code lens on this line or above it`; `the text changed: save the
+  file to update its code lenses` when one cannot be resolved for the
+  text as it is.
 - **Line ending.** `Document::line_ending()` is `Crlf` when the first
   line break on open or reload is `\r\n`, else `Lf` (also without a
   break). `insert_newline` and `open_below` insert it (change 021);
@@ -2540,7 +2561,8 @@ do nothing.
   `Projects` (change [052](../plans/changes/052-recent-projects.md)),
   `Locations { title }` or `CodeActions` (change
   [051](../plans/changes/051-lsp-navigation.md), with `Target::Action
-  { seq, index, disabled }`), `Refs { filter }` ([git log](#git-log))
+  { seq, index, disabled }`), `CodeLenses` (change
+  [288](../plans/changes/288-code-lens.md)), `Refs { filter }` ([git log](#git-log))
   or `GitStatus { root }` (change
   [067](../plans/changes/067-git-status-picker.md),
   [git.md](git.md#status-picker)), `Symbols { document }` and
@@ -2930,7 +2952,7 @@ do nothing.
   grep `path`, `text`; marks `letter`, `path`, `text`; branches and
   tags, remotes and symbols `name`; stashes `branch`, `message`;
   workspace symbols `name`, `path`;
-  code actions `title`; prefixes `name`, `doc`; go to line none. A word naming no column of the kind matches
+  code actions and code lenses `title`; prefixes `name`, `doc`; go to line none. A word naming no column of the kind matches
   nothing, and the count starts `unknown column %<name>, columns:
   <names> · `. A word without its `:` yet does not narrow the next
   ranking, since a longer name may follow.
@@ -2979,6 +3001,7 @@ do nothing.
 | Projects | switch to it | — | `C-o` new window, `A-d` forget |
 | Locations | go to | go to in splits (many) | `A-J` / `A-K` file (kind keys, not actions) |
 | Code actions | apply | — | — |
+| Code lenses | run | — | — |
 | Changed files | open (many) | open in splits (many) | `A-s` stage, `A-u` unstage (many); `A-j` / `A-k` group, `A-J` / `A-K` file (kind keys, not actions) |
 | Branches (`space g b`, log `c`) | switch | — | `A-d` delete after asking, `A-r` rename: local branches alone |
 | Stashes | apply | — | `A-P` pop, `A-d` drop after asking |
@@ -3013,7 +3036,7 @@ do nothing.
 - **Preview** (change 081, `picker/preview.rs`). `Editor::
   picker_preview()` is the selected row's `PreviewPane { title, body }`
   while the preview is on (`picker-preview`, toggled by `A-p` for the
-  run) and the kind has previews (all but projects, code actions,
+  run) and the kind has previews (all but projects, code actions, code lenses,
   branches and tags, and remotes). An open document (buffers, and paths
   and spots whose document is open) is read from its rope with its
   syntax, so unsaved text shows, at the spot's line with its primary

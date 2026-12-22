@@ -263,6 +263,7 @@ fn limited(features: &ServerFeatures, config: &LanguageServer) -> ServerFeatures
         document_colors: features.document_colors && uses(ServerFeature::DocumentColors),
         semantic_tokens: features.semantic_tokens && uses(ServerFeature::SemanticTokens),
         inlay_hints: features.inlay_hints && uses(ServerFeature::InlayHints),
+        code_lens: features.code_lens && uses(ServerFeature::CodeLens),
     }
 }
 
@@ -313,6 +314,7 @@ fn merge_features(into: &mut ServerFeatures, more: ServerFeatures) {
     into.document_colors |= more.document_colors;
     into.semantic_tokens |= more.semantic_tokens;
     into.inlay_hints |= more.inlay_hints;
+    into.code_lens |= more.code_lens;
 }
 
 impl Lsp {

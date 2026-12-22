@@ -2,10 +2,11 @@ use std::ops;
 use std::sync::Arc;
 
 use super::{Editor, Inlaid};
+use crate::cursor;
 use crate::document::DocumentId;
 use crate::error::EditorError;
 use crate::lsp::inlays::{Inlay, InlaySource};
-use crate::rows::{Block, BlockSource, ViewRows, Wrap};
+use crate::rows::{Block, BlockSource, Top, ViewRows, Wrap};
 use crate::view::{View, ViewId};
 use crate::wrap::Measure;
 
@@ -139,6 +140,55 @@ impl Editor {
             }
         }
         Ok(())
+    }
+
+    /// As `set_blocks`, a cursor row on screen kept at its height rather
+    /// than the first shown row; a view at the start of its text stays
+    /// there, so rows above the first line show.
+    pub(crate) fn set_blocks_holding_cursor(
+        &mut self,
+        view: ViewId,
+        source: BlockSource,
+        blocks: Vec<Block>,
+    ) -> Result<(), EditorError> {
+        let v = self.view(view)?;
+        let at_start = v.top == Top::default();
+        let above = self
+            .cursor_line_shown(v)
+            .then(|| {
+                let layout = self.layout_of(v)?;
+                Some(layout.units_between(v.top, self.cursor_row(v, &layout)?))
+            })
+            .flatten();
+        self.set_blocks(view, source, blocks)?;
+        let v = self.view(view)?;
+        let top = if at_start {
+            Some(Top::default())
+        } else {
+            above.and_then(|above| {
+                let layout = self.layout_of(v)?;
+                Some(layout.backward_units(self.cursor_row(v, &layout)?, above))
+            })
+        };
+        if let Some(top) = top
+            && let Some(v) = self.views.get_mut(&view)
+        {
+            v.top = top;
+            if at_start && above.is_some() {
+                let follow = v.follow;
+                self.scroll_to_cursor_keeping(view, false);
+                if let Some(v) = self.views.get_mut(&view) {
+                    v.follow = follow;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The row of `v`'s primary cursor.
+    fn cursor_row(&self, v: &View, layout: &ViewRows<'_>) -> Option<Top> {
+        let text = self.documents.get(&v.document)?.rope.slice(..);
+        Some(layout.row_of_pos(cursor::cursor_position(text, v.selection.primary())))
     }
 
     /// The view's blocks of every source, merged per line in line order.

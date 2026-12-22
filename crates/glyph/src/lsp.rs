@@ -3,8 +3,8 @@
 //! the workers that owns its `glyph_lsp::Client`. The UI
 //! thread sends ropes and change lists and gets typed events back; all
 //! JSON is encoded and decoded in the task. A document may have several
-//! servers: diagnostics, completion and code actions are merged from all
-//! of them, other answers come from the first that has one, and Volar's
+//! servers: diagnostics, completion, code actions and code lenses are
+//! merged from all of them, other answers come from the first that has one, and Volar's
 //! TypeScript requests are forwarded to the document's TypeScript server.
 
 mod answer;
@@ -13,6 +13,7 @@ mod convert;
 mod documents;
 mod fault;
 mod gather;
+mod lenses;
 mod progress;
 mod requests;
 mod roots;
@@ -43,6 +44,7 @@ use crate::workers::Workers;
 use answer::Answer;
 use documents::{Doc, Follow, RenameWait, WILL_RENAME_WAIT};
 use gather::{Forward, Gather, Parts, Route};
+use lenses::Lenses;
 use requests::Command;
 use roots::{Hook, ServerOptions, ServerRoots, entry_root, find_servers};
 use servers::{Ended, Server, ServerKey, State};
@@ -142,6 +144,10 @@ pub(crate) struct Lsp {
     completion_parts: Option<(u64, Parts)>,
     /// The servers of the last code action list, for choosing one.
     action_parts: Option<(u64, Parts)>,
+    /// The code lenses each document's editor shows.
+    lenses: BTreeMap<DocumentId, Lenses>,
+    /// The number of the last lens resolved.
+    next_lens: u64,
     forwards: Vec<Forward>,
     /// The last go-to or references request: its seq, document, kind
     /// and position.

@@ -352,6 +352,12 @@ pub enum Target {
         index: usize,
         disabled: Option<String>,
     },
+    /// Lens `index` of the document's code lenses asked for with `seq`.
+    Lens {
+        document: DocumentId,
+        seq: u64,
+        index: usize,
+    },
     /// A branch or tag and its commit.
     Ref {
         kind: glyph_git::RefKind,

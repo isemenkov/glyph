@@ -4,6 +4,7 @@ mod activity;
 mod breadcrumbs;
 mod change_case;
 mod code_blocks;
+mod code_lens;
 mod colors;
 mod commands;
 mod comment;

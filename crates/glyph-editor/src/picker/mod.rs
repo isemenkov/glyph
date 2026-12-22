@@ -75,6 +75,8 @@ pub enum PickerKind {
     Locations { title: &'static str },
     /// The language server's code actions, the preferred ones first.
     CodeActions,
+    /// The code lenses of one line.
+    CodeLenses,
     /// Branches and tags: of the git log to jump to or to show only one's
     /// history, or of the repository at a root to switch to.
     Refs { mode: RefsMode },
@@ -188,6 +190,7 @@ const MARKS: [Column; 4] = [
     Column::fill(Cut::Right).named("text"),
 ];
 const CODE_ACTIONS: [Column; 2] = [Column::up_to(80).named("title"), Column::fill(Cut::Right)];
+const CODE_LENSES: [Column; 1] = [Column::fill(Cut::Right).named("title")];
 const REFS: [Column; 4] = [
     Column::up_to(1),
     Column::up_to(6),
@@ -275,6 +278,7 @@ impl PickerKind {
             Self::Jumps | Self::Locations { .. } => &SPOTS,
             Self::Marks => &MARKS,
             Self::CodeActions => &CODE_ACTIONS,
+            Self::CodeLenses => &CODE_LENSES,
             Self::Refs { .. } => &REFS,
             Self::GitStatus { .. } => &GIT_STATUS,
             Self::Remotes { .. } => &REMOTES,
@@ -309,6 +313,7 @@ impl PickerKind {
             | Self::Projects
             | Self::Locations { .. }
             | Self::CodeActions
+            | Self::CodeLenses
             | Self::Refs { .. }
             | Self::Remotes { .. }
             | Self::Stashes { .. }
@@ -338,6 +343,7 @@ impl PickerKind {
             Self::Projects => "projects",
             Self::Locations { .. } => "locations",
             Self::CodeActions => "code-actions",
+            Self::CodeLenses => "code-lenses",
             Self::Refs { .. } => "refs",
             Self::GitStatus { .. } => "git-status",
             Self::Remotes { .. } => "remotes",

@@ -1059,11 +1059,11 @@ fn rust_analyzer_hovers_and_completes() {
     );
 }
 
-const NAVIGATING: &str = r#"{"positionEncoding":"utf-16","textDocumentSync":2,"definitionProvider":true,"referencesProvider":true,"renameProvider":true,"codeActionProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["x.apply"]},"documentFormattingProvider":true,"documentRangeFormattingProvider":true}"#;
+const NAVIGATING: &str = r#"{"positionEncoding":"utf-16","textDocumentSync":2,"definitionProvider":true,"referencesProvider":true,"renameProvider":true,"codeActionProvider":{"resolveProvider":true},"codeLensProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["x.apply"]},"documentFormattingProvider":true,"documentRangeFormattingProvider":true}"#;
 
 impl Fixture {
     /// As `new`, the server offering navigation, rename, code actions
-    /// with resolve, the command `x.apply` and formatting.
+    /// and code lenses with resolve, the command `x.apply` and formatting.
     fn navigating(name: &str, rest: &str) -> Self {
         let caps = r#"{"positionEncoding":"utf-16","textDocumentSync":2}"#;
         let prelude = PRELUDE.replace(caps, NAVIGATING);
@@ -1139,6 +1139,64 @@ done
     assert_eq!(
         fixture.picker_labels(),
         ["a.rs:2:1  b();", "c.rs:2:3  😀 b();"]
+    );
+}
+
+/// Lenses of a server that resolves: one listed command runs with its
+/// arguments as written, one only an editor runs is said to be so.
+#[test]
+fn code_lenses_resolve_run_their_command_and_come_again_after_a_refresh() {
+    let rest = r#"
+dir=$(dirname "$0")
+while recv; do
+  printf '%s\n' "$body" >> "$dir/received"
+  id_of
+  case "$body" in
+    *'"textDocument/codeLens"'*) answer '[{"range":{"start":{"line":0,"character":5},"end":{"line":0,"character":6}},"command":{"title":"Run","command":"x.apply","arguments":[{"n":[1, 2]}]}},{"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":1}},"data":{"k":[3, 4]}}]' ;;
+    *'"codeLens/resolve"'*) answer '{"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":1}},"command":{"title":"2 references","command":"editor.showReferences"}}' ;;
+    *'"workspace/executeCommand"'*)
+      answer 'null'
+      send '{"jsonrpc":"2.0","id":"cl1","method":"workspace/codeLens/refresh"}' ;;
+  esac
+done
+"#;
+    let mut fixture = Fixture::navigating("lsp-lenses", rest);
+    let doc = fixture.open("a.rs", "fn 😀b() {}\nb();\n");
+    let rows = |f: &Fixture| -> Vec<(usize, String)> {
+        f.editor
+            .blocks(f.editor.focused())
+            .unwrap_or_default()
+            .iter()
+            .map(|block| (block.line, block.rows[0].text.clone()))
+            .collect()
+    };
+    fixture.until("the lenses", |f| f.navigable(doc) && rows(f).len() == 2);
+    assert_eq!(
+        rows(&fixture),
+        [(0, "Run".to_owned()), (1, "2 references".to_owned())]
+    );
+    assert!(fixture.file("received").contains(r#""data":{"k":[3, 4]}"#));
+    fixture.at(12);
+    fixture.run("code_lens");
+    fixture.requests();
+    assert_eq!(
+        fixture.editor.message(),
+        Some("Glyph cannot run editor.showReferences")
+    );
+    fixture.at(0);
+    fixture.run("code_lens");
+    fixture.requests();
+    fixture.until("the lenses again", |f| {
+        f.file("received").matches("textDocument/codeLens").count() == 2
+    });
+    let received = fixture.file("received");
+    assert!(
+        received.contains(r#""params":{"command":"x.apply","arguments":[{"n":[1, 2]}]}"#),
+        "{received}"
+    );
+    assert!(
+        received.contains(r#""id":"cl1","result":null"#),
+        "{received}"
     );
 }
 

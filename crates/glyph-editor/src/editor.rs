@@ -480,8 +480,9 @@ impl Editor {
     /// not ranked yet, a `GitRequest::Diff` for every document whose git base
     /// changed, an `IndexWords` for every document never indexed, a
     /// `DocumentColors` and a `SemanticTokens` for every served document
-    /// never asked, an `InlayHints` for the shown lines of one, and a `DidChange` for every synced document edited
-    /// since the last one.
+    /// never asked, an `InlayHints` for the shown lines of one, a
+    /// `CodeLenses` for one shown and never asked or saved since, and a
+    /// `DidChange` for every synced document edited since the last one.
     /// Documents get the swatches of their shown colors.
     pub fn take_requests(&mut self) -> Vec<Request> {
         self.settle_diff_splits();
@@ -490,9 +491,11 @@ impl Editor {
         self.queue_word_index();
         self.sync_change_blocks();
         self.sync_diagnostic_blocks();
+        self.sync_lens_blocks();
         self.queue_document_colors();
         self.queue_semantic_tokens();
         self.queue_inlay_hints();
+        self.queue_code_lenses();
         self.queue_breadcrumb_symbols();
         self.sync_colors();
         self.sync_conflicts();

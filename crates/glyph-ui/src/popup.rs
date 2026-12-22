@@ -201,6 +201,7 @@ pub(crate) fn role_color(theme: &Theme, role: Role) -> Option<Rgba> {
         Role::Link => Some(theme.markup_link),
         Role::Emphasis => Some(theme.mark),
         Role::Dim => Some(theme.status_inactive_foreground),
+        Role::Inlay => Some(theme.inlay_foreground),
         Role::Severity(severity) => Some(theme.severity(severity)),
         Role::Added => Some(theme.diff_added),
         Role::Deleted => Some(theme.diff_deleted),

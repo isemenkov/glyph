@@ -113,6 +113,7 @@ pub struct ServerFeatures {
     pub document_colors: bool,
     pub semantic_tokens: bool,
     pub inlay_hints: bool,
+    pub code_lens: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -483,6 +484,7 @@ impl Editor {
             .ok_or(EditorError::UnknownDocument(document))?;
         doc.features = Some(features);
         doc.symbols.ask_again();
+        doc.lenses.ask_again();
         Ok(())
     }
 

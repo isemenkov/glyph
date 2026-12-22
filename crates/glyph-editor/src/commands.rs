@@ -577,6 +577,7 @@ pub fn builtin() -> impl Iterator<Item = Command> {
         .chain(crate::lsp::inline_diagnostics::BUILTIN)
         .chain(crate::lsp::colors::BUILTIN)
         .chain(crate::lsp::inlay_hints::BUILTIN)
+        .chain(crate::lsp::code_lens::BUILTIN)
         .chain(jump::BUILTIN)
         .chain(crate::edit::label::BUILTIN)
         .chain(popup::BUILTIN)

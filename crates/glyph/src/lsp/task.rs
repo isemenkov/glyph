@@ -441,16 +441,41 @@ fn apply(client: &mut Client, command: Command, asked: &mut Asked) -> Option<Ans
         }
         command @ (Command::DocumentColors { .. }
         | Command::SemanticTokens { .. }
-        | Command::InlayHints { .. }) => {
+        | Command::InlayHints { .. }
+        | Command::CodeLenses { .. }) => {
             return ask_per_document(client, command, asked);
+        }
+        Command::ResolveLens { document, seq, raw } => {
+            return resolve_lens(client, asked, document, seq, &raw);
         }
         command => return apply_edit_command(client, command, asked),
     }
     None
 }
 
-/// A document's colors, semantic tokens or inlay hints, the request of its kind
-/// still waiting for it cancelled.
+/// The lens's command asked for; none at once when the server does not
+/// resolve.
+fn resolve_lens(
+    client: &mut Client,
+    asked: &mut Asked,
+    document: DocumentId,
+    seq: u64,
+    raw: &protocol::RawJson,
+) -> Option<Answer> {
+    let Some(id) = client.resolve_code_lens(raw) else {
+        return Some(Answer::LensResolved {
+            document,
+            seq,
+            result: Ok(None),
+        });
+    };
+    let waiting = Waiting::new(Kind::ResolveLens, seq, document, None);
+    asked.sent(client, Some(id), waiting);
+    None
+}
+
+/// A document's colors, semantic tokens, inlay hints or code lenses, the
+/// request of its kind still waiting for it cancelled.
 fn ask_per_document(client: &mut Client, command: Command, asked: &mut Asked) -> Option<Answer> {
     let mut range = None;
     let (kind, document, uri, seq, text) = match command {
@@ -477,6 +502,12 @@ fn ask_per_document(client: &mut Client, command: Command, asked: &mut Asked) ->
             range = Some(lines_range(text.slice(..), &lines, encoding));
             (Kind::InlayHints, document, uri, seq, text)
         }
+        Command::CodeLenses {
+            document,
+            uri,
+            seq,
+            text,
+        } => (Kind::CodeLenses, document, uri, seq, text),
         _ => return None,
     };
     let waiting = Waiting::new(kind, seq, document, Some(text));
@@ -749,20 +780,20 @@ fn apply_edit_command(client: &mut Client, command: Command, asked: &mut Asked) 
             seq,
             index,
         } => return choose_action(client, asked, document, seq, index),
-        Command::Execute { document, command } => {
+        Command::Execute {
+            document,
+            command,
+            kind,
+        } => {
             let Some(id) = client.execute_command(&command) else {
                 return Some(Answer::Executed {
                     result: Err(Fault::own(
-                        Kind::Execute.what(),
+                        kind.what(),
                         format!("{} is not supported", command.command),
                     )),
                 });
             };
-            asked.sent(
-                client,
-                Some(id),
-                Waiting::new(Kind::Execute, 0, document, None),
-            );
+            asked.sent(client, Some(id), Waiting::new(kind, 0, document, None));
         }
         Command::Raw {
             document,

@@ -131,9 +131,11 @@ pub enum BlockSource {
     /// The lines at `HEAD` of the changed hunks, with the inline changes
     /// shown.
     GitDiff,
-    /// The filler rows of a side-by-side diff, last so they stand below
-    /// the other rows.
+    /// The filler rows of a side-by-side diff, which stand below the
+    /// rows that belong to the line above.
     DiffSplit,
+    /// The code lenses of the line below, last so they touch it.
+    Lenses,
 }
 
 /// Where a view's first shown row is: row `skip` of the block above
@@ -233,6 +235,11 @@ impl RowMap {
         } else {
             Arc::clone(self)
         }
+    }
+
+    /// `source`'s blocks in line order.
+    pub(crate) fn of(&self, source: BlockSource) -> &[Block] {
+        self.sources.get(&source).map_or(&[], Vec::as_slice)
     }
 
     /// Raised by every change of the blocks.

@@ -30,13 +30,14 @@ pub(super) enum Route {
     Colors(DocumentId),
     Semantic(DocumentId),
     Hints(DocumentId),
+    Lenses(DocumentId),
     Completion,
     Actions,
 }
 
 impl Route {
     const fn merged(self) -> bool {
-        matches!(self, Self::Completion | Self::Actions)
+        matches!(self, Self::Completion | Self::Actions | Self::Lenses(_))
     }
 
     pub(super) const fn kind(self) -> Kind {
@@ -51,6 +52,7 @@ impl Route {
             Self::Colors(_) => Kind::DocumentColors,
             Self::Semantic(_) => Kind::SemanticTokens,
             Self::Hints(_) => Kind::InlayHints,
+            Self::Lenses(_) => Kind::CodeLenses,
             Self::Completion => Kind::Completion,
             Self::Actions => Kind::Actions,
         }
@@ -122,6 +124,7 @@ pub(super) const fn route_of(answer: &Answer) -> Option<(Route, u64)> {
         Answer::DocumentColors { document, seq, .. } => (Route::Colors(*document), *seq),
         Answer::SemanticTokens { document, seq, .. } => (Route::Semantic(*document), *seq),
         Answer::InlayHints { document, seq, .. } => (Route::Hints(*document), *seq),
+        Answer::CodeLenses { document, seq, .. } => (Route::Lenses(*document), *seq),
         Answer::Completion { seq, .. } => (Route::Completion, *seq),
         Answer::Actions { seq, .. } => (Route::Actions, *seq),
         _ => return None,
@@ -178,6 +181,10 @@ pub(super) enum Kind {
     DocumentColors,
     SemanticTokens,
     InlayHints,
+    CodeLenses,
+    ResolveLens,
+    /// The command of a code lens.
+    ExecuteLens,
     Raw,
 }
 
@@ -201,6 +208,9 @@ impl Kind {
             | Self::DocumentColors
             | Self::SemanticTokens
             | Self::InlayHints
+            | Self::CodeLenses
+            | Self::ResolveLens
+            | Self::ExecuteLens
             | Self::Raw => None,
         }
     }
@@ -229,6 +239,8 @@ impl Kind {
             Self::DocumentColors => "document colors",
             Self::SemanticTokens => "semantic tokens",
             Self::InlayHints => "inlay hints",
+            Self::CodeLenses => "code lenses",
+            Self::ResolveLens | Self::ExecuteLens => "code lens",
             Self::Raw => "request",
         }
     }
@@ -464,6 +476,10 @@ impl Lsp {
     /// One completion or code action list from every server's, in their
     /// order; the first failure when there is nothing in it.
     fn merge(&mut self, editor: &mut Editor, route: Route, gather: Gather) {
+        if matches!(route, Route::Lenses(_)) {
+            self.merge_lenses(editor, gather);
+            return;
+        }
         let Gather {
             seq,
             document,
@@ -528,6 +544,28 @@ impl Lsp {
             };
             editor.code_actions_result(seq, result);
         }
+    }
+
+    /// Every server's code lenses, in the servers' order; none when all
+    /// failed, which keeps the ones shown.
+    fn merge_lenses(&mut self, editor: &mut Editor, gather: Gather) {
+        let mut found = None;
+        for (key, answer) in gather.servers.into_iter().zip(gather.answers) {
+            if let Some((
+                _,
+                Answer::CodeLenses {
+                    result: Ok(lenses), ..
+                },
+            )) = answer
+            {
+                found.get_or_insert_with(Vec::new).extend(
+                    lenses
+                        .into_iter()
+                        .map(|(pos, item)| (key.clone(), pos, item)),
+                );
+            }
+        }
+        self.code_lenses(editor, gather.document, gather.seq, found);
     }
 
     /// What a definition asked in a Vue document needs to be looked up

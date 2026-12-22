@@ -32,6 +32,7 @@ use crate::protocol::{
     RawPublishDiagnostics, ReferenceContext, ReferenceParams, RenameCapabilities, RenameParams,
     WorkspaceClientCapabilities, WorkspaceEdit, WorkspaceEditCapabilities,
 };
+use crate::protocol::{CodeLens, CodeLensItem, CodeLensParams, CodeLensWorkspaceCapabilities};
 use crate::protocol::{
     ColorInformation, DocumentColorParams, DocumentSymbol, DocumentSymbolCapabilities,
     DocumentSymbolParams, DocumentSymbolResponse, FileOperationsCapabilities, FileRename, FileUri,
@@ -114,6 +115,7 @@ pub struct Features {
     pub semantic_tokens: Option<SemanticTokensFeature>,
     /// Whether `textDocument/inlayHint` is answered.
     pub inlay_hints: bool,
+    pub code_lens: Option<CodeLensFeature>,
     /// The file operations the server hears of.
     pub file_operations: FileOperations,
 }
@@ -129,6 +131,12 @@ pub struct SemanticTokensFeature {
 pub struct RenameFeature {
     /// Whether `textDocument/prepareRename` is answered.
     pub prepare: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct CodeLensFeature {
+    /// Whether `codeLens/resolve` is answered.
+    pub resolve: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -333,6 +341,16 @@ pub enum Event {
     /// `workspace/inlayHint/refresh`: every document's hints are to be
     /// asked again.
     InlayHintsRefresh,
+    /// The answer to `textDocument/codeLens`; empty for null.
+    CodeLenses {
+        id: RequestId,
+        lenses: Vec<CodeLensItem>,
+    },
+    /// The lens with its command.
+    ResolvedLens { id: RequestId, lens: CodeLens },
+    /// `workspace/codeLens/refresh`: every document's lenses are to be
+    /// asked again.
+    CodeLensesRefresh,
     /// The answer to `workspace/symbol`; empty for null.
     WorkspaceSymbols {
         id: RequestId,
@@ -443,6 +461,8 @@ enum Pending {
     DocumentColors,
     SemanticTokens,
     InlayHints,
+    CodeLenses,
+    ResolveLens,
     WorkspaceSymbols,
     WillRename,
     Tsserver,
@@ -880,6 +900,30 @@ impl Client {
         Some(self.request(Pending::InlayHints, "textDocument/inlayHint", &params))
     }
 
+    /// `textDocument/codeLens`; `None` before the handshake or when the
+    /// server lacks it.
+    pub fn code_lenses(&mut self, uri: &str) -> Option<RequestId> {
+        if !self.is_ready() || self.features.code_lens.is_none() {
+            return None;
+        }
+        let params = CodeLensParams {
+            text_document: TextDocumentIdentifier {
+                uri: uri.to_owned(),
+            },
+        };
+        Some(self.request(Pending::CodeLenses, "textDocument/codeLens", &params))
+    }
+
+    /// `codeLens/resolve` with the lens as the server wrote it; `None`
+    /// when the server does not resolve.
+    pub fn resolve_code_lens(&mut self, raw: &RawJson) -> Option<RequestId> {
+        let resolves = self.features.code_lens.is_some_and(|lens| lens.resolve);
+        if !self.is_ready() || !resolves {
+            return None;
+        }
+        Some(self.request(Pending::ResolveLens, "codeLens/resolve", raw))
+    }
+
     /// `textDocument/semanticTokens/full`, or `full/delta` on the last
     /// tokens of `uri` when the server takes deltas; `None` before the
     /// handshake or when the server lacks them.
@@ -1258,6 +1302,10 @@ impl Client {
                 event = Some(Event::InlayHintsRefresh);
                 Ok(Value::Null)
             }
+            "workspace/codeLens/refresh" => {
+                event = Some(Event::CodeLensesRefresh);
+                Ok(Value::Null)
+            }
             "window/showMessageRequest" => {
                 event = params.map(|params| message_of(method, params));
                 Ok(Value::Null)
@@ -1570,6 +1618,7 @@ pub fn text_document_capabilities(snippets: bool) -> TextDocumentClientCapabilit
             augments_syntax_tokens: true,
         },
         inlay_hint: Empty {},
+        code_lens: Empty {},
     }
 }
 
@@ -1609,6 +1658,9 @@ pub fn workspace_capabilities() -> WorkspaceClientCapabilities {
             refresh_support: true,
         },
         inlay_hint: InlayHintWorkspaceCapabilities {
+            refresh_support: true,
+        },
+        code_lens: CodeLensWorkspaceCapabilities {
             refresh_support: true,
         },
     }
@@ -1659,6 +1711,7 @@ fn features_of(capabilities: &ServerCapabilities) -> Features {
     let strings = |list: Option<&Vec<String>>| list.cloned().unwrap_or_default();
     let rename = capabilities.rename_provider.as_ref();
     let code_action = capabilities.code_action_provider.as_ref();
+    let code_lens = capabilities.code_lens_provider.as_ref();
     Features {
         hover: offered(capabilities.hover_provider.as_ref()),
         definition: offered(capabilities.definition_provider.as_ref()),
@@ -1688,6 +1741,9 @@ fn features_of(capabilities: &ServerCapabilities) -> Features {
         workspace_symbols: offered(capabilities.workspace_symbol_provider.as_ref()),
         document_colors: offered(capabilities.color_provider.as_ref()),
         inlay_hints: offered(capabilities.inlay_hint_provider.as_ref()),
+        code_lens: offered(code_lens).then(|| CodeLensFeature {
+            resolve: option(code_lens, "resolveProvider"),
+        }),
         semantic_tokens: SemanticTokensOptions::of(capabilities.semantic_tokens_provider.as_ref())
             .map(|options| SemanticTokensFeature {
                 delta: options.delta,
@@ -1871,14 +1927,6 @@ fn edit_answer(kind: Pending, id: RequestId, raw: &str) -> Option<Event> {
                 Err(err) => failed(&err),
             }
         }
-        Pending::InlayHints => match protocol::decode_inlay_hints(raw) {
-            Ok(hints) => Event::InlayHints { id, hints },
-            Err(err) => failed(&err),
-        },
-        Pending::DocumentColors => match protocol::decode_colors(raw) {
-            Ok(colors) => Event::DocumentColors { id, colors },
-            Err(err) => failed(&err),
-        },
         Pending::WorkspaceSymbols => {
             match serde_json::from_str::<Option<WorkspaceSymbolResponse>>(raw) {
                 Ok(response) => Event::WorkspaceSymbols {
@@ -1888,6 +1936,35 @@ fn edit_answer(kind: Pending, id: RequestId, raw: &str) -> Option<Event> {
                 Err(err) => failed(&err),
             }
         }
+        kind => return document_answer(kind, id, raw),
+    })
+}
+
+/// The event for an answer about what shows in a document's text: its
+/// colors, inlay hints and code lenses.
+fn document_answer(kind: Pending, id: RequestId, raw: &str) -> Option<Event> {
+    let failed = |err: &serde_json::Error| Event::RequestFailed {
+        id,
+        failure: Failure::Failed,
+        message: format!("unreadable answer: {err}"),
+    };
+    Some(match kind {
+        Pending::CodeLenses => match protocol::decode_code_lenses(raw) {
+            Ok(lenses) => Event::CodeLenses { id, lenses },
+            Err(err) => failed(&err),
+        },
+        Pending::ResolveLens => match serde_json::from_str::<CodeLens>(raw) {
+            Ok(lens) => Event::ResolvedLens { id, lens },
+            Err(err) => failed(&err),
+        },
+        Pending::InlayHints => match protocol::decode_inlay_hints(raw) {
+            Ok(hints) => Event::InlayHints { id, hints },
+            Err(err) => failed(&err),
+        },
+        Pending::DocumentColors => match protocol::decode_colors(raw) {
+            Ok(colors) => Event::DocumentColors { id, colors },
+            Err(err) => failed(&err),
+        },
         _ => return None,
     })
 }

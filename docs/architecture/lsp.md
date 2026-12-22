@@ -367,6 +367,30 @@ owns no sockets and depends on no Glyph crate; `serde` and
   failed request keeps the hints shown and counts its lines as
   answered until an edit or a refresh. What shows is in
   [editing-model.md](editing-model.md#editor-state).
+- Code lenses (change [288](../plans/changes/288-code-lens.md)):
+  `code_lenses(uri)` (`textDocument/codeLens`), only with a
+  `codeLensProvider` (`Features::code_lens`), and
+  `resolve_code_lens(raw)` (`codeLens/resolve`) with the lens as the
+  server wrote it, only with its `resolveProvider`; the client declares
+  `textDocument.codeLens: {}` and `workspace.codeLens.refreshSupport`.
+  `workspace/codeLens/refresh` is answered null and becomes
+  `Event::CodeLensesRefresh`, which asks again for the documents whose
+  entry uses `code-lens`. The editor (`LensState`, `lsp/code_lens.rs`)
+  asks (`LspRequest::CodeLenses { document, seq, text }`) for a
+  document in a view when its server is ready, after each save, on a
+  refresh and when its text is the file's again (a reload, an undo),
+  not while it is edited; an answer is mapped through the edits since,
+  a failed one keeps the lenses shown. Lenses without a command within
+  32 lines of a screen are resolved
+  (`LspRequest::ResolveCodeLenses { document, seq, lenses }`) while the
+  text is the one asked on; one that cannot be, or gets no command,
+  shows nothing. The binary (`lsp/lenses.rs`) keeps each lens's server,
+  JSON and command; `LspRequest::RunCodeLens { document, seq, index }`
+  runs the command with `workspace/executeCommand` when the server
+  lists it. Any other, one the client is to carry out such as
+  `editor.action.showReferences`, says `Glyph cannot run <command>`.
+  rust-analyzer sends its lenses only to clients that declare such
+  commands, so it shows none.
 - Popup requests (change 050): `LspRequest::Hover`, `Completion`,
   `Resolve` and `SignatureHelp` become task commands carrying the
   request's rope (a cheap clone). The task keeps a map of request id
@@ -602,8 +626,8 @@ TypeScript and JavaScript files of a root share one
   shown by the rules of the first server that completes). A request
   goes to every open server whose entry uses the feature and that has
   it, else to the first open server.
-- Answers (`Route`): completion and code actions wait for every server
-  asked and are merged in priority order (`Gather`); the server and
+- Answers (`Route`): completion, code actions and code lenses wait for
+  every server asked and are merged in priority order (`Gather`); the server and
   length of each part are kept, so `completionItem/resolve` and a
   chosen action go to the server the item came from, with its index
   there. Hover, signature help, go to and references, rename and its
@@ -723,10 +747,11 @@ help (change 050), go to, references, formatting, code actions, rename
 (change 051), semantic tokens (on top of Tree-sitter highlights).
 Document and workspace symbols (change 079, the symbol pickers),
 document colors (change 139, color swatches) and full semantic tokens
-with deltas (change 285) and inlay hints (change 286) are done; `textDocument/colorPresentation`,
+with deltas (change 285), inlay hints (change 286) and code lenses
+(change 288) are done; `textDocument/colorPresentation`,
 semantic token range requests and tokens for injected layers are not. Change annotations, file operations inside workspace edits,
-`workspaceSymbol/resolve`, call and type hierarchy, `inlayHint/resolve`
-and code lens are not done.
+`workspaceSymbol/resolve`, call and type hierarchy and
+`inlayHint/resolve` are not done.
 Pull diagnostics, `window/workDoneProgress/cancel`, progress of
 Glyph's own requests, `relatedInformation`, diagnostic tags,
 completion `commitCharacters`, item `command`s and `insertTextMode`

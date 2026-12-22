@@ -152,6 +152,7 @@ fn ranked_on(
         | PickerKind::Marks
         | PickerKind::Locations { .. }
         | PickerKind::CodeActions
+        | PickerKind::CodeLenses
         | PickerKind::Refs { .. }
         | PickerKind::Remotes { .. }
         | PickerKind::Stashes { .. }

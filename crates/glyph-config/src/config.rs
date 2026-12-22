@@ -382,6 +382,8 @@ pub struct LspSettings {
     pub semantic_tokens: bool,
     /// Whether the language servers' inlay hints show inside lines.
     pub inlay_hints: bool,
+    /// Whether the language servers' code lenses show above their lines.
+    pub code_lens: bool,
 }
 
 impl Default for LspSettings {
@@ -389,6 +391,7 @@ impl Default for LspSettings {
         Self {
             semantic_tokens: true,
             inlay_hints: false,
+            code_lens: true,
         }
     }
 }
@@ -399,6 +402,7 @@ impl Default for LspSettings {
 pub struct UserLspSettings {
     pub semantic_tokens: Option<bool>,
     pub inlay_hints: Option<bool>,
+    pub code_lens: Option<bool>,
 }
 
 impl UserLspSettings {
@@ -407,6 +411,7 @@ impl UserLspSettings {
         LspSettings {
             semantic_tokens: self.semantic_tokens.unwrap_or(below.semantic_tokens),
             inlay_hints: self.inlay_hints.unwrap_or(below.inlay_hints),
+            code_lens: self.code_lens.unwrap_or(below.code_lens),
         }
     }
 }
@@ -2164,6 +2169,19 @@ mod tests {
             user.map(|user| user.apply(&Config::defaults()).lsp),
             Ok(LspSettings {
                 inlay_hints: true,
+                ..LspSettings::default()
+            })
+        );
+    }
+
+    #[test]
+    fn code_lenses_are_on_until_turned_off() {
+        assert!(Config::defaults().lsp.code_lens);
+        let user = parse("[lsp]\ncode-lens = false\n");
+        assert_eq!(
+            user.map(|user| user.apply(&Config::defaults()).lsp),
+            Ok(LspSettings {
+                code_lens: false,
                 ..LspSettings::default()
             })
         );

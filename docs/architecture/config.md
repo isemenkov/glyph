@@ -145,11 +145,11 @@ every language server, over what `languages.toml` says per server.
 | Key | Values | Default |
 |---|---|---|
 | `semantic-tokens` | `true` colors the text by the servers' semantic tokens where the theme has a `semantic.*` key or a fallback for them ([syntax.md](syntax.md#semantic-tokens), [themes](#themes)); `false` asks no server and keeps the grammar's colors | `true` |
-
 | `inlay-hints` | `true` shows the servers' type and parameter hints inside lines ([editing-model.md](editing-model.md#editor-state), change [286](../plans/changes/286-lsp-inlay-hints.md)); `false` asks no server for them; `toggle_inlay_hints` (`space t i`) flips it until the value changes in the file or `:set` gives it one, and the project's session keeps the toggle | `false` |
+| `code-lens` | `true` shows the servers' code lenses above their lines ([editing-model.md](editing-model.md#editor-state), change [288](../plans/changes/288-code-lens.md)); `false` asks no server for them, so `space A` runs none | `true` |
 
-A language's server entry can leave either out with
-`except-features = ["semantic-tokens", "inlay-hints"]`. Some servers
+A language's server entry can leave any out with
+`except-features = ["semantic-tokens", "inlay-hints", "code-lens"]`. Some servers
 send hints only when their own settings ask for them.
 
 ### Experimental features
@@ -299,7 +299,7 @@ either case; alpha `ff` when left out). Anything else is an error:
 | `jump-label-preview` | a label shown before the second character, with no cell under it | `#868a91` |
 | `jump-target` | the background of each pair a label jump marks | `#cf8e6d33` (20 %) |
 | `snippet-tabstop` | the line under each tabstop of the snippet being filled in (experiment `snippets`, change [134](../plans/changes/134-snippet-tabstops.md)) | `#56a8f5` (the `info` hue) |
-| `inlay-foreground` | text shown inside lines that is not part of the file, such as inlay hints (change [138](../plans/changes/138-inline-virtual-text.md)) | `#7a7e85` (the `comment` color) |
+| `inlay-foreground` | text shown inside lines that is not part of the file, such as inlay hints (change [138](../plans/changes/138-inline-virtual-text.md)), and code lenses | `#7a7e85` (the `comment` color) |
 | `inlay-background` | the box under that text | `#2142834d` (`selection` at 30 %) |
 | `file-icon` | any other file's icon (`cod-file`) in the explorer and the file pickers ([ui.md](ui.md#icons), change [160](../plans/changes/160-file-type-icons.md)) | `#9da0a8` |
 | `file-icon-rust` | Rust: `.rs`, `Cargo.toml`, `Cargo.lock` | `#dea584` |
@@ -675,7 +675,8 @@ provideFormatter = false
   `goto-implementation`, `references`, `rename`, `code-action`,
   `format`, `document-symbols`, `workspace-symbols`, `document-colors`,
   `semantic-tokens` (change [285](../plans/changes/285-semantic-tokens.md)),
-  `inlay-hints` (change [286](../plans/changes/286-lsp-inlay-hints.md));
+  `inlay-hints` (change [286](../plans/changes/286-lsp-inlay-hints.md)),
+  `code-lens` (change [288](../plans/changes/288-code-lens.md));
   another word is an error with its line (`language.language-server.features:
   "lint" is not a feature, use one of …`), and an entry takes one of
   the two keys (`a: x takes features or except-features, not both`).

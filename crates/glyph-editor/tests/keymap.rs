@@ -53,7 +53,7 @@ fn builtin_keymap_resolves_against_builtin_commands() {
         })
         .collect();
     assert_eq!(bound, commands);
-    assert_eq!(keymap.len(), 540);
+    assert_eq!(keymap.len(), 542);
 }
 
 #[test]
@@ -491,7 +491,7 @@ fn empty_registry_rejects_every_binding() {
         &KeymapFile::default(),
         editor.registry(),
     );
-    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(314));
+    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(315));
 }
 
 #[test]
@@ -582,6 +582,7 @@ fn redesigned_keys_run_their_commands() {
         ("space t d", "toggle_inline_diagnostics"),
         ("space t c", "toggle_color_preview"),
         ("space t i", "toggle_inlay_hints"),
+        ("space A", "code_lens"),
     ];
     for (k, command) in normal {
         assert_eq!(n(k), Lookup::Command(command), "{k}");
@@ -860,6 +861,7 @@ fn picker_row(kind: &PickerKind) -> &'static str {
         PickerKind::Projects => "Projects",
         PickerKind::Locations { .. } => "Locations, references",
         PickerKind::CodeActions => "Code actions",
+        PickerKind::CodeLenses => "Code lenses",
         PickerKind::Symbols { .. } | PickerKind::WorkspaceSymbols { .. } => "Symbols",
         PickerKind::Grep { .. } => "Project search",
         PickerKind::GitStatus { .. } => "Git status",
@@ -892,6 +894,7 @@ fn picker_kinds() -> Vec<PickerKind> {
             title: "references",
         },
         PickerKind::CodeActions,
+        PickerKind::CodeLenses,
         PickerKind::Refs {
             mode: RefsMode::Jump,
         },

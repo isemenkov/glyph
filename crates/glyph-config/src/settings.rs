@@ -221,6 +221,11 @@ const KEYS: &[(&str, SettingValues, &str)] = &[
         Switch,
         "Language servers' type and parameter hints show inside lines",
     ),
+    (
+        "lsp.code-lens",
+        Switch,
+        "Language servers' code lenses show above their lines",
+    ),
 ];
 
 const COLORS: &[(&str, &str)] = &[

@@ -32,6 +32,8 @@ pub enum Role {
     Emphasis,
     /// Quote bars, a diagnostic's source and code.
     Dim,
+    /// A code lens, in the color of the hints inside lines.
+    Inlay,
     Severity(Severity),
     /// A line a diff adds.
     Added,
