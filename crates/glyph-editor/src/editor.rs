@@ -481,6 +481,7 @@ impl Editor {
     /// since the last one.
     /// Documents get the swatches of their shown colors.
     pub fn take_requests(&mut self) -> Vec<Request> {
+        self.settle_diff_splits();
         self.queue_parses();
         self.queue_git_diffs();
         self.queue_word_index();
@@ -491,6 +492,7 @@ impl Editor {
         self.queue_breadcrumb_symbols();
         self.sync_colors();
         self.sync_conflicts();
+        self.align_diff_splits();
         self.queue_find_all();
         self.queue_outline();
         self.queue_ranking();

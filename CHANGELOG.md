@@ -4,6 +4,21 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.51] - 2026-12-22 (untagged)
+
+### Added
+
+- Side-by-side diff: `space g D` shows the file's text at `HEAD`, or in
+  the index when the changes show against it, read-only to the left of
+  the file. Equal lines stay beside each other, changed lines and words
+  are marked on both sides, and the two scroll together. `] g` / `[ g`
+  work in both. The same key, or closing either view, closes it.
+
+### Changed
+
+- `C-v` in the git status picker opens one tracked file beside its base
+  in the focused view, instead of in a split with its changes inline.
+
 ## [0.13.50] - 2026-12-22 (untagged)
 
 ### Added

@@ -13,6 +13,7 @@ use crate::error::EditorError;
 use crate::git::Repo;
 use crate::git::diff::{ChangesBase, file_bytes};
 use crate::git::tree::{ChangeFile, ChangeGroup, ChangeTree, FoldKeys, change_files};
+use crate::layout::Axis;
 use crate::picker::{Picker, PickerId, PickerKind, Preview, Target};
 use crate::request::{GitRequest, Place, Request};
 use crate::typed::Line;
@@ -81,6 +82,8 @@ pub(crate) struct StatusState {
     /// Files opened from the picker whose view shows their changes once
     /// they arrive, and what against.
     show_changes: BTreeMap<PathBuf, ChangesBase>,
+    /// Those of them shown beside their base instead.
+    show_beside: BTreeSet<PathBuf>,
     /// The picker's folds of each repository root, while Glyph runs.
     folds: BTreeMap<PathBuf, FoldKeys>,
     /// Where the picker of each repository root was closed, while Glyph
@@ -442,6 +445,20 @@ impl Editor {
             .find(|target| targets.contains(target))
             .unwrap_or_else(|| targets[0].clone());
         self.close_picker();
+        if let (
+            [target],
+            Place::Split {
+                axis: Axis::Vertical,
+                ..
+            },
+        ) = (targets.as_slice(), place)
+            && let Target::Path(path) = target
+            && self
+                .status_entry(path)
+                .is_some_and(|entry| entry.kind != EntryKind::Untracked)
+        {
+            return self.open_beside_base(target, &bases);
+        }
         if let Place::Split { axis, .. } = place {
             for target in &targets {
                 self.show_changes_on_open(target, &bases);
@@ -462,6 +479,35 @@ impl Editor {
         Ok(())
     }
 
+    /// Opens the file `target` in the focused view with its base left of
+    /// it, once its changes are known.
+    fn open_beside_base(
+        &mut self,
+        target: &Target,
+        bases: &BTreeMap<PathBuf, ChangesBase>,
+    ) -> Result<(), EditorError> {
+        if let Some(view) = self.beside_base(self.window.focused) {
+            self.focus(view)?;
+        }
+        let Target::Path(path) = target else {
+            return Ok(());
+        };
+        let open = self.document_at(path);
+        let paired = self.diff_split_of(self.window.focused).is_some();
+        if !paired {
+            self.room(self.window.focused, Axis::Vertical)?;
+        }
+        self.show_changes_on_open(target, bases);
+        self.git.status.show_beside.insert(path.clone());
+        self.open_target(target.clone(), Place::Focused)?;
+        if open.is_some() {
+            self.settle_diff_splits();
+            self.show_status_changes(path, Place::Focused);
+        }
+        self.scroll_to_cursor(self.window.focused);
+        Ok(())
+    }
+
     fn show_changes_on_open(&mut self, target: &Target, bases: &BTreeMap<PathBuf, ChangesBase>) {
         if let Target::Path(path) = target
             && let Some(&base) = bases.get(path)
@@ -477,6 +523,7 @@ impl Editor {
         let Some(base) = self.git.status.show_changes.remove(path) else {
             return false;
         };
+        let beside = self.git.status.show_beside.remove(path);
         if !matches!(place, Place::Focused | Place::Split { .. }) {
             return false;
         }
@@ -487,6 +534,10 @@ impl Editor {
             .is_some_and(|view| self.document_at(path) == Some(view.document));
         if !shows {
             return false;
+        }
+        if beside {
+            self.want_diff_split(focused, base);
+            return true;
         }
         if let Some(view) = self.views.get_mut(&focused) {
             view.changes_shown.insert(view.document, base);

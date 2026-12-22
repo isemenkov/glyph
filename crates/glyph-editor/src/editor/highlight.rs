@@ -53,9 +53,16 @@ impl Editor {
                     .iter()
                     .find(|language| language.name == crate::git::commit::COMMIT_LANGUAGE)
             });
-        let named = doc
-            .path()
-            .or_else(|| doc.commit_file.as_ref().map(|commit| commit.path.as_path()));
+        let shown = doc
+            .base_of
+            .and_then(|of| self.documents.get(&of))
+            .unwrap_or(doc);
+        let named = shown.path().or_else(|| {
+            shown
+                .commit_file
+                .as_ref()
+                .map(|commit| commit.path.as_path())
+        });
         let language = commit
             .or_else(|| named.and_then(|path| self.languages.language_for(path)))
             .filter(|_| doc.read_only != Some(ReadOnly::Hex))

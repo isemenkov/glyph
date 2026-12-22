@@ -341,7 +341,11 @@ the lines of added and changed hunks get a full-width quad in
 `diff-added-word` quads; staged hunks at half alpha
 (`Theme::diff_mark`). Both follow the view's base: against the index
 (change [209](../plans/changes/209-inline-changes-against-index.md))
-the pane draws the hunks against the index.
+the pane draws the hunks against the index. In a side-by-side diff
+(change [280](../plans/changes/280-side-by-side-diff.md),
+[git.md](git.md#side-by-side-diff)) the base view tints its removed
+and changed lines as old rows are, the other view its new lines, and
+the filler rows get the text color at 5 % (`DiffMark::Filler`).
 
 With `git` on, a merge conflict of an unmerged file (change
 [071](../plans/changes/071-git-conflicts.md),

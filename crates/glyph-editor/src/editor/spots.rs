@@ -320,7 +320,7 @@ impl Editor {
     /// Where `id` opens in `view`: where the view is when it shows `id`
     /// already, else where the document was left, clamped to its text,
     /// else at 0.
-    pub(super) fn landing(&self, view: ViewId, id: DocumentId) -> (Selection, Top) {
+    pub(crate) fn landing(&self, view: ViewId, id: DocumentId) -> (Selection, Top) {
         if let Some(v) = self.views.get(&view)
             && v.document == id
         {
@@ -340,7 +340,7 @@ impl Editor {
     /// Shows `id` in `view` at `landing`, keeping the view's size, focus
     /// stamp, jump list and the documents it shows changes for; the
     /// document left keeps the view's place.
-    pub(super) fn put(&mut self, view: ViewId, id: DocumentId, (selection, top): (Selection, Top)) {
+    pub(crate) fn put(&mut self, view: ViewId, id: DocumentId, (selection, top): (Selection, Top)) {
         let Some(v) = self.views.get_mut(&view) else {
             return;
         };

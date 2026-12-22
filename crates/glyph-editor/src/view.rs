@@ -7,6 +7,7 @@ use glyph_core::{Revision, Selection};
 use crate::document::DocumentId;
 use crate::edit::jump::JumpList;
 use crate::git::diff::{ChangesBase, ChangesKey};
+use crate::git::diff_split::Paired;
 use crate::lsp::inline_diagnostics::DiagnosticsKey;
 use crate::mode::Mode;
 use crate::rows::{RowMap, Top};
@@ -49,6 +50,9 @@ pub struct View {
     /// The documents whose changes the view shows inline when it shows
     /// them, and what against.
     pub(crate) changes_shown: BTreeMap<DocumentId, ChangesBase>,
+    /// The view's part in a side-by-side diff, which shows no inline
+    /// changes.
+    pub(crate) paired: Option<Paired>,
     /// What the view's change blocks were last built from.
     pub(crate) changes_key: Option<ChangesKey>,
     /// What the view's diagnostics rows were last built from.
@@ -130,6 +134,7 @@ impl View {
             move_run: None,
             jumps: JumpList::default(),
             changes_shown: BTreeMap::new(),
+            paired: None,
             changes_key: None,
             diagnostics_key: None,
             diagnostic_lines: Vec::new(),
@@ -212,14 +217,17 @@ impl View {
     /// Whether the view shows its document's changes inline.
     #[must_use]
     pub fn changes_shown(&self) -> bool {
-        self.changes_shown.contains_key(&self.document)
+        self.changes_base().is_some()
     }
 
     /// What the view shows its document's changes inline against, while
     /// it shows them.
     #[must_use]
     pub fn changes_base(&self) -> Option<ChangesBase> {
-        self.changes_shown.get(&self.document).copied()
+        self.changes_shown
+            .get(&self.document)
+            .copied()
+            .filter(|_| self.paired.is_none())
     }
 
     /// Visible rows; 0 until the UI sets it.

@@ -114,6 +114,10 @@ impl From<Rgba> for SyntaxStyle {
     }
 }
 
+/// How strong the text color is on the filler rows of a side-by-side
+/// diff.
+const FILLER_ALPHA: u8 = 0x0d;
+
 impl Theme {
     /// Underlines, gutter signs and scrollbar ticks of diagnostics.
     #[must_use]
@@ -137,7 +141,7 @@ impl Theme {
     }
 
     /// The background of the inline changes `mark` covers, at half its
-    /// alpha when `staged`.
+    /// alpha when `staged`; filler rows get a trace of the text color.
     #[must_use]
     pub const fn diff_mark(&self, mark: DiffMark, staged: bool) -> Rgba {
         let Rgba([r, g, b, a]) = match mark {
@@ -145,6 +149,10 @@ impl Theme {
             DiffMark::New => self.diff_added_background,
             DiffMark::OldWord => self.diff_deleted_word,
             DiffMark::NewWord => self.diff_added_word,
+            DiffMark::Filler => {
+                let Rgba([r, g, b, _]) = self.foreground;
+                Rgba([r, g, b, FILLER_ALPHA])
+            }
         };
         Rgba([r, g, b, if staged { a / 2 } else { a }])
     }

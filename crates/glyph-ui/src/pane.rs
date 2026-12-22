@@ -5,10 +5,9 @@ use glyph_core::grapheme::next_grapheme_boundary;
 use glyph_core::line_table::{LineSpan, LineTable};
 use glyph_core::{Range, RopeSlice};
 use glyph_editor::{
-    Conflict, DiffMark, Document, DocumentId, Editor, EndOfLine, Focus, FollowX, Inlay,
-    InlayContent, JumpMark, LineInfo, LogView, Marker, Mode, ROW_UNITS, Role, RowMap, Severity,
-    Span, Stage, Top, View, ViewId, ViewRow, ViewRows, VirtualRow, conflicts_in, cursor_position,
-    inlay_on_row,
+    Conflict, Document, DocumentId, Editor, EndOfLine, Focus, FollowX, Inlay, InlayContent,
+    JumpMark, LineInfo, LogView, Marker, Mode, ROW_UNITS, Role, RowMap, Severity, Span, Top, View,
+    ViewId, ViewRow, ViewRows, VirtualRow, conflicts_in, cursor_position, inlay_on_row,
 };
 use glyph_render::{Carets, ColorSpan, Face, Layer, Quad, Rect, Rgba, Shape, TextRun};
 
@@ -634,7 +633,7 @@ impl EditorPane {
             }
         }
         rows.code_blocks(editor, self.view, self.focused, frame, layer);
-        rows.changes(view, document, frame, &mut layer.under);
+        rows.changes(editor, self.view, frame, &mut layer.under);
         rows.conflicts(editor, view.document(), frame, layer);
         if let Some(hits) = editor
             .search_hits()
@@ -1299,30 +1298,22 @@ impl<'a> Rows<'a> {
         }
     }
 
-    /// The inline changes on the drawn lines against the view's base: the
-    /// lines of added and changed hunks on the new lines' background
-    /// across the pane, their changed words marked.
-    fn changes(&self, view: &View, document: &Document, frame: &Frame<'_>, quads: &mut Vec<Quad>) {
-        let Some(base) = view.changes_base() else {
-            return;
-        };
-        let Some(changes) = document.git_changes() else {
-            return;
-        };
-        for hunk in changes.shown_in(base, self.lines.clone()) {
-            let staged = hunk.stage == Stage::Staged;
-            let line_color = frame.theme.diff_mark(DiffMark::New, staged);
-            let word_color = frame.theme.diff_mark(DiffMark::NewWord, staged);
-            let from = hunk.current.start.max(self.lines.start);
-            let to = hunk.current.end.min(self.lines.end);
+    /// The changed lines the view shows, inline or in a side-by-side
+    /// diff, on their background across the pane, their changed words
+    /// marked.
+    fn changes(&self, editor: &Editor, view: ViewId, frame: &Frame<'_>, quads: &mut Vec<Quad>) {
+        for change in editor.shown_changes(view, &self.lines) {
+            let line_color = frame.theme.diff_mark(change.line_mark, change.staged);
+            let word_color = frame.theme.diff_mark(change.word_mark, change.staged);
+            let from = change.lines.start.max(self.lines.start);
+            let to = change.lines.end.min(self.lines.end);
             for line in from..to {
                 let Some(span) = self.table.get(line) else {
                     continue;
                 };
-                let runs = hunk
+                let runs = change
                     .words
-                    .as_ref()
-                    .and_then(|words| words.new.get(line - hunk.current.start));
+                    .and_then(|words| words.get(line - change.lines.start));
                 for row in self.rows_of(line) {
                     let rect = Rect::new(self.clip.x, row.y, self.clip.width, self.line_height);
                     push_clipped(quads, rect, line_color, self.clip);

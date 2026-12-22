@@ -1,7 +1,6 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::Arc;
 
 use crate::dashboard::Shown;
 use crate::document::DocumentId;
@@ -25,6 +24,7 @@ use crate::popup::Popups;
 use crate::prompt::Prompt;
 use crate::repeat::Recording;
 use crate::request::{Request, UiRequest};
+use crate::rows::BlockSource;
 use crate::search::Hits;
 use crate::view::{View, ViewId};
 
@@ -180,7 +180,7 @@ impl Editor {
         let view = View {
             selection: old.selection.clone(),
             top: old.top,
-            rows: Arc::clone(&old.rows),
+            rows: old.rows.without(BlockSource::DiffSplit),
             height: old.height,
             width: old.width,
             jumps: old.jumps.clone(),

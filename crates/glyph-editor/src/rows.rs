@@ -131,6 +131,9 @@ pub enum BlockSource {
     /// The lines at `HEAD` of the changed hunks, with the inline changes
     /// shown.
     GitDiff,
+    /// The filler rows of a side-by-side diff, last so they stand below
+    /// the other rows.
+    DiffSplit,
 }
 
 /// Where a view's first shown row is: row `skip` of the block above
@@ -220,6 +223,15 @@ impl RowMap {
             before,
             starts,
             sources,
+        }
+    }
+
+    /// The map without `source`'s blocks.
+    pub(crate) fn without(self: &Arc<Self>, source: BlockSource) -> Arc<Self> {
+        if self.sources.contains_key(&source) {
+            Arc::new(self.with(source, Vec::new(), self.generation))
+        } else {
+            Arc::clone(self)
         }
     }
 

@@ -113,6 +113,8 @@ pub enum DiffMark {
     OldWord,
     /// Changed words of a new line.
     NewWord,
+    /// A row beside lines the other side of a side-by-side diff has.
+    Filler,
 }
 
 /// A changed hunk with this many old and new lines or fewer, as many of
@@ -140,7 +142,7 @@ pub struct Hunk {
 }
 
 impl Hunk {
-    fn new(base: Range<usize>, current: Range<usize>, stage: Stage) -> Self {
+    pub(crate) fn new(base: Range<usize>, current: Range<usize>, stage: Stage) -> Self {
         let kind = if base.is_empty() {
             HunkKind::Added
         } else if current.is_empty() {
@@ -753,6 +755,22 @@ fn focused_changes<'a>(ctx: &'a Context<'_>) -> Result<&'a Changes, &'static str
     ctx.document().git_changes().ok_or("not a git file")
 }
 
+/// Where the hunks of the focused view start, in chars: in its document,
+/// or in the base text it shows beside one.
+fn focused_starts(ctx: &Context<'_>) -> Result<Vec<usize>, &'static str> {
+    let text = ctx.text().slice(..);
+    if let Some(lines) = ctx.editor().base_hunk_lines(ctx.view_id()) {
+        let last = diff::line_count(text).saturating_sub(1);
+        let mut starts: Vec<usize> = lines
+            .into_iter()
+            .map(|line| text.line_to_char(line.min(last)))
+            .collect();
+        starts.dedup();
+        return Ok(starts);
+    }
+    focused_changes(ctx).map(|changes| hunk_starts(changes, text))
+}
+
 /// Moves each range to the hunk start `pick` gives for its cursor, as a
 /// motion; `missing` is the message when no range has one.
 fn goto_hunk(
@@ -760,8 +778,8 @@ fn goto_hunk(
     missing: &'static str,
     pick: impl Fn(&[usize], usize) -> Option<usize>,
 ) -> Result<(), EditorError> {
-    let starts = match focused_changes(ctx) {
-        Ok(changes) => hunk_starts(changes, ctx.text().slice(..)),
+    let starts = match focused_starts(ctx) {
+        Ok(starts) => starts,
         Err(message) => {
             ctx.editor_mut().set_message(message);
             return Ok(());
@@ -1196,8 +1214,18 @@ fn write_index(ctx: &mut Context<'_>, unstage: bool) -> Result<(), EditorError> 
     Ok(())
 }
 
-/// Shows or hides the changes of the focused view's document.
+/// Shows or hides the changes of the focused view's document; a
+/// side-by-side diff turns into inline changes against its base.
 fn git_diff_toggle(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    if let Some((view, base)) = ctx.editor().diff_split_of(ctx.view_id()) {
+        let editor = ctx.editor_mut();
+        if let Some(v) = editor.views.get_mut(&view) {
+            v.changes_shown.insert(v.document, base);
+        }
+        editor.close_diff_split(view);
+        editor.set_message("changes shown");
+        return Ok(());
+    }
     if ctx.document().git_changes().is_none() {
         ctx.editor_mut().set_message("not a git file");
         return Ok(());
@@ -1607,6 +1635,7 @@ impl Editor {
             return false;
         }
         doc.git.set_changes(changes);
+        doc.git.changes_generation = generation;
         true
     }
 }

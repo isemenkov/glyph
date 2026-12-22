@@ -20,6 +20,7 @@ mod git_branch;
 mod git_commit;
 mod git_commit_files;
 mod git_conflict;
+mod git_diff_split;
 mod git_hunks;
 mod git_inline;
 mod git_log;

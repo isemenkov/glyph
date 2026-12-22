@@ -465,7 +465,9 @@ impl Editor {
         } else {
             layout.forward(v.top, rows.unsigned_abs())
         };
-        self.scroll_view_top(view, top)
+        let moved = self.scroll_view_top(view, top)?;
+        self.note_scrolled(view);
+        Ok(moved)
     }
 
     /// Scrolls the view `dx` logical pixels right (left when negative),
@@ -506,6 +508,7 @@ impl Editor {
             return Ok(false);
         }
         v.left = left;
+        self.scroll_beside_x(view);
         Ok(true)
     }
 
@@ -523,7 +526,9 @@ impl Editor {
         } else {
             v.rows().top_at(top, lines)
         };
-        self.scroll_view_top(view, top)
+        let moved = self.scroll_view_top(view, top)?;
+        self.note_scrolled(view);
+        Ok(moved)
     }
 
     /// Makes the row at `top` the view's first, not past its last row
@@ -533,7 +538,7 @@ impl Editor {
     /// mode its range extends there. With no text row in the band, as
     /// inside a block taller than the view, the cursor stays. Works while
     /// a prompt or a picker is open. False when nothing moved.
-    fn scroll_view_top(&mut self, view: ViewId, top: Top) -> Result<bool, EditorError> {
+    pub(crate) fn scroll_view_top(&mut self, view: ViewId, top: Top) -> Result<bool, EditorError> {
         let v = self.view(view)?;
         let height = v.height();
         let text = self.documents[&v.document()].text().slice(..);

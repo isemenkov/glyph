@@ -588,6 +588,7 @@ pub fn builtin() -> impl Iterator<Item = Command> {
         .chain(crate::git::commit_files::BUILTIN)
         .chain(crate::git::reword::BUILTIN)
         .chain(crate::git::diff::BUILTIN)
+        .chain(crate::git::diff_split::BUILTIN)
         .chain(crate::git::status::BUILTIN)
         .chain(crate::git::commit::BUILTIN)
         .chain(crate::git::sync::BUILTIN)

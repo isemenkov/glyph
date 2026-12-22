@@ -231,6 +231,15 @@ impl Layout {
         split_in(&mut self.root, at, new, axis)
     }
 
+    /// Puts `new` left of `at`, sized as `split` sizes them.
+    pub(crate) fn split_before(&mut self, at: ViewId, new: ViewId) -> bool {
+        let split = split_in(&mut self.root, at, new, Axis::Vertical);
+        if split {
+            swap_leaves(&mut self.root, at, new);
+        }
+        split
+    }
+
     /// Drops `view`'s leaf and returns the view that takes its space: the
     /// last leaf of the sibling before it, else the first of the one
     /// after. Siblings of one size share the space instead. `None`, and no
@@ -698,6 +707,20 @@ fn split_in(node: &mut Node, at: ViewId, new: ViewId, axis: Axis) -> bool {
             children
                 .iter_mut()
                 .any(|part| split_in(&mut part.node, at, new, axis))
+        }
+    }
+}
+
+/// Exchanges the places of the leaves `a` and `b`.
+fn swap_leaves(node: &mut Node, a: ViewId, b: ViewId) {
+    match node {
+        Node::View(view) if *view == a => *view = b,
+        Node::View(view) if *view == b => *view = a,
+        Node::View(_) => {}
+        Node::Split { children, .. } => {
+            for part in children {
+                swap_leaves(&mut part.node, a, b);
+            }
         }
     }
 }

@@ -394,7 +394,8 @@ changes` and opens nothing. Only the newest read's answer
   stands for every file under it in its group. A file gone from the
   work tree is not opened (`deleted in the work tree`). The views
   opened show the file's changes (`git_diff_toggle` on), once the
-  document arrives.
+  document arrives; `C-v` on one tracked file opens it beside its base
+  instead ([Side-by-side diff](#side-by-side-diff)).
 - **Stage** (`A-s`) and **unstage** (`A-u`) apply to the files of the
   marked rows, else of the selected one, each file once, a folder or
   header row standing for its files; on either row of an `MM` file
@@ -1029,6 +1030,52 @@ the gutter signs stay either way.
   until the next result; other hunks get none.
 - **Drawing**: see [ui.md](ui.md#gutter) and the panes there. Staged
   hunks draw their backgrounds at half alpha.
+
+### Side-by-side diff
+
+Change [280](../plans/changes/280-side-by-side-diff.md), in
+`glyph-editor`'s `git/diff_split.rs`. **`git_diff_split`**
+(`Scope::Text`, `space g D`, `Editor::toggle_diff_split(view)`) opens
+the base text of the focused view's document in a view left of it, the
+focus staying, or closes the pair when the view is in one: `not a git
+file` without `Changes`, `NoRoom` as for a split. The base is the one
+the view's inline changes show against, else `HEAD`.
+
+- **Base document**: generated and read-only (`Document::base_of` names
+  the document it belongs to), named `<path> @ HEAD`, `@ index` or, for
+  a commit's file, `@ parent`, with the document's language and no
+  server. It is in no tab bar and no tab picker and is removed once no
+  view shows it. A new base replaces its text together with the diff
+  against it (`GitState::changes_generation`), never before.
+- **Pair**: `DiffSplits` keeps one `Pair` per pair of views, each
+  view's `View::paired` its side. `Editor::settle_diff_splits`, first in
+  `take_requests`, ends a pair with a view closed or on another
+  document, or without a base any more: the base view closes, or shows
+  the document when it is the window's last view. A file opened in the
+  base view stays there.
+- **Fillers**: `BlockSource::DiffSplit` rows (`DiffMark::Filler`) on
+  both views, placed by `Editor::align_diff_splits` when the changes, a
+  text, the rows of another source, the inlays or the wrap width moved.
+  Lines of a hunk pair one to one from its top, the longer side's rest
+  gets fillers after the shorter side's last line; virtual rows of
+  other sources (inline diagnostics) get fillers beside them. Rows are
+  counted, not lines: both views wrap at the narrower one's width, so
+  only hunks and lines with inlays can differ. Paired views have no
+  code block gaps or tints and no inline changes.
+- **Scrolling**: the view that leads is the one scrolled without the
+  focus, else the focused one; the other shows the row beside its first
+  row (`beside`), and its cursor goes to the line beside when the
+  lead's cursor changes line. Sideways the other follows too
+  (`Editor::scroll_beside_x`). `] g` / `[ g` in the base view go through
+  the hunks' base lines.
+- **`git_diff_toggle`** in a pair closes it and shows the changes
+  inline against the same base.
+- **Status picker**: `C-v` on one tracked file opens it in the focused
+  view beside its row's base, once its changes are known
+  (`Editor::want_diff_split`); without room, or for several files or an
+  untracked one, it splits as elsewhere.
+- **Drawing**: `Editor::shown_changes(view, lines)` gives the pane the
+  lines and words to tint on either side, inline or side by side.
 
 ### Commit files
 

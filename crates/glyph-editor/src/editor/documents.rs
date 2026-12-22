@@ -400,6 +400,9 @@ impl Editor {
         if !force && self.documents.get(&id).is_some_and(Document::is_modified) {
             return Err(EditorError::Unsaved);
         }
+        if self.close_diff_base(id) {
+            return Ok(false);
+        }
         let next = self
             .tabs()
             .into_iter()

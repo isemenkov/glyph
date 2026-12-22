@@ -3805,3 +3805,20 @@ fn a_selected_group_header_hints_the_group_actions() {
     );
     assert_snapshot!(case.layer(3));
 }
+
+fn beside_base() -> Case {
+    let mut case = inline(INLINE_HEAD);
+    let view = case.editor.focused();
+    assert_eq!(case.editor.toggle_changes(view), Ok(false));
+    let mut case = case.keys("space g D");
+    case.resize();
+    let mut case = case.parsed();
+    let _ = case.editor.take_requests();
+    case.resize();
+    case
+}
+
+#[test]
+fn a_side_by_side_diff_tints_both_sides_and_fills_the_shorter_one() {
+    assert_snapshot!(beside_base().snapshot(false));
+}

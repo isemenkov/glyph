@@ -283,7 +283,11 @@ impl Editor {
     }
 
     fn buffer_items(&self) -> Items {
-        let mut documents: Vec<(&DocumentId, &Document)> = self.documents.iter().collect();
+        let mut documents: Vec<(&DocumentId, &Document)> = self
+            .documents
+            .iter()
+            .filter(|(_, doc)| doc.base_of.is_none())
+            .collect();
         documents.sort_by_key(|(id, doc)| (std::cmp::Reverse(doc.shown), **id));
         documents
             .into_iter()

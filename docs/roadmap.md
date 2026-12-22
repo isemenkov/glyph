@@ -317,7 +317,7 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [277](plans/changes/277-git-blame.md) | `space g a` blame popup for the cursor's line, `space t a` blame note after the cursor's line | done | 0.13.34 (untagged) |
 | [278](plans/changes/278-git-stash.md) | `space g z` stash with untracked files, `space g Z` stash picker to apply, pop or drop | done | 0.13.48 (untagged) |
 | [279](plans/changes/279-delete-and-rename-branches.md) | Branch picker `A-d` deletes (asks again before losing commits), `A-r` renames | done | 0.13.49 (untagged) |
-| [280](plans/changes/280-side-by-side-diff.md) | `space g D` shows the base text read-only beside the document, aligned with filler rows and scrolled together | planned | next patch (untagged) |
+| [280](plans/changes/280-side-by-side-diff.md) | `space g D` shows the base text read-only beside the document, aligned with filler rows and scrolled together | done | 0.13.51 (untagged) |
 | [281](plans/changes/281-file-history.md) | `space g L` git log of the focused file, following renames, with that file's diff per commit | done | 0.13.50 (untagged) |
 | [282](plans/changes/282-replace-across-files.md) | Grep picker `A-R`: replace across files with a review list, applied unsaved with one undo step per document | done | 0.13.36 (untagged) |
 | [283](plans/changes/283-user-snippets.md) | Snippet files in VS Code's JSON format under `~/.config/glyph/snippets/` in the completion menu | planned | next patch (untagged) |

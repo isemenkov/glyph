@@ -1,5 +1,3 @@
-use std::sync::Arc;
-
 use glyph_core::grapheme::{snap_to_grapheme_next, snap_to_grapheme_prev};
 use glyph_core::{ChangeSet, RopeSlice, Selection};
 
@@ -10,7 +8,7 @@ use crate::layout::{
     Axis, Direction, Layout, LayoutRoom, MIN_SPLIT_COLUMNS, MIN_SPLIT_ROWS, ViewEdge,
 };
 use crate::mode::Mode;
-use crate::rows::{ROW_UNITS, Top, ViewRows};
+use crate::rows::{BlockSource, ROW_UNITS, Top, ViewRows};
 use crate::view::{FollowX, View, ViewId};
 use crate::{commands, cursor};
 
@@ -61,17 +59,19 @@ impl Editor {
         self.documents
             .iter()
             .filter(|&(id, doc)| {
-                doc.path().is_some()
-                    || doc.is_generated()
-                    || doc.is_modified()
-                    || self.views.values().any(|view| view.document == *id)
+                doc.base_of.is_none()
+                    && (doc.path().is_some()
+                        || doc.is_generated()
+                        || doc.is_modified()
+                        || self.views.values().any(|view| view.document == *id))
             })
             .map(|(&id, _)| id)
             .collect()
     }
 
     /// Shows the tab `count` after (`forward`) or before the focused
-    /// view's in the focused view, wrapping; nothing with one tab.
+    /// view's in the focused view, wrapping; nothing with one tab or from
+    /// a document that has none.
     pub(crate) fn step_tab(&mut self, count: usize, forward: bool) {
         let tabs = self.tabs();
         let current = self.focused_view().document;
@@ -143,7 +143,7 @@ impl Editor {
         let view = View {
             selection: old.selection.clone(),
             top: old.top,
-            rows: Arc::clone(&old.rows),
+            rows: old.rows.without(BlockSource::DiffSplit),
             height: old.height,
             width: old.width,
             jumps: old.jumps.clone(),
@@ -180,6 +180,16 @@ impl Editor {
             "focused view {} not in the layout",
             self.window.focused
         );
+        id
+    }
+
+    /// Adds `view` to the views and the layout, left of `at` in the
+    /// active window.
+    pub(crate) fn insert_view_before(&mut self, at: ViewId, view: View) -> ViewId {
+        let id = self.serials.next_view();
+        self.views.insert(id, view);
+        let split = self.window.layout.split_before(at, id);
+        debug_assert!(split, "view {at} not in the layout");
         id
     }
 
@@ -409,6 +419,7 @@ impl Editor {
         if resized {
             self.sync_view_diagnostics(view);
         }
+        self.align_diff_splits();
         self.fit_git_log();
         Ok(())
     }
@@ -436,6 +447,7 @@ impl Editor {
         if self.wraps(view) {
             self.sync_view_diagnostics(view);
             self.scroll_to_cursor(view);
+            self.align_diff_splits();
         }
         Ok(())
     }
@@ -524,6 +536,7 @@ impl Editor {
     /// `UnknownView`.
     pub fn follow_x(&mut self, view: ViewId, measured: FollowX) -> Result<bool, EditorError> {
         let wraps = self.wraps(view);
+        let follows = self.follows_beside(view);
         let v = self
             .views
             .get_mut(&view)
@@ -535,12 +548,15 @@ impl Editor {
             v.left = 0.0;
             return Ok(moved);
         }
-        if !std::mem::take(&mut v.follow) {
+        if !std::mem::take(&mut v.follow) || follows {
             return Ok(false);
         }
         let left = measured.followed(v.left);
         let moved = left.to_bits() != v.left.to_bits();
         v.left = left;
+        if moved {
+            self.scroll_beside_x(view);
+        }
         Ok(moved)
     }
 

@@ -4,6 +4,7 @@ pub(crate) mod commit;
 pub(crate) mod commit_files;
 pub(crate) mod conflict;
 pub(crate) mod diff;
+pub(crate) mod diff_split;
 pub mod explorer;
 pub mod log;
 pub(crate) mod reword;
@@ -35,6 +36,7 @@ pub(crate) struct GitStates {
     stash: stash::StashState,
     conflict: conflict::ConflictState,
     pub(crate) blame: blame::BlameState,
+    splits: diff_split::DiffSplits,
     /// Loads of the git log asked for so far.
     log_loads: u64,
 }
@@ -52,6 +54,7 @@ impl GitStates {
         self.stash.leave();
         self.conflict = conflict::ConflictState::default();
         self.blame.leave();
+        self.splits.leave();
     }
 }
 
@@ -110,6 +113,8 @@ pub(crate) struct GitState {
     pub(crate) changes: Option<Changes>,
     /// Raised whenever `changes` is replaced.
     pub(crate) changes_serial: u64,
+    /// The base generation `changes` was computed against.
+    pub(crate) changes_generation: u64,
     /// The document version and base generation the last diff was
     /// asked for at.
     pub(crate) diff_asked: Option<(u64, u64)>,

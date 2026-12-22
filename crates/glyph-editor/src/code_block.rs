@@ -160,7 +160,10 @@ impl Editor {
     /// leaves there and the blocks it tints; `None` when it draws no
     /// blocks.
     pub(crate) fn block_edges<'a>(&'a self, view: &View) -> Option<BlockEdges<'a>> {
-        if !self.settings.code_blocks() || self.git_log_document() == Some(view.document) {
+        if !self.settings.code_blocks()
+            || view.paired.is_some()
+            || self.git_log_document() == Some(view.document)
+        {
             return None;
         }
         let doc = self.documents.get(&view.document)?;

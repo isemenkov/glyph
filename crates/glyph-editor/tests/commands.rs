@@ -13,7 +13,7 @@ use proptest::prelude::*;
 const N: Mode = Mode::Normal;
 const I: Mode = Mode::Insert;
 
-const NAMES: [&str; 264] = [
+const NAMES: [&str; 265] = [
     "move_char_left",
     "move_char_right",
     "move_line_down",
@@ -193,6 +193,7 @@ const NAMES: [&str; 264] = [
     "git_stage_hunk",
     "git_unstage_hunk",
     "git_diff_toggle",
+    "git_diff_split",
     "git_status",
     "git_commit",
     "git_commit_amend",

@@ -370,7 +370,9 @@ commands. It builds on `glyph-core` for text and transactions,
   before `GitRequest::Diff` so its rows touch their line,
   `BlockSource::GitDiff` for the inline changes (change
   [065](../plans/changes/065-inline-changes.md),
-  [git.md](git.md#inline-changes)). `Editor::blocks(view)` and `View::rows()` give them
+  [git.md](git.md#inline-changes)), `BlockSource::DiffSplit` for the
+  filler rows of a [side-by-side diff](git.md#side-by-side-diff)
+  (change 280). `Editor::blocks(view)` and `View::rows()` give them
   merged per line, sorted, empty ones dropped. A `RowMap` over them
   answers in `O(log blocks)` for any line count, so an edit needs no
   rebuild: `total`, `row_of(line)` (after its block), `block_start`,

@@ -87,6 +87,7 @@ pub use git::diff::{
     Changes, ChangesBase, DIFF_DEBOUNCE, DiffMark, Hunk, HunkKind, Stage, WORD_DIFF_LINES, Words,
     stage_text, unstage_text,
 };
+pub use git::diff_split::ShownChange;
 pub use git::explorer::GitMark;
 pub use git::log::{
     LOG_AHEAD, LOG_BATCH, LOG_NAME, LineInfo, LogBatch, LogRow, LogStart, LogView, RefsFor,

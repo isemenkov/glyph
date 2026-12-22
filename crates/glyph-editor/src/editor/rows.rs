@@ -56,7 +56,9 @@ impl Editor {
         (self.settings.soft_wrap() && !log && v.text_width > 0.0).then_some(Wrap {
             measure,
             generation,
-            width: v.text_width,
+            width: v
+                .paired
+                .map_or(v.text_width, |paired| paired.width.min(v.text_width)),
             cache: &v.wraps,
             inlays: &doc.inlays,
         })

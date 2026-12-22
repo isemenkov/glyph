@@ -185,6 +185,8 @@ pub struct Document {
     /// The file of a commit a generated document shows; its git base is
     /// the parent's version, which no refresh replaces.
     pub(crate) commit_file: Option<crate::git::commit_files::CommitAt>,
+    /// The document whose git base a generated document shows beside it.
+    pub(crate) base_of: Option<DocumentId>,
     pub(crate) inlays: Inlays,
     pub(crate) colors: ColorState,
     /// The language server's semantic tokens, moved with every edit.
@@ -230,6 +232,7 @@ impl Document {
             words: WordState::default(),
             generated: None,
             commit_file: None,
+            base_of: None,
             inlays: Inlays::default(),
             colors: ColorState::default(),
             semantic: SemanticState::default(),
