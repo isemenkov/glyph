@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.40] - 2026-12-22 (untagged)
+
+### Added
+
+- `~` (`switch_case`) switches the case of each selected character,
+  `` ` `` (`switch_to_lowercase`) makes the selections lower case and
+  `` A-` `` (`switch_to_uppercase`) upper case, in every script: `ß`
+  becomes `SS`.
+
 ## [0.13.39] - 2026-12-22 (untagged)
 
 ### Added

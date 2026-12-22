@@ -53,7 +53,7 @@ fn builtin_keymap_resolves_against_builtin_commands() {
         })
         .collect();
     assert_eq!(bound, commands);
-    assert_eq!(keymap.len(), 454);
+    assert_eq!(keymap.len(), 460);
 }
 
 #[test]
@@ -93,6 +93,21 @@ fn hex_and_ssh_have_default_keys() {
             );
         }
         assert_eq!(keymap.lookup(Mode::Insert, &keys(k)), Lookup::None, "{k}");
+    }
+}
+
+#[test]
+fn case_commands_have_default_keys() {
+    let keymap = builtin();
+    for (k, command) in [
+        ("~", "switch_case"),
+        ("`", "switch_to_lowercase"),
+        ("A-`", "switch_to_uppercase"),
+    ] {
+        for mode in [Mode::Normal, Mode::Select] {
+            assert_eq!(keymap.lookup(mode, &keys(k)), Lookup::Command(command));
+        }
+        assert_eq!(keymap.lookup(Mode::Insert, &keys(k)), Lookup::None);
     }
 }
 
@@ -382,7 +397,7 @@ fn empty_registry_rejects_every_binding() {
         &KeymapFile::default(),
         editor.registry(),
     );
-    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(271));
+    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(274));
 }
 
 #[test]
@@ -548,12 +563,30 @@ fn keymap_doc() -> String {
     text.unwrap_or_default()
 }
 
+/// The Markdown code spans of a cell; a span that holds a backtick is
+/// fenced by two and padded with spaces.
 fn quoted(cell: &str) -> Vec<String> {
-    cell.split('`')
-        .skip(1)
-        .step_by(2)
-        .map(str::to_owned)
-        .collect()
+    let mut spans = Vec::new();
+    let mut rest = cell;
+    while let Some((_, tail)) = rest.split_once('`') {
+        let (fence, tail) = tail
+            .strip_prefix('`')
+            .map_or(("`", tail), |tail| ("``", tail));
+        let Some((span, tail)) = tail.split_once(fence) else {
+            break;
+        };
+        let padded = span.strip_prefix(' ').and_then(|s| s.strip_suffix(' '));
+        spans.push(padded.unwrap_or(span).to_owned());
+        rest = tail;
+    }
+    spans
+}
+
+#[test]
+fn quoted_reads_code_spans() {
+    assert_eq!(quoted("`a`, `C-b` (x)"), ["a", "C-b"]);
+    assert_eq!(quoted("`~` / `` ` `` / `` A-` ``"), ["~", "`", "A-`"]);
+    assert_eq!(quoted("none"), Vec::<String>::new());
 }
 
 /// The cells of the rows of the table headed by `header` under the

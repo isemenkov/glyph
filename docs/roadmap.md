@@ -306,7 +306,7 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [266](plans/changes/266-repeat-last-change.md) | `.` repeats the last change: the editing command with its count, register and characters, and the text typed in the insert it started | done | 0.13.25 (untagged) |
 | [267](plans/changes/267-indent-and-dedent.md) | `>` / `<` indent and dedent the lines of each selection, insert `S-tab` dedents the cursor's line | done | 0.13.26 (untagged) |
 | [268](plans/changes/268-join-lines.md) | `J` joins lines with one space, `A-J` also selects the spaces | done | 0.13.32 (untagged) |
-| [269](plans/changes/269-change-case.md) | `~` switches case, `` ` `` lower case, `` A-` `` upper case, with full Unicode mappings | planned | next patch (untagged) |
+| [269](plans/changes/269-change-case.md) | `~` switches case, `` ` `` lower case, `` A-` `` upper case, with full Unicode mappings | done | 0.13.40 (untagged) |
 | [270](plans/changes/270-increment-numbers.md) | `C-a` / `C-x` add or subtract the count from the number at each range, keeping hex, octal, binary, leading zeros and separators | planned | next patch (untagged) |
 | [271](plans/changes/271-object-motions.md) | `] f` `[ f` `] t` `[ t` `] a` `[ a` `] c` `[ c` select the next / previous function, type, argument, comment (upper case last / first); `[ i` / `] i` to the code block's first / last line | planned | next patch (untagged) |
 | [272](plans/changes/272-earlier-and-later.md) | `A-u` / `A-U` step through undo history in time order, `:earlier` / `:later` by steps or time | planned | next patch (untagged) |

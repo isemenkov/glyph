@@ -48,7 +48,7 @@ pub(crate) enum Placement {
     Replace,
 }
 
-const BUILTIN: [Command; 69] = [
+const BUILTIN: [Command; 72] = [
     Command {
         name: "move_char_left",
         doc: "Move each cursor one grapheme left within its line.",
@@ -191,6 +191,24 @@ const BUILTIN: [Command; 69] = [
         name: "replace_char",
         doc: "Replace each character of each selection with the character typed next.",
         run: replace_char,
+        scope: Scope::Text,
+    },
+    Command {
+        name: "switch_case",
+        doc: "Switch the case of each character of each selection.",
+        run: switch_case,
+        scope: Scope::Text,
+    },
+    Command {
+        name: "switch_to_lowercase",
+        doc: "Make each selection lower case.",
+        run: switch_to_lowercase,
+        scope: Scope::Text,
+    },
+    Command {
+        name: "switch_to_uppercase",
+        doc: "Make each selection upper case.",
+        run: switch_to_uppercase,
         scope: Scope::Text,
     },
     Command {
@@ -1130,9 +1148,92 @@ fn replace_char(ctx: &mut Context<'_>) -> Result<(), EditorError> {
     if is_line_break(c) {
         return Ok(());
     }
+    replace_graphemes(ctx, |text, pos, _| {
+        (!is_line_break(text.char(pos))).then(|| c.to_string())
+    })
+}
+
+const fn is_line_break(c: char) -> bool {
+    matches!(c, '\n' | '\r')
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Case {
+    Switched,
+    Lower,
+    Upper,
+}
+
+fn switch_case(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    change_case(ctx, Case::Switched)
+}
+
+fn switch_to_lowercase(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    change_case(ctx, Case::Lower)
+}
+
+fn switch_to_uppercase(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    change_case(ctx, Case::Upper)
+}
+
+fn change_case(ctx: &mut Context<'_>, case: Case) -> Result<(), EditorError> {
+    if ctx.mode() == Mode::Insert {
+        return Ok(());
+    }
+    ctx.check_writable()?;
+    replace_graphemes(ctx, |text, pos, next| case_changed(text, pos, next, case))
+}
+
+/// The grapheme `pos..next` in `case`, `None` when that changes nothing.
+/// A switched grapheme goes one way as a whole, by its first cased char:
+/// a combining iota below is lower case under a capital too.
+fn case_changed(text: RopeSlice<'_>, pos: usize, next: usize, case: Case) -> Option<String> {
+    let old = text.slice(pos..next);
+    let upper = match case {
+        Case::Lower => false,
+        Case::Upper => true,
+        Case::Switched => old
+            .chars()
+            .find(|c| c.is_lowercase() || c.is_uppercase())?
+            .is_lowercase(),
+    };
+    let mut new = String::new();
+    for (at, c) in (pos..next).zip(old.chars()) {
+        if upper {
+            new.extend(c.to_uppercase());
+        } else if c == 'Σ' {
+            new.push(lower_sigma(text, at));
+        } else {
+            new.extend(c.to_lowercase());
+        }
+    }
+    (old != new.as_str()).then_some(new)
+}
+
+/// The lower case of the `Σ` at `pos`: `ς` at the end of a word, else
+/// `σ`. Only `str::to_lowercase` knows that rule, so it gets the text
+/// around, selected or not.
+fn lower_sigma(text: RopeSlice<'_>, pos: usize) -> char {
+    const CONTEXT: usize = 32;
+    let before = text.slice(pos.saturating_sub(CONTEXT)..pos).to_string();
+    let end = (pos + 1 + CONTEXT).min(text.len_chars());
+    let around = format!("{before}{}", text.slice(pos..end));
+    around
+        .to_lowercase()
+        .chars()
+        .nth(before.to_lowercase().chars().count())
+        .unwrap_or('σ')
+}
+
+/// Replaces every grapheme `pos..next` of every range that `replacement`
+/// gives a text for, in one step; each range then covers its new text.
+fn replace_graphemes(
+    ctx: &mut Context<'_>,
+    replacement: impl Fn(RopeSlice<'_>, usize, usize) -> Option<String>,
+) -> Result<(), EditorError> {
     let mode = ctx.mode();
     let text = ctx.text().slice(..);
-    let Some(tx) = replace_chars(text, ctx.selection(), c, mode)? else {
+    let Some(tx) = replaced_graphemes(text, ctx.selection(), mode, replacement)? else {
         return Ok(());
     };
     ctx.apply(&tx)?;
@@ -1143,18 +1244,12 @@ fn replace_char(ctx: &mut Context<'_>) -> Result<(), EditorError> {
     ctx.set_selection(snapped)
 }
 
-const fn is_line_break(c: char) -> bool {
-    matches!(c, '\n' | '\r')
-}
-
-/// Every grapheme of every range but line breaks replaced by `c`, each
-/// range then covering its replaced text. `None` when nothing but line
-/// breaks is selected.
-fn replace_chars(
+/// `None` when `replacement` leaves every grapheme as it is.
+fn replaced_graphemes(
     text: RopeSlice<'_>,
     selection: &Selection,
-    c: char,
     mode: Mode,
+    replacement: impl Fn(RopeSlice<'_>, usize, usize) -> Option<String>,
 ) -> Result<Option<Transaction>, ChangeError> {
     let mut spans: Vec<(usize, usize)> = selection
         .iter()
@@ -1170,8 +1265,8 @@ fn replace_chars(
         let mut pos = from.max(done);
         while pos < to {
             let next = next_grapheme_boundary(text, pos);
-            if !is_line_break(text.char(pos)) {
-                edits.push(Edit::replace(pos, next, c.to_string()));
+            if let Some(new) = replacement(text, pos, next) {
+                edits.push(Edit::replace(pos, next, new));
             }
             pos = next;
         }
@@ -1180,16 +1275,20 @@ fn replace_chars(
     if edits.is_empty() {
         return Ok(None);
     }
-    let shrunk: Vec<usize> = edits
+    let totals: Vec<(usize, usize)> = edits
         .iter()
-        .scan(0, |total, edit| {
-            *total += edit.to - edit.from - 1;
-            Some(*total)
+        .scan((0, 0), |(removed, added), edit| {
+            *removed += edit.to - edit.from;
+            *added += edit.text.as_deref().map_or(0, |new| new.chars().count());
+            Some((*removed, *added))
         })
         .collect();
     let map = |pos: usize| match edits.partition_point(|edit| edit.to <= pos) {
         0 => pos,
-        n => pos - shrunk[n - 1],
+        n => {
+            let (removed, added) = totals[n - 1];
+            pos - removed + added
+        }
     };
     let after = selection.transform(|range| {
         let range = snap_out(text, range, mode);

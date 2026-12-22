@@ -164,6 +164,9 @@ Not in `keymap.toml`; no binding may start with them.
 | `P` | `paste_before` | Paste the register before each selection |
 | `R` | `replace_with_yanked` | Replace each selection with the register |
 | `r` | `replace_char` | Replace each character of each selection with the character typed next |
+| `~` | `switch_case` | Switch the case of each character of each selection |
+| `` ` `` | `switch_to_lowercase` | Make each selection lower case |
+| `` A-` `` | `switch_to_uppercase` | Make each selection upper case |
 | `J` | `join_selections` | Join the lines of each selection, or count lines below a cursor, with one space |
 | `A-J` | `join_selections_space` | Join lines as `J`, then select the inserted spaces |
 | `=` | `format_selections` | Format each selected range through the language server |
@@ -659,7 +662,6 @@ Each moves into the tables above when its change lands.
 
 | Keys | Table | Command | Change |
 |---|---|---|---|
-| `~` / `` ` `` / `` A-` `` | `[normal]` | `switch_case` / `switch_to_lowercase` / `switch_to_uppercase` | [269](plans/changes/269-change-case.md) |
 | `C-a` / `C-x` | `[normal]` | `increment` / `decrement` | [270](plans/changes/270-increment-numbers.md) |
 | `] f` `[ f` `] F` `[ F`, same with `t` `a` `c` | `[normal]` | `goto_next_function` … `goto_first_comment` | [271](plans/changes/271-object-motions.md) |
 | `[ i` / `] i` | `[normal]` | `goto_block_start` / `goto_block_end` | [271](plans/changes/271-object-motions.md) |

@@ -2,6 +2,7 @@ mod common;
 
 mod activity;
 mod breadcrumbs;
+mod change_case;
 mod code_blocks;
 mod colors;
 mod commands;

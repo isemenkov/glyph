@@ -1491,6 +1491,7 @@ key bindings are in the [keymap](#keymap) section.
 | `paste_after`, `paste_before` | Paste the register ([registers](#registers)) | times |
 | `replace_with_yanked` | Replace each range with the register, one transaction; the replaced text is not yanked, the pasted text becomes the range | times |
 | `replace_char` | Wait for a character, then replace every grapheme of every range with it, line breaks kept; one transaction, each range then covers its replaced text and the mode stays. `esc`, `ret` or a key that types nothing cancels; does nothing in insert mode (change [263](../plans/changes/263-replace-characters.md)) | |
+| `switch_case`, `switch_to_lowercase`, `switch_to_uppercase` | Every grapheme of every range in the other, lower or upper case, by Unicode's full mappings: `ß` becomes `SS`, `Σ` becomes `ς` at the end of a word, judged by the text around it, selected or not. One transaction, each range then covers its new text and the mode stays; text without case changes nothing; does nothing in insert mode (change [269](../plans/changes/269-change-case.md)) | |
 | `yank_to_clipboard`, `paste_clipboard_after`, `paste_clipboard_before` | The same with `+` | times |
 | `insert_register` | Paste the register at the cursor; input reads `C-r` and the name in insert mode and runs it, it has no binding | |
 | `delete_char_backward`, `delete_char_forward` | Delete the grapheme before / after each cursor; backward between an empty pair deletes both ([auto-pairs](#auto-pairs)) | |

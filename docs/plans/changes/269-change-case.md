@@ -69,10 +69,18 @@ The commands with unit tests, registry, keys and docs.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `char::to_uppercase` / `to_lowercase` | `Σ` goes through `str::to_lowercase` with up to 32 characters on each side, selected or not | The `char` mapping never gives the final `ς`; the rule needs the word around |
+| Each character switched on its own | A grapheme switches one way as a whole, by its first cased character | A combining iota below is lower case under a capital too, so the two would swap |
+| A `backtick` key name might be needed | `` ` `` and `` A-` `` parse as they are; the keymap test's reader of code spans now takes double fences | Only the test could not read the cells |
+| Tests in `glyph-editor` and `glyph-config` | A new `crates/glyph-editor/tests/change_case.rs`; also the binding counts in `tests/keymap.rs`, the list in `tests/commands.rs` and the count in three `glyph-ui` palette snapshots (253 to 256) | The behaviour goes through keys and undo; every command and binding is counted there |
+| Not named | The mode stays, insert mode does nothing, and text already in the case adds no undo step | As `replace_char`, whose code now serves both |
 
 ## Status
 
-Planned.
+Done 2026-12-22, 0.13.40 (untagged). `cargo nextest run -p glyph-editor
+-p glyph-config -p glyph-ui` passes in the dev container and `make lint`
+is clean. Not tried in the GUI; the full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| None | | |
