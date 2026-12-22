@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.39] - 2026-12-22 (untagged)
+
+### Added
+
+- `X` (`extend_line_above`) selects each cursor's whole line and,
+  pressed again, extends the selection by the line above, as `x` does
+  downwards. A count adds that many lines.
+
 ## [0.13.38] - 2026-12-16 (untagged)
 
 ### Added

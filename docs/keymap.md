@@ -131,6 +131,7 @@ Not in `keymap.toml`; no binding may start with them.
 | Keys | Command | What it does |
 |---|---|---|
 | `x` | `extend_line_below` | Select each cursor's whole line; again, extend by a line |
+| `X` | `extend_line_above` | Select each cursor's whole line; again, extend by the line above |
 | `%` | `select_all` | Select the whole text |
 | `v` | `select_mode` | Enter select mode, where motions extend each selection |
 | `;` | `collapse_selection` | Make each selection the block at its cursor |
@@ -658,7 +659,6 @@ Each moves into the tables above when its change lands.
 
 | Keys | Table | Command | Change |
 |---|---|---|---|
-| `X` | `[normal]` | `extend_line_above` | [264](plans/changes/264-extend-line-above.md) |
 | `~` / `` ` `` / `` A-` `` | `[normal]` | `switch_case` / `switch_to_lowercase` / `switch_to_uppercase` | [269](plans/changes/269-change-case.md) |
 | `C-a` / `C-x` | `[normal]` | `increment` / `decrement` | [270](plans/changes/270-increment-numbers.md) |
 | `] f` `[ f` `] F` `[ F`, same with `t` `a` `c` | `[normal]` | `goto_next_function` … `goto_first_comment` | [271](plans/changes/271-object-motions.md) |

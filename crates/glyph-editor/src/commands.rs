@@ -48,7 +48,7 @@ pub(crate) enum Placement {
     Replace,
 }
 
-const BUILTIN: [Command; 68] = [
+const BUILTIN: [Command; 69] = [
     Command {
         name: "move_char_left",
         doc: "Move each cursor one grapheme left within its line.",
@@ -143,6 +143,12 @@ const BUILTIN: [Command; 68] = [
         name: "extend_line_below",
         doc: "Select each cursor's whole line; again, extend by a line. Normal mode only.",
         run: extend_line_below,
+        scope: Scope::Text,
+    },
+    Command {
+        name: "extend_line_above",
+        doc: "Select each cursor's whole line; again, extend by the line above. Normal mode only.",
+        run: extend_line_above,
         scope: Scope::Text,
     },
     Command {
@@ -1006,6 +1012,16 @@ fn change_selection_noyank(ctx: &mut Context<'_>) -> Result<(), EditorError> {
 }
 
 fn extend_line_below(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    extend_lines(ctx, Direction::Forward)
+}
+
+fn extend_line_above(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    extend_lines(ctx, Direction::Backward)
+}
+
+/// The empty last line counts as a whole line, so growing upwards from
+/// the end cursor does not stop there.
+fn extend_lines(ctx: &mut Context<'_>, direction: Direction) -> Result<(), EditorError> {
     if ctx.mode() == Mode::Insert {
         return Ok(());
     }
@@ -1013,11 +1029,18 @@ fn extend_line_below(ctx: &mut Context<'_>) -> Result<(), EditorError> {
     let text = ctx.text().slice(..);
     let line_end = |line: usize| text.line_to_char(line.saturating_add(1).min(text.len_lines()));
     let selection = ctx.selection().transform(|range| {
-        let start = cursor::line_start(text, cursor::line_of(text, range.from()));
-        let end_line = cursor::line_of(text, range.to().saturating_sub(1).max(range.from()));
-        let whole = !range.is_empty() && range.from() == start && range.to() == line_end(end_line);
+        let first = cursor::line_of(text, range.from());
+        let last = cursor::line_of(text, range.to().saturating_sub(1).max(range.from()));
+        let start = cursor::line_start(text, first);
+        let end = line_end(last);
+        let whole = range.from() == start && range.to() == end;
         let lines = if whole { count } else { count - 1 };
-        Range::new(start, line_end(end_line.saturating_add(lines)))
+        match direction {
+            Direction::Forward => Range::new(start, line_end(last.saturating_add(lines))),
+            Direction::Backward => {
+                Range::new(end, cursor::line_start(text, first.saturating_sub(lines)))
+            }
+        }
     });
     ctx.set_selection(selection)
 }

@@ -80,10 +80,14 @@ The command with unit tests, its registry entry, key and docs.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Whole-line test unchanged from `extend_line_below` | The empty last line counts as a whole line too | Otherwise `X` from the end cursor would never leave it; `x` there is unchanged. The first `X` on any empty line already adds the line above, as `x` does below |
+| Tests in `glyph-editor` and `glyph-config` | Also the binding counts in `tests/keymap.rs` and the count in three `glyph-ui` palette snapshots (252 to 253) | They count the bindings and commands |
 
 ## Status
 
-Planned.
+Planned. Done 2026-12-22, 0.13.39 (untagged). Not tried in the GUI;
+the full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| None | | |

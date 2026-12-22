@@ -1485,6 +1485,7 @@ key bindings are in the [keymap](#keymap) section.
 | `delete_selection_noyank` | Delete without yanking | |
 | `change_selection`, `change_selection_noyank` | `d` / `A-d`, then insert mode at the gaps; the deletion and the typing after it are one undo step (change [031](../plans/changes/031-search-and-replace.md)) | |
 | `extend_line_below` | Select each range's whole lines with their break; on a range that is whole lines already, add the next line (normal mode only). On a block over an empty line's break the first `x` already adds the next line, as in Helix | lines |
+| `extend_line_above` | As `extend_line_below` upwards, the head at the range's start: whole lines first, then the line above; the end stays where it is, and `extend_line_below` afterwards grows the end and turns the head to it (normal mode only). On an empty line, the last one included, the first `X` already adds the line above (change [264](../plans/changes/264-extend-line-above.md)) | lines |
 | `select_all` | Select the whole text (normal mode only) | |
 | `yank` | Copy each range into the register (default `"`) | |
 | `paste_after`, `paste_before` | Paste the register ([registers](#registers)) | times |

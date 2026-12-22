@@ -123,6 +123,55 @@ fn x_on_the_last_line_without_a_break() {
 }
 
 #[test]
+fn shift_x_selects_the_line_then_extends_upwards() {
+    assert_eq!(after(N, "a\nb#[c|]#\nd", "X"), "a\n#[|bc\n]#d");
+    assert_eq!(after(N, "a\nb\n#[c|]#\nd", "X X"), "a\n#[|b\nc\n]#d");
+    assert_eq!(after(N, "a\nb\nc\n#[d|]#\n", "3 X"), "a\n#[|b\nc\nd\n]#");
+    assert_eq!(after(N, "a\nb\nc\n#[d|]#\n", "X 2 X"), "a\n#[|b\nc\nd\n]#");
+    assert_eq!(after(N, "a\r\n#[b|]#\r\nc", "X X"), "#[|a\r\nb\r\n]#c");
+}
+
+#[test]
+fn shift_x_stops_at_the_first_line() {
+    assert_eq!(after(N, "#[a|]#b\nc", "X"), "#[|ab\n]#c");
+    assert_eq!(after(N, "#[a|]#b\nc", "X X"), "#[|ab\n]#c");
+    assert_eq!(after(N, "a\n#[b|]#\nc", "9 X"), "#[|a\nb\n]#c");
+}
+
+#[test]
+fn shift_x_at_the_end_of_the_text() {
+    assert_eq!(after(N, "a\n#[b|]#c", "X"), "a\n#[|bc]#");
+    assert_eq!(after(N, "a\n#[b|]#c", "X X"), "#[|a\nbc]#");
+    assert_eq!(after(N, "a\nb\n#[|]#", "X"), "a\n#[|b\n]#");
+    assert_eq!(after(N, "a\nb\n#[|]#", "X X"), "#[|a\nb\n]#");
+    assert_eq!(after(N, "#[|]#", "X"), "#[|]#");
+}
+
+#[test]
+fn shift_x_on_an_empty_line_adds_the_line_above() {
+    assert_eq!(after(N, "a\n#[\n|]#b", "X"), "#[|a\n\n]#b");
+}
+
+#[test]
+fn x_and_shift_x_grow_both_ends() {
+    assert_eq!(after(N, "a\nb\n#[c|]#\nd\ne", "x X"), "a\n#[|b\nc\n]#d\ne");
+    assert_eq!(after(N, "a\nb\n#[c|]#\nd\ne", "X x"), "a\nb\n#[c\nd\n|]#e");
+    assert_eq!(
+        after(N, "a\nb\n#[c|]#\nd\ne", "X X x"),
+        "a\n#[b\nc\nd\n|]#e"
+    );
+}
+
+#[test]
+fn shift_x_merges_cursors_whose_lines_overlap() {
+    assert_eq!(
+        after(N, "a\n#[b|]#\n#(c|)#\nd", "X"),
+        "a\n#[|b\n]##(|c\n)#d"
+    );
+    assert_eq!(after(N, "a\n#[b|]#\n#(c|)#\nd", "X X"), "#[|a\nb\nc\n]#d");
+}
+
+#[test]
 fn select_all_takes_the_whole_text() {
     assert_eq!(after(N, "#[|]#", "%"), "#[|]#");
     assert_eq!(after(N, "a#[b|]#\nc", "%"), "#[ab\nc|]#");
@@ -131,7 +180,7 @@ fn select_all_takes_the_whole_text() {
 #[test]
 fn selection_commands_do_nothing_in_insert_mode() {
     let mut editor = setup_keys(I, "a#[|]#b\nc");
-    for command in ["extend_line_below", "select_all"] {
+    for command in ["extend_line_below", "extend_line_above", "select_all"] {
         editor
             .run(command, glyph_editor::Invocation::new(Instant::now()))
             .unwrap_or_else(|err| panic!("{err}"));

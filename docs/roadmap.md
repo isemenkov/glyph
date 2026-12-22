@@ -301,7 +301,7 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [261](plans/changes/261-toggle-comments.md) | `space c` toggles comments on the lines of each selection with the marker of the language there, injected ones included; a block comment where the language has no line comment | done | 0.13.28 (untagged) |
 | [262](plans/changes/262-insert-delete-word-and-line.md) | Insert mode `C-w` deletes the word before each cursor, `C-u` back to the indentation, then the line start | done | 0.13.27 (untagged) |
 | [263](plans/changes/263-replace-characters.md) | `r` then a character replaces each character of each selection with it | done | 0.13.31 (untagged) |
-| [264](plans/changes/264-extend-line-above.md) | `X` selects the whole line and extends the selection by the line above, as `x` does below | planned | next patch (untagged) |
+| [264](plans/changes/264-extend-line-above.md) | `X` selects the whole line and extends the selection by the line above, as `x` does below | done | 0.13.39 (untagged) |
 | [265](plans/changes/265-ideas-not-wanted.md) | DAP, embedded terminal, theme picker and middle-click paste listed as not wanted in `scope.md`; phase 4 drops DAP | done | none (docs-only) |
 | [266](plans/changes/266-repeat-last-change.md) | `.` repeats the last change: the editing command with its count, register and characters, and the text typed in the insert it started | done | 0.13.25 (untagged) |
 | [267](plans/changes/267-indent-and-dedent.md) | `>` / `<` indent and dedent the lines of each selection, insert `S-tab` dedents the cursor's line | done | 0.13.26 (untagged) |
