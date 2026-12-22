@@ -33,7 +33,7 @@ pub use imports::{
 };
 pub use indent::{Indent, LineIndent, indent_for_line, indent_for_newline};
 pub use inject::LanguageNames;
-pub use object::{TextObject, expand, shrink, text_object};
+pub use object::{Objects, Seek, TextObject, expand, shrink, text_object};
 pub use parse::{
     Changed, Syntax, Tree, changed_bytes, parse, parse_until, parse_until_with, parse_with,
 };

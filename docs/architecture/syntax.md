@@ -483,6 +483,17 @@ ranges in and out, the editor converts to chars
   indent node of the layer is its host's (`|` at the top of a
   `<style>` indents from the `<style>` line). Comment joining uses
   the layer's grammar's markers.
+- `Objects::new(syntax, text, object)` and `find(seek, bytes, accept)`
+  with `Seek { Next, Prev, First, Last }` (change
+  [271](../plans/changes/271-object-motions.md)) give the around range
+  of the object a motion goes to: next by start, previous by end, in the
+  innermost layer holding `bytes` that has one, else in its host. The
+  query runs over 16 KiB of a layer at a time, only as far as needed,
+  and what it found is kept in the value, so many ranges read the tree
+  once. Objects are ordered by their own node, not their around range
+  (an argument's takes a neighbour's comma); of those with one start the
+  longest counts (a Pascal header is not a step inside its definition);
+  a function or type match without an around node is none.
 - `text_object(syntax, text, object, around, bytes)` with `TextObject {
   Function, Type, Argument, Comment, Key, Value }` runs `textobjects.scm` on each
   ancestor of the node at `bytes` (`QueryCursor::set_max_start_depth(0)`,

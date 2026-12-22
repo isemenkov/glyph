@@ -1519,11 +1519,13 @@ key bindings are in the [keymap](#keymap) section.
 | `find_next_char`, `till_next_char` | Wait for a character ([keymap](#keymap)), then select from the cursor to the next grapheme that is exactly it (`f`), or to the grapheme before it (`t`, not counting one right after the cursor); `ret` finds any line break, `tab` a tab; the search goes past line ends to the text end. No hit: nothing changes | hits |
 | `find_prev_char`, `till_prev_char` | The same backwards (`F`, `T`) | hits |
 | `goto_label` | Wait for two characters, then jump to a visible pair by its label ([label jump](#label-jump)) | |
-| `repeat_last_motion` | Run the last `find_*` / `till_*`, paragraph or `select_textobject_*` again from the present selections with its character and count (Helix); the editor keeps one, set when such a command runs with its character. Nothing before the first. Its errors are the motion's | times |
+| `repeat_last_motion` | Run the last `find_*` / `till_*`, paragraph, next / previous [object](#object-motions) or `select_textobject_*` again from the present selections with its character and count (Helix); the editor keeps one, set when such a command runs with its character. Nothing before the first. Its errors are the motion's | times |
 | `repeat_last_change` | Run the last change again at the present selections, with its register and characters and the count given to `.` (which then stays its count), else its own; when it entered insert mode, type the text its insert produced at every cursor as typed, with no pair closed, and return to normal mode; one undo step. A change is a command run from a key in normal or select mode that changed the focused document or started a system paste, or entered insert mode; one that entered insert mode is kept when insert mode ends, with the text it typed, unless neither changed anything. That text is followed as a span mapped through every edit, so backspace, auto-pairs, completions and register insertions give the text they left; when the cursor leaves the span, the text so far is kept and a new span starts at the cursor (text typed, moved, then typed again is joined). A command run marks itself not a change with `Context::not_a_change` (`undo`, `redo`, git conflict and hunk commands, `repeat_last_change`, `record_macro`, `replay_macro`); motions, yanks, typed `:` commands, the palette, pickers and language server edits change nothing at the run or do not come from a key. Nothing before the first change | replaces the change's |
 | `record_macro`, `replay_macro` | Start or stop recording the keys pressed into the register (`@` by default) / replay them; see [macros](#macros) | ignored / times |
 | `goto_next_diagnostic`, `goto_prev_diagnostic` | Select the next diagnostic starting after the cursor / the previous one starting before the selection, wrapping; an empty one selects the grapheme at it; without diagnostics the message `no diagnostics` (change [034](../plans/changes/034-lsp-foundation.md)) | diagnostics |
 | `goto_next_paragraph`, `goto_prev_paragraph` | Select to the start of the next paragraph / back to the start of this one (or of the one before on its first grapheme); a paragraph is a run of non-blank lines and the blank lines after it, a blank line one with no content (Helix) | paragraphs |
+| `goto_next_function`, `goto_prev_function`, `goto_last_function`, `goto_first_function`, the same for `type`, `argument`, `comment` | Select the next / previous / last / first one ([object motions](#object-motions)) | objects; ignored by last and first |
+| `goto_block_start`, `goto_block_end` | First non-blank of the first / last line of the innermost code block holding the cursor's line ([object motions](#object-motions)); outside every block the range stays, and when no range has one: `no code block here` | |
 | `goto_file_start` | First grapheme of the first line, or of line `count` | line |
 | `goto_line`, `goto_last_line` | First grapheme of line `count`, or of the last line; a count past the end and the last line are the last line with content when the text ends with a break (Helix) | line |
 | `jump_backward`, `jump_forward` | Back / forward through the view's [jump list](#jumps-and-marks), entries on the present line skipped, clamped to the oldest / newest | entries |
@@ -1706,6 +1708,39 @@ shrink follow the same rule.
   The scans of `i`, `s`, `n` and `u` live in `glyph_editor::edit::object_scan`;
   `n` and `u` read at most `WHOLE_FILE_LIMIT` bytes of the line either
   way.
+
+### Object motions
+
+`] f` `[ f` (function), `] t` `[ t` (type), `] a` `[ a` (argument),
+`] c` `[ c` (comment), upper case for last / first, and `[ i` `] i` for
+the edges of a code block (change
+[271](../plans/changes/271-object-motions.md));
+`glyph_editor::edit::object_motion` over `glyph_syntax::Objects`
+([syntax.md](syntax.md#text-objects-and-indentation)).
+
+- Each range takes the around range of the object. In normal mode it is
+  selected with the cursor on the side the motion goes to (Helix): at
+  its end for next and last, at its start for previous and first. In
+  select mode the range extends from its anchor over it. In insert mode
+  the gap goes to its start.
+- Next is the first object starting after the start of the range (the
+  cursor in select mode), so it enters nested ones: `] f` on a function
+  goes to the closure in it. Previous is the nearest one ending at or
+  before that place, so from inside a function it is the function
+  before, not the one around.
+- An object that would leave the range as it is gives way to the one
+  after it, so a last argument, whose around range starts at the comma
+  before it, is not selected twice.
+- A count takes as many steps, stopping at the last object there is.
+  A range without an object stays; when none has one the status bar
+  says `no next function`, `no previous function` or `no functions`.
+  Without a tree the errors are the expand ones.
+- First and last join the jump list; next and previous do not and are
+  repeated by `A-.`.
+- `[ i` / `] i` use the blocks of `Editor::code_blocks`, by indentation
+  without a grammar, and work with the tint off (`Editor::blocks_at`).
+  On `} else {` the block is the one it opens, so `] i` goes on through
+  a chain.
 
 ### Surround
 

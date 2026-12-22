@@ -13,7 +13,7 @@ use proptest::prelude::*;
 const N: Mode = Mode::Normal;
 const I: Mode = Mode::Insert;
 
-const NAMES: [&str; 232] = [
+const NAMES: [&str; 250] = [
     "move_char_left",
     "move_char_right",
     "move_line_down",
@@ -144,6 +144,24 @@ const NAMES: [&str; 232] = [
     "select_node_label",
     "select_textobject_inner",
     "select_textobject_around",
+    "goto_next_function",
+    "goto_prev_function",
+    "goto_last_function",
+    "goto_first_function",
+    "goto_next_type",
+    "goto_prev_type",
+    "goto_last_type",
+    "goto_first_type",
+    "goto_next_argument",
+    "goto_prev_argument",
+    "goto_last_argument",
+    "goto_first_argument",
+    "goto_next_comment",
+    "goto_prev_comment",
+    "goto_last_comment",
+    "goto_first_comment",
+    "goto_block_start",
+    "goto_block_end",
     "surround_add",
     "surround_delete",
     "surround_replace",

@@ -1,11 +1,14 @@
+use std::cmp::Reverse;
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 use std::ops::Range;
 
 use glyph_core::Rope;
 use streaming_iterator::StreamingIterator;
-use tree_sitter::{Node, QueryCursor};
+use tree_sitter::{Node, Query, QueryCursor, QueryMatch};
 
 use crate::grammar::{Grammar, QueryKind};
-use crate::parse::Syntax;
+use crate::parse::{LayerRef, Syntax};
 
 /// What `text_object` selects, from the grammar's `textobjects.scm`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -162,12 +165,7 @@ fn text_object_in(
     bytes: &Range<usize>,
 ) -> Option<Range<usize>> {
     let query = grammar.query(QueryKind::TextObjects).ok()?;
-    let capture = object.capture();
-    let inside_index = query.capture_index_for_name(&format!("{capture}.inside"));
-    let around_index = query.capture_index_for_name(&format!("{capture}.around"));
-    let partner_index = object
-        .partner()
-        .and_then(|partner| query.capture_index_for_name(&format!("{}.inside", partner.capture())));
+    let indices = Indices::new(query, object);
     let start = root.descendant_for_byte_range(bytes.start, bytes.end)?;
     let source = |node: Node<'_>| {
         text.get_byte_slice(node.byte_range())
@@ -183,17 +181,7 @@ fn text_object_in(
     while let Some(node) = at {
         let mut matches = cursor.matches(query, node, source);
         while let Some(found) = matches.next() {
-            let mut nodes = Captured::default();
-            for capture in found.captures() {
-                if Some(capture.index) == inside_index {
-                    nodes.inside.get_or_insert(capture.node);
-                    nodes.inside_last = Some(capture.node);
-                } else if Some(capture.index) == around_index {
-                    nodes.outer = Some(capture.node);
-                } else if Some(capture.index) == partner_index {
-                    nodes.partner = Some(capture.node);
-                }
-            }
+            let nodes = indices.captured(found);
             let Some((outer, result)) = candidate(text, markers, object, around, &nodes) else {
                 continue;
             };
@@ -210,6 +198,232 @@ fn text_object_in(
         at = node.parent();
     }
     best.and_then(|(_, result)| result)
+}
+
+/// Which object a motion goes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Seek {
+    Next,
+    Prev,
+    First,
+    Last,
+}
+
+/// Bytes of a layer searched at a time.
+const CHUNK: usize = 16 * 1024;
+
+/// The objects of one kind in a document, found a chunk of a layer at a
+/// time and kept, so many ranges looking for theirs read the tree once.
+#[derive(Debug)]
+pub struct Objects<'a> {
+    syntax: &'a Syntax,
+    text: &'a Rope,
+    object: TextObject,
+    chunk: usize,
+    /// By the layer's root node and the chunk's number.
+    found: HashMap<(usize, usize), Chunk>,
+}
+
+/// The objects starting in a chunk by their start, and those ending in
+/// it by their end, the outermost first of those sharing one.
+#[derive(Debug, Default)]
+struct Chunk {
+    starts: Vec<Placed>,
+    ends: Vec<Placed>,
+}
+
+/// An object by its own bytes, with its around range: an argument's
+/// takes a comma of its neighbour's, so it does not order them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Placed {
+    span: Range<usize>,
+    around: Range<usize>,
+}
+
+impl<'a> Objects<'a> {
+    #[must_use]
+    pub fn new(syntax: &'a Syntax, text: &'a Rope, object: TextObject) -> Self {
+        Self {
+            syntax,
+            text,
+            object,
+            chunk: CHUNK,
+            found: HashMap::new(),
+        }
+    }
+
+    /// The around range of the first object `accept` takes, going from
+    /// `bytes`: for `Next` those starting after its start, nested ones
+    /// too; for `Prev` those ending at or before its start, the nearest
+    /// end first; for `First` and `Last` those of the whole layer, by
+    /// their start. Of objects with one start only the longest counts.
+    /// The innermost layer holding `bytes` with such an object gives it.
+    pub fn find(
+        &mut self,
+        seek: Seek,
+        bytes: &Range<usize>,
+        mut accept: impl FnMut(&Range<usize>) -> bool,
+    ) -> Option<Range<usize>> {
+        let tree = self.syntax.tree()?;
+        tree.at(bytes)
+            .iter()
+            .find_map(|layer| self.find_in(layer, seek, bytes.start, &mut accept))
+    }
+
+    fn find_in(
+        &mut self,
+        layer: &LayerRef<'_>,
+        seek: Seek,
+        from: usize,
+        accept: &mut impl FnMut(&Range<usize>) -> bool,
+    ) -> Option<Range<usize>> {
+        let root = layer.root.byte_range();
+        let first = root.start / self.chunk;
+        let last = root.end.checked_sub(1)? / self.chunk;
+        let mut taken = |placed: &&Placed| accept(&placed.around);
+        let found = match seek {
+            Seek::Next => (first.max(from / self.chunk)..=last).find_map(|at| {
+                let starts = &self.chunk(layer, at).starts;
+                let after = starts.partition_point(|placed| placed.span.start <= from);
+                starts[after..].iter().find(&mut taken).cloned()
+            }),
+            Seek::Prev => (first..=last.min(from / self.chunk)).rev().find_map(|at| {
+                let ends = &self.chunk(layer, at).ends;
+                let before = ends.partition_point(|placed| placed.span.end > from);
+                ends[before..].iter().find(&mut taken).cloned()
+            }),
+            Seek::First => (first..=last).find_map(|at| {
+                self.chunk(layer, at)
+                    .starts
+                    .iter()
+                    .find(&mut taken)
+                    .cloned()
+            }),
+            Seek::Last => (first..=last).rev().find_map(|at| {
+                let starts = &self.chunk(layer, at).starts;
+                starts.iter().rev().find(&mut taken).cloned()
+            }),
+        };
+        found.map(|placed| placed.around)
+    }
+
+    fn chunk(&mut self, layer: &LayerRef<'_>, at: usize) -> &Chunk {
+        match self.found.entry((layer.root.id(), at)) {
+            Entry::Occupied(entry) => entry.into_mut(),
+            Entry::Vacant(entry) => {
+                let bytes = at * self.chunk..(at + 1) * self.chunk;
+                let mut placed = placed_in(layer, self.text, self.object, bytes.clone());
+                placed.sort_by_key(|placed| (placed.span.start, Reverse(placed.span.end)));
+                placed.dedup_by_key(|placed| placed.span.start);
+                let mut ends: Vec<Placed> = placed
+                    .iter()
+                    .filter(|placed| bytes.contains(&(placed.span.end - 1)))
+                    .cloned()
+                    .collect();
+                ends.sort_by_key(|placed| (Reverse(placed.span.end), placed.span.start));
+                placed.retain(|placed| bytes.contains(&placed.span.start));
+                entry.insert(Chunk {
+                    starts: placed,
+                    ends,
+                })
+            }
+        }
+    }
+}
+
+/// The objects of the layer sharing a byte with `bytes`, and maybe some
+/// next to them. A function or type needs an around node: without one
+/// its match is a part of another.
+fn placed_in(
+    layer: &LayerRef<'_>,
+    text: &Rope,
+    object: TextObject,
+    bytes: Range<usize>,
+) -> Vec<Placed> {
+    let Ok(query) = layer.grammar.query(QueryKind::TextObjects) else {
+        return Vec::new();
+    };
+    let indices = Indices::new(query, object);
+    let markers = layer.grammar.line_comments();
+    let source = |node: Node<'_>| {
+        text.get_byte_slice(node.byte_range())
+            .into_iter()
+            .flat_map(|slice| slice.chunks())
+            .map(str::as_bytes)
+    };
+    let mut cursor = QueryCursor::new();
+    cursor.set_byte_range(bytes);
+    let mut matches = cursor.matches(query, layer.root, source);
+    let mut found = Vec::new();
+    while let Some(next) = matches.next() {
+        let nodes = indices.captured(next);
+        let own = match object {
+            TextObject::Function | TextObject::Type => nodes.outer,
+            TextObject::Comment => nodes.outer.or(nodes.inside),
+            TextObject::Argument | TextObject::Key | TextObject::Value => nodes.inside,
+        };
+        if let Some(own) = own.filter(|own| !own.byte_range().is_empty()) {
+            found.push((own.byte_range(), nodes));
+        }
+    }
+    if object == TextObject::Comment {
+        found.sort_by_key(|(own, _)| own.start);
+    }
+    let mut placed: Vec<Placed> = Vec::with_capacity(found.len());
+    for (own, nodes) in found {
+        let joined = object == TextObject::Comment
+            && placed.last().is_some_and(|last| own.start < last.span.end);
+        if joined {
+            continue;
+        }
+        let Some((outer, Some(around))) = candidate(text, markers, object, true, &nodes) else {
+            continue;
+        };
+        let span = if object == TextObject::Comment {
+            outer
+        } else {
+            own
+        };
+        placed.push(Placed { span, around });
+    }
+    placed
+}
+
+/// The captures of a query that make up an object.
+struct Indices {
+    inside: Option<u32>,
+    around: Option<u32>,
+    partner: Option<u32>,
+}
+
+impl Indices {
+    fn new(query: &Query, object: TextObject) -> Self {
+        let index = |object: TextObject, part: &str| {
+            query.capture_index_for_name(&format!("{}.{part}", object.capture()))
+        };
+        Self {
+            inside: index(object, "inside"),
+            around: index(object, "around"),
+            partner: object
+                .partner()
+                .and_then(|partner| index(partner, "inside")),
+        }
+    }
+
+    fn captured<'tree>(&self, found: &QueryMatch<'_, 'tree>) -> Captured<'tree> {
+        let mut nodes = Captured::default();
+        for capture in found.captures() {
+            if Some(capture.index) == self.inside {
+                nodes.inside.get_or_insert(capture.node);
+                nodes.inside_last = Some(capture.node);
+            } else if Some(capture.index) == self.around {
+                nodes.outer = Some(capture.node);
+            } else if Some(capture.index) == self.partner {
+                nodes.partner = Some(capture.node);
+            }
+        }
+        nodes
+    }
 }
 
 /// The nodes one match captured for an object.
@@ -1618,5 +1832,272 @@ mod tests {
         assert_eq!(shrunk(Grammar::Html, blank, 1..17), None);
         let quote = "> a\n> b\n";
         assert_eq!(shrunk(Grammar::Markdown, quote, 1..7), Some("a\n> b"));
+    }
+
+    /// The around ranges `seek` steps through from `from`, each step from
+    /// the start of the one before.
+    fn walk(
+        syntax: &Syntax,
+        text: &Rope,
+        object: TextObject,
+        seek: Seek,
+        from: usize,
+        chunk: usize,
+    ) -> Vec<Range<usize>> {
+        let mut objects = Objects {
+            chunk,
+            ..Objects::new(syntax, text, object)
+        };
+        let mut bytes = from..from;
+        let mut walked = Vec::new();
+        while let Some(next) = objects.find(seek, &bytes, |around| *around != bytes) {
+            walked.push(next.clone());
+            if matches!(seek, Seek::First | Seek::Last) || walked.len() > 100 {
+                break;
+            }
+            bytes = next;
+        }
+        walked
+    }
+
+    fn steps(grammar: Grammar, marked: &str, object: TextObject, seek: Seek) -> Vec<String> {
+        let (before, after) = marked.split_once('^').unwrap_or(("", marked));
+        let source = format!("{before}{after}");
+        let text = Rope::from_str(&source);
+        walk(
+            &syntax(grammar, &text),
+            &text,
+            object,
+            seek,
+            before.len(),
+            CHUNK,
+        )
+        .into_iter()
+        .map(|range| source[range].to_owned())
+        .collect()
+    }
+
+    #[test]
+    fn next_goes_by_start_and_previous_by_end() {
+        use TextObject::Function;
+        let source = "fn a() {}\nfn b() { let c = || 1; ^}\nfn d() {}\n";
+        let rust = |marked, seek| steps(Grammar::Rust, marked, Function, seek);
+        assert_eq!(rust(source, Seek::Next), ["fn d() {}"]);
+        assert_eq!(rust(source, Seek::Prev), ["|| 1", "fn a() {}"]);
+        assert_eq!(rust(source, Seek::First), ["fn a() {}"]);
+        assert_eq!(rust(source, Seek::Last), ["fn d() {}"]);
+        let top = "^\nfn b() { let c = || 1; }\nfn d() {}\n";
+        assert_eq!(
+            rust(top, Seek::Next),
+            ["fn b() { let c = || 1; }", "|| 1", "fn d() {}"]
+        );
+        assert_eq!(rust(top, Seek::Prev), [""; 0]);
+        assert_eq!(rust("struct S;\n", Seek::First), [""; 0]);
+    }
+
+    #[test]
+    fn arguments_go_by_their_own_bytes() {
+        use TextObject::Argument;
+        let rust = |marked, seek| steps(Grammar::Rust, marked, Argument, seek);
+        assert_eq!(
+            rust("fn f() { ^g(a, h(b), c); }\n", Seek::Next),
+            ["a, ", "h(b), ", "b", ", c"]
+        );
+        assert_eq!(
+            rust("fn f() { g(a, h(b), c); ^}\n", Seek::Prev),
+            [", c", "h(b), ", "a, "]
+        );
+    }
+
+    #[test]
+    fn a_run_of_line_comments_is_one_step() {
+        use TextObject::Comment;
+        let source = "// a\n// b\nfn f() {} // c\n/* d */\n\n// e\n// f\n// g\n";
+        let forward = ["// c", "/* d */", "// e\n// f\n// g"];
+        assert_eq!(steps(Grammar::Rust, source, Comment, Seek::Next), forward);
+        assert_eq!(
+            steps(Grammar::Rust, source, Comment, Seek::First),
+            ["// a\n// b"]
+        );
+        let back = format!("{source}^\n");
+        assert_eq!(
+            steps(Grammar::Rust, &back, Comment, Seek::Prev),
+            ["// e\n// f\n// g", "/* d */", "// c", "// a\n// b"]
+        );
+    }
+
+    #[test]
+    fn a_header_inside_its_definition_is_no_step() {
+        let source = "unit u;\ninterface\nimplementation\nprocedure A;\nbegin\nend;\nprocedure B;\nbegin\n  ^x;\nend;\nend.\n";
+        assert_eq!(
+            steps(Grammar::Pascal, source, TextObject::Function, Seek::Prev),
+            ["procedure A;\nbegin\nend;"]
+        );
+    }
+
+    #[test]
+    fn a_part_without_an_around_node_is_no_step() {
+        let source = "^\nCREATE TABLE t (a INT);\nSELECT 1;\n";
+        assert_eq!(
+            steps(Grammar::Sql, source, TextObject::Function, Seek::Next),
+            ["CREATE TABLE t (a INT)", "SELECT 1"]
+        );
+    }
+
+    #[test]
+    fn the_innermost_layer_with_an_object_gives_it() {
+        use TextObject::{Function, Type};
+        let page =
+            "<p>a</p>\n<script>\nfunction a() {}\n^x;\nfunction b() {}\n</script>\n<b>c</b>\n";
+        let html = |object, seek| steps(Grammar::Html, page, object, seek);
+        assert_eq!(html(Function, Seek::Next), ["function b() {}"]);
+        assert_eq!(html(Function, Seek::Prev), ["function a() {}"]);
+        assert_eq!(html(Type, Seek::Next), ["<b>c</b>"]);
+        assert_eq!(html(Type, Seek::Prev), ["<p>a</p>"]);
+        let outside = page.replace('^', "").replacen("<p>", "<p>^", 1);
+        assert_eq!(
+            steps(Grammar::Html, &outside, Function, Seek::Next),
+            [""; 0]
+        );
+    }
+
+    #[test]
+    fn every_grammar_with_objects_steps_through_them() {
+        use TextObject::{Argument, Comment, Function, Type};
+        let cases: [(Grammar, &str, TextObject, &[&str]); 16] = [
+            (
+                Grammar::Python,
+                "\ndef a():\n    pass\n\ndef b():\n    pass\n",
+                Function,
+                &["def a():\n    pass", "def b():\n    pass"],
+            ),
+            (
+                Grammar::Typescript,
+                "\nfunction a() {}\nconst b = () => 1;\n",
+                Function,
+                &["function a() {}", "() => 1"],
+            ),
+            (
+                Grammar::Tsx,
+                "\ninterface A {}\nclass B {}\n",
+                Type,
+                &["interface A {}", "class B {}"],
+            ),
+            (
+                Grammar::Javascript,
+                "\nclass A { m() {} }\nfunction b() {}\n",
+                Function,
+                &["m() {}", "function b() {}"],
+            ),
+            (
+                Grammar::Go,
+                "\nfunc a() {}\n\nfunc b() {}\n",
+                Function,
+                &["func a() {}", "func b() {}"],
+            ),
+            (
+                Grammar::Lua,
+                "\nfunction a() end\nlocal function b() end\n",
+                Function,
+                &["function a() end", "local function b() end"],
+            ),
+            (
+                Grammar::Php,
+                "<?php\nfunction a() {}\nfunction b() {}\n",
+                Function,
+                &["function a() {}", "function b() {}"],
+            ),
+            (
+                Grammar::Css,
+                "\na { b: c }\nd { e: f }\n",
+                Type,
+                &["a { b: c }", "d { e: f }"],
+            ),
+            (
+                Grammar::Scss,
+                "\n@mixin a { b: c }\n@mixin d { e: f }\n",
+                Function,
+                &["@mixin a { b: c }", "@mixin d { e: f }"],
+            ),
+            (
+                Grammar::Html,
+                "\n<!-- a -->\n<p></p>\n<!-- b -->\n",
+                Comment,
+                &["<!-- a -->", "<!-- b -->"],
+            ),
+            (
+                Grammar::Vue,
+                "\n<template><p a=\"1\" b></p></template>\n",
+                Argument,
+                &["a=\"1\"", "b"],
+            ),
+            (Grammar::Json, "[1, 2]", Argument, &["1, ", ", 2"]),
+            (Grammar::Toml, "a = [1, 2]\n", Argument, &["1, ", ", 2"]),
+            (
+                Grammar::Markdown,
+                "\n# A\n\n## B\n\n# C\n",
+                Function,
+                &["# A\n\n## B\n\n", "## B\n\n", "# C\n"],
+            ),
+            (
+                Grammar::Pascal,
+                "unit u;\ninterface\ntype A = class\nend;\nB = class\nend;\nimplementation\nend.\n",
+                Type,
+                &["A = class\nend;", "B = class\nend;"],
+            ),
+            (
+                Grammar::Sql,
+                "\n-- a\nSELECT 1;\n-- b\n",
+                Comment,
+                &["-- a", "-- b"],
+            ),
+        ];
+        for (grammar, source, object, expected) in cases {
+            assert_eq!(
+                steps(grammar, source, object, Seek::Next),
+                expected,
+                "{grammar:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn no_tree_has_no_objects() {
+        let text = Rope::from_str("fn f() {}");
+        let syntax = Syntax::new(Grammar::Rust);
+        let mut objects = Objects::new(&syntax, &text, TextObject::Function);
+        assert_eq!(objects.find(Seek::First, &(0..0), |_| true), None);
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(64))]
+
+        #[test]
+        fn chunks_find_what_a_whole_search_does(
+            items in prop::collection::vec(0..ITEMS.len(), 1..8),
+            at in any::<prop::sample::Index>(),
+            chunk in 1..80_usize,
+        ) {
+            let source: String = items.iter().map(|&n| ITEMS[n]).collect();
+            let text = Rope::from_str(&source);
+            let syntax = syntax(Grammar::Rust, &text);
+            let from = text.char_to_byte(at.index(text.len_chars()));
+            for object in [
+                TextObject::Function,
+                TextObject::Type,
+                TextObject::Argument,
+                TextObject::Comment,
+                TextObject::Key,
+                TextObject::Value,
+            ] {
+                for seek in [Seek::Next, Seek::Prev, Seek::First, Seek::Last] {
+                    prop_assert_eq!(
+                        walk(&syntax, &text, object, seek, from, chunk),
+                        walk(&syntax, &text, object, seek, from, CHUNK),
+                        "{:?} {:?}", object, seek
+                    );
+                }
+            }
+        }
     }
 }

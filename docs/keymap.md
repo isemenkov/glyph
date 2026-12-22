@@ -71,7 +71,7 @@ Not in `keymap.toml`; no binding may start with them.
 | `t` | `till_next_char` | Select up to before the next occurrence of the character typed next |
 | `F` | `find_prev_char` | Select back to the previous occurrence of the character typed next |
 | `T` | `till_prev_char` | Select back to after the previous occurrence of the character typed next |
-| `A-.` | `repeat_last_motion` | Repeat the last `f` `t` `F` `T`, `] p` `[ p`, `m i` or `m a` with its character and count |
+| `A-.` | `repeat_last_motion` | Repeat the last `f` `t` `F` `T`, `] p` `[ p`, `] f` `[ f` and the other object motions, `m i` or `m a` with its character and count |
 
 ### Go to (`g`)
 
@@ -110,6 +110,24 @@ Not in `keymap.toml`; no binding may start with them.
 | `[ l` | `prev_location` | Go to the previous kept location, wrapping |
 | `] b` | `buffer_next` | Show the next tab's document, or count tabs on |
 | `[ b` | `buffer_previous` | Show the previous tab's document, or count tabs back |
+| `] f` | `goto_next_function` | Select the next function |
+| `[ f` | `goto_prev_function` | Select the previous function, the cursor at its start |
+| `] F` | `goto_last_function` | Select the last function |
+| `[ F` | `goto_first_function` | Select the first function, the cursor at its start |
+| `] t` | `goto_next_type` | Select the next type |
+| `[ t` | `goto_prev_type` | Select the previous type, the cursor at its start |
+| `] T` | `goto_last_type` | Select the last type |
+| `[ T` | `goto_first_type` | Select the first type, the cursor at its start |
+| `] a` | `goto_next_argument` | Select the next argument |
+| `[ a` | `goto_prev_argument` | Select the previous argument, the cursor at its start |
+| `] A` | `goto_last_argument` | Select the last argument |
+| `[ A` | `goto_first_argument` | Select the first argument, the cursor at its start |
+| `] c` | `goto_next_comment` | Select the next comment |
+| `[ c` | `goto_prev_comment` | Select the previous comment, the cursor at its start |
+| `] C` | `goto_last_comment` | Select the last comment |
+| `[ C` | `goto_first_comment` | Select the first comment, the cursor at its start |
+| `[ i` | `goto_block_start` | Go to the first line of the code block around the cursor |
+| `] i` | `goto_block_end` | Go to the last line of the code block around the cursor |
 
 ### Select by structure (`m`)
 

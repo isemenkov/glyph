@@ -45,6 +45,7 @@ mod mouse;
 mod move_text;
 mod navigation;
 mod numbers;
+mod object_motions;
 mod objects;
 mod pages;
 mod pairs;

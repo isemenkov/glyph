@@ -4,6 +4,19 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.44] - 2026-12-22 (untagged)
+
+### Added
+
+- `] f` / `[ f` select the next / previous function, `] t` / `[ t`
+  type, `] a` / `[ a` argument and `] c` / `[ c` comment, in every
+  language with text objects; upper case selects the last / first one.
+  A count goes that many on, `A-.` repeats the step, and in select mode
+  the selection extends to it (`goto_next_function` and its kin).
+- `[ i` (`goto_block_start`) and `] i` (`goto_block_end`) go to the
+  first and last line of the code block around the cursor, also with
+  code blocks not shown.
+
 ## [0.13.43] - 2026-12-22 (untagged)
 
 ### Added

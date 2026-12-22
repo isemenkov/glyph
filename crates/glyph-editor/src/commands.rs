@@ -504,6 +504,7 @@ pub fn builtin() -> impl Iterator<Item = Command> {
         .chain(crate::edit::move_text::BUILTIN)
         .chain(search::BUILTIN)
         .chain(object::BUILTIN)
+        .chain(crate::edit::object_motion::BUILTIN)
         .chain(surround::BUILTIN)
         .chain(diagnostic::BUILTIN)
         .chain(crate::lsp::inline_diagnostics::BUILTIN)

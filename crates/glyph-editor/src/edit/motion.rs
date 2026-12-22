@@ -164,7 +164,7 @@ pub(crate) const BUILTIN: [Command; 25] = [
     },
     Command {
         name: "repeat_last_motion",
-        doc: "Repeat the last find, paragraph or text object motion.",
+        doc: "Repeat the last find, paragraph, object or text object motion.",
         run: repeat_last_motion,
         scope: Scope::Text,
     },

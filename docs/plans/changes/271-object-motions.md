@@ -90,10 +90,25 @@ The commands, counts, jumps, keys and docs; then the block motions.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Next starts after the range | After the range's start (the cursor in select mode) | A selected outer function would otherwise hide the ones nested in it, such as every test inside a `describe` callback |
+| Ordered by around range | By the object's own node; an object that leaves the range as it is is skipped | A last argument's around range starts at the comma before it: `[ a` would skip an argument and `] a` stay on the last |
+| Innermost layer at the cursor | The innermost layer that has such an object, as text objects | A cursor in a layer without functions would otherwise find none |
+| Not named | Select mode extends, the cursor is on the side the motion goes to, `A-.` repeats next and previous | Helix; `] p` repeats too |
+| Not named | Of objects with one start only the longest counts; a function or type match without an around node does not | A Pascal header or an SQL column list is a part of its definition, not a step |
+| Status bar text for "no object" not named | `no next function`, `no previous function`, `no functions`, `no code block here` | A key that does nothing should say why |
+| `[ i` / `] i` on the drawn blocks | Also with code blocks off | Moving does not depend on the tint |
+| Commands in `edit/object.rs` | In a new `edit/object_motion.rs`; also `code_block.rs` (`blocks_at`), `code-map.md`, tests in `tests/object_motions.rs`, counts in `tests/keymap.rs`, `tests/commands.rs`, `tests/prompt.rs` and `glyph-ui` palette snapshots | `object.rs` is long already; every command and binding is counted there |
 
 ## Status
 
-Planned.
+Done 2026-12-22, 0.13.44 (untagged). `cargo nextest run -p glyph-syntax
+-p glyph-editor -p glyph-config -p glyph-ui` in the dev container: 2749
+of 2750 pass and `make lint` is clean. The failing one,
+`commands_keep_the_cursor_model`, is a `join_selections` case on
+`\r\r\n` that fails the same without this change; without that recorded
+case it passes with the new commands in it. Not tried in the GUI. The
+full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| From markup into a script's functions, or from one `<script>` to the next | The plan looks in the layer at the cursor | A follow-up change |

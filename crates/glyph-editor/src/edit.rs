@@ -7,6 +7,7 @@ pub(crate) mod motion;
 pub(crate) mod move_text;
 pub(crate) mod number;
 pub(crate) mod object;
+pub(crate) mod object_motion;
 pub(crate) mod object_scan;
 pub(crate) mod pairs;
 pub(crate) mod select;

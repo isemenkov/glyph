@@ -53,7 +53,7 @@ pub(crate) const BUILTIN: [Command; 5] = [
 ];
 
 /// The syntax with a tree of the focused document.
-fn tree_syntax<'a>(ctx: &'a Context<'_>) -> Result<&'a Syntax, EditorError> {
+pub(super) fn tree_syntax<'a>(ctx: &'a Context<'_>) -> Result<&'a Syntax, EditorError> {
     let syntax = ctx.document().syntax().ok_or(EditorError::NoSyntax)?;
     if syntax.tree().is_none() {
         return Err(EditorError::SyntaxNotReady);
@@ -61,7 +61,7 @@ fn tree_syntax<'a>(ctx: &'a Context<'_>) -> Result<&'a Syntax, EditorError> {
     Ok(syntax)
 }
 
-fn bytes(text: RopeSlice<'_>, range: Range) -> ops::Range<usize> {
+pub(super) fn bytes(text: RopeSlice<'_>, range: Range) -> ops::Range<usize> {
     text.char_to_byte(range.from())..text.char_to_byte(range.to())
 }
 

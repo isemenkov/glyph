@@ -53,7 +53,7 @@ fn builtin_keymap_resolves_against_builtin_commands() {
         })
         .collect();
     assert_eq!(bound, commands);
-    assert_eq!(keymap.len(), 472);
+    assert_eq!(keymap.len(), 508);
 }
 
 #[test]
@@ -74,6 +74,39 @@ fn explorer_symbols_and_git_have_default_keys() {
     ];
     for (k, command) in core_keys {
         assert_eq!(n(k), Lookup::Command(command), "{k}");
+    }
+}
+
+#[test]
+fn object_motions_have_default_keys() {
+    let keymap = builtin();
+    for mode in [Mode::Normal, Mode::Select] {
+        for (k, command) in [
+            ("] f", "goto_next_function"),
+            ("[ f", "goto_prev_function"),
+            ("] F", "goto_last_function"),
+            ("[ F", "goto_first_function"),
+            ("] t", "goto_next_type"),
+            ("[ t", "goto_prev_type"),
+            ("] T", "goto_last_type"),
+            ("[ T", "goto_first_type"),
+            ("] a", "goto_next_argument"),
+            ("[ a", "goto_prev_argument"),
+            ("] A", "goto_last_argument"),
+            ("[ A", "goto_first_argument"),
+            ("] c", "goto_next_comment"),
+            ("[ c", "goto_prev_comment"),
+            ("] C", "goto_last_comment"),
+            ("[ C", "goto_first_comment"),
+            ("[ i", "goto_block_start"),
+            ("] i", "goto_block_end"),
+        ] {
+            assert_eq!(
+                keymap.lookup(mode, &keys(k)),
+                Lookup::Command(command),
+                "{k}"
+            );
+        }
     }
 }
 
@@ -426,7 +459,7 @@ fn empty_registry_rejects_every_binding() {
         &KeymapFile::default(),
         editor.registry(),
     );
-    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(280));
+    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(298));
 }
 
 #[test]

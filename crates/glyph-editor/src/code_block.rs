@@ -11,8 +11,9 @@ use glyph_core::{ChangeSet, Operation, Rope, RopeSlice};
 use glyph_syntax::{Grammar, Syntax, Tree};
 
 use crate::cursor::cursor_position;
-use crate::document::DocumentId;
+use crate::document::{Document, DocumentId};
 use crate::editor::Editor;
+use crate::error::EditorError;
 use crate::view::{View, ViewId};
 
 /// The blocks a view was given last, for frames over the same lines of
@@ -163,17 +164,48 @@ impl Editor {
             return None;
         }
         let doc = self.documents.get(&view.document)?;
+        self.edges_of(doc, &doc.block_edges)
+    }
+
+    /// `None` before a grammar's first tree.
+    fn edges_of<'a>(&self, doc: &'a Document, edges: &'a RefCell<Edges>) -> Option<BlockEdges<'a>> {
         let syntax = doc.syntax.as_ref();
         if syntax.is_some_and(|syntax| syntax.grammar().has_blocks() && syntax.tree().is_none()) {
             return None;
         }
         Some(BlockEdges {
-            edges: &doc.block_edges,
+            edges,
             syntax,
             text: &doc.rope,
             tab_width: self.settings.tab_width(),
             version: doc.version,
         })
+    }
+
+    /// The innermost block holding each of `lines` of `doc`, drawn or
+    /// not.
+    ///
+    /// # Errors
+    ///
+    /// `SyntaxNotReady` before a grammar's first tree.
+    pub(crate) fn blocks_at(
+        &self,
+        doc: &Document,
+        lines: &[usize],
+    ) -> Result<Vec<Option<CodeBlock>>, EditorError> {
+        let unkept = RefCell::default();
+        let kept = if self.settings.code_blocks() {
+            &doc.block_edges
+        } else {
+            &unkept
+        };
+        let edges = self
+            .edges_of(doc, kept)
+            .ok_or(EditorError::SyntaxNotReady)?;
+        Ok(lines
+            .iter()
+            .map(|&line| innermost(&edges.blocks(line..line + 1), line).cloned())
+            .collect())
     }
 }
 
