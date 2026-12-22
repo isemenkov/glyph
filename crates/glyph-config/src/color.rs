@@ -1,6 +1,6 @@
 use std::fmt;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize, Serializer};
 
 /// An sRGB color with straight alpha, written `#rrggbb` or `#rrggbbaa`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
@@ -37,6 +37,15 @@ fn parse(text: &str) -> Option<Color> {
         *channel = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
     }
     Some(Color(channels))
+}
+
+impl Serialize for Color {
+    /// The shorter form when opaque.
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        let text = self.to_string();
+        let shown = if self.0[3] == 0xff { &text[..7] } else { &text };
+        serializer.serialize_str(shown)
+    }
 }
 
 impl fmt::Display for Color {

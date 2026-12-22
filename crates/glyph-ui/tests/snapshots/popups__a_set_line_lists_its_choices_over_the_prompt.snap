@@ -1,0 +1,30 @@
+---
+source: crates/glyph-ui/tests/popups.rs
+expression: case.layer(LAYER)
+---
+background #1e1f22ff
+layer 0
+  under 8.00 306.00 615.60 70.00 #43454aff
+  under 0.00 314.00 8.00 54.00 #43454aff
+  under 623.60 314.00 8.00 54.00 #43454aff
+  under 0.00 306.00 8.00 8.00 #43454aff corner tl square 0.00 306.00 8.00 8.00 outside #00000000
+  under 623.60 306.00 8.00 8.00 #43454aff corner tr square 623.60 306.00 8.00 8.00 outside #00000000
+  under 0.00 368.00 8.00 8.00 #43454aff corner bl square 0.00 368.00 8.00 8.00 outside #00000000
+  under 623.60 368.00 8.00 8.00 #43454aff corner br square 623.60 368.00 8.00 8.00 outside #00000000
+  under 8.00 307.00 615.60 68.00 #2b2d30ff
+  under 1.00 314.00 7.00 54.00 #2b2d30ff
+  under 623.60 314.00 7.00 54.00 #2b2d30ff
+  under 1.00 307.00 7.00 7.00 #2b2d30ff corner tl square 1.00 307.00 7.00 7.00 outside #00000000
+  under 623.60 307.00 7.00 7.00 #2b2d30ff corner tr square 623.60 307.00 7.00 7.00 outside #00000000
+  under 1.00 368.00 7.00 7.00 #2b2d30ff corner bl square 1.00 368.00 7.00 7.00 outside #00000000
+  under 623.60 368.00 7.00 7.00 #2b2d30ff corner br square 623.60 368.00 7.00 7.00 outside #00000000
+  under 8.00 331.00 615.60 20.00 #214283ff
+  under 1.00 331.00 7.00 20.00 #214283ff
+  under 623.60 331.00 7.00 20.00 #214283ff
+  text 5..8 at 5.00 311.00 clip 5.00 311.00 621.60 60.00 #bcbec4ff
+    0 "diagnostics.cursor-line  The lowest severity shown under the cursor's line"
+      23..74 #6f737aff
+    1 "diagnostics.end-of-line  The lowest severity shown after a line's text"
+      23..70 #6f737aff
+    2 "diagnostics.other-lines  The lowest severity shown under other lines"
+      23..68 #6f737aff

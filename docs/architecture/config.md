@@ -42,6 +42,7 @@ error.
 | `font-family` | a font family name; one no loaded font has falls back to a monospace font with a `warn` | `JetBrains Mono` (bundled) |
 | `font-size` | number of logical pixels, 6 to 72 (integer or float) | `11.5` |
 | `line-height` | number 1.0 to 2.0 (integer or float); the height of a text line as a factor of `font-size`, rounded to whole logical pixels; every row of the UI follows it, glyphs stay centred in the line and the cursor and highlights fill it (change [118](../plans/changes/118-line-height.md)) | `1.2` |
+| `tab-width` | integer 1 to 16; the columns between the stops a tab goes to, in the text and where indents are compared, and the tab size a language server formats a tab-indented file with (change [284](../plans/changes/284-set-command.md)); a file's own indent is still found from its text | `4` |
 | `ligatures` | `true`, `false`; `false` turns off contextual alternates and ligatures (`calt`, `liga`, `dlig`) | `true` |
 | `primary-selection` | `true`, `false`; `true` makes a selection longer than one grapheme the primary selection other apps paste with a middle click ([editing-model.md](editing-model.md#registers)); `"*y` works either way | `true` |
 | `auto-pairs` | `true`, `false`; `true` makes typing an opening bracket or quote in insert mode also insert its closer, with the rules in [editing-model.md](editing-model.md#auto-pairs) (change [040](../plans/changes/040-auto-pairs.md)); `false` turns every pair rule off, whatever the language says | `true` |
@@ -75,8 +76,7 @@ error.
 | `[experimental]` | table of [experiment](#experimental-features) name to `true` / `false` (change [043](../plans/changes/043-experimental-features.md)) | every one off |
 
 The font keys are read since change 014; line height follows the size
-(`round(font-size × line-height)`, `line-height` since change 118), and
-tab width stays a constant until an editing step uses it.
+(`round(font-size × line-height)`, `line-height` since change 118).
 
 `UserConfig::parse(source, path)` derives `serde::Deserialize` with
 `deny_unknown_fields` and reports the first error (serde stops there).
@@ -445,6 +445,38 @@ apply while Glyph runs:
   (`reloaded config.toml, theme <name>, keymap.toml`), with `;
   restarting <command>` per restarted server; else `config unchanged`
   for `:config-reload` and nothing for a watch.
+
+## Changing a setting while running
+
+Since change [284](../plans/changes/284-set-command.md):
+
+- `:set <key> <value>` gives the setting at the dotted path `<key>` a
+  value until Glyph quits, `:set <key>` shows the value in use
+  (`tab-width 2`) and `:set! <key>` goes back to the file's. The file
+  is never written.
+- `glyph_config::settings()` lists every key with one line on what it
+  does and what its values are (`SettingValues`): the keys of
+  `config.toml`, `colors.*`, and `experimental.<name>` from
+  `EXPERIMENTS`. A test compares the list with the keys `Config`
+  serializes to, so a new key without an entry fails. `Config::value`
+  reads one value back from that serialized form.
+- `Overrides` holds the values given as TOML and parses them with
+  `UserConfig`, so a bad value has the file's message without the
+  file and line (`tab-width: must be between 1 and 16, got 99`). The
+  quotes of a string may be left out (`:set font-family Fira Code`).
+  They are laid over the file: defaults, theme, `config.toml`,
+  overrides.
+- A change applies at once, without reading the files. `:theme` and
+  what commands toggled (`space t w`, `space t b`, `A-p`) stay, unless
+  it is that setting. `theme` is read on a worker as `:theme` is; its
+  name must be a known one. A dock size also applies to a dock resized
+  by hand. An experiment changes the languages and restarts servers as
+  a reload does.
+- A [reload](#reload) keeps the overrides. One that was reading while
+  `:set` ran takes the newer overrides, and reads again when the theme
+  among them changed.
+- No key needs a restart. `log-level` shows `but GLYPH_LOG decides`
+  while that variable is set, and `restore-session` counts at quit.
 
 ## `languages.toml`
 

@@ -18,7 +18,7 @@ pub use git::GitRequest;
 pub use lsp::LspRequest;
 pub use remote::RemoteRequest;
 pub use search::SearchRequest;
-pub use session::SessionRequest;
+pub use session::{SessionRequest, SettingChange};
 pub use syntax::SyntaxRequest;
 pub use ui::UiRequest;
 

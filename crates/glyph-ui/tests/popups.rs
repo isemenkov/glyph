@@ -615,3 +615,33 @@ fn hover_sits_below_the_cursor_on_a_view_with_gaps() {
         "{boxes:?} {cursor:?}"
     );
 }
+
+#[test]
+fn a_set_line_lists_its_choices_over_the_prompt() {
+    let mut case = Case::sized("a", None, (640.0, 400.0))
+        .with_popups()
+        .keys(": s e t space");
+    let short = case.scene(true);
+    let bottom = {
+        let boxes = borders(&mut case);
+        assert_eq!(boxes.len(), 1);
+        assert_eq!(boxes[0].x.to_bits(), 0.0_f32.to_bits());
+        boxes[0].y + boxes[0].height
+    };
+    assert_eq!(
+        short.layers[LAYER]
+            .text
+            .iter()
+            .map(|run| run.lines.len())
+            .sum::<usize>(),
+        10
+    );
+    let mut case = case.keys("d i a g tab tab tab");
+    case.scene(true);
+    let boxes = borders(&mut case);
+    assert_eq!(boxes.len(), 1);
+    assert_eq!((boxes[0].y + boxes[0].height).to_bits(), bottom.to_bits());
+    assert_snapshot!(case.layer(LAYER));
+    let mut closed = case.keys("esc");
+    assert_eq!(borders(&mut closed), []);
+}

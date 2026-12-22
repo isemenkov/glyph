@@ -29,6 +29,7 @@ pub enum EditorError {
     ReadOnly(ReadOnly),
     NoPath,
     NoArgument(String),
+    NoSetting(String),
     MissingArgument {
         command: String,
         what: &'static str,
@@ -99,6 +100,7 @@ impl fmt::Display for EditorError {
             Self::ReadOnly(why) => write!(f, "the file is read-only: {}", why.reason()),
             Self::NoPath => write!(f, "the document has no file to save to"),
             Self::NoArgument(name) => write!(f, "{name} takes no argument"),
+            Self::NoSetting(key) => write!(f, "no setting named {key}"),
             Self::MissingArgument { command, what } => write!(f, "{command} needs a {what}"),
             Self::UnknownRegister(name) => write!(f, "no register named {name}"),
             Self::EmptyRegister(name) => write!(f, "register {name} is empty"),
@@ -242,6 +244,7 @@ mod tests {
             ),
             (EditorError::NoPath, "the document has no file to save to"),
             (EditorError::NoArgument("q".into()), "q takes no argument"),
+            (EditorError::NoSetting("x".into()), "no setting named x"),
             (
                 EditorError::MissingArgument {
                     command: "open".into(),

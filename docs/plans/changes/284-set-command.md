@@ -80,10 +80,20 @@ Override by path, reload with overrides, errors.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `tab-width` as an existing key | The key added: 1 to 16, 4 by default, read by the text layout, the indent comparisons and the tab size sent to language servers | The key did not exist, tab width was a constant; maintainer: "make the best" |
+| `panels.bottom-height` | `panels.bottom-size` | The key's real name |
+| Completion lists keys with descriptions, no file for it named | A list over the prompt while a `:set` line is typed: `Editor::choices()`, drawn by `crates/glyph-ui/src/popup.rs` | The prompt had no list, `tab` only cycled names; maintainer: "make the best" |
+| Override by path in `config.rs`, applied as a reload | `crates/glyph-config/src/settings.rs` (`settings()`, `Config::value`, `Overrides`); a change applies over the settings in use without reading the files, only `theme` reads its file | A reload would drop `:theme` and what commands toggled, and needs a config dir |
+| A key read only at start says a restart is needed | No such key; `log-level` says when `GLYPH_LOG` decides | Font and drawing settings already apply on a reload |
+| `src/editor/` for the reload | `crates/glyph/src/config_files.rs`, `crates/glyph/src/app/session.rs` | Where the reload is |
 
 ## Status
 
-Planned.
+Planned. Done 2026-12-22, 0.13.42 (untagged). Checked with tests, not
+in the GUI; the full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| Writing `config.toml` from Glyph | Out of scope | A change of its own |
+| Settings per buffer | Out of scope, needs its own design | A change of its own |
+| The list over the prompt for command names and `:theme` | Only `:set` in this change | A change after this one |

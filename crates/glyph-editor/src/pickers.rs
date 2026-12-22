@@ -135,6 +135,12 @@ impl Editor {
         self.pickers.preview_on = on;
     }
 
+    /// Whether pickers show previews: the setting, or what `A-p` made it.
+    #[must_use]
+    pub const fn picker_preview_on(&self) -> bool {
+        self.pickers.preview_on
+    }
+
     /// Unix seconds now, for the visits of files; the system clock
     /// unless set.
     pub fn set_wall_clock(&mut self, clock: fn() -> u64) {

@@ -4,7 +4,7 @@ use std::ops::Range;
 use glyph_core::RopeSlice;
 use glyph_core::grapheme::snap_to_grapheme_prev;
 use glyph_editor::lsp::completion::matched_all;
-use glyph_editor::{Editor, MarkupRow, Menu, Role};
+use glyph_editor::{Choices, Editor, MENU_ROWS, MarkupRow, Menu, Role};
 use glyph_render::{ColorSpan, Face, Layer, Rect, Rgba, TextRun, TextSystem};
 
 use crate::code_block::CORNER;
@@ -27,7 +27,8 @@ const DOC_CELLS: usize = 60;
 /// the menu and its documentation joined as one,
 /// anchored where the panes drew the anchor char in this frame: below
 /// its line, above when there is no room, pushed left to stay in the
-/// window. Nothing is drawn for an anchor out of view.
+/// window. Nothing is drawn for an anchor out of view. The choices of a
+/// `:set` line lie at the bottom left, over the line being typed.
 #[derive(Debug, Default)]
 pub struct Popup {
     parts: RefCell<Parts>,
@@ -41,6 +42,9 @@ struct Parts {
     menu: Part,
     doc: Part,
     signature: Part,
+    choices: Part,
+    /// The row of `choices` picked.
+    chosen: Option<usize>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -402,6 +406,55 @@ fn menu_row(
     (row, kept)
 }
 
+/// What the setting typed is for, then the choices, at most `MENU_ROWS`
+/// at a time with the picked one among them, each with what it is for
+/// after the widest name; and the row picked.
+fn push_choices(
+    choices: &Choices,
+    (columns, rows): (usize, usize),
+    theme: &Theme,
+    lines: &mut Lines,
+) -> (Part, Option<usize>) {
+    let dim = |bytes| ColorSpan {
+        bytes,
+        color: theme.status_inactive_foreground,
+        face: Face::Regular,
+    };
+    let start = lines.len();
+    let mut widest = 0;
+    if let Some(about) = choices.about {
+        let about = cut(about, columns);
+        widest = cells(&about);
+        lines.push_str_colored(0, &about, [dim(0..about.len())]);
+    }
+    let head = lines.len() - start;
+    let name_cells = choices.rows.iter().map(|row| cells(&row.name)).max();
+    let name_cells = name_cells.unwrap_or(0);
+    for row in &choices.rows {
+        let about = row.about.map_or(0, |about| cells(about) + 2);
+        widest = widest.max((name_cells + about).min(columns));
+    }
+    let room = MENU_ROWS.min(rows.saturating_sub(head).max(1));
+    let first = choices.selected.map_or(0, |n| (n + 1).saturating_sub(room));
+    for (n, row) in choices.rows.iter().enumerate().skip(first).take(room) {
+        let mut text = row.name.clone();
+        let about_start = text.len();
+        if let Some(about) = row.about {
+            let pad = name_cells + 2 - cells(&text);
+            text.extend(std::iter::repeat_n(' ', pad));
+            text.push_str(about);
+        }
+        let text = cut(&text, columns);
+        let abouts = (about_start < text.len()).then(|| dim(about_start..text.len()));
+        lines.push_str_colored(head + n, &text, abouts);
+    }
+    let part = Part {
+        lines: start..lines.len(),
+        cells: widest,
+    };
+    (part, choices.selected.map(|n| n - first + head))
+}
+
 impl Component for Popup {
     fn size(&self, _editor: &Editor, _frame: &Frame<'_>) -> Size {
         Size::Overlay(Over::Workspace)
@@ -451,6 +504,9 @@ impl Component for Popup {
         if let Some(signature) = popups.signature().filter(|s| s.view() == focused) {
             let all = signature.markup().rows(columns);
             parts.signature = push_rows(&all[..rows.min(all.len())], theme, lines);
+        }
+        if let Some(choices) = editor.choices() {
+            (parts.choices, parts.chosen) = push_choices(&choices, (columns, rows), theme, lines);
         }
         *self.parts.borrow_mut() = parts;
     }
@@ -552,6 +608,12 @@ impl Component for Popup {
             let size = box_size(parts.signature.cells, parts.signature.lines.len(), frame);
             let at = place(anchor, size, area, !menu_above);
             draw(&parts.signature, at, Corners::ALL, None, layer);
+        }
+        if !parts.choices.lines.is_empty() {
+            let (width, height) = box_size(parts.choices.cells, parts.choices.lines.len(), frame);
+            let top = area.y + area.height - height;
+            let at = Rect::new(area.x, top, width, height);
+            draw(&parts.choices, at, Corners::ALL, parts.chosen, layer);
         }
     }
 

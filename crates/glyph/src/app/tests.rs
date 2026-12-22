@@ -49,6 +49,7 @@ fn config_maps_to_text_settings() {
     let config = Config {
         font_family: "Iosevka".to_owned(),
         font_size: 16.0,
+        tab_width: 2,
         ligatures: false,
         ..Config::defaults()
     };
@@ -58,7 +59,7 @@ fn config_maps_to_text_settings() {
             family: "Iosevka".to_owned(),
             font_size: 16.0,
             line_height: 19.0,
-            tab_width: TAB_WIDTH,
+            tab_width: 2,
             ligatures: false,
         }
     );

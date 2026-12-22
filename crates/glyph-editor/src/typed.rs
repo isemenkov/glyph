@@ -1,11 +1,13 @@
 use std::path::PathBuf;
 
+use glyph_config::setting;
+
 use crate::command::Context;
 use crate::edit::jump;
 use crate::edit::motion;
 use crate::error::EditorError;
 use crate::layout::Axis;
-use crate::request::{LspRequest, Place, Request, SessionRequest, UiRequest};
+use crate::request::{LspRequest, Place, Request, SessionRequest, SettingChange, UiRequest};
 use crate::search;
 
 /// What a `:` command takes after its name; the name says what the
@@ -39,6 +41,8 @@ pub struct TypedCommand {
 pub enum Completes {
     /// `Editor::theme_names`.
     Themes,
+    /// The keys of `config.toml`, then the values of the one typed.
+    Settings,
 }
 
 /// A `:` line split into `name[!] [argument]`.
@@ -49,7 +53,7 @@ pub struct Line<'a> {
     pub argument: Option<&'a str>,
 }
 
-const TYPED: [TypedCommand; 33] = [
+const TYPED: [TypedCommand; 34] = [
     TypedCommand {
         name: "open",
         aliases: &["o"],
@@ -259,6 +263,16 @@ const TYPED: [TypedCommand; 33] = [
         delimited: false,
         completes: Some(Completes::Themes),
         run: theme,
+    },
+    TypedCommand {
+        name: "set",
+        aliases: &[],
+        doc: "Change a setting of config.toml until Glyph quits, the file unchanged; without a value show it, ! goes back to the file's.",
+        args: ArgKind::Required("setting"),
+        bang: true,
+        delimited: false,
+        completes: Some(Completes::Settings),
+        run: set,
     },
     TypedCommand {
         name: "buffer-next",
@@ -630,6 +644,29 @@ fn theme(ctx: &mut Context<'_>, line: Line<'_>) -> Result<(), EditorError> {
         let message = format!("theme {}", editor.theme_name());
         editor.set_message(message);
     }
+    Ok(())
+}
+
+fn set(ctx: &mut Context<'_>, line: Line<'_>) -> Result<(), EditorError> {
+    let argument = line.argument.unwrap_or_default();
+    let (key, value) = argument
+        .split_once(' ')
+        .map_or((argument, None), |(key, value)| {
+            (key, Some(value.trim_start()))
+        });
+    if setting(key).is_none() {
+        return Err(EditorError::NoSetting(key.to_owned()));
+    }
+    let change = match (line.bang, value) {
+        (true, Some(_)) => return Err(EditorError::NoArgument(format!("set! {key}"))),
+        (true, None) => SettingChange::Reset,
+        (false, Some(value)) => SettingChange::Set(value.to_owned()),
+        (false, None) => SettingChange::Show,
+    };
+    ctx.request(Request::Session(SessionRequest::Setting {
+        key: key.to_owned(),
+        change,
+    }));
     Ok(())
 }
 

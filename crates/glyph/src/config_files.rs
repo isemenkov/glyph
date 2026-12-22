@@ -4,8 +4,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use glyph_config::{
-    Config, ConfigError, DEFAULT_THEME, Experiment, KeymapFile, Languages, Synced, SyntaxStyle,
-    Theme, ThemeFile, UserConfig, keymap,
+    Config, ConfigError, DEFAULT_THEME, Experiment, KeymapFile, Languages, Overrides, Synced,
+    SyntaxStyle, Theme, ThemeFile, UserConfig, keymap,
 };
 use glyph_core::Rope;
 use glyph_editor::{Encoding, Keymap, Registry};
@@ -19,29 +19,36 @@ pub(crate) const LANGUAGES_FILE: &str = "languages.toml";
 pub(crate) const THEMES_DIR: &str = "themes";
 
 /// `config.toml` with the theme it names under its `[colors]`, and the
-/// theme's syntax colors; with the file's settings and the theme apart.
+/// theme's syntax colors; with the file's settings, what `:set` gave over
+/// them and the theme apart.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Settings {
     pub(crate) config: Config,
     pub(crate) syntax: BTreeMap<String, SyntaxStyle>,
     user: UserConfig,
+    overrides: Overrides,
     theme: Theme,
 }
 
 impl Settings {
     pub(crate) fn defaults() -> Self {
-        Self::over(&UserConfig::default(), Theme::default())
+        Self::over(
+            &UserConfig::default(),
+            Overrides::default(),
+            Theme::default(),
+        )
     }
 
-    fn over(user: &UserConfig, theme: Theme) -> Self {
+    fn over(user: &UserConfig, overrides: Overrides, theme: Theme) -> Self {
         let below = Config {
             colors: theme.colors,
             ..Config::defaults()
         };
         Self {
-            config: user.apply(&below),
+            config: overrides.user().apply(&user.apply(&below)),
             syntax: theme.syntax.clone(),
             user: user.clone(),
+            overrides,
             theme,
         }
     }
@@ -49,15 +56,71 @@ impl Settings {
     /// The same `config.toml` over the theme `name` instead of the one it
     /// names.
     pub(crate) fn with_theme(&self, name: &str, theme: Theme) -> Self {
-        let user = UserConfig {
-            theme: Some(name.to_owned()),
-            ..self.user.clone()
-        };
-        Self {
-            user: self.user.clone(),
-            ..Self::over(&user, theme)
-        }
+        let mut settings = Self::over(&self.user, self.overrides.clone(), theme);
+        name.clone_into(&mut settings.config.theme);
+        settings
     }
+
+    pub(crate) const fn overrides(&self) -> &Overrides {
+        &self.overrides
+    }
+
+    /// The same files and theme under `overrides`; a theme they name is
+    /// still to be read.
+    pub(crate) fn with_overrides(&self, overrides: Overrides) -> Self {
+        let mut settings = Self::over(&self.user, overrides, self.theme.clone());
+        settings.config.theme.clone_from(&self.config.theme);
+        settings
+    }
+
+    /// The theme the settings name, which `config.theme` is once read.
+    pub(crate) fn wanted_theme(&self) -> &str {
+        theme_of(&self.user, &self.overrides)
+    }
+
+    /// The settings after `:set` gave `key` the value `typed`, or went
+    /// back to the file's without one. What commands toggled since the
+    /// files were read, which `config` holds, stays but for `key`.
+    ///
+    /// # Errors
+    ///
+    /// What is wrong with the value, or that `key` was not set.
+    pub(crate) fn set(
+        &self,
+        key: &str,
+        typed: Option<&str>,
+        theme_names: &[String],
+    ) -> Result<Self, String> {
+        let mut overrides = self.overrides.clone();
+        match typed {
+            Some(typed) => overrides.set(key, typed)?,
+            None if !overrides.unset(key) => {
+                return Err(format!("{key} was not changed with :set"));
+            }
+            None => {}
+        }
+        let mut settings = self.with_overrides(overrides);
+        let theme = settings.wanted_theme();
+        if key == "theme" && typed.is_some() && !theme_names.iter().any(|name| name == theme) {
+            return Err(format!("no theme named {theme}"));
+        }
+        let (config, toggled) = (&mut settings.config, &self.config);
+        if key != "soft-wrap" {
+            config.soft_wrap = toggled.soft_wrap;
+        }
+        if key != "code-blocks" {
+            config.code_blocks = toggled.code_blocks;
+        }
+        if key != "picker-preview" {
+            config.picker_preview = toggled.picker_preview;
+        }
+        Ok(settings)
+    }
+}
+
+fn theme_of<'a>(user: &'a UserConfig, overrides: &'a Overrides) -> &'a str {
+    let given = overrides.user().theme.as_deref();
+    given.or(user.theme.as_deref()).unwrap_or(DEFAULT_THEME)
 }
 
 /// What `config.toml` held when it was loaded.
@@ -238,9 +301,10 @@ pub(crate) fn load_config(
     };
     match parsed {
         Ok((user, text)) => {
-            let name = user.theme.as_deref().unwrap_or(DEFAULT_THEME);
+            let overrides = previous.overrides.clone();
+            let name = theme_of(&user, &overrides);
             let theme = load_theme(dir, name, &previous.theme, problems);
-            (Settings::over(&user, theme), text)
+            (Settings::over(&user, overrides, theme), text)
         }
         Err(errors) => {
             reject(&path, "settings", errors, problems);
@@ -1182,6 +1246,98 @@ mod tests {
             switch_theme(None, DEFAULT_THEME).ok(),
             Some(Theme::default())
         );
+    }
+
+    #[test]
+    fn set_goes_over_the_file_until_it_is_reset_and_a_reload_keeps_it() {
+        let dir = TestDir::new("config");
+        write(&dir, CONFIG_FILE, "tab-width = 8\nscroll-lines = 5\n");
+        let loaded = load_from(&dir);
+        let set = |settings: &Settings, key, typed| {
+            settings
+                .set(key, typed, &loaded.theme_names)
+                .unwrap_or_else(|e| panic!("{e}"))
+        };
+        let changed = set(&loaded.settings, "tab-width", Some("2"));
+        assert_eq!(changed.config.tab_width, 2);
+        assert_eq!(changed.config.scroll_lines, 5);
+        assert_eq!(
+            changed.set("tab-width", Some("99"), &loaded.theme_names),
+            Err("tab-width: must be between 1 and 16, got 99".to_owned())
+        );
+
+        write(&dir, CONFIG_FILE, "tab-width = 6\nscroll-lines = 7\n");
+        let current = Loaded {
+            settings: changed,
+            ..load_from(&dir)
+        };
+        let reloaded = reload(&dir, &current);
+        assert_eq!(reloaded.settings.config.tab_width, 2);
+        assert_eq!(reloaded.settings.config.scroll_lines, 7);
+
+        let reset = set(&reloaded.settings, "tab-width", None);
+        assert_eq!(reset.config.tab_width, 6);
+        assert_eq!(reset, load_from(&dir).settings);
+        assert_eq!(
+            reset.set("tab-width", None, &loaded.theme_names),
+            Err("tab-width was not changed with :set".to_owned())
+        );
+    }
+
+    #[test]
+    fn set_keeps_the_switched_theme_and_the_toggles_of_other_settings() {
+        let mut settings = Settings::defaults().with_theme("mine", Theme::default());
+        settings.config.soft_wrap = true;
+        settings.config.code_blocks = false;
+        settings.config.picker_preview = false;
+        let changed = settings
+            .set("tab-width", Some("2"), &[])
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(changed.config.theme, "mine");
+        assert!(changed.config.soft_wrap);
+        assert!(!changed.config.code_blocks);
+        assert!(!changed.config.picker_preview);
+        let changed = changed
+            .set("soft-wrap", Some("false"), &[])
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert!(!changed.config.soft_wrap);
+        assert!(!changed.config.code_blocks);
+    }
+
+    #[test]
+    fn set_theme_takes_a_known_name_and_a_reload_reads_it() {
+        let dir = TestDir::new("config");
+        assert!(
+            fs::write(
+                themes(&dir).join("mine.toml"),
+                "[ui]\nbackground = \"#000000\"\n"
+            )
+            .is_ok()
+        );
+        let loaded = load_from(&dir);
+        assert_eq!(
+            loaded
+                .settings
+                .set("theme", Some("nope"), &loaded.theme_names),
+            Err("no theme named nope".to_owned())
+        );
+        let settings = loaded
+            .settings
+            .set("theme", Some("mine"), &loaded.theme_names)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(settings.wanted_theme(), "mine");
+        assert_eq!(settings.config.theme, DEFAULT_THEME);
+        let reloaded = reload(&dir, &Loaded { settings, ..loaded });
+        assert_eq!(reloaded.settings.config.theme, "mine");
+        assert_eq!(
+            reloaded.settings.config.colors.background,
+            Color::rgb(0, 0, 0)
+        );
+        let reset = reloaded
+            .settings
+            .set("theme", None, &reloaded.theme_names)
+            .unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(reset.wanted_theme(), DEFAULT_THEME);
     }
 
     #[test]

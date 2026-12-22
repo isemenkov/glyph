@@ -1,8 +1,8 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize, Serializer};
 use toml::de::{DeTable, DeValue};
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -11,8 +11,19 @@ use crate::error::ConfigError;
 use crate::experimental::{EXPERIMENTS, Experiment, Experiments, UserExperiments};
 use crate::theme::DEFAULT_THEME;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize)]
-#[serde(try_from = "String")]
+/// The words of a table of values.
+const fn names<T, const N: usize>(table: &[(&'static str, T); N]) -> [&'static str; N] {
+    let mut names = [""; N];
+    let mut n = 0;
+    while n < N {
+        names[n] = table[n].0;
+        n += 1;
+    }
+    names
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
+#[serde(try_from = "String", rename_all = "lowercase")]
 pub enum LogLevel {
     Off,
     Error,
@@ -30,6 +41,7 @@ const LEVELS: [(&str, LogLevel); 6] = [
     ("debug", LogLevel::Debug),
     ("trace", LogLevel::Trace),
 ];
+pub(crate) const LEVEL_NAMES: [&str; 6] = names(&LEVELS);
 
 impl TryFrom<String> for LogLevel {
     type Error = String;
@@ -46,8 +58,8 @@ impl TryFrom<String> for LogLevel {
 }
 
 /// What the gutter numbers each line with.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Deserialize)]
-#[serde(try_from = "String")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Deserialize, Serialize)]
+#[serde(try_from = "String", rename_all = "lowercase")]
 pub enum LineNumbers {
     #[default]
     Absolute,
@@ -61,6 +73,7 @@ const LINE_NUMBERS: [(&str, LineNumbers); 3] = [
     ("relative", LineNumbers::Relative),
     ("off", LineNumbers::Off),
 ];
+pub(crate) const LINE_NUMBER_NAMES: [&str; 3] = names(&LINE_NUMBERS);
 
 impl TryFrom<String> for LineNumbers {
     type Error = String;
@@ -77,8 +90,8 @@ impl TryFrom<String> for LineNumbers {
 }
 
 /// When the tab bar is shown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Deserialize)]
-#[serde(try_from = "String")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Deserialize, Serialize)]
+#[serde(try_from = "String", rename_all = "lowercase")]
 pub enum TabBar {
     /// With two or more tabs.
     #[default]
@@ -92,6 +105,7 @@ const TAB_BARS: [(&str, TabBar); 3] = [
     ("always", TabBar::Always),
     ("never", TabBar::Never),
 ];
+pub(crate) const TAB_BAR_NAMES: [&str; 3] = names(&TAB_BARS);
 
 impl TryFrom<String> for TabBar {
     type Error = String;
@@ -106,8 +120,8 @@ impl TryFrom<String> for TabBar {
 }
 
 /// What the header row over each pane's text shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Deserialize)]
-#[serde(try_from = "String")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Deserialize, Serialize)]
+#[serde(try_from = "String", rename_all = "lowercase")]
 pub enum Breadcrumbs {
     /// The directories, the file and the symbols around the cursor.
     #[default]
@@ -126,6 +140,7 @@ const BREADCRUMBS: [(&str, Breadcrumbs); 4] = [
     ("symbols", Breadcrumbs::Symbols),
     ("off", Breadcrumbs::Off),
 ];
+pub(crate) const BREADCRUMB_NAMES: [&str; 4] = names(&BREADCRUMBS);
 
 impl TryFrom<String> for Breadcrumbs {
     type Error = String;
@@ -142,8 +157,8 @@ impl TryFrom<String> for Breadcrumbs {
 }
 
 /// The dock a panel is placed in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
-#[serde(try_from = "String")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(try_from = "String", rename_all = "lowercase")]
 pub enum PanelDock {
     Left,
     Right,
@@ -155,6 +170,7 @@ const PANEL_DOCKS: [(&str, PanelDock); 3] = [
     ("right", PanelDock::Right),
     ("bottom", PanelDock::Bottom),
 ];
+pub(crate) const PANEL_DOCK_NAMES: [&str; 3] = names(&PANEL_DOCKS);
 
 impl TryFrom<String> for PanelDock {
     type Error = String;
@@ -223,7 +239,8 @@ impl TryFrom<i64> for BottomDockSize {
 }
 
 /// The `[panels]` settings in effect.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub struct Panels {
     /// Columns.
     pub left_size: u16,
@@ -281,8 +298,8 @@ impl UserPanels {
 }
 
 /// The lowest severity an inline diagnostics placement shows, or none.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
-#[serde(try_from = "String")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
+#[serde(try_from = "String", rename_all = "lowercase")]
 pub enum Threshold {
     Error,
     Warning,
@@ -298,6 +315,7 @@ const THRESHOLDS: [(&str, Threshold); 5] = [
     ("hint", Threshold::Hint),
     ("off", Threshold::Off),
 ];
+pub(crate) const THRESHOLD_NAMES: [&str; 5] = names(&THRESHOLDS);
 
 impl TryFrom<String> for Threshold {
     type Error = String;
@@ -314,7 +332,8 @@ impl TryFrom<String> for Threshold {
 }
 
 /// The `[diagnostics]` settings in effect.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub struct Diagnostics {
     /// Shown on rows under the primary cursor's line.
     pub cursor_line: Threshold,
@@ -355,7 +374,8 @@ impl UserDiagnostics {
 }
 
 /// The `[lsp]` settings in effect.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub struct LspSettings {
     /// Whether the language servers' semantic tokens color over the
     /// grammar's colors.
@@ -445,6 +465,35 @@ impl TryFrom<f64> for LineHeight {
                 "must be between {LINE_HEIGHT_MIN} and {LINE_HEIGHT_MAX}, got {value}"
             ))
         }
+    }
+}
+
+pub const TAB_WIDTH_MIN: u8 = 1;
+pub const TAB_WIDTH_MAX: u8 = 16;
+
+/// Columns between tab stops, within `TAB_WIDTH_MIN..=TAB_WIDTH_MAX`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(try_from = "i64")]
+pub struct TabWidth(u8);
+
+impl TabWidth {
+    #[must_use]
+    pub const fn get(self) -> u8 {
+        self.0
+    }
+}
+
+impl TryFrom<i64> for TabWidth {
+    type Error = String;
+
+    fn try_from(value: i64) -> Result<Self, String> {
+        u8::try_from(value)
+            .ok()
+            .filter(|width| (TAB_WIDTH_MIN..=TAB_WIDTH_MAX).contains(width))
+            .map(Self)
+            .ok_or_else(|| {
+                format!("must be between {TAB_WIDTH_MIN} and {TAB_WIDTH_MAX}, got {value}")
+            })
     }
 }
 
@@ -580,7 +629,8 @@ impl TryFrom<i64> for CompletionDelay {
 }
 
 /// The colors the UI draws with; the defaults are the built-in Dark theme's.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub struct Colors {
     pub background: Color,
     pub foreground: Color,
@@ -817,15 +867,20 @@ impl Default for Colors {
 
 /// Settings in effect: the built-in defaults with the user's values over
 /// them.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
 #[allow(clippy::struct_excessive_bools)]
 pub struct Config {
     pub log_level: LogLevel,
     pub font_family: String,
     /// Logical pixels.
+    #[serde(serialize_with = "as_written")]
     pub font_size: f32,
     /// The height of a line as a factor of `font_size`.
+    #[serde(serialize_with = "as_written")]
     pub line_height: f32,
+    /// Columns between tab stops.
+    pub tab_width: u8,
     pub ligatures: bool,
     /// Whether a selection made in Glyph becomes the primary selection
     /// other apps paste with a middle click.
@@ -844,6 +899,7 @@ pub struct Config {
     /// Lines one wheel notch scrolls.
     pub scroll_lines: u8,
     /// The characters label jumps use, in order of preference.
+    #[serde(serialize_with = "as_text")]
     pub jump_labels: Vec<char>,
     /// Whether `/` and `?` label the visible matches while typed.
     pub search_labels: bool,
@@ -890,6 +946,19 @@ pub struct Config {
     pub experimental: Experiments,
 }
 
+/// `value` as the shortest decimal that reads back as it, not the longer
+/// one widening gives.
+// serde hands the field by reference.
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn as_written<S: Serializer>(value: &f32, serializer: S) -> Result<S::Ok, S::Error> {
+    let wide = value.to_string().parse().unwrap_or(f64::from(*value));
+    serializer.serialize_f64(wide)
+}
+
+fn as_text<S: Serializer>(chars: &[char], serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_str(&chars.iter().collect::<String>())
+}
+
 impl Config {
     #[must_use]
     pub fn defaults() -> Self {
@@ -898,6 +967,7 @@ impl Config {
             font_family: "JetBrains Mono".to_owned(),
             font_size: 11.5,
             line_height: LINE_HEIGHT_DEFAULT,
+            tab_width: 4,
             ligatures: true,
             primary_selection: true,
             auto_pairs: true,
@@ -947,6 +1017,7 @@ pub struct UserConfig {
     pub font_family: Option<String>,
     pub font_size: Option<FontSize>,
     pub line_height: Option<LineHeight>,
+    pub tab_width: Option<TabWidth>,
     pub ligatures: Option<bool>,
     pub primary_selection: Option<bool>,
     pub auto_pairs: Option<bool>,
@@ -1237,6 +1308,7 @@ impl UserConfig {
                 .unwrap_or_else(|| below.font_family.clone()),
             font_size: self.font_size.map_or(below.font_size, FontSize::get),
             line_height: self.line_height.map_or(below.line_height, LineHeight::get),
+            tab_width: self.tab_width.map_or(below.tab_width, TabWidth::get),
             ligatures: self.ligatures.unwrap_or(below.ligatures),
             primary_selection: self.primary_selection.unwrap_or(below.primary_selection),
             auto_pairs: self.auto_pairs.unwrap_or(below.auto_pairs),
@@ -1353,7 +1425,7 @@ mod tests {
     use super::*;
 
     const FILE: &str = "/c/glyph/config.toml";
-    const KEYS: &str = "`log-level`, `font-family`, `font-size`, `line-height`, `ligatures`, `primary-selection`, `auto-pairs`, `soft-wrap`, `code-blocks`, `color-preview`, `mouse`, `scroll-lines`, `jump-labels`, `search-labels`, `auto-completion`, `completion-trigger-len`, `completion-delay`, `word-completion`, `path-completion`, `syntax-completion`, `restore-session`, `dashboard-on-last-close`, `auto-format`, `line-numbers`, `tab-bar`, `breadcrumbs`, `picker-preview`, `picker-hints`, `icons`, `theme`, `colors`, `panels`, `diagnostics`, `lsp`, `experimental`";
+    const KEYS: &str = "`log-level`, `font-family`, `font-size`, `line-height`, `tab-width`, `ligatures`, `primary-selection`, `auto-pairs`, `soft-wrap`, `code-blocks`, `color-preview`, `mouse`, `scroll-lines`, `jump-labels`, `search-labels`, `auto-completion`, `completion-trigger-len`, `completion-delay`, `word-completion`, `path-completion`, `syntax-completion`, `restore-session`, `dashboard-on-last-close`, `auto-format`, `line-numbers`, `tab-bar`, `breadcrumbs`, `picker-preview`, `picker-hints`, `icons`, `theme`, `colors`, `panels`, `diagnostics`, `lsp`, `experimental`";
     const COLOR_KEYS: &str = "`background`, `foreground`, `current-line`, `selection`, `search-hit`, `cursor`, `secondary-cursor`, `status-background`, `status-foreground`, `status-inactive-foreground`, `separator`, `border`, `error`, `warning`, `info`, `hint`, `picker-background`, `picker-group`, `picker-match`, `tree-guide`, `gutter-background`, `line-number`, `line-number-current`, `mark`, `scrollbar`, `scrollbar-focused`, `scrollbar-hit`, `popup-background`, `markup-heading`, `markup-code`, `markup-link`, `signature-active`, `explorer-dir`, `explorer-error`, `panel-background`, `git-lane-1`, `git-lane-2`, `git-lane-3`, `git-lane-4`, `git-lane-5`, `git-lane-6`, `git-lane-7`, `git-lane-8`, `git-head`, `git-branch`, `git-remote`, `git-tag`, `diff-added`, `diff-changed`, `diff-deleted`, `diff-added-background`, `diff-added-word`, `diff-deleted-background`, `diff-deleted-word`, `conflict`, `conflict-ours-background`, `conflict-theirs-background`, `conflict-base-background`, `code-block-1`, `code-block-2`, `code-block-3`, `code-block-4`, `code-block-scope`, `jump-label`, `jump-label-background`, `jump-label-preview`, `jump-target`, `snippet-tabstop`, `inlay-foreground`, `inlay-background`, `file-icon`, `file-icon-rust`, `file-icon-config`, `file-icon-json`, `file-icon-markdown`, `file-icon-shell`, `file-icon-python`, `file-icon-javascript`, `file-icon-typescript`, `file-icon-vue`, `file-icon-html`, `file-icon-css`, `file-icon-c`, `file-icon-go`, `file-icon-lua`, `file-icon-php`, `file-icon-git`, `file-icon-docker`, `file-icon-make`, `file-icon-image`, `file-icon-archive`, `file-icon-lock`, `file-icon-license`";
 
     fn parse(source: &str) -> Result<UserConfig, String> {

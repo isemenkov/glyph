@@ -142,7 +142,7 @@ Domain `Session`; `:theme` and `:log` are `Ui`. Topics:
 
 | Crate | Files |
 |---|---|
-| `glyph-config` | `config.rs` (the user's settings file), `experimental.rs`, `languages.rs` with `default_languages.toml`, `keymap.rs` and `key.rs` with `default_keymap.toml`, `theme.rs` and `color.rs`, `error.rs`, `lib.rs`; built-in themes in `../themes/` |
+| `glyph-config` | `config.rs` (the user's settings file), `settings.rs` (every key with its description, `:set` values over the file), `experimental.rs`, `languages.rs` with `default_languages.toml`, `keymap.rs` and `key.rs` with `default_keymap.toml`, `theme.rs` and `color.rs`, `error.rs`, `lib.rs`; built-in themes in `../themes/` |
 | `glyph-editor` | `session.rs` (workspace and shared history), `project.rs` (leaving a project), `projects.rs` (recent projects), `editor/settings.rs`, `editor/history.rs` |
 | `glyph` | `session.rs` (session files), `recovery.rs`, `project.rs`, `switch.rs` (another project in this run), `instance.rs` (one Glyph per project), `config_files.rs`, `config_watch.rs`, `paths.rs`, `log_file.rs` |
 

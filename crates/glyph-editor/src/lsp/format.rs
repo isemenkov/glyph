@@ -147,7 +147,7 @@ impl Editor {
             .as_ref()
             .zip(doc.synced.as_ref().map(|synced| synced.encoding));
         let (tab_size, insert_spaces) = match doc.indent_unit {
-            IndentUnit::Tab => (4, false),
+            IndentUnit::Tab => (u32::try_from(self.settings.tab_width()).unwrap_or(4), false),
             IndentUnit::Spaces(n) => (u32::from(n), true),
         };
         match served {

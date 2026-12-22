@@ -341,8 +341,8 @@ commands. It builds on `glyph-core` for text and transactions,
   - Blocks on the same lines are one level (`foo(|x| { … })` is one
     box); depth 1 is the outermost, top-level code has none. `indent`
     is the first line's leading whitespace in cells, tabs to the next
-    multiple of the tab width (`Editor::set_tab_width`, the binary's
-    text layout's, default 4).
+    multiple of the tab width (`Editor::set_tab_width`, the
+    `tab-width` setting, as in the text layout, default 4).
   - The indentation scan: a line, the lines after it indented deeper
     (blank lines among them count) and the next line when it has the
     first one's indent and starts with `}`, `)`, `]` or the word
@@ -2262,7 +2262,7 @@ not used; the keys are fixed:
 | `left` `right`, `home` / `C-a`, `end` / `C-e` | Move by graphemes, to the start, to the end |
 | `C-u` / `C-w` | Delete to the start / the word before the cursor |
 | `up` / `down` | Older / newer history line starting with what was typed before; past the newest the typed text returns |
-| `tab` / `S-tab` | Complete the command name: first the longest common prefix of the typed and registry names starting with the input, then the next / previous match in name order; nothing for no match or with a space or `!` in the input. After the name and a space of a command whose `TypedCommand::completes` is set, the argument is completed the same way, the text before it kept: `theme` from `Editor::theme_names()` (change [117](../plans/changes/117-config-reload.md)) |
+| `tab` / `S-tab` | Complete the command name: first the longest common prefix of the typed and registry names starting with the input, then the next / previous match in name order; nothing for no match or with a space or `!` in the input. After the name and a space of a command whose `TypedCommand::completes` is set, the argument is completed the same way, the text before it kept: `theme` from `Editor::theme_names()` (change [117](../plans/changes/117-config-reload.md)), `set` from `glyph_config::settings()` and, after a setting and a space, from its values (change [284](../plans/changes/284-set-command.md)). For a `set` line `Editor::choices()` gives what goes on from the input, with what each setting is for, which the [popup](ui.md#popup) lists while typing |
 | `C-v`, `C-V` | Paste `+` at the cursor, as one line (change [179](../plans/changes/179-prompt-paste.md)) |
 | `C-r` then a name | Insert that [register](#registers) at the cursor, as one line; `Prompt::naming_register()` while it waits, shown as `C-r` in the status bar. A key naming no register is `no register named <c>`; one without a character (`esc`, `C-c`) drops the `C-r` only |
 | `ret` | Close, add the line to the history, run it |
@@ -2333,6 +2333,7 @@ unless the mode is insert.
 | `lsp-messages` | `lsp_messages`: the list of [server messages](#server-messages) (change [194](../plans/changes/194-lsp-messages.md)) |
 | `config-reload` | `SessionRequest::ReloadConfig`: the binary reads the config files again and applies what changed ([config.md](config.md#reload), change [117](../plans/changes/117-config-reload.md)) |
 | `theme` `[name]` | With a name `UiRequest::SetTheme`: the binary uses that theme until the next config reload; without one the message `theme <name>` for `Editor::theme_name()` (change 117) |
+| `set` `<setting> [value]` | `SessionRequest::Setting`: the binary shows the setting, changes it for this run, or with `!` goes back to the file's value ([config.md](config.md#changing-a-setting-while-running), change [284](../plans/changes/284-set-command.md)); an unknown one is `no setting named <key>` |
 | `buffer-next` / `bn`, `buffer-previous` / `bp` | `buffer_next` / `buffer_previous` (change 046) |
 | `buffer-close` / `bc` | `buffer_close`; a modified document is refused with `the document has unsaved changes, add ! to close it`, `!` closes it unsaved (change 046) |
 | `goto` / `g` `<line number>` | The cursors to the first grapheme of the 1-based line (`0` as `1`, past the end the last line), as `G` with a count; select mode extends; anything but a whole number is `not a line number: <arg>` (change [028](../plans/changes/028-motions.md)) |

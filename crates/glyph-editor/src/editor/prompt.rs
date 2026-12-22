@@ -1,7 +1,9 @@
 use std::collections::VecDeque;
 use std::time::Instant;
 
-use glyph_config::{Experiments, Key, KeyCode, Modifiers};
+use glyph_config::{
+    Experiments, Key, KeyCode, Modifiers, Setting, SettingValues, setting, settings,
+};
 
 use super::input::command_on;
 use super::{Editor, PasteInto};
@@ -15,7 +17,72 @@ use crate::request::{Request, SessionRequest, UiRequest};
 use crate::typed;
 use crate::window::WindowState;
 
+/// What the argument of a `:set` line can be, listed above the prompt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choices {
+    /// What the setting whose value is typed is for.
+    pub about: Option<&'static str>,
+    pub rows: Vec<Choice>,
+    /// The row `tab` put in the line.
+    pub selected: Option<usize>,
+}
+
+/// A setting with what it is for, or a value.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Choice {
+    pub name: String,
+    pub about: Option<&'static str>,
+}
+
 impl Editor {
+    /// The settings, or the values of the one typed, that go on from what
+    /// the `:set` line holds; `None` on any other line or without any.
+    #[must_use]
+    pub fn choices(&self) -> Option<Choices> {
+        let prompt = self.prompt()?;
+        if *prompt.kind() != PromptKind::Command {
+            return None;
+        }
+        let input = prompt.input();
+        let (at, candidates) = argument_completion(input)?;
+        let about = match candidates {
+            Candidates::Themes => return None,
+            Candidates::Settings => None,
+            Candidates::Values(setting) => Some(setting.about),
+        };
+        let (names, selected) = if let Some((matches, shown)) = prompt.completing() {
+            (matches.to_vec(), shown)
+        } else {
+            let typed = input.get(at..)?;
+            let mut names: Vec<String> = candidates
+                .names(self.settings.theme_names())
+                .into_iter()
+                .filter(|name| name.starts_with(typed))
+                .map(str::to_owned)
+                .collect();
+            names.sort_unstable();
+            (names, None)
+        };
+        if names.is_empty() && about.is_none() {
+            return None;
+        }
+        let rows = names
+            .into_iter()
+            .map(|name| Choice {
+                about: match candidates {
+                    Candidates::Settings => setting(&name).map(|setting| setting.about),
+                    Candidates::Themes | Candidates::Values(_) => None,
+                },
+                name,
+            })
+            .collect();
+        Some(Choices {
+            about,
+            rows,
+            selected,
+        })
+    }
+
     /// The status message, shown until the next key.
     #[must_use]
     pub fn message(&self) -> Option<&str> {
@@ -507,11 +574,9 @@ fn complete_prompt(
     theme_names: &[String],
     back: bool,
 ) {
-    if let Some((at, completes)) = argument_completion(prompt.input()) {
-        let names = match completes {
-            typed::Completes::Themes => theme_names.iter().map(String::as_str),
-        };
-        prompt.complete_after(at, names, back);
+    if let Some((at, candidates)) = argument_completion(prompt.input()) {
+        let names = candidates.names(theme_names);
+        prompt.complete_after(at, names.into_iter(), back);
         return;
     }
     let names = typed::typed_commands()
@@ -527,14 +592,56 @@ fn complete_prompt(
     prompt.complete(names, back);
 }
 
-/// Where the argument of a `:` line starts and what completes it, once
-/// the name of a command with completed arguments and a space are typed.
-fn argument_completion(input: &str) -> Option<(usize, typed::Completes)> {
+/// What completes the word at the end of a `:` line.
+#[derive(Debug, Clone, Copy)]
+enum Candidates {
+    Themes,
+    Settings,
+    Values(&'static Setting),
+}
+
+impl Candidates {
+    fn names(self, themes: &[String]) -> Vec<&str> {
+        let themes = || themes.iter().map(String::as_str).collect();
+        match self {
+            Self::Themes => themes(),
+            Self::Settings => settings().iter().map(|s| s.key.as_str()).collect(),
+            Self::Values(setting) => match setting.values {
+                SettingValues::Switch => vec!["false", "true"],
+                SettingValues::Words(words) => words.to_vec(),
+                SettingValues::Theme => themes(),
+                SettingValues::Number | SettingValues::Text | SettingValues::Color => Vec::new(),
+            },
+        }
+    }
+}
+
+/// Where the completed argument of a `:` line starts and what completes
+/// it, once the name of a command with completed arguments and a space
+/// are typed. After a setting and a space it is the setting's value; a
+/// `set!` line takes none.
+fn argument_completion(input: &str) -> Option<(usize, Candidates)> {
     let start = input.len() - input.trim_start().len();
-    let (name, rest) = input[start..].split_once(' ')?;
-    let completes = typed::find(name)?.completes?;
-    let spaces = rest.len() - rest.trim_start_matches(' ').len();
-    Some((start + name.len() + 1 + spaces, completes))
+    let (word, rest) = input[start..].split_once(' ')?;
+    let (name, bang) = word
+        .strip_suffix('!')
+        .map_or((word, false), |name| (name, true));
+    let command = typed::find(name).filter(|command| command.bang || !bang)?;
+    let argument = rest.trim_start_matches(' ');
+    let at = input.len() - argument.len();
+    let candidates = match command.completes? {
+        typed::Completes::Themes => Candidates::Themes,
+        typed::Completes::Settings => match argument.split_once(' ') {
+            None => Candidates::Settings,
+            Some(_) if bang => return None,
+            Some((key, value)) => {
+                let value = value.trim_start_matches(' ');
+                let setting = setting(key)?;
+                return Some((input.len() - value.len(), Candidates::Values(setting)));
+            }
+        },
+    };
+    Some((at, candidates))
 }
 
 /// Whether `press` is a plain `y`.

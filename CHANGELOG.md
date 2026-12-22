@@ -4,6 +4,19 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.42] - 2026-12-22 (untagged)
+
+### Added
+
+- `:set <setting> <value>` changes a `config.toml` setting until Glyph
+  quits, without writing the file: `:set soft-wrap true`,
+  `:set colors.cursor #ff0000`. `:set <setting>` shows the value in use
+  and `:set! <setting>` goes back to the file's. While typed, the
+  settings with what they do, then their values, are listed above the
+  line; `tab` goes through them.
+- `tab-width` in `config.toml`: the columns between tab stops, 1 to 16,
+  4 by default as before.
+
 ## [0.13.41] - 2026-12-22 (untagged)
 
 ### Added

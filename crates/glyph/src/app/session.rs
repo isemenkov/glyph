@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use glyph_config::Languages;
-use glyph_editor::{ProjectAt, ProjectOpen, SessionRequest};
+use glyph_editor::{DockSide, ProjectAt, ProjectOpen, SessionRequest, SettingChange};
 use log::{LevelFilter, debug, info, warn};
 use winit::event_loop::AsyncRequestSerial;
 use winit::platform::startup_notify::WindowExtStartupNotify;
@@ -383,6 +383,7 @@ impl App {
             }
             SessionRequest::ScanRecovery => domain!(self.session.scan_recovery(true)),
             SessionRequest::ReloadConfig => domain!(self.session.reload_config(true)),
+            SessionRequest::Setting { key, change } => self.setting(&key, change),
             SessionRequest::Recover { restore } => domain!(self.session.recover(restore)),
         }
     }
@@ -531,7 +532,14 @@ impl App {
     }
 
     fn apply_read(&mut self, read: Read, asked: bool) {
-        let loaded = config_files::resolve(read, self.editor.registry(), self.editor.keymap());
+        let mut loaded = config_files::resolve(read, self.editor.registry(), self.editor.keymap());
+        let overrides = self.session.config.settings.overrides();
+        if loaded.settings.overrides() != overrides {
+            loaded.settings = loaded.settings.with_overrides(overrides.clone());
+            if loaded.settings.wanted_theme() != loaded.settings.config.theme {
+                self.session.config.reloads.request(false);
+            }
+        }
         for problem in &loaded.problems {
             warn!("{problem}");
         }
@@ -550,21 +558,11 @@ impl App {
             ..
         } = loaded;
         let theme = settings.config.theme.clone();
-        let experiments = settings.config.experimental.clone();
         self.apply_config(settings);
         if changes.keymap {
             self.editor.set_keymap(keymap);
         }
-        let effective = laravel::languages(&languages, &experiments);
-        self.session.config.languages = languages;
-        let languages_changed = effective != *self.editor.languages();
-        let restarted = domain!(
-            self.lsp
-                .configure(&experiments, &effective, languages_changed)
-        );
-        if languages_changed {
-            self.editor.set_languages(effective);
-        }
+        let restarted = self.apply_languages(languages);
         self.editor.set_theme_names(theme_names);
         let mut message = config_files::reload_message(&problems, changes, &theme, asked);
         if changes != Changes::default()
@@ -582,6 +580,81 @@ impl App {
         if let Some(message) = message {
             self.editor.set_message(message);
         }
+    }
+
+    /// Takes `languages` with what experiments add; the servers that
+    /// restart.
+    fn apply_languages(&mut self, languages: Languages) -> Vec<String> {
+        let experiments = self.session.config.settings.config.experimental.clone();
+        let effective = laravel::languages(&languages, &experiments);
+        self.session.config.languages = languages;
+        let changed = effective != *self.editor.languages();
+        let restarted = domain!(self.lsp.configure(&experiments, &effective, changed));
+        if changed {
+            self.editor.set_languages(effective);
+        }
+        restarted
+    }
+
+    /// `:set`: shows or changes the setting `key` for this run.
+    fn setting(&mut self, key: &str, change: SettingChange) {
+        let config = &mut self.session.config.settings.config;
+        config.soft_wrap = self.editor.soft_wrap();
+        config.code_blocks = self.editor.code_blocks_on();
+        config.picker_preview = self.editor.picker_preview_on();
+        let typed = match change {
+            SettingChange::Show => {
+                let message = self.shown_setting(key);
+                self.editor.set_message(message);
+                self.redraw_soon();
+                return;
+            }
+            SettingChange::Set(typed) => Some(typed),
+            SettingChange::Reset => None,
+        };
+        let settings = &self.session.config.settings;
+        match settings.set(key, typed.as_deref(), self.editor.theme_names()) {
+            Ok(settings) if key == "theme" => {
+                let name = settings.wanted_theme().to_owned();
+                self.session.config.settings = settings;
+                domain!(self.session.switch_theme(name));
+            }
+            Ok(settings) => {
+                self.apply_config(settings);
+                self.resize_docks(key);
+                let restarted = self.apply_languages(self.session.config.languages.clone());
+                let mut message = self.shown_setting(key);
+                info!("setting {message}");
+                if !restarted.is_empty() {
+                    message = format!("{message}; restarting {}", restarted.join(", "));
+                }
+                self.editor.set_message(message);
+            }
+            Err(message) => self.editor.set_message(message),
+        }
+        self.redraw_soon();
+    }
+
+    fn shown_setting(&self, key: &str) -> String {
+        let config = &self.session.config;
+        let value = config.settings.config.value(key).unwrap_or_default();
+        if key == "log-level" && config.env_level.is_some() {
+            return format!("{key} {value}, but GLYPH_LOG decides");
+        }
+        format!("{key} {value}")
+    }
+
+    /// Gives the dock whose size is `key` that size, also when only a
+    /// drag or a command had changed it.
+    fn resize_docks(&mut self, key: &str) {
+        let panels = self.session.config.settings.config.panels;
+        let (side, cells) = match key {
+            "panels.left-size" => (DockSide::Left, panels.left_size),
+            "panels.right-size" => (DockSide::Right, panels.right_size),
+            "panels.bottom-size" => (DockSide::Bottom, panels.bottom_size),
+            _ => return,
+        };
+        self.editor.resize_dock(side, cells);
     }
 
     /// Takes `settings` in place of the ones in use, handing on what
@@ -915,7 +988,8 @@ pub(crate) fn shown(request: &SessionRequest) -> Shown {
         SessionRequest::OpenProject { .. } => Shown::Project,
         SessionRequest::Recover { restore: false }
         | SessionRequest::ScanRecovery
-        | SessionRequest::ReloadConfig => Shown::Nothing,
+        | SessionRequest::ReloadConfig
+        | SessionRequest::Setting { .. } => Shown::Nothing,
     }
 }
 
@@ -924,6 +998,7 @@ pub(super) const fn route(request: &SessionRequest) -> Route {
         SessionRequest::Recover { .. }
         | SessionRequest::ScanRecovery
         | SessionRequest::OpenProject { .. }
-        | SessionRequest::ReloadConfig => Route::Here,
+        | SessionRequest::ReloadConfig
+        | SessionRequest::Setting { .. } => Route::Here,
     }
 }

@@ -3,7 +3,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::sync::Arc;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize, Serializer};
 use toml::Spanned;
 use toml_edit::{DocumentMut, Item, Value};
 
@@ -106,6 +106,16 @@ impl Experiments {
                     .is_some_and(|tail| tail.is_empty() || tail.starts_with('_'))
             })
             .max_by_key(|name| name.len())
+    }
+}
+
+impl Serialize for Experiments {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(
+            self.known
+                .iter()
+                .map(|experiment| (experiment.name, self.on.contains(&experiment.name))),
+        )
     }
 }
 

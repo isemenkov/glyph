@@ -92,7 +92,6 @@ use self::session::{ConfigState, SessionDomain};
 use self::syntax::SyntaxDomain;
 use self::ui::{UiDomain, connect_clipboard, load_fonts};
 
-const TAB_WIDTH: u16 = 4;
 const WORKER_THREADS: usize = 2;
 /// How long one step of a spinner shows.
 const SPIN_STEP: Duration = Duration::from_millis(100);
@@ -292,7 +291,7 @@ pub(crate) fn text_settings(config: &Config) -> TextSettings {
         family: config.font_family.clone(),
         font_size: config.font_size,
         line_height: line_height(config.font_size, config.line_height),
-        tab_width: TAB_WIDTH,
+        tab_width: config.tab_width.into(),
         ligatures: config.ligatures,
     }
 }
@@ -457,6 +456,7 @@ fn apply_settings(editor: &mut Editor, config: &Config) {
     editor.set_auto_pairs(config.auto_pairs);
     editor.set_soft_wrap(config.soft_wrap);
     editor.set_code_blocks(config.code_blocks);
+    editor.set_tab_width(config.tab_width.into());
     editor.set_color_preview(config.color_preview);
     editor.set_semantic_tokens(config.lsp.semantic_tokens);
     editor.set_breadcrumbs(config.breadcrumbs != Breadcrumbs::Off);
@@ -547,7 +547,6 @@ fn start_editor(
     workspace: Option<Workspace>,
 ) -> (Editor, Compositor) {
     editor.set_keymap(keymap);
-    editor.set_tab_width(TAB_WIDTH);
     let started = match (file, workspace) {
         (Some(path), _) => {
             editor.request(Request::File(FileRequest::Open {

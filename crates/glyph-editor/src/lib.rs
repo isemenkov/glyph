@@ -66,7 +66,7 @@ pub use document::{
 pub use edit::indent::IndentUnit;
 pub use edit::jump::{JUMP_LIMIT, JumpList, Spot, Where};
 pub use edit::label::{Assigned, JumpMark, LabelOrigin, LabelTarget, assign};
-pub use editor::{Editor, MAX_HELD};
+pub use editor::{Choice, Choices, Editor, MAX_HELD};
 pub use error::EditorError;
 pub use explorer::{DirEntry, EntryKind, Explorer, ExplorerMode};
 pub use file_icon::{FileColor, FileIcon};
@@ -142,7 +142,7 @@ pub use register::{
 };
 pub use request::{
     FileRequest, GitRequest, LspRequest, PasteError, Place, ProjectOpen, RemoteRequest, Request,
-    SearchRequest, SessionRequest, SyntaxRequest, UiRequest,
+    SearchRequest, SessionRequest, SettingChange, SyntaxRequest, UiRequest,
 };
 pub use rows::{
     Block, BlockSource, Guide, MAX_GAP, ROW_UNITS, RowGuide, RowMap, Top, ViewRow, ViewRows,

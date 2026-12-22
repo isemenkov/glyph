@@ -568,7 +568,7 @@ marked *many* applies to all of them):
 | `left` `right`, `home` / `C-a`, `end` / `C-e` | Move the cursor |
 | `C-u` / `C-w` | Delete to the start / the word before the cursor |
 | `up` / `down` | Older / newer line of the history (`:` and search only) |
-| `tab` / `S-tab` | Complete the command name, or the theme after `theme`, forward / back (`:` only) |
+| `tab` / `S-tab` | Complete the command name, the theme after `theme`, or the setting and then its value after `set`, which lists them with what they do, forward / back (`:` only) |
 | `C-v`, `C-V` | Paste the system clipboard at the cursor, as one line |
 | `C-r` then a register | Insert that register at the cursor, as one line; `esc` / `C-c` after `C-r` drop the `C-r` only |
 
@@ -635,6 +635,7 @@ argument.
 | `lsp-messages` | | List the language servers, their states and their messages |
 | `config-reload` | | Read `config.toml`, the theme, `keymap.toml` and `languages.toml` again |
 | `theme` [*name*] | | Use a theme until the next reload; without a name show the one in use |
+| `set` *setting* [*value*] | | Change a `config.toml` setting until Glyph quits, as `set tab-width 2` or `set colors.cursor #ff0000`; without a value show it; `!` goes back to the file's value |
 | `recover` | | Look for unsaved documents a crash left and offer to restore them |
 | `log` | | Open the log file |
 | `profile` | | Show how long frames and background jobs took since the last report |

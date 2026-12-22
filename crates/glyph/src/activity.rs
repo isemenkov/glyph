@@ -966,6 +966,10 @@ pub(crate) mod tests {
             Request::Session(SessionRequest::ScanRecovery),
             Request::Session(SessionRequest::Recover { restore: false }),
             Request::Session(SessionRequest::ReloadConfig),
+            Request::Session(SessionRequest::Setting {
+                key: "tab-width".to_owned(),
+                change: glyph_editor::SettingChange::Show,
+            }),
             Request::Remote(RemoteRequest::SshHosts { seq: 1 }),
             Request::File(FileRequest::ListPathDir {
                 seq: 1,

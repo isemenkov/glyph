@@ -50,6 +50,7 @@ use caches::ViewCaches;
 pub(crate) use highlight::highlight_lines;
 use highlight::language_names;
 use history::Histories;
+pub use prompt::{Choice, Choices};
 use serials::Serials;
 use settings::Settings;
 

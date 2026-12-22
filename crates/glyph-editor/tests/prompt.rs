@@ -7,7 +7,7 @@ use glyph_config::{Key, KeyCode, Modifiers};
 use glyph_core::{Revision, Rope};
 use glyph_editor::{
     Axis, DocumentId, Editor, EditorError, FileRequest, FileText, HISTORY_LEN, KeyPress, Keymap,
-    Mode, Place, Prompt, PromptKind, ReadOnly, Request, SessionRequest, UiRequest,
+    Mode, Place, Prompt, PromptKind, ReadOnly, Request, SessionRequest, SettingChange, UiRequest,
 };
 
 fn with_keymap(mut editor: Editor) -> Editor {
@@ -420,6 +420,151 @@ fn theme_and_config_reload_ask_the_binary() {
         line(&mut editor, "config-reload x"),
         Err(EditorError::NoArgument("config-reload".to_owned()))
     );
+}
+
+fn setting(key: &str, change: SettingChange) -> Request {
+    Request::Session(SessionRequest::Setting {
+        key: key.to_owned(),
+        change,
+    })
+}
+
+#[test]
+fn set_asks_the_binary_to_show_change_or_reset_a_setting() {
+    let mut editor = scratch("#[a|]#");
+    for (typed, key, change) in [
+        ("set tab-width", "tab-width", SettingChange::Show),
+        (
+            "set tab-width  2",
+            "tab-width",
+            SettingChange::Set("2".to_owned()),
+        ),
+        (
+            "set font-family Fira Code",
+            "font-family",
+            SettingChange::Set("Fira Code".to_owned()),
+        ),
+        (
+            "set! panels.left-size",
+            "panels.left-size",
+            SettingChange::Reset,
+        ),
+    ] {
+        assert_eq!(line(&mut editor, typed), Ok(()), "{typed}");
+        assert_eq!(taken(&mut editor), [setting(key, change)], "{typed}");
+    }
+    assert_eq!(
+        line(&mut editor, "set tab-widht 2"),
+        Err(EditorError::NoSetting("tab-widht".to_owned()))
+    );
+    assert_eq!(
+        line(&mut editor, "set! tab-width 2"),
+        Err(EditorError::NoArgument("set! tab-width".to_owned()))
+    );
+    assert_eq!(
+        line(&mut editor, "set"),
+        Err(EditorError::MissingArgument {
+            command: "set".to_owned(),
+            what: "setting"
+        })
+    );
+    assert_eq!(taken(&mut editor), []);
+}
+
+/// The names listed over the prompt and the picked one.
+fn listed(editor: &Editor) -> Option<(Vec<String>, Option<usize>)> {
+    let choices = editor.choices()?;
+    let names = choices.rows.into_iter().map(|row| row.name).collect();
+    Some((names, choices.selected))
+}
+
+fn rows(names: &[&str], selected: Option<usize>) -> (Vec<String>, Option<usize>) {
+    let names = names.iter().map(|&name| name.to_owned()).collect();
+    (names, selected)
+}
+
+#[test]
+fn tab_after_set_completes_settings_and_then_values() {
+    let mut editor = scratch("#[a|]#");
+    colon(&mut editor);
+    type_text(&mut editor, "set");
+    assert_eq!(editor.choices(), None);
+    type_text(&mut editor, " tab-");
+    assert_eq!(listed(&editor), Some(rows(&["tab-bar", "tab-width"], None)));
+    let abouts = editor.choices().map(|choices| {
+        choices
+            .rows
+            .iter()
+            .all(|row| row.about.is_some_and(|about| !about.is_empty()))
+    });
+    assert_eq!(abouts, Some(true));
+    key(&mut editor, "tab");
+    assert_eq!(input(&editor).0, "set tab-bar");
+    assert_eq!(
+        listed(&editor),
+        Some(rows(&["tab-bar", "tab-width"], Some(0)))
+    );
+    key(&mut editor, "tab");
+    assert_eq!(input(&editor).0, "set tab-width");
+    assert_eq!(
+        listed(&editor),
+        Some(rows(&["tab-bar", "tab-width"], Some(1)))
+    );
+    type_text(&mut editor, " ");
+    assert_eq!(listed(&editor), Some(rows(&[], None)));
+    assert!(editor.choices().is_some_and(|c| c.about.is_some()));
+
+    key(&mut editor, "C-u");
+    type_text(&mut editor, "set soft-wrap ");
+    assert_eq!(listed(&editor), Some(rows(&["false", "true"], None)));
+    type_text(&mut editor, "t");
+    assert_eq!(listed(&editor), Some(rows(&["true"], None)));
+    key(&mut editor, "tab");
+    assert_eq!(input(&editor).0, "set soft-wrap true");
+
+    key(&mut editor, "C-u");
+    type_text(&mut editor, "set line-numbers ");
+    key(&mut editor, "S-tab");
+    assert_eq!(input(&editor).0, "set line-numbers relative");
+}
+
+#[test]
+fn set_with_a_bang_completes_settings_only() {
+    let mut editor = scratch("#[a|]#");
+    colon(&mut editor);
+    type_text(&mut editor, "set! soft-");
+    key(&mut editor, "tab");
+    assert_eq!(input(&editor).0, "set! soft-wrap");
+    type_text(&mut editor, " ");
+    assert_eq!(editor.choices(), None);
+    key(&mut editor, "tab");
+    assert_eq!(input(&editor).0, "set! soft-wrap ");
+}
+
+#[test]
+fn set_theme_completes_theme_names() {
+    let mut editor = scratch("#[a|]#");
+    editor.set_theme_names(vec!["dark".to_owned(), "tokyo".to_owned()]);
+    colon(&mut editor);
+    type_text(&mut editor, "set theme t");
+    assert_eq!(listed(&editor), Some(rows(&["tokyo"], None)));
+    key(&mut editor, "tab");
+    assert_eq!(input(&editor).0, "set theme tokyo");
+}
+
+#[test]
+fn only_set_lines_list_choices() {
+    let mut editor = scratch("#[a|]#");
+    editor.set_theme_names(vec!["dark".to_owned()]);
+    assert_eq!(editor.choices(), None);
+    for typed in ["theme ", "set zzz", "set zzz ", "write "] {
+        colon(&mut editor);
+        type_text(&mut editor, typed);
+        assert_eq!(editor.choices(), None, "{typed}");
+        key(&mut editor, "esc");
+    }
+    type_text(&mut editor, "/set ");
+    assert_eq!(editor.choices(), None);
 }
 
 #[test]

@@ -282,6 +282,13 @@ its message in the hover popup, change
 parameter `signature-active`, fence highlights the syntax table
 (`foreground` for a name it lacks). Cells are chars, as in the picker.
 
+Since change [284](../plans/changes/284-set-command.md) it also lists
+`Editor::choices()`, the settings or values a `:set` line can go on
+with, in a box at the bottom left of the workspace, over the prompt:
+what the typed setting is for (dimmed) when its value is typed, then at
+most `MENU_ROWS` rows, the one `tab` picked on `selection` and in view,
+each setting's description dimmed in a second column.
+
 ### Panes
 
 `Panes` (change [039](../plans/changes/039-splits.md)), `Size::Fill`,

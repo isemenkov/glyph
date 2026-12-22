@@ -321,6 +321,13 @@ impl Prompt {
         }
     }
 
+    /// The names `tab` goes through and the one shown, while completing.
+    pub(crate) fn completing(&self) -> Option<(&[String], Option<usize>)> {
+        self.completion
+            .as_ref()
+            .map(|completion| (completion.matches.as_slice(), completion.shown))
+    }
+
     /// First press: the longest prefix every name starting with the input
     /// shares; once that adds nothing, each press shows the next match,
     /// `back` the previous one. Nothing happens without a match or when

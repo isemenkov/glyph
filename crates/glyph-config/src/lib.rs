@@ -5,6 +5,7 @@ mod experimental;
 pub mod key;
 pub mod keymap;
 mod languages;
+mod settings;
 mod theme;
 
 pub use color::Color;
@@ -13,9 +14,9 @@ pub use config::{
     CompletionDelay, Config, Diagnostics, FONT_SIZE_MAX, FONT_SIZE_MIN, FontSize,
     JUMP_LABELS_DEFAULT, JumpLabels, LINE_HEIGHT_DEFAULT, LINE_HEIGHT_MAX, LINE_HEIGHT_MIN,
     LineHeight, LineNumbers, LogLevel, LspSettings, PanelDock, Panels, SCROLL_LINES_MAX,
-    SCROLL_LINES_MIN, SIDE_DOCK_MAX, SIDE_DOCK_MIN, ScrollLines, SideDockSize, TRIGGER_LEN_MAX,
-    TRIGGER_LEN_MIN, TabBar, Threshold, TriggerLen, UserColors, UserConfig, UserDiagnostics,
-    UserLspSettings, UserPanels,
+    SCROLL_LINES_MIN, SIDE_DOCK_MAX, SIDE_DOCK_MIN, ScrollLines, SideDockSize, TAB_WIDTH_MAX,
+    TAB_WIDTH_MIN, TRIGGER_LEN_MAX, TRIGGER_LEN_MIN, TabBar, TabWidth, Threshold, TriggerLen,
+    UserColors, UserConfig, UserDiagnostics, UserLspSettings, UserPanels,
 };
 pub use error::{ConfigError, Location};
 pub use experimental::{
@@ -27,4 +28,5 @@ pub use languages::{
     ColorFormat, DEFAULT_COLOR_FORMATS, DEFAULT_PAIRS, Formatter, Language, LanguageServer,
     Languages, PATH_PLACEHOLDER, PackageVersion, Pairs, SERVER_FEATURES, ServerFeature,
 };
+pub use settings::{Overrides, Setting, SettingValues, setting, settings};
 pub use theme::{DEFAULT_THEME, SyntaxStyle, Theme, ThemeFile};
