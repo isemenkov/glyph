@@ -4,6 +4,16 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.56] - 2026-12-22 (untagged)
+
+### Fixed
+
+- `J` with a cursor on an empty line that the line above joins leaves
+  that cursor on the last character of the line, not on its break.
+- `[ i` and `] i` in select mode no longer end the selection inside a
+  character when the block's line starts with a space and a combining
+  mark.
+
 ## [0.13.55] - 2026-12-22 (untagged)
 
 ### Added

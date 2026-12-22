@@ -4,7 +4,7 @@
 use glyph_core::{ChangeSet, Edit, Range, RopeSlice, Selection, Transaction};
 
 use crate::command::Context;
-use crate::commands::snap_out;
+use crate::commands::{fit_selection, snap_out};
 use crate::cursor;
 use crate::edit::move_text;
 use crate::error::EditorError;
@@ -50,7 +50,8 @@ fn join(ctx: &mut Context<'_>, select_spaces: bool) -> Result<(), EditorError> {
     let snapped = ctx
         .selection()
         .transform(|range| snap_out(text, range, mode));
-    ctx.set_selection(snapped)
+    ctx.set_selection(snapped)?;
+    fit_selection(ctx)
 }
 
 /// The lines whose break goes, sorted and unique: every line a range

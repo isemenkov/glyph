@@ -83,6 +83,12 @@ fn cursors_on_adjacent_lines_join_once() {
 }
 
 #[test]
+fn a_cursor_on_a_joined_empty_line_stays_off_the_break() {
+    check("#[a|]#aa\n#(\n|)#", "J", "#[a|]#a#(a|)#\n");
+    check("#[a|]#aa\r#(\r\n|)#", "J", "#[a|]#a#(a|)#\r\n");
+}
+
+#[test]
 fn every_join_in_one_step() {
     let mut e = check("#[a|]#\nb\n#(c|)#\nd", "J", "#[a|]# b\n#(c|)# d");
     assert_eq!(revisions(&e), 2);

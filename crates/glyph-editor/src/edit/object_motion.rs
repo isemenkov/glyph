@@ -262,7 +262,7 @@ fn goto_block_edge(ctx: &mut Context<'_>, end: bool) -> Result<(), EditorError> 
         };
         let pos = first_nonwhitespace(text, line, mode);
         match mode {
-            Mode::Select => cursor::extend(text, range, pos),
+            Mode::Select => cursor::extend(text, range, cursor::clamp(text, pos, mode)),
             Mode::Normal | Mode::Insert => cursor::place(text, pos, mode),
         }
     });

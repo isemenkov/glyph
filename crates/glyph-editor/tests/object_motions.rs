@@ -271,6 +271,17 @@ fn block_edges_need_a_block_but_no_tint() {
 }
 
 #[test]
+fn a_block_edge_in_select_mode_takes_whole_graphemes() {
+    check_in(
+        "/a/notes.txt",
+        S,
+        " \u{200d}a\n    #[b|]#\n    c\n",
+        "[ i",
+        "#[| \u{200d}a\n    b]#\n    c\n",
+    );
+}
+
+#[test]
 fn before_the_first_parse_the_tree_is_not_ready() {
     let mut editor = Editor::with_builtin_commands();
     let doc = editor.open_document(
