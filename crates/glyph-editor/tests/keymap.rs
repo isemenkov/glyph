@@ -53,7 +53,7 @@ fn builtin_keymap_resolves_against_builtin_commands() {
         })
         .collect();
     assert_eq!(bound, commands);
-    assert_eq!(keymap.len(), 460);
+    assert_eq!(keymap.len(), 464);
 }
 
 #[test]
@@ -109,6 +109,20 @@ fn case_commands_have_default_keys() {
         }
         assert_eq!(keymap.lookup(Mode::Insert, &keys(k)), Lookup::None);
     }
+}
+
+#[test]
+fn number_commands_have_default_keys() {
+    let keymap = builtin();
+    for (k, command) in [("C-a", "increment"), ("C-x", "decrement")] {
+        for mode in [Mode::Normal, Mode::Select] {
+            assert_eq!(keymap.lookup(mode, &keys(k)), Lookup::Command(command));
+        }
+    }
+    assert_eq!(
+        keymap.lookup(Mode::Insert, &keys("C-x")),
+        Lookup::Command("completion")
+    );
 }
 
 #[test]
@@ -397,7 +411,7 @@ fn empty_registry_rejects_every_binding() {
         &KeymapFile::default(),
         editor.registry(),
     );
-    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(274));
+    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(276));
 }
 
 #[test]

@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.41] - 2026-12-22 (untagged)
+
+### Added
+
+- `C-a` (`increment`) adds the count to the number at each selection,
+  or to the next one on the line, and `C-x` (`decrement`) subtracts
+  it. Hex, octal and binary prefixes, letter case, leading zeros and
+  `_` separators stay.
+
 ## [0.13.40] - 2026-12-22 (untagged)
 
 ### Added

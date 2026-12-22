@@ -78,10 +78,19 @@ The commands, registry, keys and docs.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Decimal with an optional `-` | A `-` after a word, `)` or `]` is not a sign | `2026-12` and `a-1` would otherwise count the wrong way |
+| Overflow saturates at the `i128` limits | Hex, octal and binary also stop at 0, and a number too large for `i128` stays | Prefixed numbers have no sign; a larger value cannot be read |
+| Separators every three digits | They go on at the number's own group size; a decimal's `_` counts only between groups of three and outside a word | `0xffff_ffff` groups by four; the `_` in `test_1_200` belongs to the name |
+| Not named | Ranges sharing a number change it once; the mode stays; insert mode does nothing; at a limit the status bar says so | One edit per number; insert mode as `replace_char`; a key that does nothing should say why |
+| Tests in `glyph-editor` and `glyph-config` | A new `crates/glyph-editor/tests/numbers.rs`; also the binding counts in `tests/keymap.rs`, the list in `tests/commands.rs` and the count in three `glyph-ui` palette snapshots (256 to 258) | The behaviour goes through keys and undo; every command and binding is counted there |
 
 ## Status
 
-Planned.
+Done 2026-12-22, 0.13.41 (untagged). `cargo nextest run -p glyph-editor
+-p glyph-config -p glyph-ui` passes in the dev container and `make lint`
+is clean. By the code, the window hands `C-x` to the keymap like any
+other key; not tried in the GUI. The full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| None | | |

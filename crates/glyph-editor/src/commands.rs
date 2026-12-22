@@ -16,6 +16,7 @@ use crate::edit::indent;
 use crate::edit::join;
 use crate::edit::jump;
 use crate::edit::motion;
+use crate::edit::number;
 use crate::edit::object;
 use crate::edit::pairs;
 use crate::edit::select;
@@ -48,7 +49,7 @@ pub(crate) enum Placement {
     Replace,
 }
 
-const BUILTIN: [Command; 72] = [
+const BUILTIN: [Command; 74] = [
     Command {
         name: "move_char_left",
         doc: "Move each cursor one grapheme left within its line.",
@@ -209,6 +210,18 @@ const BUILTIN: [Command; 72] = [
         name: "switch_to_uppercase",
         doc: "Make each selection upper case.",
         run: switch_to_uppercase,
+        scope: Scope::Text,
+    },
+    Command {
+        name: "increment",
+        doc: "Add the count to the number at each selection, or to the next one on the line.",
+        run: number::increment,
+        scope: Scope::Text,
+    },
+    Command {
+        name: "decrement",
+        doc: "Subtract the count from the number at each selection, or from the next one on the line.",
+        run: number::decrement,
         scope: Scope::Text,
     },
     Command {
