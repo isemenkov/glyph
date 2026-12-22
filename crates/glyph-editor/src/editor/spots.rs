@@ -397,6 +397,9 @@ impl Editor {
         };
         self.snippet_undone(document);
         self.close_popups();
+        for v in self.views.values_mut().filter(|v| v.document == document) {
+            v.move_run = None;
+        }
         let after = tx
             .selection()
             .cloned()

@@ -52,6 +52,8 @@ pub enum EditorError {
     OnlySelection,
     NoMatchingBracket,
     NotALineNumber(String),
+    /// Neither a number of changes nor a time, after `:earlier`.
+    NotAHistoryDistance(String),
     InvalidPattern(SearchError),
     /// More selected text than a regex selection or replace scans.
     SelectionTooLarge,
@@ -119,6 +121,9 @@ impl fmt::Display for EditorError {
             Self::OnlySelection => write!(f, "cannot remove the only selection"),
             Self::NoMatchingBracket => write!(f, "no matching bracket"),
             Self::NotALineNumber(arg) => write!(f, "not a line number: {arg}"),
+            Self::NotAHistoryDistance(arg) => {
+                write!(f, "not a number of changes or a time such as 10m: {arg}")
+            }
             Self::InvalidPattern(err) => write!(f, "invalid regex: {err}"),
             Self::SelectionTooLarge => write!(f, "selection too large to search"),
             Self::ReplaceSyntax => write!(
@@ -205,6 +210,14 @@ mod tests {
         assert_eq!(
             EditorError::MacroReplaysItself('@').to_string(),
             "the macro in register @ replays itself"
+        );
+    }
+
+    #[test]
+    fn a_bad_history_distance_is_named() {
+        assert_eq!(
+            EditorError::NotAHistoryDistance("x".into()).to_string(),
+            "not a number of changes or a time such as 10m: x"
         );
     }
 

@@ -5,7 +5,7 @@ use std::time::Instant;
 use glyph_config::{EXPERIMENTAL_PREFIX, Experiments, Key, KeyCode, Modifiers};
 use glyph_core::change::{keep_breaks, map_kept};
 use glyph_core::grapheme::{next_grapheme_boundary, snap_to_grapheme_next};
-use glyph_core::{Edit, HistoryError, Range, Rope, Selection, Transaction};
+use glyph_core::{Edit, History, HistoryError, Range, Revision, Rope, Selection, Transaction};
 
 use super::{Editor, Held, PasteInto, Waiting};
 use crate::command::{Context, Invocation, Scope};
@@ -385,6 +385,7 @@ impl Editor {
                 doc.history.apply(tx, &before, &mut doc.rope, now)?;
             }
         }
+        doc.note_edit_time(now);
         doc.edited(text_before, tx.changes());
         let after = tx.selection().cloned().unwrap_or(after);
         self.land(view, document, tx.changes(), after);
@@ -397,14 +398,7 @@ impl Editor {
     ///
     /// `UnknownView`, `ReadOnly`.
     pub fn undo(&mut self, view: ViewId) -> Result<bool, EditorError> {
-        let document = self.view(view)?.document;
-        let doc = self.writable(document)?;
-        let text_before = doc.before_edit();
-        let tx = doc.history.undo(&mut doc.rope)?;
-        if let Some(tx) = &tx {
-            doc.edited(text_before, tx.changes());
-        }
-        Ok(self.land_step(view, document, tx))
+        self.step_history(view, History::undo)
     }
 
     /// Moves the document's history one step forward; false at a leaf.
@@ -413,10 +407,33 @@ impl Editor {
     ///
     /// `UnknownView`, `ReadOnly`.
     pub fn redo(&mut self, view: ViewId) -> Result<bool, EditorError> {
+        self.step_history(view, History::redo)
+    }
+
+    /// Moves the document's history to `revision`, across branches; false
+    /// when it is there already.
+    ///
+    /// # Errors
+    ///
+    /// `UnknownView`, `ReadOnly`; `History` for a revision the history
+    /// does not have.
+    pub(crate) fn go_to_revision(
+        &mut self,
+        view: ViewId,
+        revision: Revision,
+    ) -> Result<bool, EditorError> {
+        self.step_history(view, |history, rope| history.jump_to(revision, rope))
+    }
+
+    fn step_history(
+        &mut self,
+        view: ViewId,
+        step: impl FnOnce(&mut History, &mut Rope) -> Result<Option<Transaction>, HistoryError>,
+    ) -> Result<bool, EditorError> {
         let document = self.view(view)?.document;
         let doc = self.writable(document)?;
         let text_before = doc.before_edit();
-        let tx = doc.history.redo(&mut doc.rope)?;
+        let tx = step(&mut doc.history, &mut doc.rope)?;
         if let Some(tx) = &tx {
             doc.edited(text_before, tx.changes());
         }

@@ -53,7 +53,7 @@ fn builtin_keymap_resolves_against_builtin_commands() {
         })
         .collect();
     assert_eq!(bound, commands);
-    assert_eq!(keymap.len(), 508);
+    assert_eq!(keymap.len(), 512);
 }
 
 #[test]
@@ -74,6 +74,16 @@ fn explorer_symbols_and_git_have_default_keys() {
     ];
     for (k, command) in core_keys {
         assert_eq!(n(k), Lookup::Command(command), "{k}");
+    }
+}
+
+#[test]
+fn earlier_and_later_have_default_keys() {
+    let keymap = builtin();
+    for mode in [Mode::Normal, Mode::Select] {
+        for (k, command) in [("A-u", "earlier"), ("A-U", "later")] {
+            assert_eq!(keymap.lookup(mode, &keys(k)), Lookup::Command(command));
+        }
     }
 }
 
@@ -459,7 +469,7 @@ fn empty_registry_rejects_every_binding() {
         &KeymapFile::default(),
         editor.registry(),
     );
-    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(298));
+    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(300));
 }
 
 #[test]

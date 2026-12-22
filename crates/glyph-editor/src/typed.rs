@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use glyph_config::setting;
 
 use crate::command::Context;
+use crate::edit::history::{self, Way};
 use crate::edit::jump;
 use crate::edit::motion;
 use crate::error::EditorError;
@@ -53,7 +54,7 @@ pub struct Line<'a> {
     pub argument: Option<&'a str>,
 }
 
-const TYPED: [TypedCommand; 34] = [
+const TYPED: [TypedCommand; 36] = [
     TypedCommand {
         name: "open",
         aliases: &["o"],
@@ -213,6 +214,26 @@ const TYPED: [TypedCommand; 34] = [
         delimited: false,
         completes: None,
         run: goto,
+    },
+    TypedCommand {
+        name: "earlier",
+        aliases: &["ear"],
+        doc: "Go back that many changes, or to the text of that long ago, as 10s, 10m, 2h or 1d.",
+        args: ArgKind::Optional("changes or time"),
+        bang: false,
+        delimited: false,
+        completes: None,
+        run: earlier,
+    },
+    TypedCommand {
+        name: "later",
+        aliases: &["lat"],
+        doc: "Go forward that many changes, or that much time, as 10s, 10m, 2h or 1d.",
+        args: ArgKind::Optional("changes or time"),
+        bang: false,
+        delimited: false,
+        completes: None,
+        run: later,
     },
     TypedCommand {
         name: "replace",
@@ -697,6 +718,14 @@ fn explorer_new(ctx: &mut Context<'_>, line: Line<'_>) -> Result<(), EditorError
     Ok(())
 }
 
+fn earlier(ctx: &mut Context<'_>, line: Line<'_>) -> Result<(), EditorError> {
+    history::typed(ctx, Way::Earlier, line.argument)
+}
+
+fn later(ctx: &mut Context<'_>, line: Line<'_>) -> Result<(), EditorError> {
+    history::typed(ctx, Way::Later, line.argument)
+}
+
 fn goto(ctx: &mut Context<'_>, line: Line<'_>) -> Result<(), EditorError> {
     let Some(argument) = line.argument else {
         return Ok(());
@@ -769,6 +798,8 @@ mod tests {
             ("recover", "recover"),
             ("goto", "goto"),
             ("g", "goto"),
+            ("ear", "earlier"),
+            ("lat", "later"),
             ("s", "replace"),
             ("replace", "replace"),
         ] {

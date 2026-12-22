@@ -500,6 +500,7 @@ impl Editor {
         doc.history.seal();
         let text_before = doc.before_edit();
         doc.history.apply(&tx, &before, &mut doc.rope, now)?;
+        doc.note_edit_time(now);
         doc.edited(text_before, changes);
         doc.history.seal();
         if !changes.is_identity() {
@@ -632,6 +633,7 @@ impl Editor {
             doc.encoding = encoding;
             doc.history
                 .apply(&tx, &Selection::point(0), &mut doc.rope, now)?;
+            doc.note_edit_time(now);
             doc.history.seal();
             doc.indent_unit = IndentUnit::detect(doc.rope.slice(..));
             if !changes.is_identity() {
@@ -653,6 +655,7 @@ impl Editor {
         doc.history.seal();
         let text_before = doc.before_edit();
         doc.history.apply(&tx, &before, &mut doc.rope, now)?;
+        doc.note_edit_time(now);
         doc.edited(text_before, changes);
         doc.history.seal();
         if !changes.is_identity() {

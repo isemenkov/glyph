@@ -29,6 +29,7 @@ mod git_status;
 mod git_sync;
 mod grep;
 mod hex;
+mod history;
 mod indent;
 mod inlays;
 mod inline_diagnostics;

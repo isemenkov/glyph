@@ -76,10 +76,25 @@ Keys, typed commands and the time parser with tests.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Commands in `commands.rs`, parser in `typed.rs` | Both in a new `edit/history.rs`; `commands.rs` and `typed.rs` only list them | One place for both forms; `commands.rs` is long already |
+| `document.rs` if a wrapper is needed | `Editor::go_to_revision` in `editor/input.rs`, sharing its body with `undo` and `redo`; `History::edited_at` in `glyph-core` | Syntax, servers and other views follow the text as on `u` |
+| "That long ago" | From now on the newest revision, else from the last edit of the revision shown; `:later` from the root counts from the first edit | A second `:earlier 10m` would otherwise go nowhere, or forward; Helix counts so too |
+| `at 14:02` | With the date on another day; the clock time is kept per revision in `Document` | `d` is a unit; `Instant` stands still while the machine sleeps, so a time worked out from it would be wrong |
+| Texts for no move and the root not named | `already at the oldest change`, `already at the newest change`, `no change in that time`, `before the first change` | A key that does nothing should say why |
+| After `abc`, `u`, `d`: `A-u` twice reaches `abc` | Once | `abc` is the revision right before `d`'s |
+| Not named | Undo, redo and these commands end a run of text moves (`move_run`) | A move could join an older revision after `A-u`, so edit times would no longer rise with the ids and `revision_at` would miss; the docs already said an undo ends the run |
+| Not named | Also `error.rs`, `editor/spots.rs`, `editor/documents.rs`, `core.md`, `code-map.md`, tests in `tests/history.rs`, counts in `tests/keymap.rs`, `tests/commands.rs` and `glyph-ui` palette snapshots | Every command and binding is counted there |
 
 ## Status
 
-Planned.
+Done 2026-12-22, 0.13.45 (untagged). `cargo nextest run -p glyph-core
+-p glyph-editor -p glyph-config -p glyph-ui -p glyph` in the dev
+container passes with the recorded case `7571b221` of
+`commands_keep_the_cursor_model` left out, and `make lint` is clean.
+With that case the test fails: `join_selections` on `\r\r\n`, already
+failing before this change (see change 271). Not tried in the GUI. The
+full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| Counting time the machine slept in `:earlier 2h` | `History` uses `Instant`, which leaves it out | Change [273](273-persistent-undo.md), which needs clock times to save the history |

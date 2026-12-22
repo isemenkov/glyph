@@ -202,6 +202,8 @@ Not in `keymap.toml`; no binding may start with them.
 | `<` | `unindent` | Take up to one unit of indentation off the lines of each selection (a count: more) |
 | `u` | `undo` | Undo the last change |
 | `U` | `redo` | Redo the last undone change |
+| `A-u` | `earlier` | Go back a change in the order they were made, also to ones `u` cannot reach |
+| `A-U` | `later` | Go forward a change in the order they were made, also to ones `U` cannot reach |
 | `.` | `repeat_last_change` | Repeat the last change at the selections, with the text typed in the insert it started; a count replaces its own |
 | `Q` | `record_macro` | Record the keys pressed into a register (`@` unless one is named, `"a Q`) until `Q` again |
 | `q` | `replay_macro` | Replay the keys of a register (`@` unless one is named) count times, each time one undo step |
@@ -641,6 +643,8 @@ argument.
 | `hsplit` [*file*] | `hs` | Split the view, the new one below |
 | `new-window` | | Open another window on this project |
 | `goto` *number* | `g` | Go to that line; past the end, the last line |
+| `earlier` [*changes or time*] | `ear` | Go back that many changes (one without a number), or to the text of that long ago, as `10s`, `10m`, `2h` or `1d` |
+| `later` [*changes or time*] | `lat` | Go forward that many changes, or that much time |
 | `replace` `/pattern/replacement/` | `s` | Replace each regex match inside each selection; any delimiter, `$1` and `${name}` for groups |
 | `grep` [*text*] | | Search the text of the files under the project root |
 | `format` | `fmt` | Format the document with its formatter or language server |
@@ -689,7 +693,6 @@ Each moves into the tables above when its change lands.
 |---|---|---|---|
 | `] f` `[ f` `] F` `[ F`, same with `t` `a` `c` | `[normal]` | `goto_next_function` … `goto_first_comment` | [271](plans/changes/271-object-motions.md) |
 | `[ i` / `] i` | `[normal]` | `goto_block_start` / `goto_block_end` | [271](plans/changes/271-object-motions.md) |
-| `A-u` / `A-U` | `[normal]` | `earlier` / `later` | [272](plans/changes/272-earlier-and-later.md) |
 | `C-w A-h` `C-w A-l` `C-w A-k` `C-w A-j` | `[normal]` | `shrink_view_width` `grow_view_width` `shrink_view_height` `grow_view_height` | [274](plans/changes/274-resize-and-move-splits.md) |
 | `C-w =` | `[normal]` | `equalize_views` | [274](plans/changes/274-resize-and-move-splits.md) |
 | `C-w H` `C-w J` `C-w K` `C-w L` | `[normal]` | `move_view_far_left` `_down` `_up` `_right` | [274](plans/changes/274-resize-and-move-splits.md) |

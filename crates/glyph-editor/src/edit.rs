@@ -1,4 +1,5 @@
 pub(crate) mod comment;
+pub(crate) mod history;
 pub(crate) mod indent;
 pub(crate) mod join;
 pub(crate) mod jump;

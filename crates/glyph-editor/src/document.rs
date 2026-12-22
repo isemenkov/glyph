@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use glyph_core::{ChangeSet, History, Revision, Rope, RopeSlice, Selection};
 use glyph_syntax::{Grammar, Syntax, Tree, input_edits};
@@ -128,6 +129,10 @@ impl FileText {
 pub struct Document {
     pub(crate) rope: Rope,
     pub(crate) history: History,
+    /// The clock time of each revision's last edit, the root left out.
+    /// `Instant` stands still while the machine sleeps, so the clock
+    /// cannot be read back from the history's times.
+    edit_times: Vec<jiff::Timestamp>,
     pub(crate) path: Option<PathBuf>,
     pub(crate) version: u64,
     whole_file: bool,
@@ -188,6 +193,7 @@ impl Document {
         let rope = file.text;
         Self {
             history: History::new(rope.len_chars()),
+            edit_times: Vec::new(),
             whole_file: fits_whole_file(rope.len_bytes()),
             line_ending: detect_line_ending(rope.slice(..)),
             indent_unit: IndentUnit::detect(rope.slice(..)),
@@ -231,6 +237,26 @@ impl Document {
         &self.history
     }
 
+    /// After an edit at `now` went into the history: keeps its clock time.
+    pub(crate) fn note_edit_time(&mut self, now: Instant) {
+        let current = self.history.current();
+        if self.history.edited_at(current) != Some(now) {
+            return;
+        }
+        let at = jiff::Timestamp::now();
+        match self.edit_times.get_mut(current.index() - 1) {
+            Some(time) => *time = at,
+            None => self.edit_times.push(at),
+        }
+    }
+
+    /// When `revision` was last edited, in the local time zone; `None`
+    /// for the root.
+    pub(crate) fn edit_time(&self, revision: Revision) -> Option<jiff::ZonedDateTime> {
+        let at = self.edit_times.get(revision.index().checked_sub(1)?)?;
+        Some(at.to_zoned_datetime(jiff::tz::TimeZone::system()))
+    }
+
     #[must_use]
     pub fn path(&self) -> Option<&Path> {
         self.path.as_deref()
@@ -271,6 +297,7 @@ impl Document {
         self.rope.insert(self.rope.len_chars(), text);
         self.line_spans.get_mut().clear();
         self.history = History::new(self.rope.len_chars());
+        self.edit_times.clear();
         self.saved = Some(self.history.current());
         self.version += 1;
     }

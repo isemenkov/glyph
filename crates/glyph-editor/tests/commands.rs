@@ -13,7 +13,7 @@ use proptest::prelude::*;
 const N: Mode = Mode::Normal;
 const I: Mode = Mode::Insert;
 
-const NAMES: [&str; 250] = [
+const NAMES: [&str; 252] = [
     "move_char_left",
     "move_char_right",
     "move_line_down",
@@ -71,6 +71,8 @@ const NAMES: [&str; 250] = [
     "join_selections_space",
     "undo",
     "redo",
+    "earlier",
+    "later",
     "write",
     "command_mode",
     "command_palette",

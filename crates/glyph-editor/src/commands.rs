@@ -12,6 +12,7 @@ use crate::command::{Command, Context, Scope};
 use crate::cursor;
 use crate::document::{LineEnding, fits_whole_file};
 use crate::edit::comment;
+use crate::edit::history;
 use crate::edit::indent;
 use crate::edit::join;
 use crate::edit::jump;
@@ -49,7 +50,7 @@ pub(crate) enum Placement {
     Replace,
 }
 
-const BUILTIN: [Command; 74] = [
+const BUILTIN: [Command; 76] = [
     Command {
         name: "move_char_left",
         doc: "Move each cursor one grapheme left within its line.",
@@ -318,6 +319,18 @@ const BUILTIN: [Command; 74] = [
         name: "redo",
         doc: "Redo the last undone change.",
         run: redo,
+        scope: Scope::Text,
+    },
+    Command {
+        name: "earlier",
+        doc: "Go back count changes in the order they were made, also to ones undo cannot reach.",
+        run: history::earlier,
+        scope: Scope::Text,
+    },
+    Command {
+        name: "later",
+        doc: "Go forward count changes in the order they were made, also to ones redo cannot reach.",
+        run: history::later,
         scope: Scope::Text,
     },
     Command {

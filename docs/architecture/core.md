@@ -329,7 +329,9 @@ rejects a selection past the new length.
   or for a jump to an ancestor the selection before the last node
   undone. `earlier(n)` / `later(n)` jump by creation order across
   branches (Vim `g-` / `g+`); `revision_at(time)` gives the newest
-  revision edited at or before `time`.
+  revision edited at or before `time`, `edited_at(revision)` the time
+  of its last edit. Both use `Instant`, which stands still while the
+  machine sleeps.
 - Every move returns the applied `Transaction`, so the document layer
   updates syntax, LSP and other views' selections without recomputing.
 - The stored selections belong to the view that made the edit; other

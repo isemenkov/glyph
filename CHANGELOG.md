@@ -4,6 +4,23 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.45] - 2026-12-22 (untagged)
+
+### Added
+
+- `A-u` (`earlier`) and `A-U` (`later`) step through the undo history in
+  the order the changes were made, a count at a time, so text on a
+  branch `u` and `U` cannot reach comes back.
+- `:earlier` / `:ear` and `:later` / `:lat` do the same by a number of
+  changes or a time: `:earlier 3`, `:earlier 10m`, `:later 2h` (`s`,
+  `m`, `h`, `d`). The status bar says how far it went or when that
+  change was made.
+
+### Fixed
+
+- A text move (`A-j` and its kin) after undo and redo starts an undo
+  step of its own instead of joining the move redone.
+
 ## [0.13.44] - 2026-12-22 (untagged)
 
 ### Added

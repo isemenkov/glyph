@@ -432,6 +432,13 @@ impl History {
         Revision(self.nodes[1..].partition_point(|node| node.created.is_some_and(|at| at <= time)))
     }
 
+    /// When `revision` was last edited; `None` for the root and for one the
+    /// history has not given out.
+    #[must_use]
+    pub fn edited_at(&self, revision: Revision) -> Option<Instant> {
+        self.nodes.get(revision.0)?.created
+    }
+
     fn merges(&self, selection_before: &Selection, now: Instant) -> bool {
         let node = &self.nodes[self.current];
         self.open
@@ -990,6 +997,10 @@ mod tests {
         assert_eq!(doc.history.revision_at(merged + STEP / 2), Revision::new(1));
         assert_eq!(doc.history.revision_at(second), Revision::new(2));
         assert_eq!(doc.history.revision_at(second + STEP), Revision::new(2));
+        assert_eq!(doc.history.edited_at(Revision::ROOT), None);
+        assert_eq!(doc.history.edited_at(Revision::new(1)), Some(merged));
+        assert_eq!(doc.history.edited_at(Revision::new(2)), Some(second));
+        assert_eq!(doc.history.edited_at(Revision::new(3)), None);
     }
 
     #[test]

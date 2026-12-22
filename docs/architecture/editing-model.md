@@ -1505,6 +1505,7 @@ key bindings are in the [keymap](#keymap) section.
 | `toggle_comments` | Comment out the non-blank lines of each range with the marker of the language there, or uncomment them when all are comments ([comments](#comments)) | |
 | `join_selections`, `join_selections_space` | Join the lines each range touches, or the line of a range on one line and `count` lines below it (`edit::join`): each line's trailing spaces and tabs, its break and the next line's indentation become one space, or nothing when the next line is blank, starts with `)`, `]` or `}`, or the joined line has no text yet; the last line joins nothing. Breaks of several ranges are joined once, in one transaction. `join_selections` maps each range over the joined text; `join_selections_space` then selects each inserted space instead, outside insert mode, the primary the first at or after the primary's head (change [268](../plans/changes/268-join-lines.md)) | lines below a range on one line |
 | `undo`, `redo` | Steps through the history, stopping at the root / a leaf, then settle the restored cursors | steps |
+| `earlier`, `later` | [Through the history](#earlier-and-later) in creation order, across branches (change [272](../plans/changes/272-earlier-and-later.md)) | changes |
 | `write` | Seal the history and queue `FileRequest::Save` of the focused document; fails without a path (`the document has no file to save to`) or when read-only | |
 | `command_mode` | Open the `:` prompt | |
 | `collapse_selection` | Each range becomes the cursor at its cursor position | |
@@ -1953,9 +1954,38 @@ Change [131](../plans/changes/131-move-text.md), module
   revision (`History::apply_joined`, regardless of pause and seal)
   while the view still shows all four and the revision is not the
   root, has no children and is not the saved one; else it starts a new
-  revision. Any other edit, selection change, undo, save or mode change
-  between moves (a mode change also clears `move_run`) starts a new
-  step. Read-only documents refuse the move.
+  revision. Any other edit, selection change, undo, redo, save or mode
+  change between moves (a mode change and a step through the history
+  also clear `move_run`) starts a new step. Read-only documents refuse the move.
+
+### Earlier and later
+
+`earlier` (`A-u`), `later` (`A-U`) and the typed `:earlier`, `:later`
+(`edit/history.rs`, change
+[272](../plans/changes/272-earlier-and-later.md)) go to a revision
+through `Editor::go_to_revision` (`History::jump_to`), one change set
+whatever the distance, then settle the cursors as `undo` does. They are
+no change for `.`.
+
+- **By changes**: the revision that many ids away, stopping at the root
+  and the newest one.
+- **By time** (`History::revision_at`): counted from the last edit of
+  the revision shown, so a second `:earlier 10m` goes on; back from the
+  newest revision from now, on from the root from the first edit.
+  Time the machine slept is not counted, as `Instant` stands still.
+- **Message**: `3 changes back`, `1 change forward`; by time `at 14:02`,
+  with the date on another day, the clock time of the revision's last
+  edit (`Document::edit_time`, kept beside the history, so right after a
+  sleep too), or `before the first change` for the root. When nothing
+  moves `already at the oldest change`, `already at the newest change`
+  or `no change in that time`. Anything but a positive whole number
+  with an optional unit is `not a number of changes or a time such as
+  10m: <arg>`.
+
+Revision ids and edit times rise together because only the newest
+revision is merged into: every step through the history ends the
+[move run](#moving-text) of the views on the document, which could join
+an older one.
 
 ### Comments
 
@@ -2373,6 +2403,7 @@ unless the mode is insert.
 | `set` `<setting> [value]` | `SessionRequest::Setting`: the binary shows the setting, changes it for this run, or with `!` goes back to the file's value ([config.md](config.md#changing-a-setting-while-running), change [284](../plans/changes/284-set-command.md)); an unknown one is `no setting named <key>` |
 | `buffer-next` / `bn`, `buffer-previous` / `bp` | `buffer_next` / `buffer_previous` (change 046) |
 | `buffer-close` / `bc` | `buffer_close`; a modified document is refused with `the document has unsaved changes, add ! to close it`, `!` closes it unsaved (change 046) |
+| `earlier` / `ear`, `later` / `lat` `[N\|Ns\|Nm\|Nh\|Nd]` | [Through the history](#earlier-and-later) by changes (1 without an argument) or time (change 272) |
 | `goto` / `g` `<line number>` | The cursors to the first grapheme of the 1-based line (`0` as `1`, past the end the last line), as `G` with a count; select mode extends; anything but a whole number is `not a line number: <arg>` (change [028](../plans/changes/028-motions.md)) |
 
 **Quit question.** `Editor::modified_documents()` lists the modified
