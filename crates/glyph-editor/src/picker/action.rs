@@ -33,6 +33,10 @@ pub enum ActionId {
     PopStash,
     /// Drop the stash, after asking.
     DropStash,
+    /// Delete the local branch, after asking.
+    DeleteBranch,
+    /// Rename the local branch, asking for the name.
+    RenameBranch,
 }
 
 /// The rows an action applies to.
@@ -69,6 +73,7 @@ const C_Q: Key = key(KeyCode::Char('q'), Modifiers::CTRL);
 const C_O: Key = key(KeyCode::Char('o'), Modifiers::CTRL);
 const A_S: Key = key(KeyCode::Char('s'), Modifiers::ALT);
 const A_U: Key = key(KeyCode::Char('u'), Modifiers::ALT);
+const A_R: Key = key(KeyCode::Char('r'), Modifiers::ALT);
 const A_SHIFT_P: Key = key(KeyCode::Char('P'), Modifiers::ALT);
 const A_SHIFT_R: Key = key(KeyCode::Char('R'), Modifiers::ALT);
 
@@ -150,7 +155,11 @@ const CODE_ACTIONS: [Action; 1] = [action(RET, "apply", ActionId::Accept, Marks:
 
 const REFS: [Action; 1] = [action(RET, "go to", ActionId::Accept, Marks::One)];
 
-const SWITCH: [Action; 1] = [action(RET, "switch", ActionId::Accept, Marks::One)];
+const SWITCH: [Action; 3] = [
+    action(RET, "switch", ActionId::Accept, Marks::One),
+    action(A_D, "delete", ActionId::DeleteBranch, Marks::One),
+    action(A_R, "rename", ActionId::RenameBranch, Marks::One),
+];
 
 const REMOTES: [Action; 1] = [action(RET, "push", ActionId::Accept, Marks::One)];
 
@@ -560,7 +569,7 @@ mod tests {
                 "ret apply",
                 "ret go to",
                 "ret show",
-                "ret switch",
+                "ret switch  A-d delete  A-r rename",
                 "ret open  C-v/C-s split  tab mark  A-s stage  A-u unstage  A-h/A-l fold  A-H/A-L all  A-j/A-k group  A-J/A-K file  A-p preview",
                 "ret go to  C-v/C-s split  A-h/A-l fold  A-H/A-L all  A-p preview",
                 "ret go to  C-v/C-s split  A-p preview",

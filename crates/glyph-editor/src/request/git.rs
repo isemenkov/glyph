@@ -4,7 +4,7 @@ use glyph_core::Rope;
 use glyph_git::{ObjectId, Order, Repo, StashStep, SyncCommand};
 
 use crate::document::DocumentId;
-use crate::git::branch::SwitchRef;
+use crate::git::branch::{BranchChange, SwitchRef};
 use crate::git::commit_files::CommitFile;
 use crate::git::conflict::OperationStep;
 use crate::git::log::{LogStart, RefsFor, SharedGraph};
@@ -154,6 +154,14 @@ pub enum GitRequest {
     /// `at` names, switched to; the outcome goes to
     /// `Editor::git_branch_done`.
     BranchCreate { at: StatusAt, name: String },
+    /// Delete or rename a local branch of the repository at `root`,
+    /// refused while a sync runs there; the outcome goes to
+    /// `Editor::git_branch_changed` with `seq`.
+    BranchChange {
+        seq: u64,
+        root: PathBuf,
+        change: BranchChange,
+    },
     /// `git stash push` in the repository `at` names, with untracked files
     /// too when `untracked`, refused when `modified`, the paths of the
     /// modified documents, has one in it, or a sync runs there; an empty

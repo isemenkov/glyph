@@ -20,6 +20,7 @@ use crate::mouse::Drag;
 use crate::panels::dock::{DockSide, Docks};
 use crate::panels::panel::{Panel, PanelId, PanelKind};
 use crate::picker::{Picker, PickerId};
+use crate::pickers::Resume;
 use crate::popup::Popups;
 use crate::prompt::Prompt;
 use crate::repeat::Recording;
@@ -53,6 +54,9 @@ pub(crate) struct WindowState {
     pub(crate) message_of_server: bool,
     pub(crate) prompt: Option<Prompt>,
     pub(crate) picker: Option<Picker>,
+    /// The switch picker a branch question or rename prompt took the
+    /// place of, to come back after it.
+    pub(crate) branches: Option<Resume>,
     /// The picker rows the layout has room for.
     pub(crate) picker_height: usize,
     pub(crate) explorer: Option<Explorer>,
@@ -108,6 +112,7 @@ impl WindowState {
             message_of_server: false,
             prompt: None,
             picker: None,
+            branches: None,
             picker_height: 0,
             explorer: None,
             explorer_state: ExplorerState::default(),

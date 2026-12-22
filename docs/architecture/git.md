@@ -20,7 +20,9 @@ commit graph ([Log and graph](#log-and-graph)). Change
 workflow with the status picker ([Status picker](#status-picker)).
 Change [068](../plans/changes/068-git-commit.md) adds commit and
 amend ([Commit](#commit)), change [070](../plans/changes/070-git-branches.md)
-switching and creating branches and the branch in the status line
+switching and creating branches and the branch in the status line,
+change [279](../plans/changes/279-delete-and-rename-branches.md)
+deleting and renaming them
 ([Branches](#branches)). These were the experiments `git_diff`, `git`
 and `git_log` until change
 [112](../plans/changes/112-git-explorer-symbols-core.md) made them core:
@@ -705,7 +707,8 @@ credentials prompt nothing. When git or ssh still asks, Glyph answers:
 
 ### Branches
 
-Change [070](../plans/changes/070-git-branches.md);
+Changes [070](../plans/changes/070-git-branches.md) and
+[279](../plans/changes/279-delete-and-rename-branches.md);
 `branch.rs` in `glyph-git`, `git/branch.rs` in `glyph-editor`
 (commands, the switch picker, the head of each document) and `git/branch.rs`
 in the binary (jobs). `git_switch` and `git_branch_create`
@@ -723,9 +726,10 @@ a time limit, `git switch` with `WRITE_ENV` (it takes `index.lock`).
   reads `REFS_ARGS` (059's `for-each-ref` and parser); only the newest
   answer is taken (`Editor::git_switch_refs`). The refs picker opens as
   `PickerKind::Refs { mode: RefsMode::Switch { root, commit: None } }` with 059's
-  cells, the current branch left out, newest first; its action table
-  is `ret switch` alone. Nothing else to switch to: `no other branch or
-  tag`. `space .` reads the refs again into the resumed picker. The log's
+  cells, newest first and the current branch last, so `ret` on the
+  first row leaves it; its actions are `ret` switch, `A-d` delete and
+  `A-r` rename. Without any ref: `no branch or tag`. The answer goes to
+  the window that asked. `space .` reads the refs again into the resumed picker. The log's
   own modes are `RefsMode::Jump` and `RefsMode::Filter`.
 - **Switch** (`GitRequest::Switch { root, to, modified }`, the loader
   says `switching to <name>`): a local branch `git switch --no-guess
@@ -757,6 +761,39 @@ a time limit, `git switch` with `WRITE_ENV` (it takes `index.lock`).
   changed (`@{-1}` is expanded) gives `not a valid branch name`; an
   existing branch `branch <name> exists`; else `git switch --no-guess
   -c <name>`, `created and switched to <name>`.
+- **Delete** (`A-d`, change
+  [279](../plans/changes/279-delete-and-rename-branches.md)): a remote
+  branch or tag says `only local branches can be deleted`, the current
+  branch (`Target::Ref::current`) `cannot delete the current branch`,
+  the picker staying. Else `delete branch <name>? (y/n)`
+  (`PromptKind::BranchDelete { root, name, unmerged: None }`), then
+  `GitRequest::BranchChange { seq, root, change: BranchChange::Delete {
+  name, unmerged } }`. The job reads the branch's commit and runs `git
+  branch -d -- <name>`: `deleted <name> (was <hash7>)`, the hash to
+  bring it back with. When git says it `is not fully merged`,
+  `rev-list --count refs/heads/<name> --not --exclude=refs/heads/<name>
+  --exclude=refs/stash --all` counts the commits no other branch, remote
+  branch, tag or `HEAD` reaches and `BranchOutcome::Unmerged { name,
+  tip, lost }` asks again: `<name> is not merged, <n> commits would be
+  lost. Delete it? (y/n)`, with none lost `its commits are kept by other
+  branches or tags`. That `y` sends `unmerged: Some(tip)`, which runs
+  `-D` only while the branch still points to `tip`; moved since, it
+  asks anew. With the picker closed meanwhile nothing is asked: `<name>
+  is not merged, kept`. Any other failure, as a branch checked out in
+  another worktree: `cannot delete: <line>`.
+- **Rename** (`A-r`): a prompt `rename branch: ` holding the old name
+  (`PromptKind::BranchRename { root, from }`; empty or unchanged does
+  nothing), the name checked as for a create, then `git branch -m --
+  <from> <to>`: `renamed <from> to <to>`, else `cannot rename: <line>`.
+  The current branch too; the status line follows.
+- **The picker around them**: `WindowState::branches` keeps the closed
+  picker (`Resume`) while the question or prompt shows;
+  `Editor::reopen_branches` opens it again as it was, query and
+  selection included, on every answer. A delete or rename done reads
+  the refs again into it (`Editor::git_branch_changed`), the selection
+  on the renamed branch or on the row next to the deleted one. A
+  running sync refuses both; unsaved documents do not, since no file
+  changes.
 - **From the git log** (change
   [199](../plans/changes/199-git-log-switch.md)): `git_log_switch`
   (`c` in `[git-log]`) takes the refs of the commit under the primary
@@ -767,7 +804,8 @@ a time limit, `git switch` with `WRITE_ENV` (it takes `index.lock`).
   the repository `save or close modified files first` at once. One ref
   is switched to (`GitRequest::Switch`, as above). Several open the
   refs picker as `RefsMode::Switch { root, commit: Some(id) }` over
-  them; a resume reads the refs again and keeps those at `commit`. None
+  them; a resume reads the refs again and keeps those at `commit` but
+  the current branch. None
   asks `detach HEAD at <hash7>? (y/n)` (`PromptKind::GitDetach { root,
   id }`): `y` switches to `SwitchRef::Commit(id)`, any other key does
   nothing. A row with only the current branch says `already on
@@ -775,7 +813,8 @@ a time limit, `git switch` with `WRITE_ENV` (it takes `index.lock`).
   refs are those of the load: a branch moved since is switched to
   where it is now. The reload after the switch keeps each view on its
   commit ([editing-model.md](editing-model.md#git-log)).
-- **After** a switch or create, failed or not: the open documents'
+- **After** a switch or create, failed or not, and a delete or rename
+  done: the open documents'
   bases and heads and the git log are read again and the files checked
   against the disk, so files of the other branch reload and files gone
   show `deleted on disk` ([files.md](files.md#changes-on-disk)).

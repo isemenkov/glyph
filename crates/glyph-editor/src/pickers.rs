@@ -103,7 +103,7 @@ impl PickerState {
 
 /// A closed picker, to open again as it was.
 #[derive(Debug, Clone)]
-struct Resume {
+pub(crate) struct Resume {
     kind: PickerKind,
     query: String,
     cursor: usize,
@@ -641,6 +641,23 @@ impl Editor {
         if opened.is_none() {
             return;
         }
+        self.put_back(resume);
+    }
+
+    /// What reopens the picker closed last.
+    pub(crate) fn last_closed(&self) -> Option<Resume> {
+        self.pickers.last.clone()
+    }
+
+    /// Opens a closed picker again as it was, over the items it had.
+    pub(crate) fn reopen_picker(&mut self, resume: Resume) -> Option<PickerId> {
+        let id = self.open_picker(resume.kind.clone(), resume.items.clone(), false)?;
+        self.put_back(resume);
+        Some(id)
+    }
+
+    /// Gives the picker just opened the state it was closed with.
+    fn put_back(&mut self, resume: Resume) {
         self.resumed_prefix(resume.prefix);
         if let Some(picker) = &mut self.window.picker {
             picker.set_query(&resume.query, resume.cursor);
@@ -874,6 +891,10 @@ impl Editor {
         }
         if let (ActionId::Accept, PickerKind::Replace { .. }) = (id, &kind) {
             self.apply_review();
+            return Ok(());
+        }
+        if matches!(id, ActionId::DeleteBranch | ActionId::RenameBranch) {
+            self.change_branch_row(id);
             return Ok(());
         }
         let unmarked = picker.marked_count() == 0;
@@ -1261,6 +1282,8 @@ impl Editor {
             | ActionId::NewWindow
             | ActionId::PopStash
             | ActionId::DropStash
+            | ActionId::DeleteBranch
+            | ActionId::RenameBranch
             | ActionId::Replace => {}
         }
     }

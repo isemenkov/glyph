@@ -76,7 +76,7 @@ pub use file_icon::{FileColor, FileIcon};
 pub use file_ops::{FileOp, FileOpFailure, FileOpsOutcome, Followed};
 pub use frecency::Visit;
 pub use git::blame::{BLAME_REST, BlameNote, BlameRead};
-pub use git::branch::{BranchOutcome, SwitchRef};
+pub use git::branch::{BranchChange, BranchOutcome, SwitchRef};
 pub use git::commit::{COMMIT_LANGUAGE, CommitMessage, CommitOutcome};
 pub use git::commit_files::{CommitFile, CommitText};
 pub use git::conflict::{

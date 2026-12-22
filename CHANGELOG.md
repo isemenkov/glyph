@@ -4,6 +4,18 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.49] - 2026-12-22 (untagged)
+
+### Added
+
+- The branch picker (`space g b`) deletes the selected local branch with
+  `A-d`, asking first and again when it is not merged, with the number
+  of commits that would be lost, and renames it with `A-r`.
+
+### Changed
+
+- The branch picker lists the current branch too, as its last row.
+
 ## [0.13.48] - 2026-12-22 (untagged)
 
 ### Added

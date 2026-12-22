@@ -1,7 +1,9 @@
 use std::env;
 use std::path::PathBuf;
 
-use glyph_editor::{DocumentId, GitRequest, OperationOutcome, OperationStep, StashStep};
+use glyph_editor::{
+    BranchChange, DocumentId, GitRequest, OperationOutcome, OperationStep, StashStep,
+};
 use log::warn;
 
 use super::ssh::Route;
@@ -90,7 +92,8 @@ impl GitDomain {
             }
             request @ (GitRequest::SwitchRefs { .. }
             | GitRequest::Switch { .. }
-            | GitRequest::BranchCreate { .. }) => {
+            | GitRequest::BranchCreate { .. }
+            | GitRequest::BranchChange { .. }) => {
                 self.branch.request(ctx.workers, request);
             }
             request @ (GitRequest::Stash { .. }
@@ -196,7 +199,7 @@ impl GitDomain {
     }
 
     /// A branch job answered; a switch or create moved `HEAD` and may
-    /// have changed the files.
+    /// have changed the files, a delete or rename the refs.
     fn branch_done(&mut self, ctx: &mut Ctx<'_>, done: BranchDone) {
         if BranchJobs::finished(ctx.editor, done) {
             self.base.refresh_all(ctx.editor, ctx.workers);
@@ -340,6 +343,10 @@ pub(crate) fn shown(request: &GitRequest) -> Shown {
         GitRequest::SwitchRefs { .. } => label("reading branches"),
         GitRequest::Switch { to, .. } => Shown::Label(format!("switching to {}", to.label())),
         GitRequest::BranchCreate { name, .. } => Shown::Label(format!("creating {name}")),
+        GitRequest::BranchChange { change, .. } => Shown::Label(match change {
+            BranchChange::Delete { name, .. } => format!("deleting {name}"),
+            BranchChange::Rename { from, .. } => format!("renaming {from}"),
+        }),
         GitRequest::Stash { .. } => label("stashing"),
         GitRequest::Stashes { .. } => label("reading stashes"),
         GitRequest::StashStep { step, .. } => label(match step {
@@ -399,6 +406,7 @@ pub(super) const fn route(request: &GitRequest) -> Route {
         | GitRequest::SwitchRefs { .. }
         | GitRequest::Switch { .. }
         | GitRequest::BranchCreate { .. }
+        | GitRequest::BranchChange { .. }
         | GitRequest::Stash { .. }
         | GitRequest::Stashes { .. }
         | GitRequest::StashStep { .. }

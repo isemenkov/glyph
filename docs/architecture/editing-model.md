@@ -2347,7 +2347,10 @@ for whether to detach `HEAD` at a git log row's commit
 change [198](../plans/changes/198-git-log-reword.md)), `Stash {
 untracked }` for a stash's message and `StashDrop { root, id }` for
 whether to drop one ([git.md](git.md#stashes), change
-[278](../plans/changes/278-git-stash.md)), a label, the
+[278](../plans/changes/278-git-stash.md)), `BranchDelete { root, name,
+unmerged }` for whether to delete a branch and `BranchRename { root,
+from }` for its new name ([git.md](git.md#branches), change
+[279](../plans/changes/279-delete-and-rename-branches.md)), a label, the
 input and its cursor (a char index on a grapheme boundary, boundaries
 from `glyph_core::grapheme` over a `RopeSlice` of the input). It is an
 overlay, not a `Mode`: the mode under it stays and the status bar
@@ -2370,7 +2373,7 @@ not used; the keys are fixed:
 **Paste** (change [179](../plans/changes/179-prompt-paste.md)). Every
 prompt that takes text (`PromptKind::takes_text`: all but `Quit`,
 `Recover`, `FileQuestion`, `GitAbort`, `GitDetach`, `GitReword`,
-`StashDrop`, `KeepPassword`,
+`StashDrop`, `BranchDelete`, `KeepPassword`,
 `ForgetPassword`) takes `C-v` / `C-V` and `C-r`,
 `Answer` and `Secret` too. `Prompt::insert_pasted` makes the text one
 line: one trailing line break is cut, every other break (`\r\n`, `\n`,
@@ -2958,6 +2961,7 @@ do nothing.
 | Locations | go to | go to in splits (many) | `A-J` / `A-K` file (kind keys, not actions) |
 | Code actions | apply | — | — |
 | Changed files | open (many) | open in splits (many) | `A-s` stage, `A-u` unstage (many); `A-j` / `A-k` group, `A-J` / `A-K` file (kind keys, not actions) |
+| Branches (`space g b`, log `c`) | switch | — | `A-d` delete after asking, `A-r` rename: local branches alone |
 | Stashes | apply | — | `A-P` pop, `A-d` drop after asking |
 | Symbols | go to | go to in a split | `A-h` / `A-l` fold / unfold, `A-H` / `A-L` all (kind keys, not actions) |
 | Workspace symbols | go to | go to in a split | — |

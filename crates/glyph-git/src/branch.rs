@@ -84,6 +84,60 @@ pub fn branch_exists_args(name: &str) -> Vec<String> {
     ]
 }
 
+/// The commit the local branch `name` points to; fails without one.
+#[must_use]
+pub fn branch_tip_args(name: &str) -> Vec<String> {
+    vec![
+        "rev-parse".to_owned(),
+        "--verify".to_owned(),
+        "--quiet".to_owned(),
+        "--end-of-options".to_owned(),
+        format!("refs/heads/{name}"),
+    ]
+}
+
+/// Deletes the local branch `name`; one that is not merged only when
+/// `unmerged`.
+#[must_use]
+pub fn delete_branch_args(name: &str, unmerged: bool) -> Vec<String> {
+    let flag = if unmerged { "-D" } else { "-d" };
+    ["branch", flag, "--", name].map(str::to_owned).to_vec()
+}
+
+/// Renames the local branch `from`, its upstream and reflog kept.
+#[must_use]
+pub fn rename_branch_args(from: &str, to: &str) -> Vec<String> {
+    ["branch", "-m", "--", from, to].map(str::to_owned).to_vec()
+}
+
+/// Counts the commits of the local branch `name` that no other ref and
+/// not `HEAD` reaches. A stash does not count as keeping them: dropping
+/// it is an everyday step.
+#[must_use]
+pub fn lost_commits_args(name: &str) -> Vec<String> {
+    vec![
+        "rev-list".to_owned(),
+        "--count".to_owned(),
+        format!("refs/heads/{name}"),
+        "--not".to_owned(),
+        format!("--exclude=refs/heads/{name}"),
+        "--exclude=refs/stash".to_owned(),
+        "--all".to_owned(),
+    ]
+}
+
+/// The count `lost_commits_args` printed.
+#[must_use]
+pub fn parse_lost_commits(out: &[u8]) -> Option<usize> {
+    std::str::from_utf8(out).ok()?.trim_end().parse().ok()
+}
+
+/// Whether `git branch -d` refused because the branch is not merged.
+#[must_use]
+pub fn delete_unmerged(stderr: &[u8]) -> bool {
+    String::from_utf8_lossy(stderr).contains("is not fully merged")
+}
+
 /// What a switch goes to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SwitchTo {
@@ -248,6 +302,33 @@ mod tests {
             branch_exists_args("a/b").join(" "),
             "show-ref --verify --quiet refs/heads/a/b"
         );
+    }
+
+    #[test]
+    fn delete_and_rename_lines() {
+        assert_eq!(
+            delete_branch_args("a/b", false).join(" "),
+            "branch -d -- a/b"
+        );
+        assert_eq!(
+            delete_branch_args("a/b", true).join(" "),
+            "branch -D -- a/b"
+        );
+        assert_eq!(rename_branch_args("a", "b").join(" "), "branch -m -- a b");
+        assert_eq!(
+            branch_tip_args("a/b").join(" "),
+            "rev-parse --verify --quiet --end-of-options refs/heads/a/b"
+        );
+        assert_eq!(
+            lost_commits_args("a").join(" "),
+            "rev-list --count refs/heads/a --not --exclude=refs/heads/a --exclude=refs/stash --all"
+        );
+        assert_eq!(parse_lost_commits(b"12\n"), Some(12));
+        assert_eq!(parse_lost_commits(b""), None);
+        assert!(delete_unmerged(
+            b"error: the branch 'a' is not fully merged\n"
+        ));
+        assert!(!delete_unmerged(b"error: branch 'a' not found\n"));
     }
 
     #[test]

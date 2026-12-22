@@ -214,6 +214,7 @@ impl Editor {
             | PromptKind::Rename
             | PromptKind::ReplaceFiles
             | PromptKind::Branch
+            | PromptKind::BranchRename { .. }
             | PromptKind::Stash { .. }
             | PromptKind::SshTarget => self.line_key(press, now),
             PromptKind::Quit { save } => self.quit_key(press, *save),
@@ -246,6 +247,16 @@ impl Editor {
                 let (root, id) = (root.clone(), id.clone());
                 self.window.prompt = None;
                 self.answer_stash_drop(yes_key(press), root, id);
+                Ok(())
+            }
+            PromptKind::BranchDelete {
+                root,
+                name,
+                unmerged,
+            } => {
+                let (root, name, unmerged) = (root.clone(), name.clone(), unmerged.clone());
+                self.window.prompt = None;
+                self.answer_branch_delete(yes_key(press), root, name, unmerged);
                 Ok(())
             }
             PromptKind::Answer | PromptKind::Secret => {
@@ -418,6 +429,7 @@ impl Editor {
                 | PromptKind::Rename
                 | PromptKind::ReplaceFiles
                 | PromptKind::Branch
+                | PromptKind::BranchRename { .. }
                 | PromptKind::Stash { .. }
         );
         let ctrl = key.mods == Modifiers::CTRL;
@@ -469,6 +481,9 @@ impl Editor {
             if kind == PromptKind::ReplaceFiles {
                 self.forget_replacement();
             }
+            if let PromptKind::BranchRename { .. } = kind {
+                self.reopen_branches();
+            }
         }
         Some(Ok(()))
     }
@@ -484,6 +499,9 @@ impl Editor {
             PromptKind::Rename => self.accept_rename(line),
             PromptKind::ReplaceFiles => self.accept_replacement(line),
             PromptKind::Branch => self.accept_branch_name(line),
+            PromptKind::BranchRename { root, from } => {
+                self.accept_branch_rename(root.clone(), from, line);
+            }
             PromptKind::Stash { untracked } => self.accept_stash_message(line, *untracked),
             PromptKind::SshTarget => self.accept_ssh_target(line),
             PromptKind::SurroundTag(action) => return self.accept_tag(*action, line, now),
@@ -503,6 +521,7 @@ impl Editor {
             | PromptKind::GitDetach { .. }
             | PromptKind::GitReword { .. }
             | PromptKind::StashDrop { .. }
+            | PromptKind::BranchDelete { .. }
             | PromptKind::Answer
             | PromptKind::Secret => {
                 self.histories.remember_command(line);

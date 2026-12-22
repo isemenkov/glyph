@@ -357,6 +357,9 @@ pub enum Target {
         kind: glyph_git::RefKind,
         name: String,
         target: glyph_git::ObjectId,
+        /// Whether it is the branch checked out, told in the switch
+        /// picker alone.
+        current: bool,
     },
     /// Every ref, for the git log's filter.
     AllRefs,

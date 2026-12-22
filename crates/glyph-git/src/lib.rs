@@ -24,8 +24,9 @@ pub use blob::{
     CHECK_ARGS, Check, ObjectId, Rev, TEXT_HEAD, check_line, oid_line, parse_check, read_args, text,
 };
 pub use branch::{
-    Head, SHORT_HEAD_ARGS, SwitchTo, branch_exists_args, check_branch_args, parse_head_state,
-    split_remote, switch_args, switch_blocked, switch_error, valid_branch,
+    Head, SHORT_HEAD_ARGS, SwitchTo, branch_exists_args, branch_tip_args, check_branch_args,
+    delete_branch_args, delete_unmerged, lost_commits_args, parse_head_state, parse_lost_commits,
+    rename_branch_args, split_remote, switch_args, switch_blocked, switch_error, valid_branch,
 };
 pub use commit::{
     BRANCH_ARGS, COMMENT_CHAR_ARGS, COMMITTED_ARGS, CONFLICTED_ARGS, CommentChar,

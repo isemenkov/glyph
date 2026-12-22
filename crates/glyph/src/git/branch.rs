@@ -1,11 +1,11 @@
-//! Branch jobs: the refs for the switch picker, `git switch` and the
-//! creation of a branch, each refused while a sync runs in the
+//! Branch jobs: the refs for the switch picker, `git switch`, and the
+//! creation, deletion and renaming of a branch, each refused while a sync runs in the
 //! repository.
 
 use std::path::{Path, PathBuf};
 
-use glyph_editor::{BranchOutcome, Editor, GitRequest, RefKind, StatusAt, SwitchRef};
-use glyph_git::SwitchTo;
+use glyph_editor::{BranchChange, BranchOutcome, Editor, GitRequest, RefKind, StatusAt, SwitchRef};
+use glyph_git::{ObjectId, SwitchTo};
 use log::warn;
 
 use crate::activity::Loader;
@@ -22,6 +22,7 @@ const MAX_REFS: usize = 16 * 1024 * 1024;
 #[derive(Debug)]
 pub(crate) enum BranchDone {
     Refs { seq: u64, outcome: BranchOutcome },
+    Changed { seq: u64, outcome: BranchOutcome },
     Finished(BranchOutcome),
 }
 
@@ -48,8 +49,8 @@ impl BranchJobs {
         self.loader = loader;
     }
 
-    /// `SwitchRefs`, `Switch` and `BranchCreate`; others are
-    /// ignored.
+    /// `SwitchRefs`, `Switch`, `BranchCreate` and `BranchChange`; others
+    /// are ignored.
     pub(crate) fn request<T>(&self, workers: &Workers<T>, request: GitRequest)
     where
         T: From<BranchDone> + Send + 'static,
@@ -85,6 +86,19 @@ impl BranchJobs {
                 move || T::from(BranchDone::Finished(create(&runner, &busy, &at, &name))),
                 |why| T::from(BranchDone::Finished(BranchOutcome::Failed(why))),
             ),
+            GitRequest::BranchChange { seq, root, change } => workers.blocking_held(
+                shown,
+                move || {
+                    let outcome = change_branch(&runner, &busy, &root, change);
+                    T::from(BranchDone::Changed { seq, outcome })
+                },
+                move |why| {
+                    T::from(BranchDone::Changed {
+                        seq,
+                        outcome: BranchOutcome::Failed(why),
+                    })
+                },
+            ),
             _ => return,
         };
         if let Err(why) = started {
@@ -93,12 +107,21 @@ impl BranchJobs {
     }
 
     /// Hands `done` to the editor; true when a switch or create ran,
-    /// which moves `HEAD` and may change the files.
+    /// which moves `HEAD` and may change the files, or a branch was
+    /// deleted or renamed.
     pub(crate) fn finished(editor: &mut Editor, done: BranchDone) -> bool {
         match done {
             BranchDone::Refs { seq, outcome } => {
                 editor.git_switch_refs(seq, outcome);
                 false
+            }
+            BranchDone::Changed { seq, outcome } => {
+                let changed = matches!(
+                    outcome,
+                    BranchOutcome::Deleted { .. } | BranchOutcome::Renamed { .. }
+                );
+                editor.git_branch_changed(seq, outcome);
+                changed
             }
             BranchDone::Finished(outcome) => {
                 let ran = matches!(
@@ -160,6 +183,30 @@ fn args(args: &[String]) -> Vec<&str> {
 fn exists(runner: &Runner, root: &Path, name: &str) -> Result<bool, GitError> {
     let line = glyph_git::branch_exists_args(name);
     Ok(read_or_none(runner, root, &args(&line))?.is_some())
+}
+
+/// Why the local branch `name` cannot be made; `None` when it can.
+fn name_refused(runner: &Runner, root: &Path, name: &str) -> Option<BranchOutcome> {
+    if name.starts_with('-') {
+        return Some(BranchOutcome::Invalid);
+    }
+    let line = glyph_git::check_branch_args(name);
+    match runner.run(root, &line, None, MAX_REFS) {
+        Ok(out) if glyph_git::valid_branch(name, &out) => {}
+        Ok(_) | Err(RunError::Failed(_)) => return Some(BranchOutcome::Invalid),
+        Err(err) => return Some(failed(&err.into())),
+    }
+    match exists(runner, root, name) {
+        Ok(true) => Some(BranchOutcome::Exists(name.to_owned())),
+        Ok(false) => None,
+        Err(err) => Some(failed(&err)),
+    }
+}
+
+/// Whether `HEAD` is on the branch `name`.
+fn is_current(runner: &Runner, root: &Path, name: &str) -> Result<bool, GitError> {
+    let branch = read_or_none(runner, root, glyph_git::BRANCH_ARGS)?;
+    Ok(branch.is_some_and(|out| String::from_utf8_lossy(&out).trim_end() == name))
 }
 
 /// Where a switch to `to` goes: a remote branch with a local one of its
@@ -231,11 +278,9 @@ fn switch(
         Err(err) => return failed(&err),
     };
     if let SwitchTo::Local(name) = &to {
-        match read_or_none(runner, root, glyph_git::BRANCH_ARGS) {
-            Ok(Some(out)) if String::from_utf8_lossy(&out).trim_end() == name => {
-                return BranchOutcome::AlreadyOn(name.clone());
-            }
-            Ok(_) => {}
+        match is_current(runner, root, name) {
+            Ok(true) => return BranchOutcome::AlreadyOn(name.clone()),
+            Ok(false) => {}
             Err(err) => return failed(&err),
         }
     }
@@ -252,19 +297,8 @@ fn create(runner: &Runner, busy: &BusyRoots, at: &StatusAt, name: &str) -> Branc
     if let Some(refused) = refused(busy, root, None) {
         return refused;
     }
-    if name.starts_with('-') {
-        return BranchOutcome::Invalid;
-    }
-    let line = glyph_git::check_branch_args(name);
-    match runner.run(root, &line, None, MAX_REFS) {
-        Ok(out) if glyph_git::valid_branch(name, &out) => {}
-        Ok(_) | Err(RunError::Failed(_)) => return BranchOutcome::Invalid,
-        Err(err) => return failed(&err.into()),
-    }
-    match exists(runner, root, name) {
-        Ok(true) => return BranchOutcome::Exists(name.to_owned()),
-        Ok(false) => {}
-        Err(err) => return failed(&err),
+    if let Some(refused) = name_refused(runner, root, name) {
+        return refused;
     }
     run_switch(
         runner,
@@ -272,6 +306,81 @@ fn create(runner: &Runner, busy: &BusyRoots, at: &StatusAt, name: &str) -> Branc
         &SwitchTo::Create(name.to_owned()),
         BranchOutcome::Created,
     )
+}
+
+fn change_branch(
+    runner: &Runner,
+    busy: &BusyRoots,
+    root: &Path,
+    change: BranchChange,
+) -> BranchOutcome {
+    if let Some(refused) = refused(busy, root, None) {
+        return refused;
+    }
+    match change {
+        BranchChange::Delete { name, unmerged } => {
+            delete(runner, root, name, unmerged.as_ref()).unwrap_or_else(|err| failed(&err))
+        }
+        BranchChange::Rename { from, to } => rename(runner, root, from, to),
+    }
+}
+
+/// The first line of a failed `git branch`, the whole logged.
+fn branch_error(stderr: &[u8]) -> String {
+    warn!(
+        "git branch failed: {}",
+        String::from_utf8_lossy(stderr).trim_end()
+    );
+    glyph_git::operation_error(stderr)
+}
+
+/// Deletes the local branch `name`; one that is not merged only while it
+/// still points to `unmerged`.
+fn delete(
+    runner: &Runner,
+    root: &Path,
+    name: String,
+    unmerged: Option<&ObjectId>,
+) -> Result<BranchOutcome, GitError> {
+    if is_current(runner, root, &name)? {
+        return Ok(BranchOutcome::Current);
+    }
+    let line = glyph_git::branch_tip_args(&name);
+    let Some(tip) = read_or_none(runner, root, &args(&line))?
+        .as_deref()
+        .and_then(glyph_git::parse_head)
+    else {
+        return Ok(BranchOutcome::Gone(name));
+    };
+    let line = glyph_git::delete_branch_args(&name, unmerged == Some(&tip));
+    let stderr = match runner.write(root, &line, None) {
+        Ok(_) => return Ok(BranchOutcome::Deleted { name, tip }),
+        Err(RunError::Failed(stderr)) => stderr,
+        Err(err) => return Err(err.into()),
+    };
+    if !glyph_git::delete_unmerged(&stderr) {
+        return Ok(BranchOutcome::DeleteFailed(branch_error(&stderr)));
+    }
+    let out = runner.run(root, &glyph_git::lost_commits_args(&name), None, MAX_REFS)?;
+    let lost = glyph_git::parse_lost_commits(&out)
+        .ok_or_else(|| GitError::Failed("git rev-list gave unreadable output".to_owned()))?;
+    Ok(BranchOutcome::Unmerged { name, tip, lost })
+}
+
+fn rename(runner: &Runner, root: &Path, from: String, to: String) -> BranchOutcome {
+    match exists(runner, root, &from) {
+        Ok(true) => {}
+        Ok(false) => return BranchOutcome::Gone(from),
+        Err(err) => return failed(&err),
+    }
+    if let Some(refused) = name_refused(runner, root, &to) {
+        return refused;
+    }
+    match runner.write(root, &glyph_git::rename_branch_args(&from, &to), None) {
+        Ok(_) => BranchOutcome::Renamed { from, to },
+        Err(RunError::Failed(stderr)) => BranchOutcome::RenameFailed(branch_error(&stderr)),
+        Err(err) => failed(&err.into()),
+    }
 }
 
 #[cfg(test)]
@@ -548,6 +657,163 @@ mod tests {
         assert_eq!(
             fs::read_to_string(root.join("a.txt")).unwrap_or_default(),
             "edited\n"
+        );
+    }
+
+    fn delete_named(root: &Path, name: &str, unmerged: Option<ObjectId>) -> BranchOutcome {
+        let change = BranchChange::Delete {
+            name: name.to_owned(),
+            unmerged,
+        };
+        change_branch(&runner().untimed(), &BusyRoots::default(), root, change)
+    }
+
+    fn rename_to(root: &Path, from: &str, to: &str) -> BranchOutcome {
+        let change = BranchChange::Rename {
+            from: from.to_owned(),
+            to: to.to_owned(),
+        };
+        change_branch(&runner().untimed(), &BusyRoots::default(), root, change)
+    }
+
+    fn tip(root: &Path, name: &str) -> ObjectId {
+        let out = git(root, &["rev-parse", name]);
+        ObjectId::parse(out.trim_end()).unwrap_or_else(|| panic!("{out}"))
+    }
+
+    fn commit(root: &Path, text: &str) {
+        write(&root.join("a.txt"), text);
+        git(root, &["commit", "-qam", text]);
+    }
+
+    #[test]
+    fn a_merged_branch_is_deleted_and_the_current_or_a_gone_one_refused() {
+        let (_dir, root) = cloned("branch-delete");
+        git(&root, &["branch", "old"]);
+        let id = tip(&root, "old");
+        assert_eq!(
+            delete_named(&root, "old", None),
+            BranchOutcome::Deleted {
+                name: "old".to_owned(),
+                tip: id,
+            }
+        );
+        assert_eq!(
+            delete_named(&root, "old", None),
+            BranchOutcome::Gone("old".to_owned())
+        );
+        assert_eq!(delete_named(&root, "main", None), BranchOutcome::Current);
+        assert_eq!(branch(&root), "main");
+    }
+
+    #[test]
+    fn an_unmerged_branch_is_deleted_only_at_the_commit_confirmed() {
+        let (_dir, root) = cloned("branch-unmerged");
+        git(&root, &["switch", "-q", "-c", "topic"]);
+        commit(&root, "one");
+        commit(&root, "two");
+        write(&root.join("a.txt"), "stashed");
+        git(&root, &["stash", "-q"]);
+        git(&root, &["switch", "-q", "main"]);
+        let old = tip(&root, "topic");
+        let unmerged = |tip: &ObjectId, lost| BranchOutcome::Unmerged {
+            name: "topic".to_owned(),
+            tip: tip.clone(),
+            lost,
+        };
+        assert_eq!(delete_named(&root, "topic", None), unmerged(&old, 2));
+        git(&root, &["branch", "keeps-one", "topic~1"]);
+        assert_eq!(delete_named(&root, "topic", None), unmerged(&old, 1));
+        git(&root, &["tag", "keeps-all", "topic"]);
+        assert_eq!(delete_named(&root, "topic", None), unmerged(&old, 0));
+
+        git(&root, &["switch", "-q", "topic"]);
+        commit(&root, "three");
+        git(&root, &["switch", "-q", "main"]);
+        let new = tip(&root, "topic");
+        assert_eq!(delete_named(&root, "topic", Some(old)), unmerged(&new, 1));
+        assert_eq!(
+            delete_named(&root, "topic", Some(new.clone())),
+            BranchOutcome::Deleted {
+                name: "topic".to_owned(),
+                tip: new,
+            }
+        );
+    }
+
+    #[test]
+    fn a_branch_of_another_worktree_is_kept() {
+        let (dir, root) = cloned("branch-worktree");
+        let other = dir.path().join("other");
+        git(
+            &root,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "-b",
+                "wt",
+                &other.to_string_lossy(),
+            ],
+        );
+        let outcome = delete_named(&root, "wt", None);
+        assert!(
+            matches!(&outcome, BranchOutcome::DeleteFailed(line) if line.contains("wt")),
+            "{outcome:?}"
+        );
+        assert!(git(&root, &["branch", "--list", "wt"]).contains("wt"));
+    }
+
+    #[test]
+    fn rename_takes_the_current_and_other_branches_and_checks_the_name() {
+        let (_dir, root) = cloned("branch-rename");
+        git(&root, &["branch", "old"]);
+        let renamed = |from: &str, to: &str| BranchOutcome::Renamed {
+            from: from.to_owned(),
+            to: to.to_owned(),
+        };
+        assert_eq!(rename_to(&root, "old", "new/er"), renamed("old", "new/er"));
+        for bad in ["a..b", "-x", "@{-1}", "a b"] {
+            assert_eq!(
+                rename_to(&root, "main", bad),
+                BranchOutcome::Invalid,
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            rename_to(&root, "main", "new/er"),
+            BranchOutcome::Exists("new/er".to_owned())
+        );
+        assert_eq!(
+            rename_to(&root, "old", "x"),
+            BranchOutcome::Gone("old".to_owned())
+        );
+        assert!(matches!(
+            rename_to(&root, "main", "new/er/still"),
+            BranchOutcome::RenameFailed(_)
+        ));
+        assert_eq!(rename_to(&root, "main", "trunk"), renamed("main", "trunk"));
+        assert_eq!(branch(&root), "trunk");
+        assert_eq!(
+            git(&root, &["rev-parse", "--abbrev-ref", "trunk@{upstream}"]).trim_end(),
+            "origin/main"
+        );
+    }
+
+    #[test]
+    fn a_running_sync_refuses_a_delete() {
+        let (_dir, root) = cloned("branch-change-busy");
+        let busy = BusyRoots::default();
+        busy.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(root.clone(), glyph_git::SyncCommand::Pull);
+        let change = BranchChange::Delete {
+            name: "main".to_owned(),
+            unmerged: None,
+        };
+        assert_eq!(
+            change_branch(&runner(), &busy, &root, change),
+            BranchOutcome::Busy(glyph_git::SyncCommand::Pull)
         );
     }
 

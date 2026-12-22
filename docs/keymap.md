@@ -542,7 +542,7 @@ marked *many* applies to all of them):
 | Git status (`space g g`) | `ret` open, `C-v` / `C-s` split, `A-s` stage, `A-u` unstage (many; a folder row takes its files); `A-h` / `A-l` fold / unfold the folder, `A-H` / `A-L` fold / unfold all; `A-j` / `A-k` next / previous group; `A-J` / `A-K` next / previous file |
 | Replace review (after `A-R`) | `ret` apply every change listed, `A-d` drop (many), `esc` cancel; `A-J` / `A-K` first change of the next / previous file |
 | Commit files (log `d`) | `ret` open (a folder: fold); `A-h` / `A-l` fold / unfold the folder, `A-H` / `A-L` fold / unfold all; `A-J` / `A-K` next / previous file |
-| Branches (`space g b`, log `p`, `P`) | `ret` switch / go to / show |
+| Branches (`space g b`, log `p`, `P`) | `ret` switch / go to / show; switch: `A-d` delete the local branch (asks first, again before losing commits), `A-r` rename it |
 | Remotes (`space g P` without upstream) | `ret` push |
 | Stashes (`space g Z`) | `ret` apply, `A-P` pop, `A-d` drop (asks first) |
 | Language servers (`space L`) | `ret` copy the row's text |
@@ -619,6 +619,7 @@ marked *many* applies to all of them):
 | A file operation (overwrite, move to trash) | `y` yes, any other key no |
 | Abort the merge, rebase, … | `y` abort, any other key keeps it |
 | Drop a stash | `y` drop, any other key keeps it |
+| Delete a branch, also one that is not merged | `y` delete, any other key keeps it |
 | Git asks (password, passphrase) | Type or paste (`C-v`, `C-r`) the answer, `ret` sends it, `esc` refuses, `C-c` refuses and stops the job |
 
 ### Mouse
@@ -714,7 +715,6 @@ Each moves into the tables above when its change lands.
 | `space t i` | `[normal]` | `toggle_inlay_hints` | [286](plans/changes/286-lsp-inlay-hints.md) |
 | `space C` / `space T` | `[normal]` | `call_hierarchy` / `type_hierarchy` | [287](plans/changes/287-call-and-type-hierarchy.md) |
 | `space A` | `[normal]` | `code_lens` | [288](plans/changes/288-code-lens.md) |
-| `A-d` / `A-r` | branch picker | delete / rename branch | [279](plans/changes/279-delete-and-rename-branches.md) |
 
 ## Not yet a command
 

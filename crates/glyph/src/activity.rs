@@ -426,8 +426,8 @@ pub(crate) mod tests {
     use std::time::Duration;
 
     use glyph_editor::{
-        FileOp, FileRequest, GotoKind, LspRequest, ObjectId, OperationStep, PickerId, Place,
-        ProjectAt, ProjectOpen, RefKind, RefsFor, RemoteRequest, Repo, Reword, RewordHead,
+        BranchChange, FileOp, FileRequest, GotoKind, LspRequest, ObjectId, OperationStep, PickerId,
+        Place, ProjectAt, ProjectOpen, RefKind, RefsFor, RemoteRequest, Repo, Reword, RewordHead,
         SearchRequest, SessionRequest, ShellRequest, StatusAt, SwitchRef, SyncCommand, UiRequest,
     };
 
@@ -828,6 +828,17 @@ pub(crate) mod tests {
                     name: "dev".to_owned(),
                 }),
                 "creating dev",
+            ),
+            (
+                Request::Git(GitRequest::BranchChange {
+                    seq: 1,
+                    root: PathBuf::from("/r"),
+                    change: BranchChange::Rename {
+                        from: "dev".to_owned(),
+                        to: "topic".to_owned(),
+                    },
+                }),
+                "renaming dev",
             ),
             (
                 Request::Git(GitRequest::SwitchRefs {

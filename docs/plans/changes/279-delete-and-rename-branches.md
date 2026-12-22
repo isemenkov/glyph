@@ -71,10 +71,19 @@ Args, the two actions, questions, tests.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Rename and refuse to delete the current branch, which the picker left out | The switch picker lists the current branch, as its last row | Neither could be reached; last, so `ret` on the first row still switches. Decided by the maintainer's "make the best" |
+| `git rev-list --count <upstream>..<branch>` | Commits no other branch, remote branch, tag or `HEAD` reaches; a stash does not count as keeping them | The planned count includes commits kept elsewhere and needs an upstream. Decided by the maintainer's "make the best" |
+| `-D` after the second question | Only while the branch points to the commit asked about, else it asks anew | Commits made meanwhile would be lost unnamed |
+| — | The second question is asked only while the picker is still open, else the branch is kept with a message | A `y` typed into a document must not lose commits |
+| — | The message of a delete names the branch's commit | The branch can be made again from it |
+| The picker stays open | It closes for the question or prompt and comes back as it was | A prompt takes a picker's place |
+| — | The refs read answers the window that asked | The picker can be in another window by then |
 
 ## Status
 
-Planned.
+Done in 0.13.49 (untagged). `cargo nextest run -p glyph-git -p
+glyph-editor -p glyph -p glyph-ui` passes in the dev container; `make
+lint` clean; the full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

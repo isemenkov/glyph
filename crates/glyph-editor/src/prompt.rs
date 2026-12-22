@@ -89,6 +89,14 @@ pub enum PromptKind {
     /// Whether to drop the stash of commit `id` of the repository at
     /// `root`: `y` drops it, any other key keeps it.
     StashDrop { root: PathBuf, id: ObjectId },
+    /// Whether to delete the local branch `name` of the repository at
+    /// `root`; with `unmerged`, the commit it points to, one whose
+    /// commits are not merged. `y` deletes it, any other key keeps it.
+    BranchDelete {
+        root: PathBuf,
+        name: String,
+        unmerged: Option<ObjectId>,
+    },
     /// The tag of a surround command: its name and attributes.
     SurroundTag(TagAction),
     /// The new name of the symbol `rename_symbol` renames.
@@ -97,6 +105,9 @@ pub enum PromptKind {
     ReplaceFiles,
     /// The name of a branch to create.
     Branch,
+    /// The new name of the local branch `from` of the repository at
+    /// `root`.
+    BranchRename { root: PathBuf, from: String },
     /// The message of a stash, taking untracked files too with
     /// `untracked`, which `A-u` turns.
     Stash { untracked: bool },
@@ -123,6 +134,7 @@ impl PromptKind {
             | Self::Rename
             | Self::ReplaceFiles
             | Self::Branch
+            | Self::BranchRename { .. }
             | Self::Stash { .. }
             | Self::SshTarget
             | Self::Answer
@@ -133,7 +145,8 @@ impl PromptKind {
             | Self::GitAbort
             | Self::GitDetach { .. }
             | Self::GitReword { .. }
-            | Self::StashDrop { .. } => false,
+            | Self::StashDrop { .. }
+            | Self::BranchDelete { .. } => false,
         }
     }
 }

@@ -1357,14 +1357,11 @@ pub(crate) const fn log_picker(filter: bool) -> PickerKind {
 }
 
 /// Picker rows of the refs: the current branch first, then by date,
-/// newest first; a filter picker starts with `all refs`, and
-/// `skip_current` leaves the current branch out.
-pub(crate) fn ref_items(refs: &[RefEntry], filter: bool, skip_current: bool) -> Vec<Item> {
-    let mut refs: Vec<&RefEntry> = refs
-        .iter()
-        .filter(|r| !(skip_current && r.current))
-        .collect();
-    refs.sort_by_key(|r| (!r.current, std::cmp::Reverse(r.date)));
+/// newest first; a filter picker starts with `all refs`, and the
+/// `switch` picker has the current branch last.
+pub(crate) fn ref_items(refs: &[RefEntry], filter: bool, switch: bool) -> Vec<Item> {
+    let mut refs: Vec<&RefEntry> = refs.iter().collect();
+    refs.sort_by_key(|r| (r.current == switch, std::cmp::Reverse(r.date)));
     let mut items = Vec::new();
     if filter {
         items.push(Item::new(
@@ -1397,6 +1394,7 @@ pub(crate) fn ref_items(refs: &[RefEntry], filter: bool, skip_current: bool) -> 
                 kind: r.kind,
                 name: r.name.clone(),
                 target: r.target.clone(),
+                current: switch && r.current,
             },
         ));
     }
