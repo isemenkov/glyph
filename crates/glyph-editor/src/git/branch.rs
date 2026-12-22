@@ -293,7 +293,7 @@ impl Editor {
                         commit: Some(id),
                     },
                 };
-                let items = ref_items(refs, false, true);
+                let items = ref_items(refs, None, true);
                 self.open_picker(kind, items.into_iter().collect(), false);
             }
         }
@@ -566,7 +566,7 @@ impl Editor {
             let commit = commit.clone();
             refs.retain(|r| r.target == commit && !r.current);
         }
-        let items = ref_items(&refs, false, true);
+        let items = ref_items(&refs, None, true);
         if picker.is_some() {
             if let Some(open) = &mut self.window.picker {
                 open.append(items, true);

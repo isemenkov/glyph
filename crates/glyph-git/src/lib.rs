@@ -8,9 +8,11 @@ mod branch;
 mod commit;
 mod commit_files;
 mod graph;
+mod history;
 mod index;
 mod log;
 mod operation;
+mod patch;
 mod refs;
 mod repo;
 mod reword;
@@ -39,6 +41,7 @@ pub use graph::{
     COLORS, CUT_ROWS, Cut, CutKind, Edge, Graph, Half, LANE_CAP, Row, RowKind, RowSet, Segment,
     UP_ROWS,
 };
+pub use history::{FileCommit, history_args, history_parents_args, link_history, parse_history};
 pub use index::{
     Entry, MODE_EXECUTABLE, MODE_FILE, entries_args, hash_args, parse_entries, parse_hash,
     remove_args, update_args,
@@ -50,6 +53,7 @@ pub use operation::{
     Operation, REBASE_APPLY_DIR, REBASE_CONTINUE_ARGS, REBASE_ENV, REBASE_MERGE_DIR,
     operation_error, read_operation,
 };
+pub use patch::{Patch, PatchLine, SHOWN_LINES, parse_patch, patch_args};
 pub use refs::{HEAD_ARGS, REFS_ARGS, RefEntry, parse_head, parse_ref_list};
 pub use repo::{DISCOVER_ARGS, Failure, Repo, classify, parse_discover};
 pub use reword::{

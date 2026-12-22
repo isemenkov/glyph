@@ -73,7 +73,11 @@ fn lay(graph: &SharedGraph, commits: &[Commit]) -> Vec<LogRow> {
     laid.extend(graph.finish());
     laid.into_iter()
         .zip(commits.iter().cloned())
-        .map(|(graph, commit)| LogRow { commit, graph })
+        .map(|(graph, commit)| LogRow {
+            commit,
+            file: None,
+            graph,
+        })
         .collect()
 }
 

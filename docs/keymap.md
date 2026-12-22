@@ -292,6 +292,7 @@ of the run;
 |---|---|---|
 | `space g g` | `git_status` | List the changed files to open, stage and unstage them |
 | `space g l` | `git_log` | Show the git log of the focused document's repository |
+| `space g L` | `git_log_file` | Show the git log of the focused file, through its renames |
 | `space g s` | `git_stage_hunk` | Stage the changed hunks the selections touch |
 | `space g u` | `git_unstage_hunk` | Unstage the changed hunks the selections touch |
 | `space g r` | `git_revert_hunk` | Revert the changed hunks the selections touch (undoable) |
@@ -417,11 +418,11 @@ The command palette shows these keys after the others, marked
 
 | Keys | Command | What it does |
 |---|---|---|
-| `ret` | `git_log_details` | Show the details of the commit under the cursor |
+| `ret` | `git_log_details` | Show the details of the commit under the cursor; in a file's history with the file's diff, where `ret` again opens the file as it was in that commit |
 | `y` | `git_log_copy_hash` | Copy the full hash of the commit under each cursor |
 | `r` | `git_log_refresh` | Load the log again if a branch, tag or HEAD moved |
 | `p` | `git_log_branches` | Pick a branch or tag and go to its commit |
-| `P` | `git_log_filter` | Pick a branch or tag and show only its history |
+| `P` | `git_log_filter` | Pick a branch or tag and show only its history; in a file's history, the file's from there |
 | `o` | `git_log_order` | Switch between topological and date order |
 | `c` | `git_log_switch` | Switch to the branch or tag on the commit, or detach `HEAD` there |
 | `d` | `git_log_files` | Pick a file the commit changed and open it as it was in that commit |
@@ -711,7 +712,6 @@ Each moves into the tables above when its change lands.
 | `] f` `[ f` `] F` `[ F`, same with `t` `a` `c` | `[normal]` | `goto_next_function` … `goto_first_comment` | [271](plans/changes/271-object-motions.md) |
 | `[ i` / `] i` | `[normal]` | `goto_block_start` / `goto_block_end` | [271](plans/changes/271-object-motions.md) |
 | `space g D` | `[normal]` | `git_diff_split` | [280](plans/changes/280-side-by-side-diff.md) |
-| `space g L` | `[normal]` | `git_log_file` | [281](plans/changes/281-file-history.md) |
 | `space t i` | `[normal]` | `toggle_inlay_hints` | [286](plans/changes/286-lsp-inlay-hints.md) |
 | `space C` / `space T` | `[normal]` | `call_hierarchy` / `type_hierarchy` | [287](plans/changes/287-call-and-type-hierarchy.md) |
 | `space A` | `[normal]` | `code_lens` | [288](plans/changes/288-code-lens.md) |

@@ -110,7 +110,11 @@ fn open_log(editor: &mut Editor, root: &str) {
     let rows = commits
         .into_iter()
         .zip(laid)
-        .map(|(commit, graph)| LogRow { commit, graph })
+        .map(|(commit, graph)| LogRow {
+            commit,
+            file: None,
+            graph,
+        })
         .collect();
     assert!(editor.git_log_batch(
         load,

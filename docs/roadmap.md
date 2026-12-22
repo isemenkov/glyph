@@ -318,7 +318,7 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [278](plans/changes/278-git-stash.md) | `space g z` stash with untracked files, `space g Z` stash picker to apply, pop or drop | done | 0.13.48 (untagged) |
 | [279](plans/changes/279-delete-and-rename-branches.md) | Branch picker `A-d` deletes (asks again before losing commits), `A-r` renames | done | 0.13.49 (untagged) |
 | [280](plans/changes/280-side-by-side-diff.md) | `space g D` shows the base text read-only beside the document, aligned with filler rows and scrolled together | planned | next patch (untagged) |
-| [281](plans/changes/281-file-history.md) | `space g L` git log of the focused file, following renames, with that file's diff per commit | planned | next patch (untagged) |
+| [281](plans/changes/281-file-history.md) | `space g L` git log of the focused file, following renames, with that file's diff per commit | done | 0.13.50 (untagged) |
 | [282](plans/changes/282-replace-across-files.md) | Grep picker `A-R`: replace across files with a review list, applied unsaved with one undo step per document | done | 0.13.36 (untagged) |
 | [283](plans/changes/283-user-snippets.md) | Snippet files in VS Code's JSON format under `~/.config/glyph/snippets/` in the completion menu | planned | next patch (untagged) |
 | [284](plans/changes/284-set-command.md) | `:set <key> <value>` changes a setting for this run, `:set <key>` shows it, `:set!` drops the override; new `tab-width` setting | done | 0.13.42 (untagged) |

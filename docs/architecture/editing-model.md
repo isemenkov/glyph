@@ -3225,7 +3225,9 @@ wheel scrolls the list or the preview, a click outside closes.
 Change [059](../plans/changes/059-git-log-view.md), module
 `glyph_editor::git::log` and the binary's
 `git/log.rs`. The log is a **generated document**: `Document::generated`
-holds its name (`git log`, `git log: <ref>` while filtered), which
+holds its name (`git log`, `git log: <ref>` while filtered, `git log:
+<path>` or `git log: <path> at <ref>` for a [file's
+history](#file-history)), which
 `Document::name`, the tab bar and the status line show; it has no
 path, is `ReadOnly::Generated` (edits, undo and `:write` refuse with
 `the file is read-only: generated`), keeps no undo history (each
@@ -3320,6 +3322,37 @@ search, selections, mouse, scrolling and splits work unchanged.
 - Commands outside an open log say `the git log is not open`; details,
   copying, switching, files and rewording outside its view `not in the
   git log`.
+
+### File history
+
+Change [281](../plans/changes/281-file-history.md). `git_log_file`
+(`space g L`) loads the log document with `GitRequest::LogLoad { file:
+Some(path) }`: only the commits that changed the focused file, through
+its renames, from `HEAD`. It takes the place of the whole log in the
+window's one log document.
+
+- **Opening.** Needs a file in a repository, else `<name> is not in a
+  git repository` or `<name> is not a file in a git repository`
+  (`focused_repo_file`, shared with blame). The focused view keeps the
+  file until the first batch comes (`Loading::show`). A failure (`<name>
+  has no commits`, `no commits yet`) leaves the log document showing
+  what it showed (`Loading::before`).
+- **Going back.** `git_log` loads the whole log again, as does a blame
+  popup's `ret`; the cursor stays on its commit when that is in the
+  first batch.
+- **Rows.** `LogRow::file` holds what the commit did to the file, a
+  `ChangedFile` without line counts; the document is named after the
+  newest path.
+- **Filter, order, refresh** keep the file. The filter picker's first
+  row is `HEAD` in place of `all refs`.
+- **Details** show the file's diff instead of the changed files: `+a −d
+  path` (`old => new` for a rename or copy), then the hunks, lines cut
+  at the popup's width, at most `SHOWN_LINES` (2 000) and `and N more
+  lines`; `binary file`, `renamed without changes`, `copied without
+  changes` or `no changed lines` without any. Added and deleted lines
+  are `Role::Added` / `Role::Deleted` (`diff-added`, `diff-deleted`).
+  `ret` in the popup (`PopupTarget::File`) opens the file as in that
+  commit, as the commit files picker does.
 
 ## Search
 

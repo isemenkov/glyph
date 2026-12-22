@@ -202,6 +202,8 @@ pub(crate) fn role_color(theme: &Theme, role: Role) -> Option<Rgba> {
         Role::Emphasis => Some(theme.mark),
         Role::Dim => Some(theme.status_inactive_foreground),
         Role::Severity(severity) => Some(theme.severity(severity)),
+        Role::Added => Some(theme.diff_added),
+        Role::Deleted => Some(theme.diff_deleted),
         Role::Active => Some(theme.signature_active),
         Role::Syntax(name) => theme.syntax_style(name).and_then(|style| style.color),
         Role::Diff { mark, staged } => Some(theme.diff_mark(mark, staged)),

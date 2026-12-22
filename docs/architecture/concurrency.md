@@ -383,7 +383,9 @@ The terminal blueprint's `tokio` is not used.
   UI thread locks it only to compute an ancestry) and delivered
   through the `Spawner`; then the job blocks on a `sync_channel(1)`
   until `GitRequest::LogMore`, `git` held by pipe backpressure
-  meanwhile. A new load, the log closing or a reload sets the stop
+  meanwhile; a file's history (change
+  [281](../plans/changes/281-file-history.md)) is read whole first and
+  only its batches wait. A new load, the log closing or a reload sets the stop
   flag, drops the channel's sender (the waiting job ends) and kills
   the process group; batches of an older load are dropped by number.
   The refs and one commit's details are short blocking jobs through

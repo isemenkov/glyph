@@ -12,7 +12,7 @@ pub(crate) mod status;
 pub(crate) mod sync;
 pub(crate) mod tree;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use glyph_core::Rope;
@@ -183,6 +183,22 @@ impl Document {
 }
 
 impl Editor {
+    /// The focused document's repository and path; without them the
+    /// status bar says so.
+    fn focused_repo_file(&mut self) -> Option<(Repo, PathBuf)> {
+        let doc = self.focused_document();
+        if let (Some(repo), Some(path)) = (doc.git_repo(), doc.path()) {
+            return Some((repo.clone(), path.to_path_buf()));
+        }
+        let name = doc.name();
+        self.set_message(if doc.path().is_some() {
+            format!("{name} is not in a git repository")
+        } else {
+            format!("{name} is not a file in a git repository")
+        });
+        None
+    }
+
     /// Asks for the repository of the document's path, forgetting what the old path had. Documents
     /// without a path or whole-file features have none, nor have hex dumps.
     pub(crate) fn ask_git(&mut self, id: DocumentId) {

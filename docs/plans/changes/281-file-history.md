@@ -77,10 +77,19 @@ Path mode of the log view, details with the file diff, `ret`.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `ret` opens the file as it was | `ret` on a row shows the details with the diff; `ret` in that popup opens the file | `ret` is the log's details key; the blame popup works the same way |
+| The graph from the parents git gives with `--parents` | From a second call, `git rev-list --simplify-merges --parents` over every path the file had, linked by `link_history` | With `--follow` git prints the real parents, most of them not in the history |
+| `log.rs` (path filter, names per commit) | New `history.rs` and `patch.rs` in `glyph-git` | One file per git command family |
+| `git show <commit> -- <path>` for the diff | For a rename or copy `git diff` of the two blobs | The new path alone shows a whole new file |
+| — | `space g l` in a file's history loads the whole log; the filter picker's first row is `HEAD` there | One log document per window; a file's history starts at `HEAD`, not every ref |
+| — | A failed load gives the log back what it showed before | Else a refresh would load the history that failed |
 
 ## Status
 
-Planned.
+Done in 0.13.50 (untagged). `cargo nextest run -p glyph-git -p
+glyph-editor -p glyph -p glyph-ui` passes in the dev container; `make
+lint` clean; the full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| Commits on a branch that still used the old name after the rename | `git log --follow` follows one path at a time | An own rename walk, if it is missed |

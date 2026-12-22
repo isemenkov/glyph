@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use glyph_core::{ChangeSet, Range};
-use glyph_git::{Details, ObjectId, Repo};
+use glyph_git::{Details, ObjectId, Patch, Repo};
 use glyph_syntax::SyntaxSymbol;
 
 use crate::document::DocumentId;
@@ -303,7 +303,7 @@ impl Editor {
         &mut self,
         load: u64,
         id: &ObjectId,
-        result: Result<Details, String>,
+        result: Result<(Details, Option<Patch>), String>,
     ) -> bool {
         self.log_window(load)
             .and_then(|window| self.in_window(window, |e| e.git_log_details_here(load, id, result)))

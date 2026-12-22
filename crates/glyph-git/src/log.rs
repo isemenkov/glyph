@@ -19,7 +19,7 @@ pub enum Scope<'a> {
     Ref(&'a str),
 }
 
-const FORMAT: &str = "--format=%H%x1f%P%x1f%D%x1f%an%x1f%at%x1f%s";
+pub(crate) const FORMAT: &str = "--format=%H%x1f%P%x1f%D%x1f%an%x1f%at%x1f%s";
 const FIELD: u8 = 0x1f;
 const RECORD: u8 = 0;
 
@@ -30,13 +30,9 @@ pub const HEAD_CHAIN_ARGS: &[&str] = &["rev-list", "--first-parent", "HEAD", "--
 /// split by the unit separator, refs by their full names.
 #[must_use]
 pub fn log_args(order: Order, scope: Scope<'_>) -> Vec<String> {
-    let order = match order {
-        Order::Topo => "--topo-order",
-        Order::Date => "--date-order",
-    };
     let mut args: Vec<String> = [
         "log",
-        order,
+        order_arg(order),
         "-z",
         "--no-show-signature",
         "--no-color",
@@ -51,6 +47,13 @@ pub fn log_args(order: Order, scope: Scope<'_>) -> Vec<String> {
     }
     args.push("--".into());
     args
+}
+
+pub(crate) const fn order_arg(order: Order) -> &'static str {
+    match order {
+        Order::Topo => "--topo-order",
+        Order::Date => "--date-order",
+    }
 }
 
 /// One commit of the log.
@@ -147,7 +150,7 @@ impl LogReader {
     }
 }
 
-fn parse_record(record: &[u8]) -> Option<Commit> {
+pub(crate) fn parse_record(record: &[u8]) -> Option<Commit> {
     let mut fields = record.splitn(6, |&byte| byte == FIELD);
     let id = ObjectId::parse(std::str::from_utf8(fields.next()?).ok()?)?;
     let parents = std::str::from_utf8(fields.next()?).ok()?;

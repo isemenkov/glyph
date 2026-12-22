@@ -150,7 +150,7 @@ pub fn parse_commit_files(out: &[u8]) -> Option<Vec<ChangedFile>> {
 }
 
 /// `:<old mode> <new mode> <old blob> <new blob> <status>[score]`.
-fn raw(header: &[u8]) -> Option<(FileChange, Option<FileSide>, Option<FileSide>)> {
+pub(crate) fn raw(header: &[u8]) -> Option<(FileChange, Option<FileSide>, Option<FileSide>)> {
     let header = std::str::from_utf8(header.strip_prefix(b":")?).ok()?;
     let mut fields = header.split(' ');
     let (old_mode, new_mode) = (fields.next()?, fields.next()?);
@@ -179,7 +179,7 @@ fn raw(header: &[u8]) -> Option<(FileChange, Option<FileSide>, Option<FileSide>)
     Some((change, before, new))
 }
 
-fn path(bytes: &[u8]) -> Option<PathBuf> {
+pub(crate) fn path(bytes: &[u8]) -> Option<PathBuf> {
     (!bytes.is_empty()).then(|| PathBuf::from(OsStr::from_bytes(bytes)))
 }
 

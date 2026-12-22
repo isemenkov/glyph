@@ -53,7 +53,7 @@ fn builtin_keymap_resolves_against_builtin_commands() {
         })
         .collect();
     assert_eq!(bound, commands);
-    assert_eq!(keymap.len(), 534);
+    assert_eq!(keymap.len(), 536);
 }
 
 #[test]
@@ -67,6 +67,7 @@ fn explorer_symbols_and_git_have_default_keys() {
         ("space S", "workspace_symbol_picker"),
         ("space g g", "git_status"),
         ("space g l", "git_log"),
+        ("space g L", "git_log_file"),
         ("] g", "goto_next_change"),
         ("[ g", "goto_prev_change"),
         ("] G", "goto_last_change"),
@@ -490,7 +491,7 @@ fn empty_registry_rejects_every_binding() {
         &KeymapFile::default(),
         editor.registry(),
     );
-    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(311));
+    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(312));
 }
 
 #[test]

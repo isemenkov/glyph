@@ -1,9 +1,10 @@
 //! The git log's jobs: a load reading `git log` in batches, laid out
-//! into the load's graph and sent as asked for; the refs; one commit's
-//! details, its changed files and the text of one of them.
+//! into the load's graph and sent as asked for, a file's history read
+//! whole first; the refs; one commit's details, its changed files and the text of one of them.
 
 use std::collections::VecDeque;
-use std::path::Path;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender};
@@ -13,14 +14,16 @@ use glyph_editor::{
     RefsFor, RefsState, Repo, SharedGraph,
 };
 use glyph_git::{
-    ChangedFile, Commit, Details, HEAD_ARGS, HEAD_CHAIN_ARGS, IdReader, LogReader, Order,
-    REFS_ARGS, Scope, log_args, parse_head, parse_ref_list, parse_show, show_args,
+    ChangedFile, Commit, Details, FileCommit, HEAD_ARGS, HEAD_CHAIN_ARGS, IdReader, LogReader,
+    Order, Patch, REFS_ARGS, Row, Scope, history_args, history_parents_args, link_history,
+    log_args, parse_head, parse_history, parse_patch, parse_ref_list, parse_show, patch_args,
+    show_args,
 };
 use log::{debug, warn};
 
 use crate::activity::{Guard, Loader};
 use crate::git::commit_files::{read_commit_file, read_commit_files};
-use crate::git::{GitError, RunError, Runner, discover, discover_in, kill, message};
+use crate::git::{GitError, RunError, Runner, discover, discover_in, kill, message, relative};
 use crate::workers::{Spawner, Workers};
 
 /// Refs and commit details past this are not read.
@@ -49,7 +52,7 @@ pub(crate) enum LogDone {
     Details {
         load: u64,
         id: ObjectId,
-        result: Result<Details, String>,
+        result: Result<(Details, Option<Patch>), String>,
     },
     CommitFiles {
         seq: u64,
@@ -139,8 +142,12 @@ impl GitLogJobs {
                 start,
                 order,
                 scope,
+                file,
                 graph,
-            } => self.load(workers, load, start, order, scope, graph),
+            } => {
+                let query = Query { order, scope, file };
+                self.load(workers, load, start, query, graph);
+            }
             GitRequest::LogMore { load } => {
                 if let Some(running) = self.running.as_ref().filter(|r| r.load == load) {
                     running.more.try_send(()).ok();
@@ -178,13 +185,18 @@ impl GitLogJobs {
                     warn!("{message}");
                 }
             }
-            GitRequest::LogShow { load, repo, id } => {
+            GitRequest::LogShow {
+                load,
+                repo,
+                id,
+                file,
+            } => {
                 let runner = self.runner.clone();
                 let panicked = id.clone();
                 let started = workers.blocking_held(
                     shown,
                     move || {
-                        let result = read_details(&runner, &repo, &id);
+                        let result = read_details(&runner, &repo, &id, file.as_deref());
                         T::from(LogDone::Details { load, id, result })
                     },
                     move |message| {
@@ -267,8 +279,7 @@ impl GitLogJobs {
         workers: &Workers<T>,
         load: u64,
         start: LogStart,
-        order: Order,
-        scope: Option<String>,
+        query: Query,
         graph: SharedGraph,
     ) where
         T: From<LogDone> + Send + 'static,
@@ -280,8 +291,7 @@ impl GitLogJobs {
         let job = LoadJob {
             load,
             start,
-            order,
-            scope,
+            query,
             graph,
             batch: self.batch,
             asked,
@@ -362,11 +372,28 @@ fn read_refs(runner: &Runner, repo: &Repo) -> Result<RefsState, GitError> {
     Ok(RefsState { refs, head })
 }
 
-fn read_details(runner: &Runner, repo: &Repo, id: &ObjectId) -> Result<Details, String> {
+/// Commit `id`, and with `file` its diff in the commit.
+fn read_details(
+    runner: &Runner,
+    repo: &Repo,
+    id: &ObjectId,
+    file: Option<&ChangedFile>,
+) -> Result<(Details, Option<Patch>), String> {
+    let failed = |err: RunError| format!("git show failed: {}", message(&err.into()));
     let out = runner
         .run(&repo.root, &show_args(id), None, MAX_ANSWER)
-        .map_err(|err| format!("git show failed: {}", message(&err.into())))?;
-    parse_show(&out).ok_or_else(|| "git show gave unreadable output".to_owned())
+        .map_err(failed)?;
+    let details = parse_show(&out).ok_or_else(|| "git show gave unreadable output".to_owned())?;
+    let patch = match file {
+        Some(file) => {
+            let out = runner
+                .run(&repo.root, &patch_args(id, file), None, MAX_ANSWER)
+                .map_err(failed)?;
+            Some(parse_patch(&out))
+        }
+        None => None,
+    };
+    Ok((details, patch))
 }
 
 fn failure(err: &GitError) -> String {
@@ -376,11 +403,17 @@ fn failure(err: &GitError) -> String {
     }
 }
 
+/// What a load shows.
+struct Query {
+    order: Order,
+    scope: Option<String>,
+    file: Option<PathBuf>,
+}
+
 struct LoadJob {
     load: u64,
     start: LogStart,
-    order: Order,
-    scope: Option<String>,
+    query: Query,
     graph: SharedGraph,
     batch: usize,
     asked: Receiver<()>,
@@ -420,7 +453,7 @@ impl LoadJob {
 
     /// The first-parent chain the layout keeps in lane 0: `HEAD` alone
     /// for every ref, which the log shows before its parents; the whole
-    /// chain for one ref, whose log may not show `HEAD`.
+    /// chain for one ref or file, whose log may not show `HEAD`.
     fn chain(
         &self,
         runner: &Runner,
@@ -430,28 +463,149 @@ impl LoadJob {
         let Some(head) = head else {
             return Ok(Vec::new());
         };
-        if self.scope.is_none() {
+        if self.query.scope.is_none() && self.query.file.is_none() {
             return Ok(vec![head.clone()]);
         }
-        let mut stream = runner
-            .stream(root, HEAD_CHAIN_ARGS)
-            .map_err(|err| failure(&err.into()))?;
         let mut reader = IdReader::new();
         let mut ids = Vec::new();
+        self.read(runner, root, HEAD_CHAIN_ARGS, |chunk| {
+            ids.extend(reader.feed(chunk));
+        })?;
+        ids.extend(reader.finish());
+        Ok(ids)
+    }
+
+    /// Hands the output of `git <args>` to `take` until it ends or the
+    /// load stops.
+    fn read<A: AsRef<OsStr>>(
+        &self,
+        runner: &Runner,
+        root: &Path,
+        args: &[A],
+        mut take: impl FnMut(&[u8]),
+    ) -> Result<(), String> {
+        let mut stream = runner
+            .stream(root, args)
+            .map_err(|err| failure(&err.into()))?;
+        self.pid.store(stream.pid(), Ordering::Release);
         let mut buf = vec![0; READ_CHUNK];
-        loop {
+        let read = loop {
             if self.stopped() {
-                return Ok(ids);
+                break Ok(());
             }
             match stream.read(&mut buf) {
-                Ok(0) => break,
-                Ok(n) => ids.extend(reader.feed(&buf[..n])),
-                Err(err) => return Err(format!("git log failed: {err}")),
+                Ok(0) => break stream.finish().map_err(|err| failure(&err.into())),
+                Ok(n) => take(&buf[..n]),
+                Err(err) => break Err(format!("git log failed: {err}")),
+            }
+        };
+        self.pid.store(0, Ordering::Release);
+        if self.stopped() { Ok(()) } else { read }
+    }
+
+    /// The history of the file at `path`, newest first, and its commits
+    /// linked for the graph; empty when stopped.
+    fn history(
+        &self,
+        runner: &Runner,
+        repo: &Repo,
+        path: &Path,
+        head: Option<&ObjectId>,
+    ) -> Result<(Vec<FileCommit>, Vec<Commit>), String> {
+        let name = path.file_name().map_or_else(
+            || path.display().to_string(),
+            |name| name.to_string_lossy().into_owned(),
+        );
+        let inside =
+            relative(repo, path).ok_or_else(|| format!("{name} is not in a git repository"))?;
+        let tip = match (&self.query.scope, head) {
+            (Some(scope), _) => scope.as_str(),
+            (None, Some(_)) => "HEAD",
+            (None, None) => return Err("no commits yet".to_owned()),
+        };
+        let mut out = Vec::new();
+        let args = history_args(self.query.order, tip, &inside);
+        self.read(runner, &repo.root, &args, |chunk| {
+            out.extend_from_slice(chunk);
+        })?;
+        if self.stopped() {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        let (commits, skipped) = parse_history(&out);
+        if skipped > 0 {
+            warn!("git log: {skipped} records could not be read");
+        }
+        if commits.is_empty() {
+            return Err(match &self.query.scope {
+                Some(scope) => format!("{name} has no commits in {scope}"),
+                None => format!("{name} has no commits"),
+            });
+        }
+        out.clear();
+        let args = history_parents_args(tip, &commits);
+        self.read(runner, &repo.root, &args, |chunk| {
+            out.extend_from_slice(chunk);
+        })?;
+        let linked = link_history(&commits, &out);
+        Ok((commits, linked))
+    }
+
+    /// Reads a file's history whole, since its graph links commits past
+    /// those not in it, and sends it in batches as asked for.
+    fn run_history<T>(
+        &self,
+        runner: &Runner,
+        spawner: &Spawner<T>,
+        mut shown: Option<Guard>,
+        (repo, refs): (Repo, RefsState),
+        path: &Path,
+    ) -> LogDone
+    where
+        T: From<LogDone> + Send + 'static,
+    {
+        let (commits, linked) = match self.history(runner, &repo, path, refs.head.as_ref()) {
+            Ok(read) => read,
+            Err(message) => return self.failed(message),
+        };
+        if self.stopped() {
+            return LogDone::Ended;
+        }
+        let mut waiting = commits.into_iter();
+        let mut first = Some((repo, refs));
+        let mut left = linked.as_slice();
+        loop {
+            let (now, later) = left.split_at(self.batch.min(left.len()));
+            left = later;
+            let done = left.is_empty();
+            let rows = self
+                .graph_rows(now, done)
+                .into_iter()
+                .zip(waiting.by_ref())
+                .map(|(graph, FileCommit { commit, file })| LogRow {
+                    commit,
+                    file: Some(Box::new(file)),
+                    graph,
+                })
+                .collect();
+            let (repo, refs) = first.take().unzip();
+            let batch = LogDone::Batch {
+                load: self.load,
+                batch: LogBatch {
+                    repo,
+                    refs,
+                    rows,
+                    done,
+                },
+            };
+            if done {
+                return batch;
+            }
+            spawner.deliver(T::from(batch));
+            drop(shown.take());
+            if self.asked.recv().is_err() || self.stopped() {
+                return LogDone::Ended;
             }
         }
-        ids.extend(reader.finish());
-        stream.finish().map_err(|err| failure(&err.into()))?;
-        Ok(ids)
     }
 
     /// Reads and sends the log; `shown` ends with the first batch.
@@ -472,11 +626,14 @@ impl LoadJob {
             Err(message) => return self.failed(message),
         };
         self.graph.lock().extend_head_chain(chain);
-        let scope = match &self.scope {
+        if let Some(path) = &self.query.file {
+            return self.run_history(runner, spawner, shown, (repo, refs), path);
+        }
+        let scope = match &self.query.scope {
             Some(name) => Scope::Ref(name),
             None => Scope::All,
         };
-        let mut stream = match runner.stream(&repo.root, &log_args(self.order, scope)) {
+        let mut stream = match runner.stream(&repo.root, &log_args(self.query.order, scope)) {
             Ok(stream) => stream,
             Err(err) => return self.failed(failure(&err.into())),
         };
@@ -552,20 +709,27 @@ impl LoadJob {
     /// the commits waiting for them, all of them with `last`.
     fn lay(&self, commits: &[Commit], waiting: &mut VecDeque<Commit>, last: bool) -> Vec<LogRow> {
         waiting.extend(commits.iter().cloned());
-        let rows = {
-            let mut graph = self.graph.lock();
-            let mut rows = graph.push(commits);
-            if last {
-                rows.extend(graph.finish());
-            }
-            rows
-        };
-        rows.into_iter()
+        self.graph_rows(commits, last)
+            .into_iter()
             .filter_map(|graph| {
                 let commit = waiting.pop_front()?;
-                Some(LogRow { commit, graph })
+                Some(LogRow {
+                    commit,
+                    file: None,
+                    graph,
+                })
             })
             .collect()
+    }
+
+    /// The graph rows final after `commits`, all of them with `last`.
+    fn graph_rows(&self, commits: &[Commit], last: bool) -> Vec<Row> {
+        let mut graph = self.graph.lock();
+        let mut rows = graph.push(commits);
+        if last {
+            rows.extend(graph.finish());
+        }
+        rows
     }
 }
 
@@ -801,5 +965,169 @@ mod tests {
             harness.jobs.running.is_some(),
             "the load waits to be asked for more"
         );
+    }
+
+    fn write(path: &Path, text: &str) {
+        fs::write(path, text).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+    }
+
+    fn commit_all(root: &Path, message: &str) {
+        git(root, &["add", "-A"]);
+        git(root, &["commit", "-q", "-m", message]);
+    }
+
+    impl Harness {
+        /// `name` of the repository at `root` focused as a file of it.
+        fn focus_file(&mut self, root: &Path, name: &str) {
+            let path = root.join(name);
+            let text = fs::read_to_string(&path).unwrap_or_else(|err| panic!("{err}"));
+            let document = self
+                .editor
+                .open_document(glyph_core::Rope::from_str(&text), Some(path.clone()));
+            self.editor
+                .show_document(document)
+                .unwrap_or_else(|err| panic!("{err}"));
+            let runner = Runner::new(Groups::default());
+            let repo = discover(&runner, &path).unwrap_or_else(|err| panic!("{err:?}"));
+            assert!(self.editor.set_git_repo(document, &path, repo));
+        }
+
+        fn subjects(&self) -> Vec<String> {
+            self.editor
+                .git_log_document()
+                .and_then(|doc| self.editor.git_log_view(doc))
+                .map_or_default(|log| {
+                    (0..log.len())
+                        .filter_map(|n| Some(log.commit(n)?.subject.clone()))
+                        .collect()
+                })
+        }
+
+        fn popup(&self) -> Option<String> {
+            let rows = self.editor.popups().hover()?.markup().rows(80);
+            let rows: Vec<&str> = rows.iter().map(|row| row.text.as_str()).collect();
+            Some(rows.join("\n"))
+        }
+
+        fn name(&self) -> String {
+            self.editor.focused_document().name()
+        }
+    }
+
+    #[test]
+    fn a_files_history_follows_its_rename_and_opens_old_versions() {
+        let (_dir, root) = repo_dir("git-log-file", 1);
+        let numbers = |last: &str| {
+            let lines: Vec<String> = (0..20).map(|n| n.to_string()).collect();
+            format!("{}\n{last}\n", lines.join("\n"))
+        };
+        write(&root.join("a.txt"), &numbers("first"));
+        commit_all(&root, "add");
+        write(&root.join("other.txt"), "other\n");
+        commit_all(&root, "unrelated");
+        write(&root.join("a.txt"), &numbers("second"));
+        write(&root.join("other.txt"), "changed\n");
+        commit_all(&root, "edit");
+        git(&root, &["mv", "a.txt", "b.txt"]);
+        write(&root.join("b.txt"), &numbers("third"));
+        commit_all(&root, "rename");
+        write(&root.join("b.txt"), &numbers("fourth"));
+        commit_all(&root, "again");
+        let mut harness = Harness::new(&root, 3);
+        harness.editor.set_popup_size(80, 100);
+        harness.focus_file(&root, "b.txt");
+        harness.run("git_log_file");
+        assert!(harness.until(|editor| {
+            editor
+                .git_log_document()
+                .and_then(|doc| editor.git_log_view(doc))
+                .is_some_and(|log| log.len() == 4)
+        }));
+        assert_eq!(harness.subjects(), ["again", "rename", "edit", "add"]);
+        assert_eq!(harness.name(), format!("{LOG_NAME}: b.txt"));
+        let doc = harness
+            .editor
+            .git_log_document()
+            .unwrap_or_else(|| panic!());
+        let log = harness.editor.git_log_view(doc).unwrap_or_else(|| panic!());
+        for n in 0..4 {
+            let row = log.graph_row(n).unwrap_or_else(|| panic!("{n}"));
+            assert_eq!((row.lane, row.cuts.len()), (0, 0), "{n}");
+        }
+
+        harness.run("move_line_down");
+        harness.run("git_log_details");
+        assert!(harness.until(|editor| editor.popups().hover().is_some()));
+        let popup = harness.popup().unwrap_or_default();
+        assert!(popup.contains("+1 −1 a.txt => b.txt"), "{popup}");
+        assert!(popup.contains("-second\n+third"), "{popup}");
+
+        harness.run("move_line_down");
+        harness.editor.close_popups();
+        harness.run("git_log_details");
+        assert!(harness.until(|editor| editor.popups().hover().is_some()));
+        let popup = harness.popup().unwrap_or_default();
+        assert!(popup.contains("-first\n+second"), "{popup}");
+        assert!(!popup.contains("other.txt"), "{popup}");
+
+        let ret = glyph_config::Key::parse("ret").unwrap_or_else(|err| panic!("{err}"));
+        harness
+            .editor
+            .key(&glyph_editor::KeyPress::new(ret), Instant::now())
+            .unwrap_or_else(|err| panic!("{err}"));
+        assert!(harness.until(|editor| editor.focused_view().document() != doc));
+        let hash = git(&root, &["rev-parse", "--short=7", "HEAD~2"]);
+        assert_eq!(harness.name(), format!("a.txt @ {}", hash.trim()));
+        let shown = harness.editor.focused_document();
+        assert_eq!(shown.text().to_string(), numbers("second"));
+        assert!(shown.read_only().is_some());
+    }
+
+    #[test]
+    fn a_files_history_joins_the_branches_that_changed_it() {
+        let (_dir, root) = repo_dir("git-log-file-merge", 1);
+        let text = |first: &str, last: &str| format!("{first}\n{}{last}\n", "x\n".repeat(20));
+        write(&root.join("a.txt"), &text("a", "z"));
+        commit_all(&root, "add");
+        git(&root, &["checkout", "-q", "-b", "topic"]);
+        write(&root.join("a.txt"), &text("a", "topic"));
+        commit_all(&root, "on topic");
+        git(&root, &["checkout", "-q", "main"]);
+        write(&root.join("a.txt"), &text("main", "z"));
+        commit_all(&root, "on main");
+        git(&root, &["merge", "-q", "--no-edit", "topic"]);
+        write(&root.join("a.txt"), &text("last", "topic"));
+        commit_all(&root, "last");
+        let mut harness = Harness::new(&root, 2_000);
+        harness.focus_file(&root, "a.txt");
+        harness.run("git_log_file");
+        assert!(harness.until(|editor| editor.git_log_document().is_some()));
+        let subjects = harness.subjects();
+        assert_eq!(subjects.len(), 4);
+        assert_eq!((&*subjects[0], &*subjects[3]), ("last", "add"));
+        let doc = harness
+            .editor
+            .git_log_document()
+            .unwrap_or_else(|| panic!());
+        let log = harness.editor.git_log_view(doc).unwrap_or_else(|| panic!());
+        let main = subjects.iter().position(|s| s == "on main");
+        let lane = |n: Option<usize>| n.and_then(|n| log.graph_row(n)).map(|row| row.lane);
+        assert_eq!(lane(main), Some(0));
+        assert_eq!(lane(Some(0)), Some(0));
+        assert_eq!(lane(Some(3)), Some(0));
+        assert_eq!(log.lanes(), 2);
+        assert!((0..4).all(|n| log.graph_row(n).is_some_and(|row| row.cuts.is_empty())));
+    }
+
+    #[test]
+    fn a_file_without_commits_has_no_history() {
+        let (_dir, root) = repo_dir("git-log-file-new", 1);
+        write(&root.join("new.txt"), "new\n");
+        let mut harness = Harness::new(&root, 2);
+        harness.focus_file(&root, "new.txt");
+        harness.run("git_log_file");
+        assert!(harness.until(|editor| editor.message() == Some("new.txt has no commits")));
+        assert_eq!(harness.editor.git_log_document(), None);
+        assert_eq!(harness.name(), "new.txt");
     }
 }

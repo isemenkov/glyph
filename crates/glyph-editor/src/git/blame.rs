@@ -18,6 +18,7 @@ use crate::error::EditorError;
 use crate::git::log::civil_date;
 use crate::markup::{Markup, Role};
 use crate::mode::Mode;
+use crate::popup::PopupTarget;
 use crate::register::CLIPBOARD;
 use crate::request::{GitRequest, Request};
 use crate::view::ViewId;
@@ -261,16 +262,10 @@ impl Editor {
     fn blame_line(&mut self) {
         let view = self.window.focused;
         let document = self.focused_view().document;
-        let doc = self.focused_document();
-        if doc.git_repo().is_none() {
-            let name = doc.name();
-            self.set_message(if doc.path().is_some() {
-                format!("{name} is not in a git repository")
-            } else {
-                format!("{name} is not a file in a git repository")
-            });
+        if self.focused_repo_file().is_none() {
             return;
         }
+        let doc = self.focused_document();
         let text = doc.rope.slice(..);
         let line = text.char_to_line(cursor_position(
             text,
@@ -322,7 +317,9 @@ impl Editor {
             cursor_position(text, self.views[&view].selection.primary())
         };
         self.open_info_popup(view, document, anchor, markup);
-        self.window.popups.set_hover_blame(target.flatten());
+        self.window
+            .popups
+            .set_hover_target(target.flatten().map(PopupTarget::Blame));
     }
 
     /// The answer to `GitRequest::Blame` `seq` for `document`, kept for

@@ -33,6 +33,10 @@ pub enum Role {
     /// Quote bars, a diagnostic's source and code.
     Dim,
     Severity(Severity),
+    /// A line a diff adds.
+    Added,
+    /// A line a diff deletes.
+    Deleted,
     /// The active parameter of a signature.
     Active,
     /// A highlight name such as `function.method`.
@@ -144,6 +148,18 @@ impl Markup {
             return;
         }
         self.push_block(Body::Wrap(pieces), 0, 0, "");
+    }
+
+    /// Lines cut at the right with `…`, never wrapped; tabs are widened.
+    pub fn push_lines(&mut self, lines: Vec<(String, Role)>) {
+        if lines.is_empty() {
+            return;
+        }
+        let lines = lines
+            .into_iter()
+            .map(|(text, role)| vec![(text.replace('\t', "    "), role)])
+            .collect();
+        self.push_block(Body::Cut(lines), 0, 0, "");
     }
 
     /// A line across the width.

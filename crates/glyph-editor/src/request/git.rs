@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use glyph_core::Rope;
-use glyph_git::{ObjectId, Order, Repo, StashStep, SyncCommand};
+use glyph_git::{ChangedFile, ObjectId, Order, Repo, StashStep, SyncCommand};
 
 use crate::document::DocumentId;
 use crate::git::branch::{BranchChange, SwitchRef};
@@ -208,8 +208,10 @@ pub enum GitRequest {
         load: u64,
         start: LogStart,
         order: Order,
-        /// One ref's history, else every ref's.
+        /// One ref's history, else every ref's, or `HEAD`'s with `file`.
         scope: Option<String>,
+        /// Only the commits that changed the file at this path.
+        file: Option<PathBuf>,
         graph: SharedGraph,
     },
     /// The next batch of load `load`.
@@ -222,8 +224,14 @@ pub enum GitRequest {
         repo: Repo,
         purpose: RefsFor,
     },
-    /// Read one commit's details for the details popup.
-    LogShow { load: u64, repo: Repo, id: ObjectId },
+    /// Read one commit's details for the details popup, with the diff of
+    /// `file` in it.
+    LogShow {
+        load: u64,
+        repo: Repo,
+        id: ObjectId,
+        file: Option<Box<ChangedFile>>,
+    },
     /// Read the files commit `id` of the repository at `root` changed
     /// against `parent`, or against the empty tree for a root commit;
     /// the answer goes to `Editor::git_commit_files` with `seq`.

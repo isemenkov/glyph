@@ -99,7 +99,7 @@ pub use git::sync::{Answer, SyncOutcome};
 pub use git::tree::{ChangeGroup, ChangeTree};
 pub use git::{Base, IndexWrite, ObjectId, Repo, Side};
 pub use glyph_core::diff::LineHunk;
-pub use glyph_git::{ChangedFile, FileChange, FileSide};
+pub use glyph_git::{ChangedFile, FileChange, FileSide, Patch, PatchLine};
 pub use glyph_git::{
     Commit, Cut as GraphCut, CutKind, Edge, Half, Ref, RefKind, Row as GraphRow, RowKind, RowSet,
     Segment,

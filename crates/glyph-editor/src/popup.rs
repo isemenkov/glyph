@@ -28,6 +28,8 @@ use crate::edit::motion::{Class, class_of};
 use crate::editor::Editor;
 use crate::error::EditorError;
 use crate::explorer::DirEntry;
+use crate::git::blame::BlameTarget;
+use crate::git::commit_files::CommitFile;
 use crate::input::KeyPress;
 use crate::lsp::completion::{CompletionItem, is_word, word_start};
 use crate::lsp::completion_style::{Shown, Style};
@@ -172,8 +174,16 @@ pub struct HoverPopup {
     markup: Markup,
     diagnostics: bool,
     scroll: usize,
-    /// The commit of a blame popup.
-    pub(crate) blame: Option<crate::git::blame::BlameTarget>,
+    pub(crate) target: Option<PopupTarget>,
+}
+
+/// What `ret` in a popup opens.
+#[derive(Debug, Clone)]
+pub(crate) enum PopupTarget {
+    /// The commit of a blame popup; `y` copies its hash.
+    Blame(BlameTarget),
+    /// The file of a file history's commit.
+    File(Box<CommitFile>),
 }
 
 #[derive(Debug, Clone)]
@@ -372,10 +382,10 @@ impl Popups {
         self.signature_ask = None;
     }
 
-    /// Makes the open hover popup a blame popup of `target`.
-    pub(crate) fn set_hover_blame(&mut self, target: Option<crate::git::blame::BlameTarget>) {
+    /// What `ret` in the open hover popup opens.
+    pub(crate) fn set_hover_target(&mut self, target: Option<PopupTarget>) {
         if let Some(hover) = &mut self.hover {
-            hover.blame = target;
+            hover.target = target;
         }
     }
 
@@ -574,7 +584,7 @@ impl Editor {
             markup,
             diagnostics: false,
             scroll: 0,
-            blame: None,
+            target: None,
         });
         self.window.popups.clamp_hover();
     }
@@ -590,6 +600,20 @@ impl Editor {
             self.focused_document().text().slice(..),
             view.selection().primary(),
         )
+    }
+
+    /// Whether `press` in a popup with `target` acted on it.
+    fn popup_target_key(&mut self, press: &KeyPress, target: PopupTarget) -> bool {
+        let ret = is_key(press, KeyCode::Enter, Modifiers::NONE);
+        match target {
+            PopupTarget::Blame(target) if ret => self.open_blame_commit(target),
+            PopupTarget::Blame(target) if is_key(press, KeyCode::Char('y'), Modifiers::NONE) => {
+                self.copy_blame_hash(&target);
+            }
+            PopupTarget::File(file) if ret => self.open_commit_file(*file),
+            _ => return false,
+        }
+        true
     }
 
     /// A key a popup takes, before the keymap; `None` lets the keymap
@@ -614,22 +638,15 @@ impl Editor {
                 }
                 return Some(Ok(()));
             }
-            let blame = self
+            let target = self
                 .window
                 .popups
                 .hover
                 .as_mut()
-                .and_then(|hover| hover.blame.take());
+                .and_then(|hover| hover.target.take());
             self.window.popups.close_hover();
-            if let Some(target) = blame {
-                if is_key(press, KeyCode::Enter, Modifiers::NONE) {
-                    self.open_blame_commit(target);
-                    return Some(Ok(()));
-                }
-                if is_key(press, KeyCode::Char('y'), Modifiers::NONE) {
-                    self.copy_blame_hash(&target);
-                    return Some(Ok(()));
-                }
+            if target.is_some_and(|target| self.popup_target_key(press, target)) {
+                return Some(Ok(()));
             }
         }
         if self.window.mode != Mode::Insert {

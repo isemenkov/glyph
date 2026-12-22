@@ -42,7 +42,9 @@ missing `git` binary is one message.
   check-ref-format and head arguments, the head state and the remote
   branch split (`branch.rs`); the `diff-tree` arguments and reader of a
   commit's files (`commit_files.rs`); the stash arguments and the
-  reader of `git stash list` (`stash.rs`).
+  reader of `git stash list` (`stash.rs`); the arguments, reader and
+  graph links of a file's history (`history.rs`) and the reader of one
+  file's diff (`patch.rs`).
 - `glyph-core`: `diff::lines`, the line diff ([core.md](core.md#diff)).
 - `glyph-editor`: `Document::git_repo`, `git_base` and
   `git_base_generation`; `Editor::set_git_repo` and `set_git_base`
@@ -122,6 +124,10 @@ refresh is lost (logged at `warn`).
   NUL-separated), files against the first parent (a merge lists none),
   renames as `old => new`, at most `SHOWN_FILES` (50) kept and the rest
   counted. Without `-s`: git before 2.42 drops `--numstat` with it.
+- **File history** (change
+  [281](../plans/changes/281-file-history.md)): `history_args`, then
+  `history_parents_args`, both read whole without a time limit; one
+  file's diff with `patch_args` ([File history](#file-history)).
 - **Commit files** (change
   [200](../plans/changes/200-git-log-commit-files.md)), in the
   repository root: `git diff-tree -r -z -M --raw --numstat
@@ -1244,6 +1250,34 @@ them.
 
 `HEAD_CHAIN_ARGS` is `git rev-list --first-parent HEAD --`, read with
 `IdReader`, a line per id.
+
+### File history
+
+Change [281](../plans/changes/281-file-history.md);
+`glyph_git::history`, `glyph_git::patch`.
+
+- `history_args(order, tip, path)`: `log_args`' format with `--follow
+  --raw --no-abbrev --root … <tip> -- <path>`, `tip` a ref or `HEAD`.
+  After each record comes the file's raw record, so `parse_history`
+  gives each commit with its paths and blobs there (`FileCommit`). A
+  commit without one is skipped and counted. Merges are left out, as
+  `git log` shows no diff for them.
+- **Links.** With `--follow` git prints each commit's real parents,
+  `--parents` or not, and most are not in the history. So
+  `history_parents_args` lists the commits touching any path the file
+  had, with `rev-list --topo-order --simplify-merges --parents`, and
+  `link_history` gives each commit of the history its nearest ones
+  there as parents, without those another of them leads to. Only the
+  graph gets these; `Commit::parents` stays the real ones. A commit
+  made after a merge of two branches that both changed the file has
+  two, so it is drawn as a merge.
+- The history is read whole before its first batch, since a commit's
+  links need the ones after it.
+- `git log --follow` follows one path at a time, so commits on a branch
+  still using the old name after the rename may be missing.
+- `patch_args(id, file)`: `git show --format= --patch <id> -- <path>`;
+  for a rename or copy `git diff <old blob> <new blob> --`, as the new
+  path alone would show a whole new file. `parse_patch` keeps the hunks.
 
 ### Layout
 

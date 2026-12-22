@@ -5,9 +5,9 @@ use glyph_config::keymap;
 use glyph_config::{Key, KeyCode, KeySequence};
 use glyph_core::{Range, Rope, Selection};
 use glyph_editor::{
-    BranchOutcome, Commit, Editor, EditorError, FileText, GitRequest, Invocation, KeyPress, Keymap,
-    LOG_NAME, LogBatch, LogRow, LogStart, ObjectId, PickerKind, Place, PromptKind, Ref, RefKind,
-    RefsFor, RefsMode, RefsState, Repo, Request, SharedGraph, SwitchRef,
+    BranchOutcome, Commit, DocumentId, Editor, EditorError, FileText, GitRequest, Invocation,
+    KeyPress, Keymap, LOG_NAME, LogBatch, LogRow, LogStart, ObjectId, PickerKind, Place,
+    PromptKind, Ref, RefKind, RefsFor, RefsMode, RefsState, Repo, Request, SharedGraph, SwitchRef,
 };
 use glyph_git::{Order, RefEntry};
 
@@ -67,6 +67,7 @@ pub(crate) fn opened(editor: &mut Editor) -> (u64, SharedGraph) {
                 start: LogStart::Discover { .. },
                 order: Order::Topo,
                 scope: None,
+                file: None,
                 graph,
             }) => Some((load, graph)),
             _ => None,
@@ -118,6 +119,7 @@ impl Feed {
             .into_iter()
             .map(|graph| LogRow {
                 commit: self.waiting.remove(0),
+                file: None,
                 graph,
             })
             .collect();
@@ -783,4 +785,119 @@ fn switch_refuses_outside_the_log_and_with_modified_files() {
     type_keys(&mut editor, "c");
     assert_eq!(editor.message(), Some("save or close modified files first"));
     assert_eq!(switch_requests(&mut editor), []);
+}
+
+/// The load taken: its number, ref and file.
+fn file_load(editor: &mut Editor) -> Option<(u64, SharedGraph, Option<String>, Option<PathBuf>)> {
+    editor
+        .take_requests()
+        .into_iter()
+        .find_map(|request| match request {
+            Request::Git(GitRequest::LogLoad {
+                load,
+                scope,
+                file,
+                graph,
+                ..
+            }) => Some((load, graph, scope, file)),
+            _ => None,
+        })
+}
+
+fn focus_repo_file(editor: &mut Editor) -> DocumentId {
+    let path = PathBuf::from("/r/a.txt");
+    let doc = editor.open_document(Rope::from_str("text\n"), Some(path.clone()));
+    editor
+        .show_document(doc)
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert!(editor.set_git_repo(doc, &path, Some(repo())));
+    editor.take_requests();
+    doc
+}
+
+#[test]
+fn a_file_history_replaces_the_log_and_the_whole_log_comes_back() {
+    let mut editor = keyed("");
+    let (load, graph) = opened(&mut editor);
+    Feed::new(graph).send(&mut editor, load, &chain(3), true);
+    let log = editor.git_log_document();
+    let file = focus_repo_file(&mut editor);
+    type_keys(&mut editor, "space g L");
+    let path = Some(PathBuf::from("/r/a.txt"));
+    let (load, graph, scope, asked) = file_load(&mut editor).unwrap_or_else(|| panic!());
+    assert_eq!((scope, &asked), (None, &path));
+    assert_eq!(
+        editor.focused_view().document(),
+        file,
+        "the file stays until its history comes"
+    );
+    Feed::new(graph).send(&mut editor, load, &chain(2), true);
+    assert_eq!(Some(editor.focused_view().document()), log);
+    run(&mut editor, "git_log_order").unwrap_or_else(|err| panic!("{err}"));
+    let (load, graph, _, asked) = file_load(&mut editor).unwrap_or_else(|| panic!());
+    assert_eq!(asked, path, "another order keeps the file");
+    Feed::new(graph).send(&mut editor, load, &chain(2), true);
+    type_keys(&mut editor, "space g l");
+    let (_, _, scope, asked) = file_load(&mut editor).unwrap_or_else(|| panic!());
+    assert_eq!((scope, asked), (None, None));
+}
+
+#[test]
+fn a_failed_file_history_leaves_the_log_as_it_was() {
+    let mut editor = keyed("");
+    let (load, graph) = opened(&mut editor);
+    Feed::new(graph).send(&mut editor, load, &chain(3), true);
+    let file = focus_repo_file(&mut editor);
+    type_keys(&mut editor, "space g L");
+    let (load, ..) = file_load(&mut editor).unwrap_or_else(|| panic!());
+    assert!(editor.git_log_failed(load, "a.txt has no commits"));
+    assert_eq!(editor.message(), Some("a.txt has no commits"));
+    assert_eq!(editor.focused_view().document(), file);
+    assert_eq!(log_text(&editor).lines().count(), 3);
+    run(&mut editor, "git_log_order").unwrap_or_else(|err| panic!("{err}"));
+    let (.., asked) = file_load(&mut editor).unwrap_or_else(|| panic!());
+    assert_eq!(asked, None);
+}
+
+#[test]
+fn a_file_history_filters_by_ref_from_head() {
+    let mut editor = keyed("");
+    focus_repo_file(&mut editor);
+    type_keys(&mut editor, "space g L");
+    let (load, graph, ..) = file_load(&mut editor).unwrap_or_else(|| panic!());
+    Feed::new(graph).send(&mut editor, load, &chain(2), true);
+    type_keys(&mut editor, "P");
+    let state = RefsState {
+        refs: vec![RefEntry {
+            kind: RefKind::Local,
+            name: "side".into(),
+            target: id(1),
+            current: false,
+            track: None,
+            date: 0,
+        }],
+        head: None,
+    };
+    assert!(editor.git_log_refs(load, RefsFor::Picker { filter: true }, Ok(state)));
+    let first = editor
+        .picker()
+        .and_then(|picker| picker.row(0))
+        .map(|item| item.0.cells[2].text.to_string());
+    assert_eq!(first.as_deref(), Some("HEAD"));
+    type_keys(&mut editor, "down ret");
+    let (_, _, scope, asked) = file_load(&mut editor).unwrap_or_else(|| panic!());
+    assert_eq!(scope.as_deref(), Some("side"));
+    assert_eq!(asked, Some(PathBuf::from("/r/a.txt")));
+}
+
+#[test]
+fn a_file_history_needs_a_file_in_a_repository() {
+    let mut editor = keyed("");
+    let doc = editor.open_document(Rope::from_str("x\n"), Some(PathBuf::from("/t/b.rs")));
+    editor
+        .show_document(doc)
+        .unwrap_or_else(|err| panic!("{err}"));
+    type_keys(&mut editor, "space g L");
+    assert_eq!(editor.message(), Some("b.rs is not in a git repository"));
+    assert!(file_load(&mut editor).is_none());
 }

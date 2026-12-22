@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.50] - 2026-12-22 (untagged)
+
+### Added
+
+- History of one file: `space g L` shows the git log of the focused
+  file, through its renames. The details of a commit there (`ret`) show
+  the file's diff in it, and `ret` again opens the file as it was in
+  that commit. `space g l` goes back to the whole log.
+
 ## [0.13.49] - 2026-12-22 (untagged)
 
 ### Added

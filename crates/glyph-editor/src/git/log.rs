@@ -6,27 +6,33 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::ops;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use glyph_core::{Range, Rope, RopeSlice, Selection};
-use glyph_git::{Commit, Details, Graph, ObjectId, Order, RefEntry, RefKind, Repo, Row, RowSet};
+use glyph_git::{
+    ChangedFile, Commit, Details, FileChange, Graph, ObjectId, Order, Patch, PatchLine, RefEntry,
+    RefKind, Repo, Row, RowSet,
+};
 
 use crate::command::{Command, Context, Scope};
 use crate::cursor::cursor_position;
 use crate::document::{DocumentId, ReadOnly};
 use crate::editor::Editor;
 use crate::error::EditorError;
+use crate::git::commit_files::CommitFile;
 use crate::input::KeyPress;
 use crate::markup::{Markup, Role};
 use crate::picker::{Cell, CellStyle, Item, Items, PickerKind, RefsMode, Target};
+use crate::popup::PopupTarget;
 use crate::register::CLIPBOARD;
 use crate::request::{GitRequest, Request};
 use crate::rows::Top;
 use crate::view::ViewId;
 
-/// The log document's name; a filtered log adds `: <ref>`.
+/// The log document's name; a filtered log adds `: <ref>`, a file's
+/// history `: <path>` or `: <path> at <ref>`.
 pub const LOG_NAME: &str = "git log";
 /// Commits the load job sends at a time.
 pub const LOG_BATCH: usize = 2_000;
@@ -42,11 +48,17 @@ const MIN_SUBJECT: usize = 24;
 const NOT_OPEN: &str = "the git log is not open";
 pub(crate) const NOT_IN_LOG: &str = "not in the git log";
 
-pub(crate) const BUILTIN: [Command; 8] = [
+pub(crate) const BUILTIN: [Command; 9] = [
     Command {
         name: "git_log",
         doc: "Show the git log of the focused document's repository.",
         run: git_log,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "git_log_file",
+        doc: "Show the git log of the focused file, through its renames.",
+        run: git_log_file,
         scope: Scope::Global,
     },
     Command {
@@ -163,6 +175,8 @@ pub enum RefsFor {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LogRow {
     pub commit: Commit,
+    /// In a file's history, what the commit did to the file.
+    pub file: Option<Box<ChangedFile>>,
     pub graph: Row,
 }
 
@@ -198,6 +212,16 @@ struct Jump {
     name: String,
 }
 
+/// What a load shows.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+struct Query {
+    order: Order,
+    /// One ref's history.
+    scope: Option<String>,
+    /// The history of the file at this path.
+    file: Option<PathBuf>,
+}
+
 /// A load asked for whose first batch has not come.
 #[derive(Debug, Clone)]
 struct Loading {
@@ -207,6 +231,10 @@ struct Loading {
     /// The commit the last view on the log was on when it left it, and
     /// the rows its top was above that.
     left: Option<(ObjectId, usize)>,
+    /// What the rows still shown are of; back on a failure.
+    before: Query,
+    /// Whether its first batch shows the log in the focused view.
+    show: bool,
 }
 
 /// The open git log.
@@ -214,8 +242,7 @@ struct Loading {
 pub(crate) struct GitLog {
     document: Option<DocumentId>,
     repo: Option<Repo>,
-    order: Order,
-    scope: Option<String>,
+    query: Query,
     /// The newest load asked for.
     load: u64,
     loading: Option<Loading>,
@@ -248,6 +275,20 @@ impl GitLog {
 
     fn line(&self, n: usize) -> Option<&Line> {
         self.lines.get(n)
+    }
+
+    /// The document's name; a file's path is the newest one the shown
+    /// commits have.
+    fn name(&self) -> String {
+        let file = self.lines.first().and_then(|line| line.row.file.as_ref());
+        match (file, &self.query.scope) {
+            (Some(file), Some(scope)) => {
+                format!("{LOG_NAME}: {} at {scope}", file.path.display())
+            }
+            (Some(file), None) => format!("{LOG_NAME}: {}", file.path.display()),
+            (None, Some(scope)) => format!("{LOG_NAME}: {scope}"),
+            (None, None) => LOG_NAME.to_owned(),
+        }
     }
 
     /// Whether the refs last read have `HEAD` at one of the new commits
@@ -440,9 +481,28 @@ impl Editor {
         Some(set)
     }
 
-    /// `git_log`: shows the log, loading it first when it is not
-    /// open.
+    /// `git_log`: shows the log, loading it first when it is not open or
+    /// shows a file's history; with `picker` the ref picker over the log
+    /// as it is.
     pub(crate) fn open_git_log(&mut self, picker: Option<bool>) {
+        let of_file = self
+            .window
+            .git_log
+            .as_ref()
+            .filter(|log| log.query.file.is_some());
+        if let Some(log) = of_file
+            && picker.is_none()
+        {
+            let query = Query {
+                order: log.query.order,
+                ..Query::default()
+            };
+            match (log.repo.clone(), log.document) {
+                (Some(repo), Some(_)) => self.load_log(repo, query, true),
+                _ => self.discover_log(None),
+            }
+            return;
+        }
         if let Some(log) = &mut self.window.git_log {
             if let Some(document) = log.document {
                 self.show_document(document).ok();
@@ -454,30 +514,63 @@ impl Editor {
             }
             return;
         }
+        self.discover_log(picker);
+    }
+
+    fn discover_log(&mut self, picker: Option<bool>) {
         let path = self.focused_document().path().map(PathBuf::from);
         self.start_log(
             LogStart::Discover {
                 path,
                 dir: self.project.working_dir().to_path_buf(),
             },
+            None,
             picker,
         );
     }
 
+    /// `git_log_file`: loads the history of the focused file, shown once
+    /// it comes.
+    fn open_file_log(&mut self) {
+        let Some((repo, path)) = self.focused_repo_file() else {
+            return;
+        };
+        let open = self
+            .window
+            .git_log
+            .as_ref()
+            .filter(|log| log.document.is_some());
+        match open {
+            Some(log) => {
+                let query = Query {
+                    order: log.query.order,
+                    scope: None,
+                    file: Some(path),
+                };
+                self.load_log(repo, query, true);
+            }
+            None => self.start_log(LogStart::Repo(repo), Some(path), None),
+        }
+    }
+
     /// Opens the log at commit `id` of `repo`, named `name` while it
-    /// loads: a log of another repository or of one ref loads `repo`'s
-    /// every ref first.
+    /// loads: a log of another repository, of one ref or of a file loads
+    /// `repo`'s every ref first.
     pub(crate) fn open_git_log_at(&mut self, repo: Repo, id: ObjectId, name: String) {
         match &self.window.git_log {
-            None => self.start_log(LogStart::Repo(repo), None),
+            None => self.start_log(LogStart::Repo(repo), None, None),
+            Some(log) if log.document.is_none() && log.query.file.is_some() => {
+                self.start_log(LogStart::Repo(repo), None, None);
+            }
             Some(log) => {
-                let order = log.order;
+                let query = Query {
+                    order: log.query.order,
+                    ..Query::default()
+                };
                 let other = log.repo.as_ref().is_some_and(|shown| *shown != repo);
                 let document = log.document;
-                if other {
-                    self.load_log(repo, None, order);
-                } else if log.scope.is_some() {
-                    self.reload_log(None, order);
+                if other || log.query != query {
+                    self.load_log(repo, query, false);
                 }
                 if let Some(document) = document {
                     self.show_document(document).ok();
@@ -490,26 +583,32 @@ impl Editor {
         self.settle_log_jump();
     }
 
-    fn start_log(&mut self, start: LogStart, picker: Option<bool>) {
+    fn start_log(&mut self, start: LogStart, file: Option<PathBuf>, picker: Option<bool>) {
+        let query = Query {
+            file,
+            ..Query::default()
+        };
         self.git.log_loads += 1;
         let graph = SharedGraph::new();
         self.requests.push(Request::Git(GitRequest::LogLoad {
             load: self.git.log_loads,
             start,
-            order: Order::Topo,
-            scope: None,
+            order: query.order,
+            scope: query.scope.clone(),
+            file: query.file.clone(),
             graph: graph.clone(),
         }));
         self.window.git_log = Some(GitLog {
             document: None,
             repo: None,
-            order: Order::Topo,
-            scope: None,
+            query: query.clone(),
             load: self.git.log_loads,
             loading: Some(Loading {
                 graph: graph.clone(),
                 keep: Vec::new(),
                 left: None,
+                before: query,
+                show: true,
             }),
             graph,
             lines: Vec::new(),
@@ -528,8 +627,8 @@ impl Editor {
         });
     }
 
-    /// Loads the log again from the top with `scope` and `order`.
-    fn reload_log(&mut self, scope: Option<String>, order: Order) {
+    /// Loads the log again from the top with `query`.
+    fn reload_log(&mut self, query: Query) {
         let Some(repo) = self
             .window
             .git_log
@@ -538,12 +637,13 @@ impl Editor {
         else {
             return;
         };
-        self.load_log(repo, scope, order);
+        self.load_log(repo, query, false);
     }
 
-    /// Loads the log of `repo` from the top with `scope` and `order`,
-    /// keeping each view on the commit it was on.
-    fn load_log(&mut self, repo: Repo, scope: Option<String>, order: Order) {
+    /// Loads the log of `repo` from the top with `query`, keeping each
+    /// view on the commit it was on; with `show` the focused view shows
+    /// it once it comes. Another file's history starts at its top.
+    fn load_log(&mut self, repo: Repo, query: Query, show: bool) {
         let Some(log) = &self.window.git_log else {
             return;
         };
@@ -560,9 +660,15 @@ impl Editor {
                 (id, log.line(line).map(|line| line.row.commit.id.clone()))
             })
             .collect();
+        let other_file = query.file.is_some() && query.file != log.query.file;
+        let (before, show) = match &log.loading {
+            Some(loading) => (loading.before.clone(), show || loading.show),
+            None => (log.query.clone(), show),
+        };
         let left = self.documents[&document]
             .left
             .as_ref()
+            .filter(|_| !other_file)
             .and_then(|(selection, top)| {
                 let text = self.documents[&document].rope.slice(..);
                 let line = text.char_to_line(cursor_position(text, selection.primary()));
@@ -575,17 +681,23 @@ impl Editor {
         self.requests.push(Request::Git(GitRequest::LogLoad {
             load,
             start: LogStart::Repo(repo),
-            order,
-            scope: scope.clone(),
+            order: query.order,
+            scope: query.scope.clone(),
+            file: query.file.clone(),
             graph: graph.clone(),
         }));
         let Some(log) = &mut self.window.git_log else {
             return;
         };
         log.load = load;
-        log.order = order;
-        log.scope = scope;
-        log.loading = Some(Loading { graph, keep, left });
+        log.query = query;
+        log.loading = Some(Loading {
+            graph,
+            keep,
+            left,
+            before,
+            show,
+        });
         log.asked = false;
         log.jump = None;
         log.refreshing = false;
@@ -638,10 +750,7 @@ impl Editor {
             .iter()
             .map(|line| line_text(&line.row.commit, width, log.now).0)
             .collect();
-        let name = match &log.scope {
-            Some(scope) => format!("{LOG_NAME}: {scope}"),
-            None => LOG_NAME.to_owned(),
-        };
+        let name = log.name();
         let picker = log.picker.take();
         let document = if let Some(document) = log.document {
             document
@@ -653,7 +762,6 @@ impl Editor {
             if let Some(log) = &mut self.window.git_log {
                 log.document = Some(document);
             }
-            self.show_document(document).ok();
             document
         };
         if let Some(doc) = self.documents.get_mut(&document) {
@@ -673,7 +781,11 @@ impl Editor {
             doc.append_generated(&joined);
         }
         if let Some(loading) = first {
+            let show = loading.show;
             self.keep_log_cursors(document, loading);
+            if show {
+                self.show_document(document).ok();
+            }
         }
         if let Some(filter) = picker {
             self.ask_refs(RefsFor::Picker { filter });
@@ -846,7 +958,9 @@ impl Editor {
             return false;
         }
         log.asked = false;
-        log.loading = None;
+        if let Some(loading) = log.loading.take() {
+            log.query = loading.before;
+        }
         log.jump = None;
         if log.document.is_none() {
             self.window.git_log = None;
@@ -1025,14 +1139,18 @@ impl Editor {
         match purpose {
             RefsFor::Refresh => {
                 if log.refs.as_ref() != Some(&state) {
-                    let (scope, order) = (log.scope.clone(), log.order);
+                    let query = log.query.clone();
                     log.refs = Some(state);
-                    self.reload_log(scope, order);
+                    self.reload_log(query);
                 }
             }
             RefsFor::Picker { filter } => {
                 let kind = log_picker(filter);
-                let items = ref_items(&state.refs, filter, false);
+                let every = match log.query.file {
+                    Some(_) => "HEAD",
+                    None => "all refs",
+                };
+                let items = ref_items(&state.refs, filter.then_some(every), false);
                 match &mut self.window.picker {
                     Some(picker) if *picker.kind() == kind => {
                         picker.append(items.into_iter().collect(), true);
@@ -1073,13 +1191,16 @@ impl Editor {
             self.set_message(NOT_OPEN);
             return;
         };
-        let order = log.order;
         if filter {
             let scope = match target {
                 Target::Ref { name, .. } => Some(name.clone()),
                 _ => None,
             };
-            self.reload_log(scope, order);
+            let query = Query {
+                scope,
+                ..log.query.clone()
+            };
+            self.reload_log(query);
             return;
         }
         let Target::Ref { name, target, .. } = target else {
@@ -1182,16 +1303,18 @@ impl Editor {
             load: log.load,
             repo,
             id: row.row.commit.id.clone(),
+            file: row.row.file.clone(),
         }));
     }
 
     /// The answer to `GitRequest::LogShow`: a popup at the subject of the
-    /// row still under the cursor.
+    /// row still under the cursor. In a file's history `ret` there opens
+    /// the file as it was in the commit.
     pub(crate) fn git_log_details_here(
         &mut self,
         load: u64,
         id: &ObjectId,
-        result: Result<Details, String>,
+        result: Result<(Details, Option<Patch>), String>,
     ) -> bool {
         if self
             .window
@@ -1201,8 +1324,8 @@ impl Editor {
         {
             return false;
         }
-        let details = match result {
-            Ok(details) => details,
+        let (details, patch) = match result {
+            Ok(read) => read,
             Err(message) => {
                 self.set_message(message);
                 return true;
@@ -1228,9 +1351,23 @@ impl Editor {
             .map(|r| r.name.chars().count() + 1)
             .sum();
         let anchor = self.documents[&document].rope.line_to_char(line) + subject;
-        let markup = details_markup(&details);
+        let shown = row.row.file.as_deref().zip(patch.as_ref());
+        let markup = details_markup(&details, shown);
+        let target = log
+            .repo
+            .as_ref()
+            .zip(row.row.file.as_deref())
+            .map(|(repo, file)| {
+                PopupTarget::File(Box::new(CommitFile {
+                    root: repo.root.clone(),
+                    id: id.clone(),
+                    parent: row.row.commit.parents.first().cloned(),
+                    file: file.clone(),
+                }))
+            });
         let view = self.window.focused;
         self.open_info_popup(view, document, anchor, markup);
+        self.window.popups.set_hover_target(target);
         true
     }
 
@@ -1323,11 +1460,15 @@ impl Editor {
         if log.document.is_none() {
             return;
         }
-        let order = match log.order {
+        let order = match log.query.order {
             Order::Topo => Order::Date,
             Order::Date => Order::Topo,
         };
-        self.reload_log(log.scope.clone(), order);
+        let query = Query {
+            order,
+            ..log.query.clone()
+        };
+        self.reload_log(query);
     }
 }
 
@@ -1357,18 +1498,19 @@ pub(crate) const fn log_picker(filter: bool) -> PickerKind {
 }
 
 /// Picker rows of the refs: the current branch first, then by date,
-/// newest first; a filter picker starts with `all refs`, and the
-/// `switch` picker has the current branch last.
-pub(crate) fn ref_items(refs: &[RefEntry], filter: bool, switch: bool) -> Vec<Item> {
+/// newest first; a filter picker starts with `unfiltered`, the row that
+/// shows the log of no single ref, and the `switch` picker has the
+/// current branch last.
+pub(crate) fn ref_items(refs: &[RefEntry], unfiltered: Option<&str>, switch: bool) -> Vec<Item> {
     let mut refs: Vec<&RefEntry> = refs.iter().collect();
     refs.sort_by_key(|r| (r.current == switch, std::cmp::Reverse(r.date)));
     let mut items = Vec::new();
-    if filter {
+    if let Some(unfiltered) = unfiltered {
         items.push(Item::new(
             [
                 Cell::styled("", CellStyle::Mark),
                 Cell::styled("", CellStyle::Dim),
-                Cell::matched("all refs"),
+                Cell::matched(unfiltered),
                 Cell::styled("", CellStyle::Dim),
             ],
             Target::AllRefs,
@@ -1402,9 +1544,9 @@ pub(crate) fn ref_items(refs: &[RefEntry], filter: bool, switch: bool) -> Vec<It
 }
 
 /// Full hash, parents, author with mail, date, message, then the changed
-/// files.
+/// files, or in a file's history that file's diff.
 #[must_use]
-pub fn details_markup(details: &Details) -> Markup {
+pub fn details_markup(details: &Details, file: Option<(&ChangedFile, &Patch)>) -> Markup {
     let mut markup = Markup::default();
     markup.push_paragraph(vec![(details.id.to_string(), Role::Code)]);
     let parents: Vec<&str> = details.parents.iter().map(short).collect();
@@ -1426,7 +1568,10 @@ pub fn details_markup(details: &Details) -> Markup {
     markup.push_paragraph(vec![(details.date.clone(), Role::Dim)]);
     markup.push_rule();
     markup.push_plain(&details.message);
-    if !details.files.is_empty() {
+    if let Some((file, patch)) = file {
+        markup.push_rule();
+        push_patch(&mut markup, file, patch);
+    } else if !details.files.is_empty() {
         markup.push_rule();
         for file in &details.files {
             let count = |n: Option<u64>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
@@ -1446,9 +1591,52 @@ pub fn details_markup(details: &Details) -> Markup {
     markup
 }
 
+fn push_patch(markup: &mut Markup, file: &ChangedFile, patch: &Patch) {
+    let shown = |path: &Path| path.display().to_string();
+    let name = match &file.old {
+        Some(old) => format!("{} => {}", shown(old), shown(&file.path)),
+        None => shown(&file.path),
+    };
+    markup.push_paragraph(vec![
+        (format!("+{}", patch.added), Role::Added),
+        (format!(" −{} ", patch.deleted), Role::Deleted),
+        (name, Role::Text),
+    ]);
+    if patch.lines.is_empty() {
+        let note = match file.change {
+            _ if patch.binary => "binary file",
+            FileChange::Renamed => "renamed without changes",
+            FileChange::Copied => "copied without changes",
+            _ => "no changed lines",
+        };
+        markup.push_paragraph(vec![(note.to_owned(), Role::Dim)]);
+        return;
+    }
+    let lines = patch
+        .lines
+        .iter()
+        .map(|line| match line {
+            PatchLine::Hunk(text) => (text.clone(), Role::Dim),
+            PatchLine::Context(text) => (format!(" {text}"), Role::Text),
+            PatchLine::Added(text) => (format!("+{text}"), Role::Added),
+            PatchLine::Deleted(text) => (format!("-{text}"), Role::Deleted),
+        })
+        .collect();
+    markup.push_lines(lines);
+    if patch.more > 0 {
+        markup.push_paragraph(vec![(format!("and {} more lines", patch.more), Role::Dim)]);
+    }
+}
+
 #[allow(clippy::unnecessary_wraps)]
 fn git_log(ctx: &mut Context<'_>) -> Result<(), EditorError> {
     ctx.editor_mut().open_git_log(None);
+    Ok(())
+}
+
+#[allow(clippy::unnecessary_wraps)]
+fn git_log_file(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    ctx.editor_mut().open_file_log();
     Ok(())
 }
 
