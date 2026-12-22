@@ -158,6 +158,10 @@ pub enum SavedLayout {
     Split {
         axis: SavedAxis,
         children: Vec<Self>,
+        /// Each child's share of the space; equal ones when their count is
+        /// not the children's.
+        #[serde(default)]
+        weights: Vec<u32>,
     },
 }
 
@@ -400,26 +404,37 @@ const fn axis_of(saved: SavedAxis) -> Axis {
 fn saved_layout(shape: Shape<ViewId>, view: &mut impl FnMut(ViewId) -> SavedView) -> SavedLayout {
     match shape {
         Shape::Leaf(id) => SavedLayout::View(view(id)),
-        Shape::Split(axis, children) => SavedLayout::Split {
-            axis: saved_axis(axis),
-            children: children
+        Shape::Split(axis, children) => {
+            let (weights, children) = children
                 .into_iter()
-                .map(|child| saved_layout(child, view))
-                .collect(),
-        },
+                .map(|(weight, child)| (weight, saved_layout(child, view)))
+                .unzip();
+            SavedLayout::Split {
+                axis: saved_axis(axis),
+                children,
+                weights,
+            }
+        }
     }
 }
 
 fn shape_of(saved: SavedLayout, leaf: &mut impl FnMut(SavedView) -> ViewId) -> Shape<ViewId> {
     match saved {
         SavedLayout::View(view) => Shape::Leaf(leaf(view)),
-        SavedLayout::Split { axis, children } => Shape::Split(
-            axis_of(axis),
-            children
+        SavedLayout::Split {
+            axis,
+            children,
+            mut weights,
+        } => {
+            if weights.len() != children.len() {
+                weights = vec![1; children.len()];
+            }
+            let children = weights
                 .into_iter()
-                .map(|child| shape_of(child, leaf))
-                .collect(),
-        ),
+                .zip(children)
+                .map(|(weight, child)| (weight, shape_of(child, leaf)));
+            Shape::Split(axis_of(axis), children.collect())
+        }
     }
 }
 
@@ -954,8 +969,10 @@ mod tests {
                             SavedLayout::View(view("/p/b.rs")),
                             SavedLayout::View(view("/p/a.rs")),
                         ],
+                        weights: vec![1, 1],
                     },
                 ],
+                weights: vec![3, 2],
             },
             focused: 2,
             docks: SavedDocks {

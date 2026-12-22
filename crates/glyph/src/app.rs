@@ -9,7 +9,7 @@ use glyph_config::{
 };
 use glyph_editor::edit::words::WordSet;
 use glyph_editor::{
-    ChangesBase, CompletionSettings, DockSide, DocumentId, Editor, EditorError, ExplorerMode,
+    Axis, ChangesBase, CompletionSettings, DockSide, DocumentId, Editor, EditorError, ExplorerMode,
     FileRequest, Focus, InlineDiagnostics, Keymap, Measure, Mode, PanelSettings, Place,
     ProjectOpen, PromptKind, Request, Severity, Unit, Workspace, grapheme_column,
 };
@@ -1385,8 +1385,12 @@ impl App {
                 Hit::Text { .. } => Shape::Text,
                 Hit::DockEdge {
                     side: DockSide::Bottom,
+                }
+                | Hit::ViewEdge {
+                    axis: Axis::Horizontal,
+                    ..
                 } => Shape::RowResize,
-                Hit::DockEdge { .. } => Shape::ColumnResize,
+                Hit::DockEdge { .. } | Hit::ViewEdge { .. } => Shape::ColumnResize,
                 _ => Shape::Arrow,
             });
             let mut changed = self.compositor.hover(hit);
@@ -1407,9 +1411,11 @@ impl App {
             {
                 self.pointer.autoscroll.or(Some(now))
             }
-            Held::Text { .. } | Held::Thumb { .. } | Held::HThumb { .. } | Held::Edge { .. } => {
-                None
-            }
+            Held::Text { .. }
+            | Held::Thumb { .. }
+            | Held::HThumb { .. }
+            | Held::Edge { .. }
+            | Held::ViewEdge { .. } => None,
         };
     }
 
@@ -1450,6 +1456,15 @@ impl App {
                 .compositor
                 .dock_cells_at(text, side, at)
                 .is_some_and(|cells| self.editor.resize_dock(side, cells)),
+            Held::ViewEdge { edge, axis, grab } => {
+                let along = match axis {
+                    Axis::Vertical => at.0,
+                    Axis::Horizontal => at.1,
+                };
+                #[allow(clippy::cast_possible_truncation)]
+                let to = (along - grab).round() as i64;
+                self.editor.drag_edge(edge, to)
+            }
         }
     }
 
@@ -1644,6 +1659,9 @@ impl App {
             Hit::Panel { side, row } => (self.editor.click_panel(side, row, count), None),
             Hit::PanelTab { panel, .. } => (Ok(self.editor.click_panel_tab(panel)), None),
             Hit::DockEdge { side } => (Ok(false), Some(Held::Edge { side })),
+            Hit::ViewEdge { edge, axis, grab } => {
+                (Ok(false), Some(Held::ViewEdge { edge, axis, grab }))
+            }
             Hit::Minibuffer
             | Hit::Picker { .. }
             | Hit::Explorer { .. }
@@ -1656,7 +1674,12 @@ impl App {
             Ok(true) => true,
             Ok(false) => matches!(
                 held,
-                Some(Held::Thumb { .. } | Held::HThumb { .. } | Held::Edge { .. })
+                Some(
+                    Held::Thumb { .. }
+                        | Held::HThumb { .. }
+                        | Held::Edge { .. }
+                        | Held::ViewEdge { .. }
+                )
             ),
             Err(_) => false,
         };
@@ -1847,6 +1870,9 @@ impl App {
         let scale = running.scale;
         for (side, rows, columns) in self.compositor.dock_sizes(&self.editor, text, input) {
             self.editor.set_dock_size(side, rows, columns);
+        }
+        if let Some(room) = self.compositor.layout_room(&self.editor, text, input) {
+            self.editor.set_layout_room(room);
         }
         for PaneViewport {
             view,

@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use glyph_editor::{ClickKind, DockSide, ViewId};
+use glyph_editor::{Axis, ClickKind, DockSide, ViewEdge, ViewId};
 use winit::dpi::PhysicalPosition;
 use winit::event::{MouseButton, MouseScrollDelta};
 use winit::keyboard::ModifiersState;
@@ -165,6 +165,13 @@ pub(crate) enum Held {
     HThumb { view: ViewId, grab: f32 },
     /// A dock's edge, resizing it.
     Edge { side: DockSide },
+    /// The line between two views, `grab` less than the pointer's place
+    /// along `axis`.
+    ViewEdge {
+        edge: ViewEdge,
+        axis: Axis,
+        grab: f32,
+    },
 }
 
 /// The pointer shape the window shows.

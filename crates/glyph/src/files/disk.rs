@@ -839,6 +839,7 @@ mod tests {
                 layout: SavedLayout::Split {
                     axis: SavedAxis::Vertical,
                     children: vec![view(&there), view(&gone)],
+                    weights: Vec::new(),
                 },
                 focused: 1,
                 docks: glyph_editor::SavedDocks::default(),

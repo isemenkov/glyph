@@ -17,7 +17,7 @@ use crate::explorer::Explorer;
 use crate::frecency::{self, Frecency};
 use crate::git::tree::ChangeTree;
 use crate::input::{KeyPress, has_command_modifier, printable};
-use crate::layout::Axis;
+use crate::layout::{Axis, MIN_SPLIT_COLUMNS, MIN_SPLIT_ROWS};
 use crate::mode::Mode;
 use crate::picker::{
     ActionId, Cache, Cell, CellStyle, CommandEntry, Item, Items, Kept, KeyResult, Marks, Picker,
@@ -30,9 +30,6 @@ use crate::typed::{self, ArgKind};
 
 /// Chars of a line shown in a spot's row.
 const SPOT_TEXT_CHARS: usize = 120;
-/// The smallest part a split of several rows may leave.
-const MIN_SPLIT_ROWS: usize = 2;
-const MIN_SPLIT_COLUMNS: usize = 10;
 
 fn system_now() -> u64 {
     SystemTime::now()
@@ -1003,6 +1000,7 @@ impl Editor {
     /// How many splits along `axis` `view` takes, each leaving the parts
     /// big enough to read; all of them while its size is not known.
     fn splits_fitting(&self, view: crate::view::ViewId, axis: Axis) -> usize {
+        let halves = self.window.layout.halves(view, axis);
         let Some(view) = self.views.get(&view) else {
             return usize::MAX;
         };
@@ -1012,6 +1010,12 @@ impl Editor {
         };
         if size == 0 {
             return usize::MAX;
+        }
+        let least = usize::from(least);
+        if halves {
+            return std::iter::successors(Some(size / 2), |size| Some(size / 2))
+                .take_while(|&size| size >= least)
+                .count();
         }
         size / (2 * least)
     }

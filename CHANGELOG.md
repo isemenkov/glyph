@@ -4,6 +4,23 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.47] - 2026-12-22 (untagged)
+
+### Added
+
+- Splits have sizes: `C-w A-h` / `C-w A-l` make the view narrower /
+  wider, `C-w A-k` / `C-w A-j` shorter / taller, by the count in columns
+  or rows; `C-w =` makes the views equal again. The line between two
+  views can be dragged with the mouse. Sizes come back with the session.
+- `C-w H` / `J` / `K` / `L` move the view to the left edge, the bottom,
+  the top or the right edge of the window.
+
+### Changed
+
+- A split among views of different sizes halves the focused view, and
+  closing one gives its space to its neighbour; views of one size still
+  share the space equally.
+
 ## [0.13.46] - 2026-12-22 (untagged)
 
 ### Added

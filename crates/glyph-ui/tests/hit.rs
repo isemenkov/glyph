@@ -214,7 +214,7 @@ fn a_short_text_has_no_scrollbar() {
 }
 
 #[test]
-fn split_panes_hit_their_own_view_and_the_separator_nothing() {
+fn split_panes_hit_their_own_view_and_the_line_between_them() {
     let mut case = Case::new("left\n", None);
     let first = case.editor.focused();
     let second = case
@@ -240,9 +240,67 @@ fn split_panes_hit_their_own_view_and_the_separator_nothing() {
             pos: 0
         }
     );
-    assert_eq!(case.hit((a.x + a.width + 0.5, a.y + 10.0)), Hit::None);
+    assert!(matches!(
+        case.hit((a.x + a.width + 0.5, a.y + 10.0)),
+        Hit::ViewEdge {
+            axis: Axis::Vertical,
+            ..
+        }
+    ));
     assert_eq!(case.text_at(first, (b.x + 50.0, -40.0)), Some(4));
     assert_eq!(case.text_at(second, (0.0, 500.0)), Some(5));
+}
+
+/// The pointer pressed at `from` and moved to `to`, then the next frame.
+fn drag_edge(case: &mut Case, from: (f32, f32), to: (f32, f32)) -> bool {
+    let Hit::ViewEdge { edge, axis, grab } = case.hit(from) else {
+        panic!("no edge at {from:?}");
+    };
+    let along = match axis {
+        Axis::Vertical => to.0,
+        Axis::Horizontal => to.1,
+    };
+    #[allow(clippy::cast_possible_truncation)]
+    let moved = case.editor.drag_edge(edge, (along - grab).round() as i64);
+    case.resize();
+    case.scene(true);
+    moved
+}
+
+#[test]
+fn dragging_the_line_between_views_moves_it_up_to_their_least_size() {
+    let mut case = Case::new("text\n", None);
+    let a = case.editor.focused();
+    case.editor
+        .split_view(Axis::Vertical)
+        .unwrap_or_else(|err| panic!("{err}"));
+    let b = case
+        .editor
+        .split_view(Axis::Horizontal)
+        .unwrap_or_else(|err| panic!("{err}"));
+    case.resize();
+    case.scene(true);
+    let right = |case: &Case| case.text_area(a).x + case.text_area(a).width;
+    let line = right(&case);
+    assert!(drag_edge(
+        &mut case,
+        (line + 2.0, 20.0),
+        (line + 32.0, 90.0)
+    ));
+    assert!((right(&case) - line - 30.0).abs() < 0.01);
+    assert!(drag_edge(&mut case, (line + 28.0, 20.0), (900.0, 20.0)));
+    let columns = |case: &Case, view| case.editor.view(view).map(glyph_editor::View::width);
+    assert_eq!(columns(&case, b), Ok(10));
+    let line = right(&case);
+    assert!(!drag_edge(&mut case, (line, 20.0), (900.0, 20.0)));
+
+    let before = case.text_area(b);
+    let x = before.x + 40.0;
+    assert!(drag_edge(&mut case, (x, before.y), (x, before.y - 20.0)));
+    assert!((case.text_area(b).y - before.y + 20.0).abs() < 0.01);
+    assert!(drag_edge(&mut case, (x, before.y - 20.0), (x, 900.0)));
+    let rows = case.editor.view(b).map(glyph_editor::View::height);
+    assert_eq!(rows, Ok(2));
 }
 
 #[test]

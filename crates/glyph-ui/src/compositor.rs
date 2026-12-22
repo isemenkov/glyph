@@ -1,6 +1,6 @@
 use std::ops::Range;
 
-use glyph_editor::{DockSide, Editor, FollowX, ViewId, cursor_position};
+use glyph_editor::{DockSide, Editor, FollowX, LayoutRoom, ViewId, cursor_position};
 use glyph_render::{ImageId, Layer, Rect, Scene, ShapeStats, TextSystem};
 
 use crate::component::{Component, Frame, Options, Over, Places, Size, Viewport};
@@ -403,6 +403,28 @@ impl Compositor {
         self.components
             .iter()
             .find_map(|component| component.scrollbar_left(view, x, grab))
+    }
+
+    /// What the views are laid out in, for `Editor::set_layout_room`.
+    #[must_use]
+    pub fn layout_room(
+        &self,
+        editor: &Editor,
+        text: &TextSystem,
+        input: FrameInput,
+    ) -> Option<LayoutRoom> {
+        let frame = frame_for(
+            &self.theme,
+            self.options,
+            self.logo,
+            self.logo_source,
+            text,
+            input,
+        );
+        self.components
+            .iter()
+            .zip(self.layout(editor, &frame))
+            .find_map(|(component, area)| component.layout_room(editor, area, &frame))
     }
 
     /// Each dock's list rows and columns in this layout, 0 rows for one

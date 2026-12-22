@@ -315,7 +315,8 @@ of the run;
 
 ### Views, windows and docks (`C-w`)
 
-Each `C-w` letter also works with the second key held with `C-`.
+Each `C-w` key that splits, closes or moves the focus with a small
+letter also works with that letter held with `C-`.
 
 | Keys | Command | What it does |
 |---|---|---|
@@ -329,6 +330,15 @@ Each `C-w` letter also works with the second key held with `C-`.
 | `C-w j`, `C-w C-j`, `C-w down` | `jump_view_down` | Focus the view, or the dock, below |
 | `C-w k`, `C-w C-k`, `C-w up` | `jump_view_up` | Focus the view, or the dock, above |
 | `C-w l`, `C-w C-l`, `C-w right` | `jump_view_right` | Focus the view, or the dock, to the right |
+| `C-w A-h` | `shrink_view_width` | Make the view narrower, by 2 columns or the count |
+| `C-w A-l` | `grow_view_width` | Make the view wider, by 2 columns or the count |
+| `C-w A-k` | `shrink_view_height` | Make the view shorter, by a row or the count |
+| `C-w A-j` | `grow_view_height` | Make the view taller, by a row or the count |
+| `C-w =` | `equalize_views` | Give the views of every split the same size |
+| `C-w H` | `move_view_far_left` | Move the view to the left edge, full height |
+| `C-w J` | `move_view_far_down` | Move the view to the bottom, full width |
+| `C-w K` | `move_view_far_up` | Move the view to the top, full width |
+| `C-w L` | `move_view_far_right` | Move the view to the right edge, full height |
 | `C-w >`, `C-w +` | `grow_dock` | Make the focused or last focused dock bigger |
 | `C-w <`, `C-w -` | `shrink_dock` | Make the focused or last focused dock smaller |
 
@@ -615,6 +625,7 @@ marked *many* applies to all of them):
 | Gutter | Click or drag: select whole lines |
 | Wheel | Scroll the view, popup, picker or panel under the pointer; `S-` wheel or a sideways swipe scrolls sideways |
 | Scrollbars | Click the track: jump there; drag the thumb: scroll |
+| Line between views | Drag: resize the views on both sides; between stacked views it is the bottom of the upper status line |
 | Tab bar | Click: show the document; middle click: close it; `…`: show the first hidden tab |
 | Breadcrumbs | Click a symbol: the outline with it selected; a directory or the file: the explorer there |
 | Status line | Click: focus the view |
@@ -693,9 +704,6 @@ Each moves into the tables above when its change lands.
 |---|---|---|---|
 | `] f` `[ f` `] F` `[ F`, same with `t` `a` `c` | `[normal]` | `goto_next_function` … `goto_first_comment` | [271](plans/changes/271-object-motions.md) |
 | `[ i` / `] i` | `[normal]` | `goto_block_start` / `goto_block_end` | [271](plans/changes/271-object-motions.md) |
-| `C-w A-h` `C-w A-l` `C-w A-k` `C-w A-j` | `[normal]` | `shrink_view_width` `grow_view_width` `shrink_view_height` `grow_view_height` | [274](plans/changes/274-resize-and-move-splits.md) |
-| `C-w =` | `[normal]` | `equalize_views` | [274](plans/changes/274-resize-and-move-splits.md) |
-| `C-w H` `C-w J` `C-w K` `C-w L` | `[normal]` | `move_view_far_left` `_down` `_up` `_right` | [274](plans/changes/274-resize-and-move-splits.md) |
 | `space g z` / `space g Z` | `[normal]` | `git_stash` / `git_stash_list` | [278](plans/changes/278-git-stash.md) |
 | `space g D` | `[normal]` | `git_diff_split` | [280](plans/changes/280-side-by-side-diff.md) |
 | `space g L` | `[normal]` | `git_log_file` | [281](plans/changes/281-file-history.md) |

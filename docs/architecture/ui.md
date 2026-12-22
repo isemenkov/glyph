@@ -1166,8 +1166,13 @@ it costs no shaping and lands on the pixels shown.
   line's end right of its text, the text's end below its last line,
   the 4 px top padding counted to the first row, x plus the view's
   current `left`), the gutter
-  (`Hit::Gutter { view, line }`), the status line (`Hit::Status`); a
-  separator or empty space is `Hit::None`. Before them the
+  (`Hit::Gutter { view, line }`), the status line (`Hit::Status`);
+  empty space is `Hit::None`. Before all of them the line between two
+  views (change [274](../plans/changes/274-resize-and-move-splits.md)):
+  `Hit::ViewEdge { edge, axis, grab }` over a 6 px band centred on the
+  separator, or on the bottom of the upper view's status line for
+  stacked ones, with a resize pointer; a drag calls
+  `Editor::drag_edge(edge, x - grab)` (`y` for stacked ones). Then the
   breadcrumbs row (change 140): `Hit::Breadcrumb { view, part }` over
   a part's span, `part` a `BreadcrumbPart::{Dir(n), File, Symbol(n)}`,
   a `…` standing for the innermost part it hides; between parts

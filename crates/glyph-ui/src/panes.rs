@@ -5,15 +5,15 @@ use std::rc::Rc;
 use glyph_core::grapheme::prev_grapheme_boundary;
 use glyph_core::line_table::LineTable;
 use glyph_editor::{
-    Area, BreadcrumbPart, DocumentId, Editor, Focus, FollowX, Gaps, RowMap, Top, View, ViewId,
-    ViewRow,
+    Area, Axis, BreadcrumbPart, DocumentId, Editor, Focus, FollowX, Gaps, LayoutRoom, RowMap, Top,
+    View, ViewEdge, ViewId, ViewRow,
 };
 use glyph_render::{Layer, Rect, TextSystem};
 
 use crate::breadcrumbs::{Header, Spans};
 use crate::component::{BreadcrumbsMode, Component, Frame, Size, Viewport, is_empty, push_clipped};
 use crate::gutter::Gutter;
-use crate::hit::{Bar, HBar, Hit, clamp_into, contains};
+use crate::hit::{Bar, EDGE_BAND, HBar, Hit, clamp_into, contains};
 use crate::inlay_map::{InlayMap, NO_INLAYS};
 use crate::lines::{Lines, Shaped};
 use crate::pane::{EditorPane, Screen, TOP_PADDING};
@@ -47,6 +47,8 @@ pub struct Panes {
     screens: RefCell<Vec<Kept>>,
     /// Each pane's breadcrumbs as last drawn: the row and its parts.
     crumbs: RefCell<Vec<(Rect, Spans, ViewId)>>,
+    /// The lines between the views as last drawn.
+    edges: RefCell<Vec<(ViewEdge, Axis, Rect)>>,
     /// The part of the breadcrumbs under the pointer.
     hovered: Cell<Option<(ViewId, BreadcrumbPart)>>,
 }
@@ -471,10 +473,7 @@ impl Panes {
     /// pane shorter than its status line is all status line, one
     /// narrower than its gutter all gutter. The breadcrumbs take the top
     /// of a pane with room for them, a text row and the status line.
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     fn panes(editor: &Editor, area: Rect, frame: &Frame<'_>) -> Vec<Pane> {
-        let whole = |value: f32| value.max(0.0).floor() as u32;
-        let fill = Area::new(0, 0, whole(area.width), whole(area.height));
         let status = StatusBar::height(frame.line_height);
         let header = if frame.options.breadcrumbs == BreadcrumbsMode::Off {
             0.0
@@ -483,7 +482,7 @@ impl Panes {
         };
         editor
             .layout()
-            .areas(fill, GAPS)
+            .areas(whole(area), GAPS)
             .into_iter()
             .map(|(view, part)| {
                 let area = rect(area, part);
@@ -563,6 +562,13 @@ fn scroll_place(editor: &Editor, view: &View, screen: &Screen) -> (usize, usize)
     }
 }
 
+/// The size of `area` in whole pixels.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn whole(area: Rect) -> Area {
+    let floor = |value: f32| value.max(0.0).floor() as u32;
+    Area::new(0, 0, floor(area.width), floor(area.height))
+}
+
 #[allow(clippy::cast_precision_loss)]
 fn rect(origin: Rect, part: Area) -> Rect {
     Rect::new(
@@ -571,6 +577,15 @@ fn rect(origin: Rect, part: Area) -> Rect {
         part.width as f32,
         part.height as f32,
     )
+}
+
+/// `EDGE_BAND` centred on `line`.
+fn band(axis: Axis, line: Rect) -> Rect {
+    let start = |at: f32, size: f32| at + (size - EDGE_BAND) / 2.0;
+    match axis {
+        Axis::Vertical => Rect::new(start(line.x, line.width), line.y, EDGE_BAND, line.height),
+        Axis::Horizontal => Rect::new(line.x, start(line.y, line.height), line.width, EDGE_BAND),
+    }
 }
 
 /// The columns right of the panes, inside `right`, that no pane covers,
@@ -601,6 +616,24 @@ impl Component for Panes {
         for pane in Self::panes(editor, area, frame) {
             out.push(pane.editor().viewport(pane.text, frame));
         }
+    }
+
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    fn layout_room(&self, editor: &Editor, area: Rect, frame: &Frame<'_>) -> Option<LayoutRoom> {
+        let chrome = Self::panes(editor, area, frame)
+            .iter()
+            .map(|pane| {
+                let height = pane.header.height + pane.status.height + TOP_PADDING;
+                let size = (pane.gutter.width.ceil() as u32, height.ceil() as u32);
+                (pane.view, size)
+            })
+            .collect();
+        Some(LayoutRoom {
+            area: whole(area),
+            gaps: GAPS,
+            cell: (frame.cell_width, frame.line_height),
+            chrome,
+        })
     }
 
     fn lines(&self, editor: &Editor, area: Rect, frame: &Frame<'_>, lines: &mut Lines) {
@@ -724,6 +757,15 @@ impl Component for Panes {
                 layer,
             );
         }
+        let mut edges = self.edges.borrow_mut();
+        edges.clear();
+        edges.extend(
+            editor
+                .layout()
+                .edges(whole(area), GAPS)
+                .into_iter()
+                .map(|(edge, axis, line)| (edge, axis, rect(area, line))),
+        );
         let right = area.x + area.width.max(0.0).floor();
         for line in separators(&panes, right) {
             push_clipped(&mut layer.under, line, frame.theme.separator, area);
@@ -740,6 +782,17 @@ impl Component for Panes {
     ) -> Option<Hit> {
         if !contains(area, point) {
             return None;
+        }
+        let edges = self.edges.borrow();
+        let edge = edges
+            .iter()
+            .find(|(_, axis, line)| contains(band(*axis, *line), point));
+        if let Some(&(edge, axis, line)) = edge {
+            let grab = match axis {
+                Axis::Vertical => area.x + point.0 - line.x,
+                Axis::Horizontal => area.y + point.1 - line.y,
+            };
+            return Some(Hit::ViewEdge { edge, axis, grab });
         }
         if let Some((_, spans, view)) = self
             .crumbs

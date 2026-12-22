@@ -521,6 +521,7 @@ fn workspace(paths: &[&str]) -> Workspace {
                 SavedLayout::Split {
                     axis: glyph_editor::SavedAxis::Vertical,
                     children: paths.iter().map(|path| view(path)).collect(),
+                    weights: Vec::new(),
                 }
             },
             focused: 0,

@@ -532,7 +532,9 @@ Change [039](../plans/changes/039-splits.md), module
 `glyph_editor::layout`. `Editor::layout()` is a `Layout`: a tree of
 view leaves and splits, `Axis::Vertical` (children side by side) or
 `Axis::Horizontal` (stacked), children sharing their parent's space
-equally. Its leaves are exactly the editor's views, each once; a split
+by an integer weight each (change
+[274](../plans/changes/274-resize-and-move-splits.md); equal before).
+Its leaves are exactly the editor's views, each once; a split
 has at least two children and no child split of its own axis (it is
 merged into the parent). The editor changes views and tree only
 together.
@@ -540,22 +542,47 @@ together.
 - **Split.** `Editor::split_view(axis)` adds a view of the focused
   document with the focused view's selection, top line and size right
   of (`Vertical`) or below (`Horizontal`) it and focuses it. In a
-  parent of that axis the new leaf is the next sibling (three `C-w v`
-  give three equal columns); otherwise the focused leaf becomes a
+  parent of that axis the new leaf is the next sibling: while the
+  siblings are of one size they stay so (three `C-w v` give three equal
+  columns), once one was resized the new view takes half of the focused
+  one and the others keep their size (change 274); otherwise the focused leaf becomes a
   split of the two. `open_view` places its view as a vertical split.
   When the focused view's size is known and a half would be under 2
   rows (`Horizontal`) or 10 columns (`Vertical`), `no room to split
   the view` and nothing changes; size 0 never refuses.
 - **Close.** `Layout::remove` drops a leaf; a split left with one
   child is replaced by it. The view that takes the space is the last
-  leaf of the sibling before, else the first of the one after.
+  leaf of the sibling before, else the first of the one after; that
+  sibling gets the whole space when the sizes differ, all share it when
+  they are equal.
   `close_other_views` keeps only the focused view. A pattern prompt's
   preview of a closed view is dropped; the prompt stays.
 - **Geometry.** `Layout::areas(area, gaps)` gives each leaf an
   integer `Area` in leaf order: siblings share the length less the
-  gaps in whole units, the remainder one unit each to the first; a
+  gaps by weight in whole units, the remainder one unit each to the first; a
   gap that does not fit is 0. Adjacent areas share their edges
-  exactly. The UI lays the panes out with it.
+  exactly. The UI lays the panes out with it. `Layout::edges(area,
+  gaps)` gives the line between each two siblings as a `ViewEdge` (the
+  last view before it, the first after it), its axis and its area.
+- **Resize** (change 274). Each frame the UI calls
+  `Editor::set_layout_room(LayoutRoom { area, gaps, cell, chrome })`:
+  the units the views are laid out in, the size of a cell and what each
+  view spends around its text. `grow_view_width` / `shrink_view_width`
+  (`C-w A-l` / `C-w A-h`, 2 columns or the count) and
+  `grow_view_height` / `shrink_view_height` (`C-w A-j` / `C-w A-k`, 1
+  row or the count) take from or give to the sibling after the focused
+  view, the one before for the last, in the nearest split on that axis;
+  without one nothing happens. `drag_edge(edge, to)` moves one line, by
+  the mouse. Both stop where a view, nested ones counted, would show
+  under 10 columns or 2 rows; the weights of the split become its sizes
+  in units, so a window resize keeps the proportions. `equalize_views`
+  (`C-w =`) sets every weight in the window to 1.
+- **Move to an edge** (change 274). `move_view_far_left` / `_down` /
+  `_up` / `_right` (`C-w H J K L`) take the focused view out of its
+  place and put it along the whole edge: beside the root in a new split
+  of two halves, or into a root split of that axis with its siblings'
+  average size. A view already a child of that root split keeps its
+  size. Focus stays; the only view, or one already there, stays put.
 - **Focus.** `focus_direction(direction)` looks at the views whose
   area (over a 65 536-unit square, no gaps) starts where the focused
   one ends towards `Left` / `Down` / `Up` / `Right` and overlaps it
@@ -1559,7 +1586,8 @@ new one right / below; `wclose` closes it (`the last view cannot be
 closed` on the last); `wonly` closes every other view; `rotate_view`
 focuses the next view; `jump_view_left`, `jump_view_down`,
 `jump_view_up`, `jump_view_right` focus the neighbor. None takes a
-count.
+count. The commands that resize and move views (change 274) are under
+[splits](#splits).
 
 **Select mode** (change
 [027](../plans/changes/027-multiple-selections-and-select-mode.md)).
@@ -2937,7 +2965,8 @@ do nothing.
   (`Place::Tab`: open in no view; a failed open says so as for the
   focused view); `C-v` / `C-s` split the focused view for each while
   the split leaves both parts readable (`size / (2 × least)` splits of
-  its known size; all while unknown), the rest as tabs, saying `no
+  its known size, or as many halvings once its siblings differ in size;
+  all while unknown), the rest as tabs, saying `no
   room for 2 more splits; opened as tabs`. A spot as a tab opens its
   closed file in no view. `A-d` on buffers closes the unmodified ones
   as `buffer_close` does and says `1 buffer has unsaved changes` /

@@ -50,7 +50,7 @@ pub(crate) enum Placement {
     Replace,
 }
 
-const BUILTIN: [Command; 76] = [
+const BUILTIN: [Command; 85] = [
     Command {
         name: "move_char_left",
         doc: "Move each cursor one grapheme left within its line.",
@@ -475,6 +475,60 @@ const BUILTIN: [Command; 76] = [
         name: "jump_view_right",
         doc: "Focus the view to the right.",
         run: jump_view_right,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "shrink_view_width",
+        doc: "Make the view narrower, by 2 columns or count.",
+        run: shrink_view_width,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "grow_view_width",
+        doc: "Make the view wider, by 2 columns or count.",
+        run: grow_view_width,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "shrink_view_height",
+        doc: "Make the view shorter, by a row or count.",
+        run: shrink_view_height,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "grow_view_height",
+        doc: "Make the view taller, by a row or count.",
+        run: grow_view_height,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "equalize_views",
+        doc: "Give the views of every split the same size.",
+        run: equalize_views,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "move_view_far_left",
+        doc: "Move the view to the left edge, full height.",
+        run: move_view_far_left,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "move_view_far_down",
+        doc: "Move the view to the bottom, full width.",
+        run: move_view_far_down,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "move_view_far_up",
+        doc: "Move the view to the top, full width.",
+        run: move_view_far_up,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "move_view_far_right",
+        doc: "Move the view to the right edge, full height.",
+        run: move_view_far_right,
         scope: Scope::Global,
     },
     Command {
@@ -1901,6 +1955,67 @@ fn jump_view_up(ctx: &mut Context<'_>) -> Result<(), EditorError> {
 
 fn jump_view_right(ctx: &mut Context<'_>) -> Result<(), EditorError> {
     jump_view(ctx, ViewDirection::Right)
+}
+
+/// The count, else `default`, in cells.
+fn cells(ctx: &Context<'_>, default: u16) -> u16 {
+    ctx.count_given()
+        .map_or(default, |n| u16::try_from(n.get()).unwrap_or(u16::MAX))
+}
+
+#[allow(clippy::unnecessary_wraps)]
+fn resize_view(ctx: &mut Context<'_>, axis: Axis, grow: bool) -> Result<(), EditorError> {
+    let default = match axis {
+        Axis::Vertical => 2,
+        Axis::Horizontal => 1,
+    };
+    let cells = cells(ctx, default);
+    ctx.editor_mut().resize_view(axis, cells, grow);
+    Ok(())
+}
+
+fn shrink_view_width(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    resize_view(ctx, Axis::Vertical, false)
+}
+
+fn grow_view_width(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    resize_view(ctx, Axis::Vertical, true)
+}
+
+fn shrink_view_height(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    resize_view(ctx, Axis::Horizontal, false)
+}
+
+fn grow_view_height(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    resize_view(ctx, Axis::Horizontal, true)
+}
+
+#[allow(clippy::unnecessary_wraps)]
+fn equalize_views(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    ctx.editor_mut().equalize_views();
+    Ok(())
+}
+
+#[allow(clippy::unnecessary_wraps)]
+fn move_view_far(ctx: &mut Context<'_>, direction: ViewDirection) -> Result<(), EditorError> {
+    ctx.editor_mut().move_view_far(direction);
+    Ok(())
+}
+
+fn move_view_far_left(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    move_view_far(ctx, ViewDirection::Left)
+}
+
+fn move_view_far_down(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    move_view_far(ctx, ViewDirection::Down)
+}
+
+fn move_view_far_up(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    move_view_far(ctx, ViewDirection::Up)
+}
+
+fn move_view_far_right(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    move_view_far(ctx, ViewDirection::Right)
 }
 
 fn edit_cursors(

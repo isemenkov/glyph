@@ -1,5 +1,9 @@
-use glyph_editor::{BreadcrumbPart, DockSide, DocumentId, PanelId, ViewId};
+use glyph_editor::{Axis, BreadcrumbPart, DockSide, DocumentId, PanelId, ViewEdge, ViewId};
 use glyph_render::Rect;
+
+/// The band over a line between views or a dock's border a drag resizes
+/// from, in logical pixels: the line alone is too thin to grab.
+pub(crate) const EDGE_BAND: f32 = 6.0;
 
 /// What lies under a point of the last drawn frame, for the binary to
 /// act on.
@@ -78,12 +82,20 @@ pub enum Hit {
     DockEdge {
         side: DockSide,
     },
+    /// The band over the line between two views, `Vertical` for views side
+    /// by side; `Editor::drag_edge` takes the pointer's x (y for
+    /// `Horizontal`) less `grab`.
+    ViewEdge {
+        edge: ViewEdge,
+        axis: Axis,
+        grab: f32,
+    },
     /// The dashboard over the panes; `row` is the row under the point,
     /// as an index into its rows.
     Dashboard {
         row: Option<usize>,
     },
-    /// Nothing that takes the pointer: a separator, empty space, or a
+    /// Nothing that takes the pointer: empty space, or a
     /// pane drawn before its text or top line changed.
     None,
 }

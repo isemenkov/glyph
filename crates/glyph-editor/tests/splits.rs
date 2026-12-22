@@ -6,7 +6,8 @@ use std::time::Instant;
 use crate::common::{EditorBuilder, keys, try_keys};
 use glyph_core::{Rope, Selection};
 use glyph_editor::{
-    Axis, DocumentId, Editor, EditorError, FileText, Mode, Place, PromptKind, ViewId,
+    Area, Axis, DocumentId, Editor, EditorError, FileText, Gaps, LayoutRoom, Mode, Place,
+    PromptKind, ViewId,
 };
 
 const TEXT: &str = "zero\none\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\n";
@@ -304,4 +305,76 @@ fn an_opened_file_without_room_stays_open_in_no_view() {
     assert_eq!(editor.layout().leaves(), [a]);
     assert!(editor.document(doc).is_ok());
     assert_eq!(editor.message(), Some("no room to split the view"));
+}
+
+/// 100 by 100 units with cells of 1 by 1 and nothing around the texts.
+fn with_room(editor: &mut Editor) {
+    editor.set_layout_room(LayoutRoom {
+        area: Area::new(0, 0, 100, 100),
+        cell: (1.0, 1.0),
+        ..LayoutRoom::default()
+    });
+}
+
+fn sizes(editor: &Editor) -> Vec<(u32, u32)> {
+    editor
+        .layout()
+        .areas(Area::new(0, 0, 100, 100), Gaps::default())
+        .into_iter()
+        .map(|(_, area)| (area.width, area.height))
+        .collect()
+}
+
+#[test]
+fn views_are_resized_by_the_split_on_the_axis() {
+    let (mut editor, _, _, c) = three();
+    keys(&mut editor, "C-w A-l");
+    assert_eq!(sizes(&editor), [(50, 100), (50, 50), (50, 50)]);
+    with_room(&mut editor);
+    keys(&mut editor, "C-w A-l");
+    assert_eq!(sizes(&editor), [(48, 100), (52, 50), (52, 50)]);
+    keys(&mut editor, "1 0 C-w A-h");
+    assert_eq!(sizes(&editor), [(58, 100), (42, 50), (42, 50)]);
+    keys(&mut editor, "C-w A-j");
+    assert_eq!(sizes(&editor), [(58, 100), (42, 49), (42, 51)]);
+    keys(&mut editor, "C-w k 5 C-w A-k");
+    assert_eq!(sizes(&editor), [(58, 100), (42, 44), (42, 56)]);
+    keys(&mut editor, "C-w h C-w A-j C-w A-k");
+    assert_eq!(sizes(&editor), [(58, 100), (42, 44), (42, 56)]);
+    keys(&mut editor, "9 9 9 C-w A-l");
+    assert_eq!(sizes(&editor)[0], (90, 100));
+    keys(&mut editor, "C-w =");
+    assert_eq!(sizes(&editor), [(50, 100), (50, 50), (50, 50)]);
+    assert!(editor.view(c).is_ok());
+}
+
+#[test]
+fn splits_stay_equal_until_one_is_resized() {
+    let (mut editor, _, _) = editor();
+    with_room(&mut editor);
+    keys(&mut editor, "C-w v C-w v C-w v");
+    assert_eq!(sizes(&editor), [(25, 100); 4]);
+    keys(&mut editor, "C-w q C-w q 1 0 C-w A-l");
+    assert_eq!(sizes(&editor), [(40, 100), (60, 100)]);
+    keys(&mut editor, "C-w v");
+    assert_eq!(sizes(&editor), [(40, 100), (30, 100), (30, 100)]);
+    keys(&mut editor, "C-w q");
+    assert_eq!(sizes(&editor), [(40, 100), (60, 100)]);
+}
+
+#[test]
+fn a_view_moves_to_an_edge_with_its_focus() {
+    let (mut editor, a, b, c) = three();
+    keys(&mut editor, "C-w H");
+    assert_eq!(editor.focused(), c);
+    assert_eq!(editor.layout().leaves(), [c, a, b]);
+    keys(&mut editor, "C-w J");
+    assert_eq!(editor.layout().leaves(), [a, b, c]);
+    assert_eq!(sizes(&editor), [(50, 50), (50, 50), (100, 50)]);
+    keys(&mut editor, "C-w K");
+    assert_eq!(editor.layout().leaves(), [c, a, b]);
+    keys(&mut editor, "C-w L");
+    assert_eq!(editor.layout().leaves(), [a, b, c]);
+    assert_eq!(sizes(&editor)[2].1, 100);
+    assert_eq!(editor.focused(), c);
 }

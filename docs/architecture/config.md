@@ -805,6 +805,9 @@ u = ""
   split, close and move between views, each with a `C-w C-<key>` twin
   so the Ctrl key can stay down; since change 080 `C-w >` / `C-w +`
   grow and `C-w <` / `C-w -` shrink the focused or last focused dock,
+  since change [274](../plans/changes/274-resize-and-move-splits.md)
+  `C-w A-h` / `A-l` / `A-k` / `A-j` resize the view, `C-w =` makes the
+  views equal and `C-w H` / `J` / `K` / `L` move the view to an edge,
   `space [`, `space ]` and `space -` toggle the left, right and bottom
   docks, `space d` and `space l` show Problems and Locations, `] l` /
   `[ l` (`] q` / `[ q` until change

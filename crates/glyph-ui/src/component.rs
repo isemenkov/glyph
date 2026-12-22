@@ -1,6 +1,6 @@
 use std::fmt;
 
-use glyph_editor::{DockSide, Editor, FollowX, ViewId};
+use glyph_editor::{DockSide, Editor, FollowX, LayoutRoom, ViewId};
 use glyph_render::{ImageId, Layer, Quad, Rect, Rgba, TextSystem};
 
 use crate::hit::Hit;
@@ -245,6 +245,12 @@ pub trait Component: fmt::Debug {
 
     /// The view's text area as last drawn.
     fn text_area(&self, _view: ViewId) -> Option<Rect> {
+        None
+    }
+
+    /// What this component lays the views out in within `area`, for
+    /// `Editor::set_layout_room`.
+    fn layout_room(&self, _editor: &Editor, _area: Rect, _frame: &Frame<'_>) -> Option<LayoutRoom> {
         None
     }
 

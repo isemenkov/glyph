@@ -311,7 +311,7 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [271](plans/changes/271-object-motions.md) | `] f` `[ f` `] t` `[ t` `] a` `[ a` `] c` `[ c` select the next / previous function, type, argument, comment (upper case last / first); `[ i` / `] i` to the code block's first / last line | done | 0.13.44 (untagged) |
 | [272](plans/changes/272-earlier-and-later.md) | `A-u` / `A-U` step through undo history in time order, `:earlier` / `:later` by steps or time | done | 0.13.45 (untagged) |
 | [273](plans/changes/273-persistent-undo.md) | Undo history saved per file and restored when the file is unchanged on reopen (`undo-history`, on by default, capped) | done | 0.13.46 (untagged) |
-| [274](plans/changes/274-resize-and-move-splits.md) | Split sizes: `C-w A-h/j/k/l` resize, `C-w =` equalize, separators dragged with the mouse; `C-w H J K L` move a view to an edge | planned | next patch (untagged) |
+| [274](plans/changes/274-resize-and-move-splits.md) | Split sizes: `C-w A-h/j/k/l` resize, `C-w =` equalize, separators dragged with the mouse; `C-w H J K L` move a view to an edge | done | 0.13.47 (untagged) |
 | [275](plans/changes/275-pipe-to-shell.md) | `\|` / `A-\|` / `!` / `A-!` pipe selections through a shell command, run it, insert its output before or after | done | 0.13.43 (untagged) |
 | [276](plans/changes/276-macros.md) | `Q` records keys into a register (`@` by default), `q` replays them | done | 0.13.33 (untagged) |
 | [277](plans/changes/277-git-blame.md) | `space g a` blame popup for the cursor's line, `space t a` blame note after the cursor's line | done | 0.13.34 (untagged) |

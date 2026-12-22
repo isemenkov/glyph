@@ -116,6 +116,8 @@ compares it with `crates/glyph-ui/tests/snapshots/scene__<case>.snap`.
   pixel to the first pane), panes shorter than their status line; the
   viewports of every view with rows and columns, the caret from the
   focused pane, `StatusBar::texts` of an unfocused view. Since change
+  [274](../plans/changes/274-resize-and-move-splits.md): the line
+  between views dragged to the least size of a view. Since change
   [046](../plans/changes/046-gutter-scrollbar-tab-bar.md) every case
   has a `TabBar` first in the stack and the gutter (the old cases moved
   right by it and gained line numbers and the language in the status

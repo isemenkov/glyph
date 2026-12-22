@@ -7,7 +7,7 @@ use glyph_render::{ColorSpan, Face, Layer, Quad, Rect, Rgba, TextRun, TextSystem
 
 use crate::code_block::CORNER;
 use crate::component::{Component, Frame, Size, clipped, is_empty, push_clipped};
-use crate::hit::{Hit, contains};
+use crate::hit::{EDGE_BAND, Hit, contains};
 use crate::lines::{Lines, Shaped};
 use crate::minibuffer::Minibuffer;
 use crate::picker::cut_right;
@@ -19,8 +19,6 @@ use crate::tab_bar::TabBar;
 const BORDER: f32 = 1.0;
 /// Above and below the text of a row.
 const ROW_PAD: f32 = 2.0;
-/// The band over the pane-facing border a drag resizes the dock from.
-const EDGE_BAND: f32 = 6.0;
 const UNDERLINE: f32 = 2.0;
 const BAR_WIDTH: f32 = 2.0;
 /// The panes keep at least these many columns and rows.

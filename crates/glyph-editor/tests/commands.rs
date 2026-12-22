@@ -13,7 +13,7 @@ use proptest::prelude::*;
 const N: Mode = Mode::Normal;
 const I: Mode = Mode::Insert;
 
-const NAMES: [&str; 252] = [
+const NAMES: [&str; 261] = [
     "move_char_left",
     "move_char_right",
     "move_line_down",
@@ -227,6 +227,15 @@ const NAMES: [&str; 252] = [
     "jump_view_down",
     "jump_view_up",
     "jump_view_right",
+    "shrink_view_width",
+    "grow_view_width",
+    "shrink_view_height",
+    "grow_view_height",
+    "equalize_views",
+    "move_view_far_left",
+    "move_view_far_down",
+    "move_view_far_up",
+    "move_view_far_right",
     "jump_backward",
     "jump_forward",
     "save_selection",
@@ -270,7 +279,7 @@ const NAMES: [&str; 252] = [
 
 /// The commands that run from a panel too; every other one edits or
 /// moves in the text.
-const GLOBAL: [&str; 77] = [
+const GLOBAL: [&str; 86] = [
     "ssh_connect",
     "ssh_reconnect",
     "write",
@@ -317,6 +326,15 @@ const GLOBAL: [&str; 77] = [
     "jump_view_down",
     "jump_view_up",
     "jump_view_right",
+    "shrink_view_width",
+    "grow_view_width",
+    "shrink_view_height",
+    "grow_view_height",
+    "equalize_views",
+    "move_view_far_left",
+    "move_view_far_down",
+    "move_view_far_up",
+    "move_view_far_right",
     "jump_picker",
     "marks_picker",
     "toggle_left_dock",

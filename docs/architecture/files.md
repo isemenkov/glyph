@@ -520,7 +520,10 @@ restore and history merge, pure); the recent projects since change
   in) and the marks once; a file of the shape before (`layout` at the
   top) is not used, told once and replaced by the next write (still
   `"version": 1`, which stays until 1.0). Per window it holds the layout tree
-  (`{"split": {"axis", "children"}}` / `{"view": …}`), the focused
+  (`{"split": {"axis", "children", "weights"}}` / `{"view": …}`;
+  without `weights`, as before change
+  [274](../plans/changes/274-resize-and-move-splits.md), the children
+  are equal), the focused
   view's index in leaf order, per view its path, selection (ranges as
   `[anchor, head]` char offsets and the primary's index), top line and
   jump list (entries and position), and the marks; every spot as path,

@@ -53,7 +53,7 @@ fn builtin_keymap_resolves_against_builtin_commands() {
         })
         .collect();
     assert_eq!(bound, commands);
-    assert_eq!(keymap.len(), 512);
+    assert_eq!(keymap.len(), 530);
 }
 
 #[test]
@@ -84,6 +84,27 @@ fn earlier_and_later_have_default_keys() {
         for (k, command) in [("A-u", "earlier"), ("A-U", "later")] {
             assert_eq!(keymap.lookup(mode, &keys(k)), Lookup::Command(command));
         }
+    }
+}
+
+#[test]
+fn views_are_resized_and_moved_with_default_keys() {
+    let keymap = builtin();
+    for (k, command) in [
+        ("C-w A-h", "shrink_view_width"),
+        ("C-w A-l", "grow_view_width"),
+        ("C-w A-k", "shrink_view_height"),
+        ("C-w A-j", "grow_view_height"),
+        ("C-w =", "equalize_views"),
+        ("C-w H", "move_view_far_left"),
+        ("C-w J", "move_view_far_down"),
+        ("C-w K", "move_view_far_up"),
+        ("C-w L", "move_view_far_right"),
+    ] {
+        assert_eq!(
+            keymap.lookup(Mode::Normal, &keys(k)),
+            Lookup::Command(command)
+        );
     }
 }
 
@@ -469,7 +490,7 @@ fn empty_registry_rejects_every_binding() {
         &KeymapFile::default(),
         editor.registry(),
     );
-    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(300));
+    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(309));
 }
 
 #[test]

@@ -13,7 +13,7 @@ use crate::error::EditorError;
 use crate::explorer::{Explorer, ExplorerState};
 use crate::git::log::GitLog;
 use crate::input::Pending;
-use crate::layout::Layout;
+use crate::layout::{Layout, LayoutRoom};
 use crate::macros::Macros;
 use crate::mode::Mode;
 use crate::mouse::Drag;
@@ -42,6 +42,8 @@ impl fmt::Display for WindowId {
 pub(crate) struct WindowState {
     pub(crate) id: WindowId,
     pub(crate) layout: Layout,
+    /// What the last frame laid `layout` out in.
+    pub(crate) room: LayoutRoom,
     pub(crate) focused: ViewId,
     pub(crate) mode: Mode,
     pub(crate) pending: Pending,
@@ -98,6 +100,7 @@ impl WindowState {
         Self {
             id,
             layout: Layout::new(view),
+            room: LayoutRoom::default(),
             focused: view,
             mode: Mode::Normal,
             pending: Pending::default(),

@@ -94,6 +94,28 @@ fn a_tab_opens_its_file_in_no_view() {
 }
 
 #[test]
+fn splits_among_sized_views_count_halvings() {
+    let mut editor = editor();
+    keys(&mut editor, "C-w v");
+    editor.set_layout_room(glyph_editor::LayoutRoom {
+        area: glyph_editor::Area::new(0, 0, 200, 100),
+        cell: (1.0, 1.0),
+        ..glyph_editor::LayoutRoom::default()
+    });
+    keys(&mut editor, "C-w A-l");
+    let view = editor.focused();
+    editor
+        .set_view_size(view, 40, 100)
+        .unwrap_or_else(|err| panic!("{err}"));
+    listed(&mut editor, &["a.rs", "b.rs", "c.rs", "d.rs", "e.rs"], true);
+    keys(&mut editor, "A-a C-v");
+    assert_eq!(
+        editor.message(),
+        Some("no room for 2 more splits; opened as tabs")
+    );
+}
+
+#[test]
 fn splits_stop_where_there_is_no_room_and_the_rest_are_tabs() {
     let mut editor = editor();
     let view = editor.focused();

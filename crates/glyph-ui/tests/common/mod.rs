@@ -198,6 +198,15 @@ impl Case {
     /// before each frame.
     pub(crate) fn resize(&mut self) {
         self.dock_sizes();
+        let input = FrameInput {
+            size: self.size,
+            cursor_visible: true,
+            spinner: 0,
+            scale: self.scale,
+        };
+        if let Some(room) = self.compositor.layout_room(&self.editor, &self.text, input) {
+            self.editor.set_layout_room(room);
+        }
         let (viewports, _) = self.viewports();
         for Viewport {
             view,

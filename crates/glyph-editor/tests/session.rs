@@ -128,7 +128,12 @@ fn workspace(layout: SavedLayout, focused: usize) -> Workspace {
 }
 
 fn split(axis: glyph_editor::SavedAxis, children: Vec<SavedLayout>) -> SavedLayout {
-    SavedLayout::Split { axis, children }
+    let weights = vec![1; children.len()];
+    SavedLayout::Split {
+        axis,
+        children,
+        weights,
+    }
 }
 
 fn path_of(editor: &Editor, document: DocumentId) -> Option<PathBuf> {
@@ -192,6 +197,42 @@ fn a_restored_session_comes_back_the_same_once_its_files_open() {
         &selection(&[(14, 10), (30, 33)], 1)
     );
     assert_eq!(after.message(), None);
+}
+
+#[test]
+fn a_restored_session_keeps_the_sizes_of_its_views() {
+    let mut before = worked_editor();
+    let area = glyph_editor::Area::new(0, 0, 100, 100);
+    before.set_layout_room(glyph_editor::LayoutRoom {
+        area,
+        cell: (1.0, 1.0),
+        ..glyph_editor::LayoutRoom::default()
+    });
+    keys(&mut before, "2 0 C-w A-l C-w l 5 C-w A-j");
+    let saved = session(&before);
+    let widths = |editor: &Editor| -> Vec<(u32, u32)> {
+        let areas = editor.layout().areas(area, glyph_editor::Gaps::default());
+        areas.iter().map(|(_, a)| (a.width, a.height)).collect()
+    };
+    assert_eq!(widths(&before)[0], (70, 100));
+    assert_ne!(widths(&before)[1].1, 50);
+    let (after, _) = restore(saved.clone());
+    assert_eq!(widths(&after), widths(&before));
+    assert_eq!(session(&after), saved);
+}
+
+#[test]
+fn a_session_without_weights_gives_equal_views() {
+    let saved = session(&worked_editor());
+    let mut json = serde_json::to_value(&saved).unwrap_or_else(|err| panic!("{err}"));
+    let split = &mut json["windows"][0]["layout"]["split"];
+    assert!(split["weights"].is_array());
+    if let Some(split) = split.as_object_mut() {
+        split.remove("weights");
+    }
+    let old: Workspace = serde_json::from_value(json).unwrap_or_else(|err| panic!("{err}"));
+    let (after, _) = restore(old);
+    assert_eq!(session(&after), saved);
 }
 
 #[test]

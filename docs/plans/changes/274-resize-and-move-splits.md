@@ -95,10 +95,20 @@ Dragging separators.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| New splits halve the focused view | Siblings of one size stay equal with a new one, as before; once their sizes differ a split halves the focused view, and closing a view gives its space to its neighbour | Always halving would change the documented three equal columns (a breaking change) and make several files opened with `C-v` ever thinner; asked, the maintainer left the choice to the best option |
+| Not named | The picker counts halvings when it opens several files in splits among views of different sizes | Its count assumed equal shares |
+| Separator dragged | For stacked views, which have no separator, a 6 px band at the bottom of the upper status line | The status line is what separates them |
+| Not named | `Editor::set_layout_room`: the UI hands the editor the area, the cell and what surrounds each text every frame | Cells and least sizes need them; the editor knows no pixels |
+| Not named | A moved view takes the average size of its new siblings; one already along the whole window keeps its size | It had no size on that axis |
+| Not named | Also `window.rs`, `pickers.rs`, `lib.rs`, `glyph`'s `app.rs` and `mouse.rs`, `config.md`, `files.md`, `testing.md`, palette snapshots | Room per window, the drag itself, and counts of commands |
 
 ## Status
 
-Planned.
+Done 2026-12-22, 0.13.47 (untagged). `cargo nextest run -p glyph-editor
+-p glyph-ui -p glyph-config -p glyph` passes in the dev container and
+`make lint` is clean. Not tried in the GUI, so whether `C-w A-h` and its
+kin arrive on every keyboard layout is not checked. The full check is
+left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

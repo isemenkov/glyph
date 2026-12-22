@@ -6,15 +6,13 @@ use glyph_core::{ChangeSet, RopeSlice, Selection};
 use super::{Editor, scroll_off};
 use crate::document::{Document, DocumentId};
 use crate::error::EditorError;
-use crate::layout::{Axis, Direction, Layout};
+use crate::layout::{
+    Axis, Direction, Layout, LayoutRoom, MIN_SPLIT_COLUMNS, MIN_SPLIT_ROWS, ViewEdge,
+};
 use crate::mode::Mode;
 use crate::rows::{ROW_UNITS, Top, ViewRows};
 use crate::view::{FollowX, View, ViewId};
 use crate::{commands, cursor};
-
-/// The smallest half a split may leave, in text rows and columns.
-const MIN_SPLIT_ROWS: usize = 2;
-const MIN_SPLIT_COLUMNS: usize = 10;
 
 impl Editor {
     pub fn views(&self) -> impl Iterator<Item = (ViewId, &View)> {
@@ -166,7 +164,7 @@ impl Editor {
             Axis::Horizontal => (view.height, MIN_SPLIT_ROWS),
             Axis::Vertical => (view.width, MIN_SPLIT_COLUMNS),
         };
-        if size != 0 && size / 2 < least {
+        if size != 0 && size / 2 < usize::from(least) {
             return Err(EditorError::NoRoom);
         }
         Ok(())
@@ -262,6 +260,43 @@ impl Editor {
         for id in others {
             self.remove_view(id);
         }
+    }
+
+    /// What the UI lays the views out in from now on; resizing needs it.
+    pub fn set_layout_room(&mut self, room: LayoutRoom) {
+        self.window.room = room;
+    }
+
+    /// Makes the focused view `cells` columns (`Vertical`) or rows
+    /// (`Horizontal`) bigger, or smaller, at its neighbour's cost, by the
+    /// nearest split along `axis`; nothing without one, before the first
+    /// frame or past the least size of a view.
+    pub fn resize_view(&mut self, axis: Axis, cells: u16, grow: bool) {
+        let units = self.window.room.units(axis, cells);
+        let by = if grow { units } else { -units };
+        self.window
+            .layout
+            .resize(self.window.focused, axis, by, &self.window.room);
+    }
+
+    /// Gives the views of every split one size.
+    pub fn equalize_views(&mut self) {
+        self.window.layout.equalize();
+    }
+
+    /// Moves the focused view along the whole edge of the window towards
+    /// `direction`.
+    pub fn move_view_far(&mut self, direction: Direction) {
+        self.window
+            .layout
+            .move_to_edge(self.window.focused, direction);
+    }
+
+    /// Moves the line between two views to start at `to`, in the units of
+    /// the room last set, as far as the views' least sizes allow. False
+    /// when it stayed or is gone.
+    pub fn drag_edge(&mut self, edge: ViewEdge, to: i64) -> bool {
+        self.window.layout.move_edge(edge, to, &self.window.room)
     }
 
     /// Seals the history of the document shown in the view losing focus.
