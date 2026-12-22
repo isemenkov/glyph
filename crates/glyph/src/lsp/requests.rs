@@ -5,8 +5,8 @@ use glyph_config::ServerFeature;
 use glyph_core::Rope;
 use glyph_core::position::LineCol;
 use glyph_editor::{
-    DocumentId, Editor, FileOp, FormatSource, GotoKind, LspRequest, Origin, ServerFailure,
-    ServerFeatures,
+    DocumentId, Editor, FileOp, FormatSource, GotoKind, HierarchyKind, HierarchyView, LspRequest,
+    Origin, ServerFailure, ServerFeatures,
 };
 use glyph_lsp::Position;
 use glyph_lsp::protocol::{self, FormattingOptions, Id, RawJson};
@@ -125,6 +125,23 @@ pub(super) enum Command {
     ResolveLens {
         document: DocumentId,
         seq: u64,
+        raw: RawJson,
+    },
+    /// The symbols at `position` to start a hierarchy from, answered as
+    /// `Answer::Hierarchy`.
+    PrepareHierarchy {
+        document: DocumentId,
+        uri: String,
+        seq: u64,
+        kind: HierarchyKind,
+        position: Position,
+    },
+    /// What `view` lists under the symbol `raw`, answered as
+    /// `Answer::Hierarchy`.
+    HierarchyLevel {
+        document: DocumentId,
+        seq: u64,
+        view: HierarchyView,
         raw: RawJson,
     },
     PrepareRename {
@@ -286,6 +303,19 @@ impl Lsp {
             | LspRequest::Rename { .. }
             | LspRequest::CodeActions { .. }
             | LspRequest::ChooseAction { .. }) => self.edit_request(editor, request),
+            LspRequest::PrepareHierarchy {
+                document,
+                seq,
+                kind,
+                position,
+                ..
+            } => self.prepare_hierarchy(document, seq, kind, position),
+            LspRequest::HierarchyLevel {
+                document,
+                seq,
+                view,
+                item,
+            } => self.hierarchy_level(document, seq, view, &item),
             LspRequest::Format {
                 document,
                 seq,
@@ -810,6 +840,9 @@ impl Lsp {
             }
             LspDone::SymbolsLocated { seq, result } => {
                 editor.workspace_symbols_result(seq, result);
+            }
+            LspDone::HierarchyLocated { seq, result } => {
+                editor.hierarchy_result(seq, result, Instant::now());
             }
             LspDone::Formatted {
                 document,

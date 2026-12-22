@@ -37,6 +37,7 @@ pub use source::Source;
 use crate::document::DocumentId;
 use crate::git::tree::ChangeTree;
 use crate::line::LineInput;
+use crate::lsp::hierarchy::{Hierarchy, HierarchyView};
 use crate::lsp::symbols::Outline;
 use crate::prompt::{self, Browse};
 use tree::TreeView;
@@ -92,6 +93,8 @@ pub enum PickerKind {
     Symbols { document: DocumentId },
     /// The symbols the server of `document` finds in the workspace.
     WorkspaceSymbols { document: DocumentId },
+    /// The calls or types from the symbol at the cursor, as a tree.
+    Hierarchy { view: HierarchyView },
     /// The lines of the files under `root` matching the query, searched
     /// again as it is typed; `frozen` holds the search text once the rows
     /// are kept and the query ranks them.
@@ -222,6 +225,16 @@ const SYMBOLS: [Column; 7] = [
     Column::fill(Cut::Right),
     Column::up_to(7).right(),
 ];
+const HIERARCHY: [Column; 8] = [
+    Column::inline(),
+    Column::inline(),
+    Column::inline(),
+    Column::inline(),
+    Column::shrink().named("name"),
+    Column::fill(Cut::Right),
+    Column::up_to(5).right(),
+    Column::path().right(),
+];
 const WORKSPACE_SYMBOLS: [Column; 4] = [
     Column::inline(),
     Column::shrink().named("name"),
@@ -285,6 +298,7 @@ impl PickerKind {
             Self::Stashes { .. } => &STASHES,
             Self::Symbols { .. } => &SYMBOLS,
             Self::WorkspaceSymbols { .. } => &WORKSPACE_SYMBOLS,
+            Self::Hierarchy { .. } => &HIERARCHY,
             Self::Grep { .. } => &GREP,
             Self::Replace { .. } => &REPLACE,
             Self::Line { .. } => &LINE,
@@ -305,6 +319,7 @@ impl PickerKind {
             | Self::GitStatus { .. }
             | Self::Symbols { .. }
             | Self::WorkspaceSymbols { .. }
+            | Self::Hierarchy { .. }
             | Self::Grep { .. } => Source::Streamed,
             Self::Buffers
             | Self::Commands { .. }
@@ -350,6 +365,7 @@ impl PickerKind {
             Self::Stashes { .. } => "stashes",
             Self::Symbols { .. } => "symbols",
             Self::WorkspaceSymbols { .. } => "workspace-symbols",
+            Self::Hierarchy { .. } => "hierarchy",
             Self::Grep { .. } => "grep",
             Self::Replace { .. } => "replace",
             Self::Line { .. } => "line",
@@ -393,6 +409,8 @@ pub(crate) enum KeyResult {
     /// `A-J` (`true`) or `A-K` in a flat picker whose rows have files:
     /// the editor tells which rows share a file and calls `jump_run`.
     File(bool),
+    /// The rows under the selected one, which were never asked for.
+    Load,
     /// Not a picker key.
     Other,
 }
@@ -489,7 +507,7 @@ pub struct Picker {
     replace: bool,
     pending: Option<Pending>,
     /// The tree whose rows are the items: the symbols picker's outline,
-    /// the git status picker's changes.
+    /// the git status picker's changes, a hierarchy.
     tree: Option<Box<TreeView>>,
     /// The marked targets of a tree's rows folded away or not matched.
     hidden_marks: Vec<Target>,
@@ -543,6 +561,11 @@ impl Picker {
         Self::with_tree(id, kind, TreeView::Changes(changes))
     }
 
+    /// A picker of `hierarchy`'s rows.
+    pub(crate) fn with_hierarchy(id: PickerId, kind: PickerKind, hierarchy: Hierarchy) -> Self {
+        Self::with_tree(id, kind, TreeView::Hierarchy(hierarchy))
+    }
+
     fn with_tree(id: PickerId, kind: PickerKind, tree: TreeView) -> Self {
         let mut picker = Self::new(id, kind, Items::default(), true);
         picker.tree = Some(Box::new(tree));
@@ -554,7 +577,7 @@ impl Picker {
     pub fn outline(&self) -> Option<&Outline> {
         match self.tree.as_deref()? {
             TreeView::Outline(outline) => Some(outline),
-            TreeView::Changes(_) => None,
+            TreeView::Changes(_) | TreeView::Hierarchy(_) => None,
         }
     }
 
@@ -563,7 +586,32 @@ impl Picker {
     pub fn changes(&self) -> Option<&ChangeTree> {
         match self.tree.as_deref()? {
             TreeView::Changes(changes) => Some(changes),
-            TreeView::Outline(_) => None,
+            TreeView::Outline(_) | TreeView::Hierarchy(_) => None,
+        }
+    }
+
+    pub(crate) fn hierarchy(&self) -> Option<&Hierarchy> {
+        match self.tree.as_deref()? {
+            TreeView::Hierarchy(hierarchy) => Some(hierarchy),
+            TreeView::Outline(_) | TreeView::Changes(_) => None,
+        }
+    }
+
+    pub(crate) fn hierarchy_mut(&mut self) -> Option<&mut Hierarchy> {
+        match self.tree.as_deref_mut()? {
+            TreeView::Hierarchy(hierarchy) => Some(hierarchy),
+            TreeView::Outline(_) | TreeView::Changes(_) => None,
+        }
+    }
+
+    /// The tag of an `@` word that names no kind, in a picker of a tree
+    /// of symbols.
+    #[must_use]
+    pub fn unknown_kind(&self) -> Option<&str> {
+        match self.tree.as_deref()? {
+            TreeView::Outline(outline) => outline.unknown_kind(),
+            TreeView::Hierarchy(hierarchy) => hierarchy.unknown_kind(),
+            TreeView::Changes(_) => None,
         }
     }
 
@@ -571,7 +619,7 @@ impl Picker {
     pub(crate) fn change_outline(&mut self, change: impl FnOnce(&mut Outline) -> Option<usize>) {
         self.change_tree(|tree| match tree {
             TreeView::Outline(outline) => change(outline),
-            TreeView::Changes(_) => None,
+            TreeView::Changes(_) | TreeView::Hierarchy(_) => None,
         });
     }
 
@@ -579,7 +627,20 @@ impl Picker {
     pub(crate) fn change_changes(&mut self, change: impl FnOnce(&mut ChangeTree) -> Option<usize>) {
         self.change_tree(|tree| match tree {
             TreeView::Changes(changes) => change(changes),
-            TreeView::Outline(_) => None,
+            TreeView::Outline(_) | TreeView::Hierarchy(_) => None,
+        });
+    }
+
+    /// Changes the hierarchy as `change_tree`; `change` also gets the
+    /// selected node.
+    pub(crate) fn change_hierarchy(
+        &mut self,
+        change: impl FnOnce(&mut Hierarchy, Option<usize>) -> Option<usize>,
+    ) {
+        let selected = self.selected_node();
+        self.change_tree(|tree| match tree {
+            TreeView::Hierarchy(hierarchy) => change(hierarchy, selected),
+            TreeView::Outline(_) | TreeView::Changes(_) => None,
         });
     }
 
@@ -638,7 +699,7 @@ impl Picker {
     }
 
     /// The node on the selected row of a tree picker.
-    fn selected_node(&self) -> Option<usize> {
+    pub(crate) fn selected_node(&self) -> Option<usize> {
         let tree = self.tree.as_deref()?;
         tree.tree().row_node(self.selected()?)
     }
@@ -867,6 +928,14 @@ impl Picker {
             KeyCode::Char('h') => {
                 self.change_tree(|tree| selected.and_then(|n| tree.fold(n)));
             }
+            KeyCode::Char('l')
+                if self.hierarchy().is_some_and(|hierarchy| {
+                    !hierarchy.tree().searching()
+                        && selected.is_some_and(|n| hierarchy.is_unloaded(n))
+                }) =>
+            {
+                return Some(KeyResult::Load);
+            }
             KeyCode::Char('l') => self.change_tree(|tree| {
                 if let Some(n) = selected {
                     tree.unfold(n);
@@ -928,7 +997,7 @@ impl Picker {
     /// (`.*` regex, `Aa` case, `ab` whole word), or its search text once
     /// frozen; the kind's name for the go-to-line and prefix lists and
     /// when a prefix opened it; a commit's short hash and subject over its
-    /// files. `None` for the others.
+    /// files; what a hierarchy lists. `None` for the others.
     #[must_use]
     pub fn title(&self) -> Option<Vec<TitlePart>> {
         let part = |text: String, on| TitlePart { text, on };
@@ -959,6 +1028,9 @@ impl Picker {
         }
         if let PickerKind::CommitFiles { title, .. } = &self.kind {
             return Some(vec![part(title.clone(), None)]);
+        }
+        if let PickerKind::Hierarchy { view } = &self.kind {
+            return Some(vec![part(view.title().to_owned(), None)]);
         }
         let label = self.kind.label()?;
         let always = matches!(self.kind, PickerKind::Line { .. } | PickerKind::Prefixes);

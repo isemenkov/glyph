@@ -27,6 +27,7 @@ pub(super) enum Route {
     Rename,
     DocumentSymbols,
     WorkspaceSymbols,
+    Hierarchy,
     Colors(DocumentId),
     Semantic(DocumentId),
     Hints(DocumentId),
@@ -49,6 +50,7 @@ impl Route {
             Self::Rename => Kind::Rename,
             Self::DocumentSymbols => Kind::DocumentSymbols,
             Self::WorkspaceSymbols => Kind::WorkspaceSymbols,
+            Self::Hierarchy => Kind::Hierarchy,
             Self::Colors(_) => Kind::DocumentColors,
             Self::Semantic(_) => Kind::SemanticTokens,
             Self::Hints(_) => Kind::InlayHints,
@@ -121,6 +123,7 @@ pub(super) const fn route_of(answer: &Answer) -> Option<(Route, u64)> {
         Answer::Renamed { seq, .. } => (Route::Rename, *seq),
         Answer::DocumentSymbols { seq, .. } => (Route::DocumentSymbols, *seq),
         Answer::WorkspaceSymbols { seq, .. } => (Route::WorkspaceSymbols, *seq),
+        Answer::Hierarchy { seq, .. } => (Route::Hierarchy, *seq),
         Answer::DocumentColors { document, seq, .. } => (Route::Colors(*document), *seq),
         Answer::SemanticTokens { document, seq, .. } => (Route::Semantic(*document), *seq),
         Answer::InlayHints { document, seq, .. } => (Route::Hints(*document), *seq),
@@ -152,6 +155,7 @@ fn is_empty(answer: &Answer) -> bool {
         Answer::WorkspaceSymbols { result, .. } => {
             !result.as_ref().is_ok_and(|found| !found.is_empty())
         }
+        Answer::Hierarchy { result, .. } => !result.as_ref().is_ok_and(|found| !found.is_empty()),
         Answer::DocumentColors { result, .. } => {
             !result.as_ref().is_ok_and(|found| !found.is_empty())
         }
@@ -178,6 +182,10 @@ pub(super) enum Kind {
     Format,
     DocumentSymbols,
     WorkspaceSymbols,
+    /// The symbols a hierarchy starts from.
+    Hierarchy,
+    /// One level of a hierarchy; several may be out at once.
+    HierarchyLevel,
     DocumentColors,
     SemanticTokens,
     InlayHints,
@@ -202,6 +210,7 @@ impl Kind {
             Self::Actions => Some(6),
             Self::DocumentSymbols => Some(7),
             Self::WorkspaceSymbols => Some(8),
+            Self::Hierarchy => Some(9),
             Self::ResolveAction
             | Self::Execute
             | Self::Format
@@ -211,6 +220,7 @@ impl Kind {
             | Self::CodeLenses
             | Self::ResolveLens
             | Self::ExecuteLens
+            | Self::HierarchyLevel
             | Self::Raw => None,
         }
     }
@@ -236,6 +246,7 @@ impl Kind {
             Self::Format => "format",
             Self::DocumentSymbols => "document symbols",
             Self::WorkspaceSymbols => "workspace symbols",
+            Self::Hierarchy | Self::HierarchyLevel => "hierarchy",
             Self::DocumentColors => "document colors",
             Self::SemanticTokens => "semantic tokens",
             Self::InlayHints => "inlay hints",
@@ -246,7 +257,7 @@ impl Kind {
     }
 }
 
-pub(super) const SLOTS: usize = 9;
+pub(super) const SLOTS: usize = 10;
 
 /// A request waiting for its answer.
 #[derive(Debug)]
@@ -260,6 +271,9 @@ pub(super) struct Waiting {
     pub(super) text: Option<Rope>,
     /// A code action's command, for one being resolved.
     pub(super) command: Option<protocol::Command>,
+    /// The document the calls out of a symbol are in, for its outgoing
+    /// calls.
+    pub(super) caller: Option<String>,
     /// What shows until it is answered or replaced.
     pub(super) shown: Option<Arc<Part>>,
 }
@@ -278,6 +292,7 @@ impl Waiting {
             document,
             text,
             command: None,
+            caller: None,
             shown: None,
         }
     }

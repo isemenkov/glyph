@@ -2562,7 +2562,9 @@ do nothing.
   `Locations { title }` or `CodeActions` (change
   [051](../plans/changes/051-lsp-navigation.md), with `Target::Action
   { seq, index, disabled }`), `CodeLenses` (change
-  [288](../plans/changes/288-code-lens.md)), `Refs { filter }` ([git log](#git-log))
+  [288](../plans/changes/288-code-lens.md)), `Hierarchy { view }` (change
+  [287](../plans/changes/287-call-and-type-hierarchy.md), below),
+  `Refs { filter }` ([git log](#git-log))
   or `GitStatus { root }` (change
   [067](../plans/changes/067-git-status-picker.md),
   [git.md](git.md#status-picker)), `Symbols { document }` and
@@ -2825,6 +2827,30 @@ do nothing.
     at once with no request; otherwise it asks as above. Every answer
     the outline takes for the text as it is is kept in the cache too,
     but an empty server answer for a document with a tree.
+- **Hierarchies** (`call_hierarchy`, `space C`; `type_hierarchy`,
+  `space T`; change
+  [287](../plans/changes/287-call-and-type-hierarchy.md), module
+  `glyph_editor::lsp::hierarchy`). A tree from the symbol at the
+  cursor, asked of the language server ([lsp.md](lsp.md)): the calls
+  into it (title `Incoming calls`) or its supertypes. Without a server
+  that has it the status bar says `the language server has no call
+  hierarchy`; without a symbol, `no call hierarchy here`; an answer
+  after the cursor moved is dropped as a go-to answer is. The picker
+  holds a `Hierarchy` on the shared picker tree.
+  - **Loading**: opening asks for the first level alone. A row whose
+    own rows were never asked for has the marker `▸`; `A-l` on it asks
+    once, and the list is loading until they come. A row with nothing
+    under it then loses its marker and the status bar says `no incoming
+    calls`. A failed request is said and can be asked again. `A-L`
+    unfolds the loaded rows only and a query searches them only, so a
+    recursive function goes as deep as it is unfolded.
+  - **Rows**: as the outline's, then `×<n>` for a caller with several
+    calls and the place as `<path>:<line>`. A row goes to and previews
+    its first call; the first row and types, the symbol's name.
+  - **`A-o`** shows the other calls or types (`Outgoing calls`,
+    `Subtypes`), the tree built again from the first row.
+  - **Resume** shows the rows loaded before; what was still asked for
+    can be asked again.
 - **Workspace symbols** (`workspace_symbol_picker`, `space S`, change 079). Needs a
   server with `workspaceSymbolProvider` for the focused document (else
   its servers' state, `no language server for this file` or `the
@@ -3002,6 +3028,7 @@ do nothing.
 | Locations | go to | go to in splits (many) | `A-J` / `A-K` file (kind keys, not actions) |
 | Code actions | apply | — | — |
 | Code lenses | run | — | — |
+| Hierarchies | go to | go to in a split | `A-o` the other calls or types; `A-h` / `A-l` fold / unfold or load, `A-H` / `A-L` all (kind keys, not actions) |
 | Changed files | open (many) | open in splits (many) | `A-s` stage, `A-u` unstage (many); `A-j` / `A-k` group, `A-J` / `A-K` file (kind keys, not actions) |
 | Branches (`space g b`, log `c`) | switch | — | `A-d` delete after asking, `A-r` rename: local branches alone |
 | Stashes | apply | — | `A-P` pop, `A-d` drop after asking |
@@ -3103,7 +3130,7 @@ do nothing.
 | `tab` / `S-tab` | **Breaking** (change 081): mark and move down / up; move only in kinds without marks |
 | `A-a` | Mark every row shown, or unmark them all |
 | `A-p` | Preview on / off for the run |
-| `A-h` `A-l`, `A-H` `A-L` | Outline and git status: fold / unfold the selected row, fold / unfold all |
+| `A-h` `A-l`, `A-H` `A-L` | Outline, hierarchies and git status: fold / unfold the selected row, fold / unfold all |
 | `A-j` `A-k` | Git status only: next / previous group, wrapping, onto its header (with a query its first match) at the top of the list (change [201](../plans/changes/201-git-status-groups.md)) |
 | `A-J` `A-K` | Git status, commit files, grep, the replace review and Locations: next / previous file, wrapping. In the trees the next / previous file row, skipping group headers, folders and context rows, kept in view as `down`; in grep, the replace review and Locations the first row of the next run of rows of one file, or of the run before the selected row's, at the top of the list as far as it allows (`KeyResult::File`: the editor tells rows' files apart, an open document by its path) (change [234](../plans/changes/234-picker-next-file.md)) |
 | `A-r` `A-c` `A-w`, `A-f` | Grep only: regex, case sensitive, whole word on / off; freeze / search again |

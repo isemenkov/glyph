@@ -117,6 +117,7 @@ pub use lsp::colors::scan_colors;
 pub use lsp::completion::CompletionItem;
 pub use lsp::diagnostic::{Diagnostic, Severity};
 pub use lsp::format::{FORMAT_SAVE_WAIT, FormatSource};
+pub use lsp::hierarchy::{HierarchyItem, HierarchyKind, HierarchyRow, HierarchyView};
 pub use lsp::inlay_hints::InlayHint;
 pub use lsp::inlays::{Affinity, Inlay, InlayContent, InlaySource, SWATCH_TEXT};
 pub use lsp::inline_diagnostics::{EndOfLine, InlineDiagnostics};

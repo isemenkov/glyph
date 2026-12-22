@@ -2746,3 +2746,109 @@ fn raw_requests_go_out_as_given_and_come_back_unread() {
         }]
     );
 }
+
+const HIERARCHY_ITEM: &str = r#"{"name":"run","kind":12,"tags":[1],"detail":"fn()","uri":"file:///a.rs","range":{"start":{"line":1,"character":0},"end":{"line":3,"character":1}},"selectionRange":{"start":{"line":1,"character":3},"end":{"line":1,"character":6}},"data":{"n":[1, 2]}}"#;
+
+#[test]
+fn hierarchies_are_asked_level_by_level_with_the_json_the_server_wrote() {
+    let at = Position::new(1, 4);
+    let mut bare = ready(&incremental());
+    assert!(!bare.features().call_hierarchy && !bare.features().type_hierarchy);
+    for hierarchy in [Hierarchy::Call, Hierarchy::Type] {
+        assert_eq!(bare.prepare_hierarchy(hierarchy, URI, at), None);
+    }
+    let raw = RawJson("{}".to_owned());
+    assert_eq!(bare.hierarchy_step(HierarchyStep::Subtypes, raw), None);
+    let mut client = ready(&json!({"callHierarchyProvider": true, "typeHierarchyProvider": {}}));
+    assert!(client.features().call_hierarchy && client.features().type_hierarchy);
+    let raw = RawJson(HIERARCHY_ITEM.to_owned());
+    let run = HierarchyItem {
+        name: "run".to_owned(),
+        kind: 12,
+        deprecated: true,
+        detail: Some("fn()".to_owned()),
+        uri: "file:///a.rs".to_owned(),
+        selection_range: Range {
+            start: Position::new(1, 3),
+            end: Position::new(1, 6),
+        },
+        calls: Vec::new(),
+        raw: raw.clone(),
+    };
+    let call = Range {
+        start: Position::new(7, 2),
+        end: Position::new(7, 5),
+    };
+    let called = HierarchyItem {
+        calls: vec![call],
+        ..run.clone()
+    };
+    let ranges = r#"[{"start":{"line":7,"character":2},"end":{"line":7,"character":5}}]"#;
+    let calls = |key: &str| format!(r#"[{{"{key}":{},"fromRanges":{ranges}}}]"#, raw.0);
+    let reply = |client: &mut Client, id: Option<RequestId>, result: &str| {
+        let id = id.map_or(0, |id| id.0);
+        client.receive(format!(r#"{{"jsonrpc":"2.0","id":{id},"result":{result}}}"#).as_bytes())
+    };
+    for (hierarchy, method) in [
+        (Hierarchy::Call, "textDocument/prepareCallHierarchy"),
+        (Hierarchy::Type, "textDocument/prepareTypeHierarchy"),
+    ] {
+        let id = client.prepare_hierarchy(hierarchy, URI, at);
+        let messages = sent(&mut client);
+        assert_eq!(methods(&messages), [method]);
+        assert_eq!(
+            messages[0]["params"],
+            json!({"textDocument": {"uri": URI}, "position": {"line": 1, "character": 4}})
+        );
+        let events = reply(&mut client, id, &format!("[{}]", raw.0));
+        assert!(
+            matches!(events.as_slice(), [Event::Hierarchy { items, .. }] if *items == [run.clone()]),
+            "{events:?}"
+        );
+    }
+    for (step, method, result, item) in [
+        (
+            HierarchyStep::IncomingCalls,
+            "callHierarchy/incomingCalls",
+            calls("from"),
+            &called,
+        ),
+        (
+            HierarchyStep::OutgoingCalls,
+            "callHierarchy/outgoingCalls",
+            calls("to"),
+            &called,
+        ),
+        (
+            HierarchyStep::Supertypes,
+            "typeHierarchy/supertypes",
+            format!("[{}]", raw.0),
+            &run,
+        ),
+        (
+            HierarchyStep::Subtypes,
+            "typeHierarchy/subtypes",
+            format!("[{}]", raw.0),
+            &run,
+        ),
+    ] {
+        let id = client.hierarchy_step(step, raw.clone());
+        let out = String::from_utf8_lossy(&client.outgoing()).into_owned();
+        assert!(out.contains(&format!(r#""method":"{method}""#)), "{out}");
+        assert!(
+            out.contains(&format!(r#""params":{{"item":{}}}"#, raw.0)),
+            "{out}"
+        );
+        let events = reply(&mut client, id, &result);
+        assert!(
+            matches!(events.as_slice(), [Event::Hierarchy { items, .. }] if items == std::slice::from_ref(item)),
+            "{events:?}"
+        );
+        let id = client.hierarchy_step(step, raw.clone());
+        let events = reply(&mut client, id, "null");
+        assert!(
+            matches!(events.as_slice(), [Event::Hierarchy { items, .. }] if items.is_empty()),
+            "{events:?}"
+        );
+    }
+}

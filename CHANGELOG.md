@@ -4,6 +4,18 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.54] - 2026-12-22 (untagged)
+
+### Added
+
+- Call and type hierarchy: `space C` shows the calls into the function
+  under the cursor as a tree and `space T` the supertypes of the type,
+  from the language server. `A-o` switches to the calls out of it, or
+  to the subtypes. `A-l` on a row asks for its own calls or types,
+  `A-h` folds it, and `ret` goes to the call.
+  `except-features = ["call-hierarchy", "type-hierarchy"]` leaves a
+  server out.
+
 ## [0.13.53] - 2026-12-22 (untagged)
 
 ### Added

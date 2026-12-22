@@ -12,6 +12,7 @@ use crate::explorer::DirEntry;
 use crate::git::log::{LogBatch, RefsFor, RefsState};
 use crate::grep::GrepAnswer;
 use crate::lsp::completion::CompletionItem;
+use crate::lsp::hierarchy::HierarchyRow;
 use crate::lsp::server_messages::ServerFailure;
 use crate::lsp::signature::SignatureHelp;
 use crate::lsp::symbols::{SymbolNode, WorkspaceSymbolRow};
@@ -190,6 +191,17 @@ impl Editor {
         now: Instant,
     ) -> bool {
         self.in_ask_window(seq, |e| e.goto_result_here(seq, result, now))
+    }
+
+    /// The answer to `LspRequest::PrepareHierarchy` or
+    /// `LspRequest::HierarchyLevel` `seq`; true when taken.
+    pub fn hierarchy_result(
+        &mut self,
+        seq: u64,
+        result: Result<Vec<HierarchyRow>, ServerFailure>,
+        now: Instant,
+    ) -> bool {
+        self.in_ask_window(seq, |e| e.hierarchy_result_here(seq, result, now))
     }
 
     pub fn prepare_rename_result(

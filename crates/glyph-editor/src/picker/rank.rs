@@ -158,6 +158,7 @@ fn ranked_on(
         | PickerKind::Stashes { .. }
         | PickerKind::Symbols { .. }
         | PickerKind::WorkspaceSymbols { .. }
+        | PickerKind::Hierarchy { .. }
         | PickerKind::Grep { .. }
         | PickerKind::Replace { .. }
         | PickerKind::Line { .. }

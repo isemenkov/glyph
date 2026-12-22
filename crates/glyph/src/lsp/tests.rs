@@ -755,6 +755,16 @@ impl Fixture {
         self.requests();
     }
 
+    fn press(&mut self, key: &str) {
+        let sequence = glyph_config::KeySequence::parse(key).unwrap_or_else(|e| panic!("{e}"));
+        for &key in sequence.keys() {
+            self.editor
+                .key(&glyph_editor::KeyPress::new(key), Instant::now())
+                .unwrap_or_else(|e| panic!("{key}: {e}"));
+        }
+        self.requests();
+    }
+
     fn at(&mut self, pos: usize) {
         let view = self.editor.focused();
         self.editor
@@ -976,9 +986,8 @@ done
 }
 
 /// rust-analyzer answers hover with a ` ```rust ` fence, colors a call
-/// as a function, hints a type and completes a method once its
-/// workspace is loaded,
-/// so each is asked again until it comes.
+/// as a function, hints a type, lists a function's callers and completes
+/// a method once its workspace is loaded, so each is asked again until it comes.
 #[test]
 fn rust_analyzer_hovers_and_completes() {
     let dir = TestDir::new("lsp-ra-popups");
@@ -1046,6 +1055,24 @@ fn rust_analyzer_hovers_and_completes() {
         f.editor.refresh_inlay_hints(doc);
         f.requests();
     });
+    let callers = |f: &Fixture| -> Vec<String> {
+        let Some(picker) = f.editor.picker() else {
+            return Vec::new();
+        };
+        (0..picker.len())
+            .filter_map(|n| picker.row(n))
+            .map(|(item, _)| item.cells[3].text.to_string())
+            .collect()
+    };
+    fixture.retry(
+        "incoming calls",
+        |f| callers(f) == ["helper", "main"],
+        |f| {
+            f.at(call);
+            f.run("call_hierarchy");
+        },
+    );
+    fixture.press("esc");
     fixture.editor.set_mode(glyph_editor::Mode::Insert);
     let after = text.find("s.le").unwrap_or_default() + 4;
     fixture.retry(
@@ -1059,7 +1086,7 @@ fn rust_analyzer_hovers_and_completes() {
     );
 }
 
-const NAVIGATING: &str = r#"{"positionEncoding":"utf-16","textDocumentSync":2,"definitionProvider":true,"referencesProvider":true,"renameProvider":true,"codeActionProvider":{"resolveProvider":true},"codeLensProvider":{"resolveProvider":true},"executeCommandProvider":{"commands":["x.apply"]},"documentFormattingProvider":true,"documentRangeFormattingProvider":true}"#;
+const NAVIGATING: &str = r#"{"positionEncoding":"utf-16","textDocumentSync":2,"definitionProvider":true,"referencesProvider":true,"renameProvider":true,"codeActionProvider":{"resolveProvider":true},"codeLensProvider":{"resolveProvider":true},"callHierarchyProvider":true,"typeHierarchyProvider":true,"executeCommandProvider":{"commands":["x.apply"]},"documentFormattingProvider":true,"documentRangeFormattingProvider":true}"#;
 
 impl Fixture {
     /// As `new`, the server offering navigation, rename, code actions
@@ -1140,6 +1167,83 @@ done
         fixture.picker_labels(),
         ["a.rs:2:1  b();", "c.rs:2:3  😀 b();"]
     );
+}
+
+/// Each level goes back with the symbol as the server wrote it; a call
+/// into a symbol is in its caller's file, one out of it in its own.
+#[test]
+fn hierarchies_go_to_the_calls_in_open_and_closed_files() {
+    let rest = r#"
+dir=$(dirname "$0")
+span='"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":9}},"selectionRange":{"start":{"line":0,"character":5},"end":{"line":0,"character":6}}'
+while recv; do
+  printf '%s\n' "$body" >> "$dir/received"
+  id_of
+  a=$(cat "$dir/uri_a"); c=$(cat "$dir/uri_c")
+  root='{"name":"b","kind":12,"uri":"'"$a"'",'"$span"',"data":{"k":[3, 4]}}'
+  other='{"name":"caller","kind":12,"uri":"'"$c"'",'"$span"'}'
+  case "$body" in
+    *'"textDocument/prepare'*) answer "[$root]" ;;
+    *'"callHierarchy/incomingCalls"'*) answer '[{"from":'"$other"',"fromRanges":[{"start":{"line":1,"character":3},"end":{"line":1,"character":4}}]}]' ;;
+    *'"callHierarchy/outgoingCalls"'*) answer '[{"to":'"$other"',"fromRanges":[{"start":{"line":1,"character":0},"end":{"line":1,"character":1}}]}]' ;;
+    *'"typeHierarchy/supertypes"'*) answer "[$other]" ;;
+    *'"typeHierarchy/subtypes"'*) answer 'null' ;;
+  esac
+done
+"#;
+    let mut fixture = Fixture::navigating("lsp-hierarchy", rest);
+    fixture.tell("uri_a", "a.rs");
+    fixture.tell("uri_c", "c.rs");
+    fs::write(fixture.dir.path().join("c.rs"), "//\n😀 b();\n").unwrap_or_else(|e| panic!("{e}"));
+    let doc = fixture.open("a.rs", "fn 😀b() {}\nb();\n");
+    fixture.until("the server", |f| f.navigable(doc));
+    fixture.at(4);
+    let places = |f: &Fixture| -> Vec<(String, String)> {
+        let Some(picker) = f.editor.picker() else {
+            return Vec::new();
+        };
+        (0..picker.len())
+            .filter_map(|n| picker.row(n))
+            .map(|(item, _)| {
+                (
+                    item.cells[3].text.to_string(),
+                    item.cells[7].text.to_string(),
+                )
+            })
+            .collect()
+    };
+    let row = |name: &str, place: &str| (name.to_owned(), place.to_owned());
+    fixture.run("call_hierarchy");
+    fixture.until("the callers", |f| places(f).len() == 2);
+    assert_eq!(
+        places(&fixture),
+        [row("b", "a.rs:1"), row("caller", "c.rs:2")]
+    );
+    assert!(
+        fixture
+            .file("received")
+            .contains(r#""data":{"k":[3, 4]}}}"#),
+        "{}",
+        fixture.file("received")
+    );
+    fixture.press("A-o");
+    fixture.until("the calls out", |f| places(f).len() == 2);
+    assert_eq!(
+        places(&fixture),
+        [row("b", "a.rs:1"), row("caller", "a.rs:2")]
+    );
+    fixture.press("esc");
+    fixture.run("type_hierarchy");
+    fixture.until("the supertypes", |f| places(f).len() == 2);
+    assert_eq!(
+        places(&fixture),
+        [row("b", "a.rs:1"), row("caller", "c.rs:1")]
+    );
+    fixture.press("A-o");
+    fixture.until("the answer without subtypes", |f| {
+        f.editor.message() == Some("no subtypes")
+    });
+    assert_eq!(places(&fixture), [row("b", "a.rs:1")]);
 }
 
 /// Lenses of a server that resolves: one listed command runs with its

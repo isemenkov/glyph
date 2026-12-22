@@ -20,6 +20,7 @@ use super::answer::{Answer, Asked, FormatGroup, empty_answer};
 use super::convert::{core_encoding, lines_range};
 use super::fault::{Fault, Tail};
 use super::gather::{Kind, Waiting};
+use super::hierarchy;
 use super::progress::Progress;
 use super::requests::{ACTION_GONE, Command, Sent};
 use super::servers::{Ended, Groups, ServerKey, State, crash_reason, kill_group};
@@ -447,6 +448,9 @@ fn apply(client: &mut Client, command: Command, asked: &mut Asked) -> Option<Ans
         }
         Command::ResolveLens { document, seq, raw } => {
             return resolve_lens(client, asked, document, seq, &raw);
+        }
+        command @ (Command::PrepareHierarchy { .. } | Command::HierarchyLevel { .. }) => {
+            return hierarchy::ask(client, asked, command);
         }
         command => return apply_edit_command(client, command, asked),
     }

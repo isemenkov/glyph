@@ -5,8 +5,8 @@ use glyph_config::keymap::{self, KeymapFile};
 use glyph_config::{Key, KeyCode, KeySequence, Modifiers};
 use glyph_core::Rope;
 use glyph_editor::{
-    ArgKind, Editor, GrepOptions, Keymap, Lookup, Mode, ObjectId, PickerKind, RefsMode,
-    typed_commands,
+    ArgKind, Editor, GrepOptions, HierarchyView, Keymap, Lookup, Mode, ObjectId, PickerKind,
+    RefsMode, typed_commands,
 };
 
 const USER: &str = "/c/glyph/keymap.toml";
@@ -53,7 +53,7 @@ fn builtin_keymap_resolves_against_builtin_commands() {
         })
         .collect();
     assert_eq!(bound, commands);
-    assert_eq!(keymap.len(), 542);
+    assert_eq!(keymap.len(), 546);
 }
 
 #[test]
@@ -491,7 +491,7 @@ fn empty_registry_rejects_every_binding() {
         &KeymapFile::default(),
         editor.registry(),
     );
-    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(315));
+    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(317));
 }
 
 #[test]
@@ -583,6 +583,8 @@ fn redesigned_keys_run_their_commands() {
         ("space t c", "toggle_color_preview"),
         ("space t i", "toggle_inlay_hints"),
         ("space A", "code_lens"),
+        ("space C", "call_hierarchy"),
+        ("space T", "type_hierarchy"),
     ];
     for (k, command) in normal {
         assert_eq!(n(k), Lookup::Command(command), "{k}");
@@ -862,6 +864,7 @@ fn picker_row(kind: &PickerKind) -> &'static str {
         PickerKind::Locations { .. } => "Locations, references",
         PickerKind::CodeActions => "Code actions",
         PickerKind::CodeLenses => "Code lenses",
+        PickerKind::Hierarchy { .. } => "Hierarchies",
         PickerKind::Symbols { .. } | PickerKind::WorkspaceSymbols { .. } => "Symbols",
         PickerKind::Grep { .. } => "Project search",
         PickerKind::GitStatus { .. } => "Git status",
@@ -895,6 +898,9 @@ fn picker_kinds() -> Vec<PickerKind> {
         },
         PickerKind::CodeActions,
         PickerKind::CodeLenses,
+        PickerKind::Hierarchy {
+            view: HierarchyView::Incoming,
+        },
         PickerKind::Refs {
             mode: RefsMode::Jump,
         },

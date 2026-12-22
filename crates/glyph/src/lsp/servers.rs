@@ -259,6 +259,8 @@ fn server_features(features: &Features, command: &str) -> ServerFeatures {
         semantic_tokens: features.semantic_tokens.is_some(),
         inlay_hints: features.inlay_hints,
         code_lens: features.code_lens.is_some(),
+        call_hierarchy: features.call_hierarchy,
+        type_hierarchy: features.type_hierarchy,
         completion: features
             .completion
             .as_ref()

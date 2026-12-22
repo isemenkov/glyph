@@ -18,6 +18,7 @@ use crate::edit::jump::{Spot, Where};
 use crate::editor::Editor;
 use crate::error::EditorError;
 use crate::lsp::format::FormatAsk;
+use crate::lsp::hierarchy::HierarchyAsk;
 use crate::lsp::server_messages::ServerFailure;
 use crate::lsp::workspace_edit::{ActionList, PendingEdit, RenameAsk};
 use crate::picker::{Cell, CellStyle, Item, PickerKind, Target};
@@ -65,7 +66,7 @@ const LINE_TEXT_CHARS: usize = 120;
 
 /// From then on an answer that comes after the cursor moved is said to
 /// have come, before it is dropped.
-const LATE: Duration = Duration::from_secs(1);
+pub(crate) const LATE: Duration = Duration::from_secs(1);
 
 /// Asks whose window is kept for their answer; older answers act in the
 /// active window.
@@ -290,6 +291,8 @@ pub(crate) struct Asks {
     from: BTreeMap<u64, WindowId>,
     /// The newest go to, and when it was asked.
     pub(crate) goto: Option<(GotoKind, Ask, Instant)>,
+    /// The newest hierarchy waiting for its roots.
+    pub(crate) hierarchy: Option<HierarchyAsk>,
     pub(crate) rename: Option<RenameAsk>,
     pub(crate) actions: Option<ActionList>,
     /// The `code_lens` that waits for its lenses.

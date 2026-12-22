@@ -10,7 +10,7 @@ use glyph_editor::lsp::symbols::kind_capture;
 use glyph_editor::picker::{Align, GAP, layout, unknown_column};
 use glyph_editor::{
     Cell, CellChar, CellStyle, ChangeGroup, Column, Cut, DiffLine, Editor, Explorer, ExplorerMode,
-    Guide, Item, Picker as Open, PreviewBody, PreviewPane, diff_line,
+    Guide, Item, Picker as Open, PickerKind, PreviewBody, PreviewPane, diff_line,
 };
 use glyph_render::{ColorSpan, Face, Layer, Rect, Rgba, TextRun, TextSystem};
 
@@ -347,13 +347,15 @@ impl Picker {
                     n => format!("{n} marked · "),
                 };
                 let outline = picker.outline();
-                let unknown = outline
-                    .and_then(|outline| outline.unknown_kind())
+                let unknown = picker
+                    .unknown_kind()
                     .map_or_else(String::new, |tag| format!("no kind {tag} · "));
                 let source = outline
                     .and_then(glyph_editor::lsp::symbols::Outline::source)
                     .map_or_else(String::new, |source| format!(" · {}", source.name()));
-                let ranked = outline.is_none() && !picker.kind().is_live();
+                let symbols =
+                    outline.is_some() || matches!(picker.kind(), PickerKind::Hierarchy { .. });
+                let ranked = !symbols && !picker.kind().is_live();
                 let column = ranked
                     .then(|| unknown_column(picker.query(), picker.kind().columns()))
                     .flatten()

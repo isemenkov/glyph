@@ -324,7 +324,7 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [284](plans/changes/284-set-command.md) | `:set <key> <value>` changes a setting for this run, `:set <key>` shows it, `:set!` drops the override; new `tab-width` setting | done | 0.13.42 (untagged) |
 | [285](plans/changes/285-semantic-tokens.md) | Language server semantic tokens color over Tree-sitter's where the theme has a key (`[lsp] semantic-tokens`) | done | 0.13.35 (untagged) |
 | [286](plans/changes/286-lsp-inlay-hints.md) | Language server inlay hints inside lines, `space t i` toggles them (off by default) | done | 0.13.52 (untagged) |
-| [287](plans/changes/287-call-and-type-hierarchy.md) | `space C` call hierarchy, `space T` type hierarchy as lazy tree pickers | planned | next patch (untagged) |
+| [287](plans/changes/287-call-and-type-hierarchy.md) | `space C` call hierarchy, `space T` type hierarchy as lazy tree pickers | done | 0.13.54 (untagged) |
 | [288](plans/changes/288-code-lens.md) | Code lenses as rows above their lines, `space A` runs one | done | 0.13.53 (untagged) |
 | [289](plans/changes/289-flaky-lsp-tests.md) | The two flaky language server tests left by changes 204 and 217: a stopped server's end reaching the next on its key, and the starting group splitting; both fixed in the product | done | 0.13.21 (untagged) |
 | [290](plans/changes/290-keymap-doc-tables-test.md) | Tests that the keymap doc's typed-command and picker-action tables match the code | done | 0.13.37 (untagged) |

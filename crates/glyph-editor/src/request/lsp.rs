@@ -7,6 +7,7 @@ use glyph_core::position::LineCol;
 
 use crate::document::DocumentId;
 use crate::lsp::format::FormatSource;
+use crate::lsp::hierarchy::{HierarchyItem, HierarchyKind, HierarchyView};
 use crate::navigate::GotoKind;
 use crate::popup::{CompletionTrigger, SignatureTrigger};
 use crate::sync::TextChange;
@@ -155,6 +156,24 @@ pub enum LspRequest {
         seq: u64,
         kind: GotoKind,
         position: LineCol,
+    },
+    /// The symbols at `position`, as `Hover` asks, to start `kind`'s
+    /// tree from; the answer goes to `Editor::hierarchy_result` with
+    /// `seq`.
+    PrepareHierarchy {
+        document: DocumentId,
+        version: u64,
+        seq: u64,
+        kind: HierarchyKind,
+        position: LineCol,
+    },
+    /// What `view` lists under `item`, asked of the server that wrote
+    /// it; the answer goes to `Editor::hierarchy_result` with `seq`.
+    HierarchyLevel {
+        document: DocumentId,
+        seq: u64,
+        view: HierarchyView,
+        item: HierarchyItem,
     },
     /// `textDocument/prepareRename` as `Hover` asks; the answer goes to
     /// `Editor::prepare_rename_result`, its range in chars of the

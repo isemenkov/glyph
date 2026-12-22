@@ -264,6 +264,8 @@ fn limited(features: &ServerFeatures, config: &LanguageServer) -> ServerFeatures
         semantic_tokens: features.semantic_tokens && uses(ServerFeature::SemanticTokens),
         inlay_hints: features.inlay_hints && uses(ServerFeature::InlayHints),
         code_lens: features.code_lens && uses(ServerFeature::CodeLens),
+        call_hierarchy: features.call_hierarchy && uses(ServerFeature::CallHierarchy),
+        type_hierarchy: features.type_hierarchy && uses(ServerFeature::TypeHierarchy),
     }
 }
 
@@ -315,6 +317,8 @@ fn merge_features(into: &mut ServerFeatures, more: ServerFeatures) {
     into.semantic_tokens |= more.semantic_tokens;
     into.inlay_hints |= more.inlay_hints;
     into.code_lens |= more.code_lens;
+    into.call_hierarchy |= more.call_hierarchy;
+    into.type_hierarchy |= more.type_hierarchy;
 }
 
 impl Lsp {

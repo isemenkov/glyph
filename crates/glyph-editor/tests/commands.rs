@@ -13,7 +13,7 @@ use proptest::prelude::*;
 const N: Mode = Mode::Normal;
 const I: Mode = Mode::Insert;
 
-const NAMES: [&str; 267] = [
+const NAMES: [&str; 269] = [
     "move_char_left",
     "move_char_right",
     "move_line_down",
@@ -111,6 +111,8 @@ const NAMES: [&str; 267] = [
     "rename_symbol",
     "code_action",
     "code_lens",
+    "call_hierarchy",
+    "type_hierarchy",
     "format",
     "format_selections",
     "goto_file_start",

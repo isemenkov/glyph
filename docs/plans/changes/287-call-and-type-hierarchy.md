@@ -76,10 +76,16 @@ Tree rows, lazy children, switch, go to.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Files listed | Also the binary's `lsp/hierarchy.rs` (new), `lsp.rs`, the rest of `lsp/` and `app/lsp.rs`; `glyph-config/src/languages.rs`; the editor's `picker/`, `pickers.rs`, `lsp/symbols.rs`, `request/lsp.rs`, `route.rs`, `navigate.rs`, `popup.rs`; `glyph-ui/src/picker.rs` and the palette snapshots; `docs/architecture/config.md` | Requests reach servers through them, by the new features `call-hierarchy` and `type-hierarchy` |
+| `ret` goes to the call site | To the first one; a row with several shows `×<n>` | The server groups a caller's calls in one row |
+| Expanding a row | `A-L` and a query keep to the rows loaded | Unfolding all would load without end on recursion |
 
 ## Status
 
-Planned.
+Planned. Done 2026-12-22, 0.13.54 (untagged). Incoming calls checked
+with rust-analyzer, outgoing calls and types with a scripted server
+alone; not tried in the GUI. The full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| The other calls of a row with several | A row goes to one place | A change after this one, rows per call |

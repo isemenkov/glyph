@@ -328,45 +328,9 @@ impl Outline {
     /// `@` kind filter, with every ancestor as a context row, in
     /// document order and folds ignored.
     pub fn refresh(&mut self, query: &str) {
-        let parsed = Query::parse(query);
-        self.unknown.clone_from(&parsed.unknown);
-        if parsed.empty {
-            self.tree.show_all();
-            return;
-        }
-        let pattern = (!parsed.text.is_empty()).then(|| WordPattern::parse(&parsed.text));
-        let mut matcher = Matcher::new(Config::DEFAULT);
-        let mut chars = Vec::new();
-        let scores: Vec<Option<u32>> = self
-            .symbols
-            .iter()
-            .map(|symbol| {
-                if !parsed.keeps(symbol.kind) {
-                    return None;
-                }
-                match &pattern {
-                    None => Some(0),
-                    Some(pattern) => pattern.score(&symbol.name, &mut chars, &mut matcher),
-                }
-            })
-            .collect();
         let symbols = &self.symbols;
-        let mut indices = Vec::new();
-        self.tree.show_matches(&scores, |n| {
-            let Some(pattern) = &pattern else {
-                return Vec::new();
-            };
-            indices.clear();
-            pattern.indices(&symbols[n].name, &mut chars, &mut matcher, &mut indices);
-            indices.sort_unstable();
-            indices.dedup();
-            indices
-                .iter()
-                .map(|&index| CellChar {
-                    cell: NAME_CELL,
-                    index: index as usize,
-                })
-                .collect()
+        self.unknown = search(&mut self.tree, query, |n| {
+            (symbols[n].name.as_str(), symbols[n].kind)
         });
     }
 
@@ -565,6 +529,54 @@ impl Query {
             && (self.keep.is_empty() || self.keep.iter().any(|kinds| kinds.contains(&kind)))
             && !self.drop.iter().any(|kinds| kinds.contains(&kind))
     }
+}
+
+/// Shows the rows of `tree` for `query` as `Outline::refresh` says;
+/// `symbol` gives a node's name and kind. The tag of an `@` word that
+/// names no kind.
+pub(crate) fn search<'a>(
+    tree: &mut Tree,
+    query: &str,
+    symbol: impl Fn(usize) -> (&'a str, u32),
+) -> Option<String> {
+    let parsed = Query::parse(query);
+    if parsed.empty {
+        tree.show_all();
+        return None;
+    }
+    let pattern = (!parsed.text.is_empty()).then(|| WordPattern::parse(&parsed.text));
+    let mut matcher = Matcher::new(Config::DEFAULT);
+    let mut chars = Vec::new();
+    let scores: Vec<Option<u32>> = (0..tree.len())
+        .map(|n| {
+            let (name, kind) = symbol(n);
+            if !parsed.keeps(kind) {
+                return None;
+            }
+            match &pattern {
+                None => Some(0),
+                Some(pattern) => pattern.score(name, &mut chars, &mut matcher),
+            }
+        })
+        .collect();
+    let mut indices = Vec::new();
+    tree.show_matches(&scores, |n| {
+        let Some(pattern) = &pattern else {
+            return Vec::new();
+        };
+        indices.clear();
+        pattern.indices(symbol(n).0, &mut chars, &mut matcher, &mut indices);
+        indices.sort_unstable();
+        indices.dedup();
+        indices
+            .iter()
+            .map(|&index| CellChar {
+                cell: NAME_CELL,
+                index: index as usize,
+            })
+            .collect()
+    });
+    parsed.unknown
 }
 
 /// The pause in typing before the workspace picker asks again.

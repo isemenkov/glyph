@@ -114,6 +114,8 @@ pub struct ServerFeatures {
     pub semantic_tokens: bool,
     pub inlay_hints: bool,
     pub code_lens: bool,
+    pub call_hierarchy: bool,
+    pub type_hierarchy: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

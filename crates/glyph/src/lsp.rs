@@ -13,6 +13,7 @@ mod convert;
 mod documents;
 mod fault;
 mod gather;
+mod hierarchy;
 mod lenses;
 mod progress;
 mod requests;
@@ -32,7 +33,8 @@ use glyph_core::ChangeSet;
 use glyph_core::position::LineCol;
 use glyph_editor::lsp::symbols::WorkspaceSymbolRow;
 use glyph_editor::{
-    DocumentId, Editor, FileOp, GotoKind, Location as NavLocation, LspRequest, ServerFailure,
+    DocumentId, Editor, FileOp, GotoKind, HierarchyRow, Location as NavLocation, LspRequest,
+    ServerFailure,
 };
 use glyph_lsp::Event;
 use glyph_lsp::protocol::RawJson;
@@ -100,6 +102,11 @@ pub(crate) enum LspDone {
     SymbolsLocated {
         seq: u64,
         result: Result<Vec<WorkspaceSymbolRow>, ServerFailure>,
+    },
+    /// The symbols of a hierarchy's answer, files read where needed.
+    HierarchyLocated {
+        seq: u64,
+        result: Result<Vec<HierarchyRow>, ServerFailure>,
     },
     /// An external formatter's answer.
     Formatted {

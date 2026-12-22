@@ -288,6 +288,8 @@ pub struct TextDocumentClientCapabilities {
     pub semantic_tokens: SemanticTokensCapabilities,
     pub inlay_hint: Empty,
     pub code_lens: Empty,
+    pub call_hierarchy: Empty,
+    pub type_hierarchy: Empty,
 }
 
 /// The token types of LSP 3.17, in the specification's order.
@@ -548,6 +550,10 @@ pub struct ServerCapabilities {
     pub inlay_hint_provider: Option<Value>,
     #[serde(default)]
     pub code_lens_provider: Option<Value>,
+    #[serde(default)]
+    pub call_hierarchy_provider: Option<Value>,
+    #[serde(default)]
+    pub type_hierarchy_provider: Option<Value>,
     #[serde(default)]
     pub execute_command_provider: Option<ExecuteCommandOptions>,
     #[serde(default)]
@@ -1612,6 +1618,97 @@ pub fn decode_code_lenses(raw: &str) -> Result<Vec<CodeLensItem>, serde_json::Er
         .collect()
 }
 
+/// The item a level of a hierarchy is asked for, as the server wrote it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct HierarchyParams {
+    pub item: RawJson,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawHierarchyItem {
+    name: String,
+    kind: u32,
+    #[serde(default)]
+    tags: Option<Vec<u32>>,
+    #[serde(default)]
+    detail: Option<String>,
+    uri: String,
+    selection_range: Range,
+}
+
+/// `CallHierarchyIncomingCall` or `CallHierarchyOutgoingCall`.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RawHierarchyCall {
+    #[serde(alias = "from", alias = "to")]
+    item: RawJson,
+    #[serde(default)]
+    from_ranges: Vec<Range>,
+}
+
+/// A symbol of a call or type hierarchy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HierarchyItem {
+    pub name: String,
+    pub kind: u32,
+    pub deprecated: bool,
+    pub detail: Option<String>,
+    pub uri: String,
+    pub selection_range: Range,
+    /// Where the calls are, in the caller's document; empty for an item
+    /// that is no call.
+    pub calls: Vec<Range>,
+    /// As the server wrote it, to ask for its own calls or types.
+    pub raw: RawJson,
+}
+
+impl HierarchyItem {
+    fn decode(raw: RawJson, calls: Vec<Range>) -> Result<Self, serde_json::Error> {
+        let item: RawHierarchyItem = serde_json::from_str(&raw.0)?;
+        Ok(Self {
+            name: item.name,
+            kind: item.kind,
+            deprecated: deprecated(item.tags.as_deref(), None),
+            detail: item.detail,
+            uri: item.uri,
+            selection_range: item.selection_range,
+            calls,
+            raw,
+        })
+    }
+}
+
+/// The answer to `prepareCallHierarchy`, `prepareTypeHierarchy`,
+/// `supertypes` or `subtypes`; empty for null.
+///
+/// # Errors
+///
+/// An answer that is not a list of items.
+pub fn decode_hierarchy_items(raw: &str) -> Result<Vec<HierarchyItem>, serde_json::Error> {
+    let items: Option<Vec<RawJson>> = serde_json::from_str(raw)?;
+    items
+        .unwrap_or_default()
+        .into_iter()
+        .map(|item| HierarchyItem::decode(item, Vec::new()))
+        .collect()
+}
+
+/// The answer to `callHierarchy/incomingCalls` or `outgoingCalls`; empty
+/// for null.
+///
+/// # Errors
+///
+/// An answer that is not a list of calls.
+pub fn decode_hierarchy_calls(raw: &str) -> Result<Vec<HierarchyItem>, serde_json::Error> {
+    let calls: Option<Vec<RawHierarchyCall>> = serde_json::from_str(raw)?;
+    calls
+        .unwrap_or_default()
+        .into_iter()
+        .map(|call| HierarchyItem::decode(call.item, call.from_ranges))
+        .collect()
+}
+
 /// The answer to `textDocument/documentSymbol`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(untagged)]
@@ -2029,7 +2126,9 @@ pub(crate) fn text_document_json(snippets: bool) -> Value {
             "augmentsSyntaxTokens": true
         },
         "inlayHint": {},
-        "codeLens": {}
+        "codeLens": {},
+        "callHierarchy": {},
+        "typeHierarchy": {}
     })
 }
 

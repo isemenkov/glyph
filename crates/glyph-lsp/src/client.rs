@@ -39,6 +39,7 @@ use crate::protocol::{
     FilesParams, RenameFilesParams, SymbolInformation, SymbolKindSet, WorkspaceSymbol,
     WorkspaceSymbolCapabilities, WorkspaceSymbolParams, WorkspaceSymbolResponse,
 };
+use crate::protocol::{HierarchyItem, HierarchyParams};
 use crate::protocol::{InlayHint, InlayHintParams, InlayHintWorkspaceCapabilities};
 use crate::protocol::{
     SEMANTIC_TOKEN_MODIFIERS, SEMANTIC_TOKEN_TYPES, SemanticToken, SemanticTokensAnswer,
@@ -116,6 +117,10 @@ pub struct Features {
     /// Whether `textDocument/inlayHint` is answered.
     pub inlay_hints: bool,
     pub code_lens: Option<CodeLensFeature>,
+    /// Whether `textDocument/prepareCallHierarchy` is answered.
+    pub call_hierarchy: bool,
+    /// Whether `textDocument/prepareTypeHierarchy` is answered.
+    pub type_hierarchy: bool,
     /// The file operations the server hears of.
     pub file_operations: FileOperations,
 }
@@ -170,6 +175,56 @@ impl Goto {
             Self::Declaration => features.declaration,
             Self::TypeDefinition => features.type_definition,
             Self::Implementation => features.implementation,
+        }
+    }
+}
+
+/// The kinds of hierarchy a symbol can be the root of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Hierarchy {
+    Call,
+    Type,
+}
+
+impl Hierarchy {
+    const fn method(self) -> &'static str {
+        match self {
+            Self::Call => "textDocument/prepareCallHierarchy",
+            Self::Type => "textDocument/prepareTypeHierarchy",
+        }
+    }
+
+    const fn offered(self, features: &Features) -> bool {
+        match self {
+            Self::Call => features.call_hierarchy,
+            Self::Type => features.type_hierarchy,
+        }
+    }
+}
+
+/// Which way one level of a hierarchy goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum HierarchyStep {
+    IncomingCalls,
+    OutgoingCalls,
+    Supertypes,
+    Subtypes,
+}
+
+impl HierarchyStep {
+    const fn method(self) -> &'static str {
+        match self {
+            Self::IncomingCalls => "callHierarchy/incomingCalls",
+            Self::OutgoingCalls => "callHierarchy/outgoingCalls",
+            Self::Supertypes => "typeHierarchy/supertypes",
+            Self::Subtypes => "typeHierarchy/subtypes",
+        }
+    }
+
+    const fn hierarchy(self) -> Hierarchy {
+        match self {
+            Self::IncomingCalls | Self::OutgoingCalls => Hierarchy::Call,
+            Self::Supertypes | Self::Subtypes => Hierarchy::Type,
         }
     }
 }
@@ -351,6 +406,12 @@ pub enum Event {
     /// `workspace/codeLens/refresh`: every document's lenses are to be
     /// asked again.
     CodeLensesRefresh,
+    /// The answer to a request for a hierarchy's roots or one level of
+    /// it; empty for null.
+    Hierarchy {
+        id: RequestId,
+        items: Vec<HierarchyItem>,
+    },
     /// The answer to `workspace/symbol`; empty for null.
     WorkspaceSymbols {
         id: RequestId,
@@ -463,6 +524,8 @@ enum Pending {
     InlayHints,
     CodeLenses,
     ResolveLens,
+    HierarchyItems,
+    HierarchyCalls,
     WorkspaceSymbols,
     WillRename,
     Tsserver,
@@ -922,6 +985,39 @@ impl Client {
             return None;
         }
         Some(self.request(Pending::ResolveLens, "codeLens/resolve", raw))
+    }
+
+    /// `textDocument/prepareCallHierarchy` or `prepareTypeHierarchy` at
+    /// `position`; `None` before the handshake or when the server lacks
+    /// it.
+    pub fn prepare_hierarchy(
+        &mut self,
+        hierarchy: Hierarchy,
+        uri: &str,
+        position: Position,
+    ) -> Option<RequestId> {
+        if !self.is_ready() || !hierarchy.offered(&self.features) {
+            return None;
+        }
+        Some(self.request(
+            Pending::HierarchyItems,
+            hierarchy.method(),
+            &position_params(uri, position),
+        ))
+    }
+
+    /// One level of a hierarchy from `item`, as the server wrote it;
+    /// `None` before the handshake or when the server lacks it.
+    pub fn hierarchy_step(&mut self, step: HierarchyStep, item: RawJson) -> Option<RequestId> {
+        let hierarchy = step.hierarchy();
+        if !self.is_ready() || !hierarchy.offered(&self.features) {
+            return None;
+        }
+        let pending = match hierarchy {
+            Hierarchy::Call => Pending::HierarchyCalls,
+            Hierarchy::Type => Pending::HierarchyItems,
+        };
+        Some(self.request(pending, step.method(), &HierarchyParams { item }))
     }
 
     /// `textDocument/semanticTokens/full`, or `full/delta` on the last
@@ -1619,6 +1715,8 @@ pub fn text_document_capabilities(snippets: bool) -> TextDocumentClientCapabilit
         },
         inlay_hint: Empty {},
         code_lens: Empty {},
+        call_hierarchy: Empty {},
+        type_hierarchy: Empty {},
     }
 }
 
@@ -1741,6 +1839,8 @@ fn features_of(capabilities: &ServerCapabilities) -> Features {
         workspace_symbols: offered(capabilities.workspace_symbol_provider.as_ref()),
         document_colors: offered(capabilities.color_provider.as_ref()),
         inlay_hints: offered(capabilities.inlay_hint_provider.as_ref()),
+        call_hierarchy: offered(capabilities.call_hierarchy_provider.as_ref()),
+        type_hierarchy: offered(capabilities.type_hierarchy_provider.as_ref()),
         code_lens: offered(code_lens).then(|| CodeLensFeature {
             resolve: option(code_lens, "resolveProvider"),
         }),
@@ -1936,6 +2036,14 @@ fn edit_answer(kind: Pending, id: RequestId, raw: &str) -> Option<Event> {
                 Err(err) => failed(&err),
             }
         }
+        Pending::HierarchyItems => match protocol::decode_hierarchy_items(raw) {
+            Ok(items) => Event::Hierarchy { id, items },
+            Err(err) => failed(&err),
+        },
+        Pending::HierarchyCalls => match protocol::decode_hierarchy_calls(raw) {
+            Ok(items) => Event::Hierarchy { id, items },
+            Err(err) => failed(&err),
+        },
         kind => return document_answer(kind, id, raw),
     })
 }

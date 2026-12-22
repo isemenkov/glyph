@@ -25,6 +25,7 @@ use super::convert::{
 use super::documents::Follow;
 use super::fault::{Fault, Why};
 use super::gather::{Kind, Parts, Route, SLOTS, Waiting, route_of};
+use super::hierarchy::{self, HierarchyPlace};
 use super::lenses;
 use super::requests::{Command, FILE_RENAME};
 use super::servers::{ServerKey, State};
@@ -70,6 +71,11 @@ pub(crate) enum Answer {
     WorkspaceSymbols {
         seq: u64,
         result: Result<Vec<protocol::WorkspaceSymbol>, Fault>,
+    },
+    /// The symbols a hierarchy starts from, or one level of it.
+    Hierarchy {
+        seq: u64,
+        result: Result<Vec<HierarchyPlace>, Fault>,
     },
     /// Each color's start in chars of the text asked on.
     DocumentColors {
@@ -203,6 +209,10 @@ impl Answer {
                 seq,
                 result: Err(fault),
             },
+            Kind::Hierarchy | Kind::HierarchyLevel => Self::Hierarchy {
+                seq,
+                result: Err(fault),
+            },
             Kind::DocumentColors => Self::DocumentColors {
                 document,
                 seq,
@@ -250,6 +260,8 @@ impl Answer {
             Command::WorkspaceSymbols { document, seq, .. } => {
                 (Kind::WorkspaceSymbols, document, seq)
             }
+            Command::PrepareHierarchy { document, seq, .. } => (Kind::Hierarchy, document, seq),
+            Command::HierarchyLevel { document, seq, .. } => (Kind::HierarchyLevel, document, seq),
             Command::DocumentColors { document, seq, .. } => (Kind::DocumentColors, document, seq),
             Command::SemanticTokens { document, seq, .. } => (Kind::SemanticTokens, document, seq),
             Command::InlayHints { document, seq, .. } => (Kind::InlayHints, document, seq),
@@ -298,6 +310,7 @@ impl Answer {
             Self::Locations { result, .. } => result.as_mut().err(),
             Self::DocumentSymbols { result, .. } => result.as_mut().err(),
             Self::WorkspaceSymbols { result, .. } => result.as_mut().err(),
+            Self::Hierarchy { result, .. } => result.as_mut().err(),
             Self::DocumentColors { result, .. } => result.as_mut().err(),
             Self::SemanticTokens { result, .. } => result.as_mut().err(),
             Self::InlayHints { result, .. } => result.as_mut().err(),
@@ -324,6 +337,7 @@ impl Answer {
             Self::Locations { result, .. } => result.is_err(),
             Self::DocumentSymbols { result, .. } => result.is_err(),
             Self::WorkspaceSymbols { result, .. } => result.is_err(),
+            Self::Hierarchy { result, .. } => result.is_err(),
             Self::DocumentColors { result, .. } => result.is_err(),
             Self::SemanticTokens { result, .. } => result.is_err(),
             Self::InlayHints { result, .. } => result.is_err(),
@@ -426,7 +440,7 @@ fn read_locations(
 }
 
 /// As `read_locations`, each place kept at its index.
-fn read_places(
+pub(super) fn read_places(
     mut found: Vec<Option<NavLocation>>,
     closed: Vec<(usize, PathBuf, glyph_lsp::Range)>,
     encoding: Encoding,
@@ -628,6 +642,7 @@ impl Asked {
             | Event::Formatting { id, .. }
             | Event::DocumentSymbols { id, .. }
             | Event::WorkspaceSymbols { id, .. }
+            | Event::Hierarchy { id, .. }
             | Event::DocumentColors { id, .. }
             | Event::SemanticTokens { id, .. }
             | Event::InlayHints { id, .. }
@@ -842,6 +857,7 @@ impl Asked {
             document,
             text,
             command,
+            caller,
             shown: _,
         } = waiting;
         Some(match (kind, event) {
@@ -870,6 +886,9 @@ impl Asked {
                     seq,
                     result: Ok(symbols),
                 }
+            }
+            (Kind::Hierarchy | Kind::HierarchyLevel, Event::Hierarchy { items, .. }) => {
+                hierarchy::answer(seq, items, caller.as_deref())
             }
             (
                 Kind::DocumentColors | Kind::SemanticTokens | Kind::InlayHints | Kind::CodeLenses,
@@ -1097,6 +1116,9 @@ impl Lsp {
                     editor.workspace_symbols_result(seq, Err(fault.shown(&name)));
                 }
             },
+            Answer::Hierarchy { seq, result } => {
+                self.locate_hierarchy(editor, workers, key, seq, result);
+            }
             Answer::Prepared { seq, result } => {
                 editor.prepare_rename_result(seq, result.map_err(|fault| fault.shown(&name)));
             }

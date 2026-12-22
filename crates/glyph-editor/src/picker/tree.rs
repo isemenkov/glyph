@@ -1,11 +1,12 @@
 //! A picker's rows as a tree: nodes flattened in order with their
 //! parent, depth and subtree end, folds, the rows a query leaves with the
 //! ancestors of its matches as context rows, and the guide parts drawn
-//! before each row. The symbol outline and the git status picker are built on
-//! it.
+//! before each row. The symbol outline, the git status picker and the
+//! hierarchies are built on it.
 
 use super::{Cell, CellChar, CellStyle, Item, Target};
 use crate::git::tree::ChangeTree;
+use crate::lsp::hierarchy::Hierarchy;
 use crate::lsp::symbols::Outline;
 use crate::rows::Guide;
 
@@ -43,7 +44,7 @@ pub(crate) struct Lead {
 }
 
 const OPEN: &str = "▾ ";
-const CLOSED: &str = "▸ ";
+pub(crate) const CLOSED: &str = "▸ ";
 const LEAF: &str = "  ";
 /// What a folded row shows after its name.
 pub(crate) const FOLDED: &str = " …";
@@ -71,6 +72,30 @@ impl Tree {
     pub(crate) fn set_nodes(&mut self, nodes: Vec<Node>) {
         self.folded = vec![false; nodes.len()];
         self.nodes = nodes;
+        self.rows.clear();
+        self.row_of.clear();
+    }
+
+    /// Puts `count` leaves under node `at`, which had no children; the
+    /// folds stay and no rows are shown.
+    pub(crate) fn insert_children(&mut self, at: usize, count: usize) {
+        for (n, node) in self.nodes.iter_mut().enumerate() {
+            if node.end > at {
+                node.end += count;
+            }
+            if n > at {
+                node.parent = node.parent.map(|up| if up > at { up + count } else { up });
+            }
+        }
+        let depth = self.nodes[at].depth + 1;
+        let children = (at + 1..=at + count).map(|n| Node {
+            parent: Some(at),
+            depth,
+            end: n + 1,
+        });
+        self.nodes.splice(at + 1..=at, children);
+        self.folded
+            .splice(at + 1..=at, std::iter::repeat_n(false, count));
         self.rows.clear();
         self.row_of.clear();
     }
@@ -339,12 +364,13 @@ pub(crate) trait Folds {
     }
 }
 
-/// What a tree picker's rows are: a document's outline or a repository's
-/// changes.
+/// What a tree picker's rows are: a document's outline, a repository's
+/// changes, or the calls or types from a symbol.
 #[derive(Debug, Clone)]
 pub(crate) enum TreeView {
     Outline(Outline),
     Changes(ChangeTree),
+    Hierarchy(Hierarchy),
 }
 
 impl TreeView {
@@ -352,6 +378,7 @@ impl TreeView {
         match self {
             Self::Outline(outline) => outline.tree(),
             Self::Changes(changes) => changes.tree(),
+            Self::Hierarchy(hierarchy) => hierarchy.tree(),
         }
     }
 
@@ -359,6 +386,7 @@ impl TreeView {
         match self {
             Self::Outline(outline) => outline.refresh(query),
             Self::Changes(changes) => changes.refresh(query),
+            Self::Hierarchy(hierarchy) => hierarchy.refresh(query),
         }
     }
 
@@ -366,6 +394,7 @@ impl TreeView {
         match self {
             Self::Outline(outline) => outline.items(),
             Self::Changes(changes) => changes.items(),
+            Self::Hierarchy(hierarchy) => hierarchy.items(),
         }
     }
 
@@ -383,6 +412,7 @@ impl TreeView {
         match self {
             Self::Outline(outline) => outline.len(),
             Self::Changes(changes) => changes.files(),
+            Self::Hierarchy(hierarchy) => hierarchy.len(),
         }
     }
 
@@ -393,14 +423,17 @@ impl TreeView {
                 (*symbol < outline.len()).then_some(*symbol)
             }
             (Self::Changes(changes), target) => changes.node_of(target),
-            (Self::Outline(_), _) => None,
+            (Self::Hierarchy(hierarchy), Target::Symbol { symbol, .. }) => {
+                (*symbol < hierarchy.len()).then_some(*symbol)
+            }
+            (Self::Outline(_) | Self::Hierarchy(_), _) => None,
         }
     }
 
     /// Whether `ret` on node `n` toggles its fold rather than opening it.
     pub(crate) fn toggles(&self, n: usize) -> bool {
         match self {
-            Self::Outline(_) => false,
+            Self::Outline(_) | Self::Hierarchy(_) => false,
             Self::Changes(changes) => changes.is_dir(n),
         }
     }
@@ -409,6 +442,7 @@ impl TreeView {
         match self {
             Self::Outline(outline) => outline,
             Self::Changes(changes) => changes,
+            Self::Hierarchy(hierarchy) => hierarchy,
         }
     }
 
@@ -467,6 +501,34 @@ mod tests {
         assert_eq!(tree.row_near(2), Some(1));
         assert_eq!(tree.fold_target(2), Some(1));
         assert_eq!(tree.fold_target(4), None);
+    }
+
+    #[test]
+    fn children_go_under_a_leaf_and_later_nodes_move() {
+        let node = |parent, depth, end| Node { parent, depth, end };
+        let mut tree = sample();
+        tree.set_folded(1, true);
+        tree.insert_children(2, 2);
+        tree.insert_children(6, 1);
+        assert_eq!(
+            tree.nodes,
+            [
+                node(None, 0, 6),
+                node(Some(0), 1, 5),
+                node(Some(1), 2, 5),
+                node(Some(2), 3, 4),
+                node(Some(2), 3, 5),
+                node(Some(0), 1, 6),
+                node(None, 0, 8),
+                node(Some(6), 1, 8),
+            ]
+        );
+        assert_eq!(
+            tree.folded,
+            [false, true, false, false, false, false, false, false]
+        );
+        tree.insert_children(0, 0);
+        assert_eq!(tree.len(), 8);
     }
 
     #[test]

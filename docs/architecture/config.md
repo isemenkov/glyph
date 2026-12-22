@@ -149,7 +149,8 @@ every language server, over what `languages.toml` says per server.
 | `code-lens` | `true` shows the servers' code lenses above their lines ([editing-model.md](editing-model.md#editor-state), change [288](../plans/changes/288-code-lens.md)); `false` asks no server for them, so `space A` runs none | `true` |
 
 A language's server entry can leave any out with
-`except-features = ["semantic-tokens", "inlay-hints", "code-lens"]`. Some servers
+`except-features = ["semantic-tokens", "inlay-hints", "code-lens"]`, and with
+`call-hierarchy` and `type-hierarchy` those pickers. Some servers
 send hints only when their own settings ask for them.
 
 ### Experimental features

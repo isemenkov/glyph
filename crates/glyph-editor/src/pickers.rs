@@ -18,6 +18,7 @@ use crate::frecency::{self, Frecency};
 use crate::git::tree::ChangeTree;
 use crate::input::{KeyPress, has_command_modifier, printable};
 use crate::layout::{Axis, MIN_SPLIT_COLUMNS, MIN_SPLIT_ROWS};
+use crate::lsp::hierarchy::Hierarchy;
 use crate::mode::Mode;
 use crate::picker::{
     ActionId, Cache, Cell, CellStyle, CommandEntry, Item, Items, Kept, KeyResult, Marks, Picker,
@@ -117,6 +118,8 @@ pub(crate) struct Resume {
     prefix: Option<Prefix>,
     /// The commit files picker's tree.
     changes: Option<ChangeTree>,
+    /// The calls or types asked for so far.
+    hierarchy: Option<Hierarchy>,
 }
 
 impl Editor {
@@ -210,6 +213,7 @@ impl Editor {
             symbol,
             prefix: picker.prefix(),
             changes,
+            hierarchy: picker.hierarchy().cloned().map(Hierarchy::closed),
         });
         Some(picker)
     }
@@ -541,6 +545,7 @@ impl Editor {
             | PickerKind::Stashes { .. }
             | PickerKind::Symbols { .. }
             | PickerKind::WorkspaceSymbols { .. }
+            | PickerKind::Hierarchy { .. }
             | PickerKind::Grep { .. }
             | PickerKind::Line { .. }
             | PickerKind::Prefixes
@@ -551,8 +556,8 @@ impl Editor {
 
     /// Opens the last closed picker again with its query, selection,
     /// scroll, marks and preview scroll, its items listed again; places a
-    /// language server named and the files of a commit (their tree and
-    /// folds) are kept as they were. Code actions and lenses are not
+    /// language server named, hierarchies and the files of a commit (their
+    /// tree and folds) are kept as they were. Code actions and lenses are not
     /// resumed: they are for the text they were asked for; nor are
     /// remotes, which belong to one push.
     pub(crate) fn resume_picker(&mut self) {
@@ -586,6 +591,10 @@ impl Editor {
                 .changes
                 .clone()
                 .and_then(|tree| self.open_commit_tree(resume.kind.clone(), tree)),
+            PickerKind::Hierarchy { .. } => resume
+                .hierarchy
+                .clone()
+                .and_then(|hierarchy| self.open_hierarchy(hierarchy)),
             PickerKind::GitStatus { root } => {
                 let root = root.clone();
                 self.resume_git_status(&root)
@@ -832,6 +841,7 @@ impl Editor {
             KeyResult::Grep(key) => self.grep_key(key),
             KeyResult::DropPrefix => self.drop_prefix(),
             KeyResult::Action(id) => return self.picker_action(id, now),
+            KeyResult::Load => self.load_selected_hierarchy(),
             KeyResult::Close => self.close_picker(),
             KeyResult::TogglePreview => self.pickers.preview_on = !self.pickers.preview_on,
             KeyResult::PreviewLines(lines) => {
@@ -890,6 +900,10 @@ impl Editor {
             self.send_picker_rows();
             return Ok(());
         }
+        if id == ActionId::SwitchView {
+            self.switch_hierarchy();
+            return Ok(());
+        }
         if id == ActionId::Replace {
             self.ask_replacement();
             return Ok(());
@@ -923,15 +937,7 @@ impl Editor {
             return Ok(());
         }
         let selected = picker.target().cloned();
-        let query = history_query(picker);
-        if !query.is_empty() {
-            let history = self
-                .pickers
-                .history
-                .entry(kind.name().to_owned())
-                .or_default();
-            prompt::remember(history, &query);
-        }
+        self.remember_picker_query();
         if let (ActionId::NewWindow, [Target::Project(project)]) = (id, targets.as_slice()) {
             let project = project.clone();
             self.close_picker();
@@ -978,6 +984,19 @@ impl Editor {
         Ok(())
     }
 
+    /// Adds the open picker's query to its kind's history.
+    fn remember_picker_query(&mut self) {
+        let Some(picker) = &self.window.picker else {
+            return;
+        };
+        let query = history_query(picker);
+        if query.is_empty() {
+            return;
+        }
+        let name = picker.kind().name().to_owned();
+        prompt::remember(self.pickers.history.entry(name).or_default(), &query);
+    }
+
     /// Keeps the marked rows in item order, else every matched row in
     /// rank order, in the Locations panel, and closes the picker.
     fn send_picker_rows(&mut self) {
@@ -1003,11 +1022,7 @@ impl Editor {
                 .map(|(item, _)| kept(item))
                 .collect()
         };
-        let query = history_query(picker);
-        let name = picker.kind().name().to_owned();
-        if !query.is_empty() {
-            prompt::remember(self.pickers.history.entry(name).or_default(), &query);
-        }
+        self.remember_picker_query();
         self.close_picker();
         self.send_to_locations(title, rows);
     }
@@ -1299,6 +1314,7 @@ impl Editor {
             | ActionId::DropStash
             | ActionId::DeleteBranch
             | ActionId::RenameBranch
+            | ActionId::SwitchView
             | ActionId::Replace => {}
         }
     }

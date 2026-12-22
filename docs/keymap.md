@@ -259,6 +259,8 @@ Not in `keymap.toml`; no binding may start with them.
 | `space r` | `rename_symbol` | Rename the symbol under the cursor in every file |
 | `space a` | `code_action` | Pick from the language server's code actions at the selection |
 | `space A` | `code_lens` | Run a code lens of the cursor's line or the nearest one above, picked when there are several |
+| `space C` | `call_hierarchy` | Show the calls into the function under the cursor as a tree; `A-o` the calls out of it |
+| `space T` | `type_hierarchy` | Show the supertypes of the type under the cursor as a tree; `A-o` its subtypes |
 | `space c` | `toggle_comments` | Comment out the lines of each selection, or uncomment them when all are comments |
 | `space =` | `format` | Format the whole document with its formatter or language server |
 | `space y` | `yank_to_clipboard` | Copy each selection to the system clipboard |
@@ -542,6 +544,7 @@ marked *many* applies to all of them):
 | Locations, references | `ret` go to, `C-v` / `C-s` split, `C-q` keep in Locations; `A-J` / `A-K` first row of the next / previous file |
 | Code actions (`space a`) | `ret` apply |
 | Code lenses (`space A`) | `ret` run |
+| Hierarchies (`space C`, `space T`) | `ret` go to the call or type, `C-v` / `C-s` split, `A-o` calls out / in, subtypes / supertypes; `A-h` / `A-l` fold / unfold the row (the first `A-l` asks for what is under it), `A-H` / `A-L` fold / unfold all loaded |
 | Symbols (`space s`, `space S`) | `ret` go to, `C-v` / `C-s` split; outline: `A-h` / `A-l` fold / unfold the symbol, `A-H` / `A-L` fold / unfold all |
 | Project search (`space /`) | `ret` go to, `C-v` / `C-s` split, `C-q` keep in Locations, `A-R` replace across files (many, else every row); `A-r` regex, `A-c` case, `A-w` whole word, `A-f` freeze / search again; `A-J` / `A-K` first match of the next / previous file |
 | Git status (`space g g`) | `ret` open, `C-v` open beside its base (one file; many or untracked: split), `C-s` split, `A-s` stage, `A-u` unstage (many; a folder row takes its files); `A-h` / `A-l` fold / unfold the folder, `A-H` / `A-L` fold / unfold all; `A-j` / `A-k` next / previous group; `A-J` / `A-K` next / previous file |
@@ -715,7 +718,6 @@ Each moves into the tables above when its change lands.
 |---|---|---|---|
 | `] f` `[ f` `] F` `[ F`, same with `t` `a` `c` | `[normal]` | `goto_next_function` … `goto_first_comment` | [271](plans/changes/271-object-motions.md) |
 | `[ i` / `] i` | `[normal]` | `goto_block_start` / `goto_block_end` | [271](plans/changes/271-object-motions.md) |
-| `space C` / `space T` | `[normal]` | `call_hierarchy` / `type_hierarchy` | [287](plans/changes/287-call-and-type-hierarchy.md) |
 
 ## Not yet a command
 

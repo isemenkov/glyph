@@ -3,6 +3,7 @@ use glyph_config::{Key, KeyCode, Modifiers};
 use super::{PickerKind, RefsMode};
 use crate::git::tree::ChangeGroup;
 use crate::layout::Axis;
+use crate::lsp::hierarchy::HierarchyView;
 
 /// What an action does; what that means depends on the kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -37,6 +38,8 @@ pub enum ActionId {
     DeleteBranch,
     /// Rename the local branch, asking for the name.
     RenameBranch,
+    /// Show the other calls, or the other types, from the same symbol.
+    SwitchView,
 }
 
 /// The rows an action applies to.
@@ -71,6 +74,7 @@ const A_D: Key = key(KeyCode::Char('d'), Modifiers::ALT);
 const A_W: Key = key(KeyCode::Char('w'), Modifiers::ALT);
 const C_Q: Key = key(KeyCode::Char('q'), Modifiers::CTRL);
 const C_O: Key = key(KeyCode::Char('o'), Modifiers::CTRL);
+const A_O: Key = key(KeyCode::Char('o'), Modifiers::ALT);
 const A_S: Key = key(KeyCode::Char('s'), Modifiers::ALT);
 const A_U: Key = key(KeyCode::Char('u'), Modifiers::ALT);
 const A_R: Key = key(KeyCode::Char('r'), Modifiers::ALT);
@@ -172,6 +176,20 @@ const SYMBOLS: [Action; 3] = [
     SPLITS_ONE[1],
 ];
 
+const fn hierarchy(other: &'static str) -> [Action; 4] {
+    [
+        SYMBOLS[0],
+        SYMBOLS[1],
+        SYMBOLS[2],
+        staying(A_O, other, ActionId::SwitchView, Marks::One),
+    ]
+}
+
+const INCOMING: [Action; 4] = hierarchy("outgoing");
+const OUTGOING: [Action; 4] = hierarchy("incoming");
+const SUPERTYPES: [Action; 4] = hierarchy("subtypes");
+const SUBTYPES: [Action; 4] = hierarchy("supertypes");
+
 const GREP: [Action; 5] = [
     action(RET, "go to", ActionId::Accept, Marks::Many),
     SPLITS_MANY[0],
@@ -234,6 +252,12 @@ impl PickerKind {
             Self::Remotes { .. } => &REMOTES,
             Self::Stashes { .. } => &STASHES,
             Self::Symbols { .. } | Self::WorkspaceSymbols { .. } => &SYMBOLS,
+            Self::Hierarchy { view } => match view {
+                HierarchyView::Incoming => &INCOMING,
+                HierarchyView::Outgoing => &OUTGOING,
+                HierarchyView::Supertypes => &SUPERTYPES,
+                HierarchyView::Subtypes => &SUBTYPES,
+            },
             Self::Grep { .. } => &GREP,
             Self::Replace { .. } => &REPLACE,
             Self::Line { .. } => &LINE,
@@ -287,8 +311,8 @@ impl PickerKind {
 
     /// The hint row: each action's keys, `/`-joined for one label, and
     /// its label; `tab mark` after `ret` and the splits when rows can be
-    /// marked, the fold keys of the outline and the git status and commit
-    /// files trees, grep's option and freeze keys, the file keys,
+    /// marked, the fold keys of the outline, the hierarchies and the git
+    /// status and commit files trees, grep's option and freeze keys, the file keys,
     /// `A-p preview` last when rows have previews.
     #[must_use]
     pub fn hints(&self) -> String {
@@ -311,7 +335,11 @@ impl PickerKind {
         if !marked {
             parts.push(("tab".to_owned(), "mark"));
         }
-        if let Self::Symbols { .. } | Self::GitStatus { .. } | Self::CommitFiles { .. } = self {
+        if let Self::Symbols { .. }
+        | Self::GitStatus { .. }
+        | Self::CommitFiles { .. }
+        | Self::Hierarchy { .. } = self
+        {
             parts.push(("A-h/A-l".to_owned(), "fold"));
             parts.push(("A-H/A-L".to_owned(), "all"));
         }
@@ -374,7 +402,7 @@ mod tests {
     use crate::document::DocumentId;
     use crate::picker::GrepOptions;
 
-    fn kinds() -> [PickerKind; 23] {
+    fn kinds() -> [PickerKind; 24] {
         [
             PickerKind::Files {
                 root: PathBuf::from("/r"),
@@ -439,6 +467,9 @@ mod tests {
             },
             PickerKind::Stashes {
                 root: PathBuf::from("/r"),
+            },
+            PickerKind::Hierarchy {
+                view: HierarchyView::Incoming,
             },
         ]
     }
@@ -518,7 +549,7 @@ mod tests {
             sending,
             [
                 false, false, false, true, true, false, true, false, false, false, false, false,
-                false, false, false, true, true, false, false, false, false, false, false
+                false, false, false, true, true, false, false, false, false, false, false, false
             ]
         );
     }
@@ -530,7 +561,7 @@ mod tests {
             marking,
             [
                 true, true, false, true, true, false, true, false, false, false, false, false,
-                true, false, false, true, true, false, false, false, false, true, false
+                true, false, false, true, true, false, false, false, false, true, false, false
             ]
         );
         let previews: Vec<bool> = kinds().iter().map(PickerKind::previews).collect();
@@ -538,7 +569,7 @@ mod tests {
             previews,
             [
                 true, true, true, true, true, false, true, false, false, false, false, false, true,
-                true, true, true, true, true, false, true, true, true, true
+                true, true, true, true, true, false, true, true, true, true, true
             ]
         );
     }
@@ -586,6 +617,7 @@ mod tests {
                 "ret open  A-h/A-l fold  A-H/A-L all  A-J/A-K file  A-p preview",
                 "ret apply all  tab mark  A-d drop  A-J/A-K file  A-p preview",
                 "ret apply  A-P pop  A-d drop  A-p preview",
+                "ret go to  C-v/C-s split  A-o outgoing  A-h/A-l fold  A-H/A-L all  A-p preview",
             ]
         );
     }

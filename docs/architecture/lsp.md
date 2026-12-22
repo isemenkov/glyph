@@ -391,6 +391,27 @@ owns no sockets and depends on no Glyph crate; `serde` and
   `editor.action.showReferences`, says `Glyph cannot run <command>`.
   rust-analyzer sends its lenses only to clients that declare such
   commands, so it shows none.
+- Call and type hierarchies (change
+  [287](../plans/changes/287-call-and-type-hierarchy.md)):
+  `prepare_hierarchy(hierarchy, uri, position)`
+  (`textDocument/prepareCallHierarchy` or `prepareTypeHierarchy`) and
+  `hierarchy_step(step, item)` (`callHierarchy/incomingCalls`,
+  `outgoingCalls`, `typeHierarchy/supertypes`, `subtypes`), only with
+  the `callHierarchyProvider` or `typeHierarchyProvider`
+  (`Features::call_hierarchy`, `type_hierarchy`), both answered as
+  `Event::Hierarchy { id, items }`, empty for null. An item keeps the
+  JSON the server wrote, `data` included, which the next level is asked
+  with. The editor (`lsp/hierarchy.rs`) asks
+  `LspRequest::PrepareHierarchy { document, version, seq, kind,
+  position }`, then `HierarchyLevel { document, seq, view, item }` per
+  row; `item` names its server, so a level goes to the one that wrote
+  the row, and several levels may be out at once. The binary
+  (`lsp/hierarchy.rs`) reads the places as go-to locations are: a call
+  at its first `fromRanges` range, in the caller's file for incoming
+  calls and in the asked symbol's for outgoing ones, else the symbol's
+  name. Both answers go to `Editor::hierarchy_result(seq, result)`. A
+  level whose server is gone fails with a message, and the row can be
+  asked again.
 - Popup requests (change 050): `LspRequest::Hover`, `Completion`,
   `Resolve` and `SignatureHelp` become task commands carrying the
   request's rope (a cheap clone). The task keeps a map of request id
@@ -632,7 +653,7 @@ TypeScript and JavaScript files of a root share one
   chosen action go to the server the item came from, with its index
   there. Hover, signature help, go to and references, rename and its
   prepare, document and workspace symbols, document colors and semantic
-  tokens take the first answer, in priority order, that is not empty, waiting only for
+  tokens and a hierarchy's first symbols take the first answer, in priority order, that is not empty, waiting only for
   the servers before it; with nothing found the first failure stands
   (change [194](../plans/changes/194-lsp-messages.md)), which says why, else the
   first server's empty answer; a merged list without rows is the first
@@ -748,10 +769,9 @@ help (change 050), go to, references, formatting, code actions, rename
 Document and workspace symbols (change 079, the symbol pickers),
 document colors (change 139, color swatches) and full semantic tokens
 with deltas (change 285), inlay hints (change 286) and code lenses
-(change 288) are done; `textDocument/colorPresentation`,
+(change 288) and call and type hierarchies (change 287) are done; `textDocument/colorPresentation`,
 semantic token range requests and tokens for injected layers are not. Change annotations, file operations inside workspace edits,
-`workspaceSymbol/resolve`, call and type hierarchy and
-`inlayHint/resolve` are not done.
+`workspaceSymbol/resolve` and `inlayHint/resolve` are not done.
 Pull diagnostics, `window/workDoneProgress/cancel`, progress of
 Glyph's own requests, `relatedInformation`, diagnostic tags,
 completion `commitCharacters`, item `command`s and `insertTextMode`

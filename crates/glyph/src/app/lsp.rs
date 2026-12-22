@@ -90,6 +90,8 @@ impl LspDomain {
             | LspRequest::DocumentSymbols { .. }
             | LspRequest::WorkspaceSymbols { .. }
             | LspRequest::Goto { .. }
+            | LspRequest::PrepareHierarchy { .. }
+            | LspRequest::HierarchyLevel { .. }
             | LspRequest::PrepareRename { .. }
             | LspRequest::Rename { .. }
             | LspRequest::CodeActions { .. }
@@ -135,10 +137,13 @@ pub(crate) fn shown(request: &LspRequest) -> Shown {
         LspRequest::WillRenameFiles { .. } => Shown::Followed,
         LspRequest::Hover { .. } => Shown::Asked("hover"),
         LspRequest::Goto { kind, .. } => Shown::Asked(kind.feature()),
+        LspRequest::PrepareHierarchy { kind, .. } => Shown::Asked(kind.feature()),
         LspRequest::PrepareRename { .. } | LspRequest::Rename { .. } => Shown::Asked("rename"),
         LspRequest::CodeActions { .. } => Shown::Asked("code actions"),
         LspRequest::ChooseAction { .. } => Shown::Asked("code action"),
-        LspRequest::DocumentSymbols { .. } | LspRequest::WorkspaceSymbols { .. } => Shown::Rows,
+        LspRequest::DocumentSymbols { .. }
+        | LspRequest::WorkspaceSymbols { .. }
+        | LspRequest::HierarchyLevel { .. } => Shown::Rows,
         LspRequest::LanguageServer { .. }
         | LspRequest::DidChange { .. }
         | LspRequest::DidSave { .. }
@@ -178,6 +183,8 @@ pub(super) const fn route(request: &LspRequest) -> Route {
         | LspRequest::RunCodeLens { .. }
         | LspRequest::WorkspaceSymbols { .. }
         | LspRequest::Goto { .. }
+        | LspRequest::PrepareHierarchy { .. }
+        | LspRequest::HierarchyLevel { .. }
         | LspRequest::PrepareRename { .. }
         | LspRequest::Rename { .. }
         | LspRequest::CodeActions { .. }
