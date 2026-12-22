@@ -10,6 +10,7 @@ agrees.
 | `keymap.toml` | Bindings per mode (keymap layers later), to command names |
 | `languages.toml` | File types, grammar, language server and its settings, formatter |
 | `themes/<name>.toml` | Colors and styles by highlight and UI key |
+| `snippets/<language>.json`, `snippets/*.code-snippets` | Your own [snippets](#snippets) in VS Code's format |
 
 - Location: `$XDG_CONFIG_HOME/glyph/` (fallback and rules in
   [files.md](files.md#paths)); built-in defaults ship in the binary and
@@ -171,7 +172,7 @@ pickers (`symbols`) in change
 | Experiment | What it turns on | What decides keeping it | Change |
 |---|---|---|---|
 | `laravel` | Laravel projects: routes, views, config, env, translations and Inertia pages from Laravel's language server, a routes picker. | A month of daily use on the maintainer's Laravel projects: completion and go to definition of route names, config keys and Inertia pages work in the Docker projects, Intelephense's answers are not crowded out, and no stuck or crashing server | [203](../plans/changes/203-laravel-experiment.md) |
-| `snippets` | Snippets from language servers: placeholders to fill, tab and shift-tab to move between them. | Daily use with rust-analyzer and one more server: argument placeholders save more typing than `tab` taken by the session costs; no stuck sessions or lost text | [134](../plans/changes/134-snippet-tabstops.md) |
+| `snippets` | Snippets from language servers: placeholders to fill, tab and shift-tab to move between them. | Daily use with rust-analyzer and one more server: argument placeholders save more typing than `tab` taken by the session costs; no stuck sessions or lost text. Your own [snippets](#snippets) use the same sessions whether it is on or off (change [283](../plans/changes/283-user-snippets.md)) | [134](../plans/changes/134-snippet-tabstops.md) |
 
 - `EXPERIMENTS: &[Experiment]` in `glyph-config` lists the known
   experiments: `name` (lower-case letters, digits, `_`) and `about`,
@@ -420,19 +421,58 @@ constant = { color = "#c77dbb", italic = true }
   unknown name (`no theme named <name>`) or a bad file changes nothing.
   The next config reload uses the theme `config.toml` names again.
 
+## Snippets
+
+Change [283](../plans/changes/283-user-snippets.md): every `*.json` and
+`*.code-snippets` file of `snippets/` in the config dir, in VS Code's
+format, offered by the completion menu
+([editing-model.md](editing-model.md#popups)).
+
+```json
+{
+  // rust.json
+  "Test function": {
+    "prefix": ["test", "tfn"],
+    "body": ["#[test]", "fn ${1:name}() {", "\t$0", "}"],
+    "description": "A unit test"
+  }
+}
+```
+
+- `prefix`, `body` and `description` are a string or an array; the
+  lines of `body` and `description` are joined. Without a description
+  the entry's name is shown. Comments and trailing commas are allowed.
+- `<language>.json` is for the language of that name in
+  `languages.toml`, whose built-in names are VS Code's
+  (`typescriptreact`); a `scope` in it is not read. In a
+  `*.code-snippets` file the entry's `scope` lists the languages,
+  separated by commas; without one it is for every document, and so is
+  all of `global.json`. A name no language has matches nothing and is
+  no error, as shared collections name many.
+- An entry without a `prefix`, which VS Code lists in its picker alone,
+  is left out; other keys are not read.
+- `glyph_config::snippets::parse` reads a file with `jsonc-parser`,
+  whose syntax tree gives errors their line; `snippet::check` of
+  `glyph-editor` finds a `${` that is not closed or holds what the
+  snippet syntax has no meaning for (`${file%.*}`; a plain `$` is
+  written `\\$` in JSON). A bad entry is left out alone with
+  `<path>:<line>: "<name>": <fact>`; a file that is no JSON object keeps
+  its snippets in use (`keeping the previous snippets`), other files
+  still load.
+
 ## Reload
 
 Since change [117](../plans/changes/117-config-reload.md) the files
 apply while Glyph runs:
 
-- Triggers: saving `config.toml`, `keymap.toml`, `languages.toml` or a
-  `themes/*.toml` (an inotify watch on the config dir and its `themes`
-  dir, one reload per 200 ms burst of writes, saves by rename
+- Triggers: saving `config.toml`, `keymap.toml`, `languages.toml`, a
+  `themes/*.toml` or a file of `snippets/` (an inotify watch on the
+  config dir and its `themes` and `snippets` dirs, one reload per 200 ms burst of writes, saves by rename
   included), and `:config-reload`. A config file that is a symlink
   into another dir is not followed: its edits need `:config-reload`.
   When the watch cannot start, `cannot watch the config dir, use
   :config-reload: …` is logged once.
-- One reload reads all four files on a worker, the theme by the new
+- One reload reads all the files on a worker, the theme by the new
   `config.toml`'s name; the keymap is resolved on the UI thread. One
   read runs at a time; reads asked meanwhile wait as one, and the
   waiting one reads over what the running one applied.
@@ -444,11 +484,11 @@ apply while Glyph runs:
   `scroll-lines`, the keymap (pending keys dropped) and the languages
   (each document takes its language again; language servers whose
   settings changed restart, ones whose language lost its server stop,
-  [lsp.md](lsp.md)). `restore-session` decides from then on whether the
+  [lsp.md](lsp.md)) and the snippets. `restore-session` decides from then on whether the
   workspace is written; restoring stays a start-only act.
 - Message: the first problem with ` (N more in the log)`; else
   `reloaded <files>` naming the files whose result changed
-  (`reloaded config.toml, theme <name>, keymap.toml`), with `;
+  (`reloaded config.toml, theme <name>, keymap.toml, snippets`), with `;
   restarting <command>` per restarted server; else `config unchanged`
   for `:config-reload` and nothing for a watch.
 

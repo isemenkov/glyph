@@ -29,6 +29,7 @@ impl Menu {
             items,
             words_query: None,
             incomplete: false,
+            invoked: false,
             ranked: Vec::new(),
             query: String::new(),
             selected: 0,
@@ -151,10 +152,17 @@ impl Menu {
     }
 
     pub(super) fn word_items(&self) -> &[CompletionItem] {
-        &self.items[self.count(Source::Path) + self.count(Source::Server)..]
+        let before = self
+            .items
+            .iter()
+            .take_while(|item| {
+                matches!(item.source, Source::Path | Source::Server | Source::Snippet)
+            })
+            .count();
+        &self.items[before..]
     }
 
-    /// The path and server items followed by `words`.
+    /// The path and server items and the snippets followed by `words`.
     pub(super) fn set_words(&mut self, query: String, words: Vec<CompletionItem>) {
         let kept = self.items.len() - self.word_items().len();
         self.items.truncate(kept);
@@ -182,8 +190,11 @@ impl Menu {
         }
     }
 
-    pub(super) fn refilter(&mut self, query: String) {
-        self.ranked = completion::rank(&self.items, &self.order, &query);
+    /// The items matching `query`, the snippets by `word`, the word before
+    /// the cursor; with no word they show only in a menu asked for.
+    pub(super) fn refilter(&mut self, query: String, word: &str) {
+        let word = (self.invoked || !word.is_empty()).then_some(word);
+        self.ranked = completion::rank(&self.items, &self.order, &query, word);
         self.query = query;
         self.selected = 0;
         self.scroll = 0;

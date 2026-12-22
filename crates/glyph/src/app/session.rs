@@ -13,7 +13,7 @@ use winit::platform::startup_notify::WindowExtStartupNotify;
 use super::ssh::Route;
 use super::{App, ConfigFiles, Ctx, apply_settings, measure, options, text_settings, theme};
 use crate::activity::{Guard, Shown, label};
-use crate::config_files::{self, Changes, Loaded as ConfigLoaded, Read, Settings};
+use crate::config_files::{self, Changes, Loaded as ConfigLoaded, Read, Settings, Snippets};
 use crate::config_watch::{self, ConfigKey, Reloads};
 use crate::files::file as file_io;
 use crate::files::walk;
@@ -33,6 +33,7 @@ pub(super) struct ConfigState {
     /// The languages as the files give them, which a reload reads over;
     /// the editor has them with what experiments add.
     languages: Languages,
+    snippets: Snippets,
     dir: Option<PathBuf>,
     env_level: Option<LevelFilter>,
     reloads: Reloads,
@@ -47,6 +48,7 @@ impl ConfigState {
         Self {
             settings: files.settings,
             languages: files.languages,
+            snippets: files.snippets,
             dir: files.dir,
             env_level: files.env_level,
             reloads: Reloads::default(),
@@ -278,11 +280,13 @@ impl SessionDomain {
         }
     }
 
-    /// A config file changed; a new `themes` dir is watched too.
+    /// A config file changed; a new `themes` or `snippets` dir is watched
+    /// too.
     fn config_watched(&mut self, ctx: &mut Ctx<'_>, changed: Changed<ConfigKey>) {
         match changed {
             Changed::Paths(key, paths) => {
-                if paths.contains(&key.0.join(config_files::THEMES_DIR))
+                let inner = config_watch::WATCHED_DIRS.map(|name| key.0.join(name));
+                if inner.iter().any(|dir| paths.contains(dir))
                     && let Some(watcher) = &self.config.watcher
                 {
                     let spec = config_watch::spec(&key.0);
@@ -319,9 +323,11 @@ impl SessionDomain {
             let dir = self.config.dir.clone();
             let previous = self.config.settings.clone();
             let languages = self.config.languages.clone();
+            let snippets = self.config.snippets.clone();
             let started = ctx.workers.blocking(
                 move || {
-                    let read = config_files::read_all(dir.as_deref(), &previous, &languages);
+                    let read =
+                        config_files::read_all(dir.as_deref(), &previous, &languages, &snippets);
                     Outcome::Session(SessionOutcome::ConfigRead {
                         asked,
                         read: Ok(Box::new(read)),
@@ -555,11 +561,13 @@ impl App {
             &self.session.config.settings,
             self.editor.keymap(),
             &self.session.config.languages,
+            &self.session.config.snippets,
         );
         let ConfigLoaded {
             settings,
             keymap,
             languages,
+            snippets,
             theme_names,
             problems,
             ..
@@ -570,6 +578,11 @@ impl App {
             self.editor.set_keymap(keymap);
         }
         let restarted = self.apply_languages(languages);
+        if changes.snippets {
+            self.editor
+                .set_snippets(snippets.values().flatten().cloned().collect());
+            self.session.config.snippets = snippets;
+        }
         self.editor.set_theme_names(theme_names);
         let mut message = config_files::reload_message(&problems, changes, &theme, asked);
         if changes != Changes::default()

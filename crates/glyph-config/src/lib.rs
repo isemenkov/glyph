@@ -6,6 +6,7 @@ pub mod key;
 pub mod keymap;
 mod languages;
 mod settings;
+pub mod snippets;
 mod theme;
 
 pub use color::Color;
@@ -29,4 +30,5 @@ pub use languages::{
     Languages, PATH_PLACEHOLDER, PackageVersion, Pairs, SERVER_FEATURES, ServerFeature,
 };
 pub use settings::{Overrides, Setting, SettingValues, setting, settings};
+pub use snippets::Snippet;
 pub use theme::{DEFAULT_THEME, SyntaxStyle, Theme, ThemeFile};

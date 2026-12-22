@@ -992,7 +992,7 @@ dependencies = [
 
 [[package]]
 name = "glyph"
-version = "0.13.54"
+version = "0.13.55"
 dependencies = [
  "globset",
  "glyph-config",
@@ -1027,7 +1027,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-bench"
-version = "0.13.54"
+version = "0.13.55"
 dependencies = [
  "cosmic-text",
  "divan",
@@ -1045,8 +1045,9 @@ dependencies = [
 
 [[package]]
 name = "glyph-config"
-version = "0.13.54"
+version = "0.13.55"
 dependencies = [
+ "jsonc-parser",
  "proptest",
  "semver",
  "serde",
@@ -1058,7 +1059,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-core"
-version = "0.13.54"
+version = "0.13.55"
 dependencies = [
  "imara-diff",
  "postcard",
@@ -1073,7 +1074,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-editor"
-version = "0.13.54"
+version = "0.13.55"
 dependencies = [
  "csscolorparser",
  "glyph-config",
@@ -1093,14 +1094,14 @@ dependencies = [
 
 [[package]]
 name = "glyph-git"
-version = "0.13.54"
+version = "0.13.55"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "glyph-laravel"
-version = "0.13.54"
+version = "0.13.55"
 dependencies = [
  "glyph-config",
  "serde",
@@ -1109,7 +1110,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-lsp"
-version = "0.13.54"
+version = "0.13.55"
 dependencies = [
  "globset",
  "proptest",
@@ -1119,14 +1120,14 @@ dependencies = [
 
 [[package]]
 name = "glyph-remote"
-version = "0.13.54"
+version = "0.13.55"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "glyph-render"
-version = "0.13.54"
+version = "0.13.55"
 dependencies = [
  "cosmic-text",
  "etagere",
@@ -1140,7 +1141,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-syntax"
-version = "0.13.54"
+version = "0.13.55"
 dependencies = [
  "glyph-core",
  "proptest",
@@ -1167,7 +1168,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-ui"
-version = "0.13.54"
+version = "0.13.55"
 dependencies = [
  "glyph-config",
  "glyph-core",
@@ -1459,6 +1460,12 @@ dependencies = [
  "futures-util",
  "wasm-bindgen",
 ]
+
+[[package]]
+name = "jsonc-parser"
+version = "0.34.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "37d02357f104f0cb7ef2b2d8c18b814af0350311618e8741ffb201d834fcc3f7"
 
 [[package]]
 name = "libc"

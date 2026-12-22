@@ -47,7 +47,7 @@ pub(crate) const BUILTIN: [Command; 3] = [
     },
     Command {
         name: "completion",
-        doc: "Show completions at the cursor: a directory's entries after a path, the language server's, then words from open documents. Insert mode only.",
+        doc: "Show completions at the cursor: a directory's entries after a path, the language server's with your own snippets, then words from open documents. Insert mode only.",
         run: completion,
         scope: Scope::Text,
     },
@@ -202,6 +202,8 @@ struct Asking {
     /// From the text the request was made on to the text now.
     since: ChangeSet,
     incomplete: bool,
+    /// Whether it was asked for, not by a trigger character.
+    invoked: bool,
     /// The directory of the path it was asked on.
     path: Option<PathBuf>,
     /// Whether the user asked with a command.
@@ -243,7 +245,7 @@ pub struct Menu {
     seq: u64,
     start: usize,
     since: ChangeSet,
-    /// The path items, then the server's, then the word items.
+    /// The path items, then the server's, the snippets and the word items.
     items: Vec<CompletionItem>,
     /// What each item's row shows.
     shown: Vec<Shown>,
@@ -253,6 +255,8 @@ pub struct Menu {
     /// Each item's place by sort text.
     order: Vec<u32>,
     incomplete: bool,
+    /// Whether it was asked for, not opened by a trigger character.
+    invoked: bool,
     /// Indices into `items`, best first.
     ranked: Vec<usize>,
     query: String,
@@ -695,7 +699,7 @@ impl Editor {
             }
         }
         let back = is_key(press, KeyCode::Tab, Modifiers::SHIFT);
-        if (back || is_key(press, KeyCode::Tab, Modifiers::NONE)) && self.snippets_on() {
+        if (back || is_key(press, KeyCode::Tab, Modifiers::NONE)) && self.in_snippet() {
             match self.snippet_step(!back) {
                 Ok(false) => {}
                 stepped => return Some(stepped.map(|_| ())),
@@ -729,7 +733,7 @@ impl Editor {
         let features = self.features(document).map(|(features, _)| features);
         let mut completion = features.and_then(|features| features.completion.clone());
         let signature = features.and_then(|features| features.signature.clone());
-        if completion.is_none() && self.words_on() {
+        if completion.is_none() && (self.words_on() || self.has_snippets(document)) {
             completion = Some(Vec::new());
         }
         let Some(c) = text.chars().last() else {

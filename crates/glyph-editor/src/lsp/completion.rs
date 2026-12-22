@@ -1,9 +1,10 @@
-//! Completion items from a directory's entries, a language server and
-//! the words of the open documents: ranking against the typed word,
+//! Completion items from a directory's entries, a language server, the
+//! user's snippets and the words of the open documents: ranking against the typed word,
 //! snippet text made plain, and the edits accepting one makes.
 
 use std::cmp::Reverse;
 
+use glyph_config::Snippet;
 use glyph_core::{Edit, RopeSlice};
 use nucleo_matcher::pattern::{AtomKind, CaseMatching, Normalization, Pattern};
 use nucleo_matcher::{Config, Matcher, Utf32Str};
@@ -21,13 +22,16 @@ pub struct TextEdit {
     pub text: String,
 }
 
-/// Where a menu item comes from; the menu shows them in this order.
+/// Where a menu item comes from; the menu shows them in this order, the
+/// server's items and the snippets as one, by score.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub enum Source {
     /// An entry of the directory a path before the cursor names.
     Path,
     #[default]
     Server,
+    /// One of the user's own snippets, by one of its prefixes.
+    Snippet,
     Words,
     /// An option of a snippet's choice tabstop.
     Choice,
@@ -35,6 +39,9 @@ pub enum Source {
 
 /// The `CompletionItemKind` of text, which word items show.
 pub const TEXT_KIND: u32 = 1;
+
+/// The `CompletionItemKind` of a snippet.
+pub const SNIPPET_KIND: u32 = 15;
 
 /// One item of a completion answer, its ranges in chars of the text the
 /// request was made on.
@@ -113,6 +120,23 @@ impl CompletionItem {
         }
     }
 
+    /// An item for each prefix of the user's `snippet`.
+    pub fn snippets(snippet: &Snippet) -> impl Iterator<Item = Self> + '_ {
+        snippet.prefixes.iter().map(|prefix| Self {
+            source: Source::Snippet,
+            label: prefix.clone(),
+            kind: Some(SNIPPET_KIND),
+            detail: snippet.description.lines().next().map(str::to_owned),
+            documentation: Some(Doc {
+                text: snippet.description.clone(),
+                markdown: false,
+            }),
+            insert_text: Some(snippet.body.clone()),
+            snippet: true,
+            ..Self::default()
+        })
+    }
+
     /// The text accepting inserts, as the server gave it.
     #[must_use]
     pub fn new_text(&self) -> &str {
@@ -157,8 +181,8 @@ pub const fn kind_tag(kind: u32) -> &'static str {
     }
 }
 
-/// Each item's place by source, then by sort text (path and word items
-/// keep their order), then by order; computed once per answer so ranking
+/// Each item's place by source, then by sort text (snippets by prefix;
+/// path and word items keep their order), then by order; computed once per answer so ranking
 /// compares numbers.
 #[must_use]
 pub fn sort_order(items: &[CompletionItem]) -> Vec<u32> {
@@ -168,7 +192,7 @@ pub fn sort_order(items: &[CompletionItem]) -> Vec<u32> {
         x.source
             .cmp(&y.source)
             .then_with(|| match x.source {
-                Source::Server => x.sort().cmp(y.sort()),
+                Source::Server | Source::Snippet => x.sort().cmp(y.sort()),
                 Source::Path | Source::Words | Source::Choice => std::cmp::Ordering::Equal,
             })
             .then(a.cmp(&b))
@@ -182,30 +206,52 @@ pub fn sort_order(items: &[CompletionItem]) -> Vec<u32> {
 
 /// The items matching `query` as indices, best first: by source, folders
 /// before files among path items, then by score, then by `order` (from
-/// `sort_order`); with an empty query the preselected first.
+/// `sort_order`); with an empty query the preselected first. Snippets
+/// rank among the server's items, after those of equal score, and match
+/// when their prefix starts with `word`, the word before the cursor, in
+/// any case unless it has a capital; none do without one.
 #[must_use]
-pub fn rank(items: &[CompletionItem], order: &[u32], query: &str) -> Vec<usize> {
+pub fn rank(
+    items: &[CompletionItem],
+    order: &[u32],
+    query: &str,
+    word: Option<&str>,
+) -> Vec<usize> {
     let mut matcher = Matcher::new(Config::DEFAULT);
-    let pattern = Pattern::new(
-        query,
-        CaseMatching::Smart,
-        Normalization::Smart,
-        AtomKind::Fuzzy,
-    );
+    let fuzzy = |text: &str| {
+        Pattern::new(
+            text,
+            CaseMatching::Smart,
+            Normalization::Smart,
+            AtomKind::Fuzzy,
+        )
+    };
+    let pattern = fuzzy(query);
+    let word_pattern = fuzzy(word.unwrap_or_default());
     let mut buf = Vec::new();
     let empty = query.is_empty();
     let mut scored: Vec<(Source, bool, bool, Reverse<u32>, u32, usize)> = items
         .iter()
         .enumerate()
         .filter_map(|(n, item)| {
-            let score = if empty {
+            let score = if item.source == Source::Snippet {
+                let word = word?;
+                if !starts_with(&item.label, word) {
+                    return None;
+                }
+                word_pattern.score(haystack(&item.label, &mut buf), &mut matcher)?
+            } else if empty {
                 0
             } else {
                 pattern.score(haystack(item.filter(), &mut buf), &mut matcher)?
             };
             let place = order.get(n).copied().unwrap_or(u32::MAX);
+            let group = match item.source {
+                Source::Snippet => Source::Server,
+                source => source,
+            };
             Some((
-                item.source,
+                group,
                 item.source == Source::Path && !path_complete::is_folder(item),
                 !(empty && item.preselect),
                 Reverse(score),
@@ -216,6 +262,16 @@ pub fn rank(items: &[CompletionItem], order: &[u32], query: &str) -> Vec<usize> 
         .collect();
     scored.sort_unstable();
     scored.into_iter().map(|(_, _, _, _, _, n)| n).collect()
+}
+
+/// Whether `prefix` starts with `word`, in any case unless `word` has a
+/// capital.
+fn starts_with(prefix: &str, word: &str) -> bool {
+    if word.chars().any(char::is_uppercase) {
+        return prefix.starts_with(word);
+    }
+    let mut chars = prefix.chars().flat_map(char::to_lowercase);
+    word.chars().all(|c| chars.next() == Some(c))
 }
 
 /// The chars of `label` the query matches, sorted.
@@ -379,7 +435,7 @@ mod tests {
     }
 
     fn labels(items: &[CompletionItem], query: &str) -> Vec<String> {
-        rank(items, &sort_order(items), query)
+        rank(items, &sort_order(items), query, Some(query))
             .into_iter()
             .map(|n| items[n].label.clone())
             .collect()
@@ -404,7 +460,7 @@ mod tests {
         assert_eq!(labels(&items, "zz"), ["iterate"]);
         assert_eq!(labels(&items, "qq"), Vec::<String>::new());
         let same = vec![item("b"), item("a"), item("b")];
-        assert_eq!(rank(&same, &sort_order(&same), ""), [1, 0, 2]);
+        assert_eq!(rank(&same, &sort_order(&same), "", None), [1, 0, 2]);
         assert_eq!(sort_order(&same), [1, 0, 2]);
     }
 
@@ -425,6 +481,31 @@ mod tests {
         assert_eq!(items[1].kind_tag(), "tx");
         assert_eq!(items[1].shown_detail().as_deref(), Some("b.md"));
         assert_eq!(items[1].new_text(), "item");
+    }
+
+    #[test]
+    fn snippets_rank_among_server_items_after_equal_scores() {
+        let snippets = Snippet {
+            prefixes: vec!["fnord".into(), "Fn".into(), "test".into()],
+            body: "fn $1() {}".into(),
+            description: "A function\nof mine".into(),
+            languages: Vec::new(),
+        };
+        let mut items = vec![item("fnord"), item("xfn")];
+        items.extend(CompletionItem::snippets(&snippets));
+        items.push(CompletionItem::word("fnword".to_owned(), None));
+        assert_eq!(sort_order(&items), [0, 1, 3, 2, 4, 5]);
+        let ranked = |query: &str, word| rank(&items, &sort_order(&items), query, word);
+        assert_eq!(ranked("fn", Some("fn")), [0, 3, 2, 1, 5]);
+        assert_eq!(ranked("fnord", Some("fnord")), [0, 2, 5]);
+        assert_eq!(ranked("Fn", Some("Fn")), [3]);
+        assert_eq!(ranked("$fn", Some("fn")), [3, 2]);
+        assert_eq!(ranked("ord", Some("ord")), [0, 5]);
+        assert_eq!(ranked("", None), [0, 1, 5]);
+        assert_eq!(ranked("", Some("")), [0, 1, 3, 2, 4, 5]);
+        assert_eq!(items[2].kind_tag(), "sn");
+        assert_eq!(items[2].shown_detail().as_deref(), Some("A function"));
+        assert_eq!(items[2].new_text(), "fn $1() {}");
     }
 
     #[test]

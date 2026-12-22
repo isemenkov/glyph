@@ -85,10 +85,23 @@ Snippets in the menu and expansion.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Expansion "through the snippet sessions of change 134" | Your own snippets always start a session; the `snippets` experiment, off by default, still decides for language servers' snippets alone | The change is core functionality, and the experiment is about servers' snippets; under it tabstops would be missing by default |
+| Files list | Also `glyph` (`config_files.rs`, `config_watch.rs`, `app/session.rs`, `app.rs`, `main.rs`), `popup.rs`, `popup/`, `edit/snippet.rs`, `editor/highlight.rs`, a bench call, `workspace.md`, `files.md`, `keymap.md` | The binary reads, watches and reloads config files; the menu and the syntax check live there |
+| Snippets by the word before the cursor | Without a word they show only when completion is asked for, not after a trigger character | After `.` they are noise, and an empty server answer would open a menu of them |
+| Errors listed | A language name no language has is no error; an entry without a prefix is left out silently | Shared VS Code collections hold both and are valid |
+| A broken file is reported | On reload it also keeps its snippets in use | The rule of every other config file |
+| JSONC parser to be chosen | `jsonc-parser` 0.34.2 | Comments, trailing commas and the line of each entry; no dependencies |
 
 ## Status
 
-Planned.
+Done 2026-12-22, 0.13.55 (untagged). `cargo nextest run -p
+glyph-config -p glyph-editor -p glyph-ui -p glyph` passes in the dev
+container but for `commands_keep_the_cursor_model`, which fails the same
+way without this change (`surround_add`, then `goto_block_end`, on text
+with a zero width joiner). `make lint` and `cargo deny check` clean. Not
+tried in the GUI; the full check is left to `CI`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| Prefixes found by chars that are not word chars (`#region`, `!`) | The menu works on the word before the cursor; such a snippet is only listed when completion is asked for without a word, and typed chars before it stay | A change to where a snippet's prefix starts, if it is missed |
+| Snippets of the language injected at the cursor (CSS in HTML) | A document's snippets go by its own language | A later change |

@@ -3,6 +3,7 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::time::Instant;
 
+use glyph_config::{Languages, Snippet};
 use glyph_core::grapheme::snap_to_grapheme_next;
 use glyph_core::{Assoc, ChangeSet, Range, Transaction};
 
@@ -55,8 +56,8 @@ impl Editor {
     }
 
     /// Asks the focused document's server for completion at the primary
-    /// cursor, or without one opens the menu of words at once; on a path
-    /// lists its directory too, in place of the words. Nothing outside
+    /// cursor, or without one opens the menu of snippets and words at once;
+    /// on a path lists its directory too, in place of them. Nothing outside
     /// insert mode.
     pub(crate) fn ask_completion(&mut self, trigger: CompletionTrigger) {
         if self.window.mode != Mode::Insert {
@@ -71,7 +72,7 @@ impl Editor {
                 if let Some(token) = &token {
                     self.list_path(token);
                 } else if trigger != CompletionTrigger::Incomplete {
-                    self.open_word_menu();
+                    self.open_word_menu(trigger == CompletionTrigger::Invoked);
                 }
                 return;
             }
@@ -85,6 +86,11 @@ impl Editor {
             _ => token
                 .as_ref()
                 .map_or_else(|| word_start(text.slice(..), pos), |token| token.start),
+        };
+        let invoked = match (&self.window.popups.menu, &self.window.popups.asking) {
+            (Some(menu), _) if incomplete => menu.invoked,
+            (_, Some(asking)) if incomplete => asking.invoked,
+            _ => trigger == CompletionTrigger::Invoked,
         };
         if !incomplete {
             self.window.popups.menu = None;
@@ -100,6 +106,7 @@ impl Editor {
             start,
             since: ChangeSet::identity(text.len_chars()),
             incomplete,
+            invoked,
             path: token.as_ref().map(|token| token.dir.clone()),
             commanded: false,
         });
@@ -168,6 +175,7 @@ impl Editor {
         } else {
             let mut items = items;
             let (words_query, words) = self.words_for(asking.start, &items, kept_words);
+            items.extend(self.snippet_items(document));
             if items.is_empty() && words.is_empty() {
                 self.window.popups.close_completion();
                 return true;
@@ -184,6 +192,7 @@ impl Editor {
                 style,
             );
             menu.words_query = words_query;
+            menu.invoked = asking.invoked;
             menu
         };
         menu.incomplete = incomplete;
@@ -207,24 +216,44 @@ impl Editor {
         true
     }
 
-    /// The menu of words alone at the primary cursor, ranked at once;
-    /// nothing with words off or none matching.
-    fn open_word_menu(&mut self) {
-        if !self.words_on() {
+    /// Whether the user has snippets for `document`.
+    pub(super) fn has_snippets(&self, document: DocumentId) -> bool {
+        self.snippets_for(document).next().is_some()
+    }
+
+    fn snippets_for(&self, document: DocumentId) -> impl Iterator<Item = &Snippet> {
+        let language = self.documents.get(&document).and_then(Document::language);
+        self.snippets
+            .iter()
+            .filter(move |snippet| snippet.is_for(language))
+    }
+
+    fn snippet_items(&self, document: DocumentId) -> Vec<CompletionItem> {
+        self.snippets_for(document)
+            .flat_map(CompletionItem::snippets)
+            .collect()
+    }
+
+    /// The menu of snippets and words alone at the primary cursor, ranked
+    /// at once; nothing with words off and no snippets, or none matching.
+    fn open_word_menu(&mut self, invoked: bool) {
+        let document = self.focused_view().document();
+        let mut items = self.snippet_items(document);
+        if items.is_empty() && !self.words_on() {
             return;
         }
         let pos = self.primary_cursor();
         let text = self.focused_document().text();
         let start = word_start(text.slice(..), pos);
         let len = text.len_chars();
-        let (words_query, items) = self.words_for(start, &[], None);
+        let (words_query, words) = self.words_for(start, &[], None);
+        items.extend(words);
         if items.is_empty() {
             self.window.popups.close_completion();
             return;
         }
         let seq = self.next_popup_seq();
         self.window.popups.close_completion();
-        let document = self.focused_view().document();
         let mut menu = Menu::new(
             self.window.focused,
             document,
@@ -235,6 +264,7 @@ impl Editor {
             self.menu_style(document),
         );
         menu.words_query = words_query;
+        menu.invoked = invoked;
         self.window.popups.menu = Some(menu);
         self.refilter_menu();
     }
@@ -526,7 +556,7 @@ impl Editor {
             let taken = taken_texts(menu.server_items());
             let words = self.word_items(&word, &taken);
             if let Some(menu) = &mut self.window.popups.menu {
-                menu.set_words(word, words);
+                menu.set_words(word.clone(), words);
             }
         }
         let hidden = query.starts_with('.');
@@ -545,7 +575,7 @@ impl Editor {
             menu.set_paths(paths, hidden);
         }
         menu.version = version;
-        menu.refilter(query);
+        menu.refilter(query, &word);
         if !menu.is_empty() {
             self.highlight_menu();
             self.refresh_doc();
@@ -589,8 +619,16 @@ impl Editor {
         let languages = &self.languages;
         if let Some(menu) = &mut self.window.popups.menu {
             menu.doc = menu.item(menu.selected).and_then(|item| {
-                if item.source != Source::Server {
-                    return None;
+                match item.source {
+                    Source::Server => {}
+                    Source::Snippet => {
+                        let language = self
+                            .documents
+                            .get(&menu.document)
+                            .and_then(Document::language);
+                        return Some(snippet_doc(item, language, languages));
+                    }
+                    Source::Path | Source::Words | Source::Choice => return None,
                 }
                 let mut markup = Markup::default();
                 if let Some(detail) = item.detail.as_deref().filter(|d| !d.is_empty()) {
@@ -690,7 +728,7 @@ impl Editor {
         }
         let view = self.window.focused;
         let document = self.focused_view().document();
-        let snippets = item.snippet && self.snippets_on();
+        let snippets = item.snippet && (item.source == Source::Snippet || self.snippets_on());
         let text = self.focused_document().text().clone();
         let slice = text.slice(..);
         let selection = self.focused_view().selection().clone();
@@ -766,6 +804,23 @@ impl Editor {
         }
         Ok(())
     }
+}
+
+/// The snippet's description, then the text it inserts as code of
+/// `language`.
+fn snippet_doc(item: &CompletionItem, language: Option<&str>, languages: &Languages) -> Markup {
+    let mut markup = Markup::default();
+    if let Some(description) = &item.documentation {
+        markup.append(description.markup(languages));
+    }
+    let (text, _) = completion::plain_snippet(item.new_text());
+    let text = text.replace('\t', "    ");
+    let longest = text.split(|c| c != '`').map(str::len).max().unwrap_or(0);
+    let fence = "`".repeat(longest.max(2) + 1);
+    let language = language.unwrap_or_default();
+    let code = format!("{fence}{language}\n{text}\n{fence}\n");
+    markup.append(Markup::markdown(&code, languages));
+    markup
 }
 
 /// The texts the server's items insert or show, which no word item

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
-use glyph_config::{Experiments, Languages};
+use glyph_config::{Experiments, Languages, Snippet};
 use glyph_core::search::Query;
 use glyph_core::{Rope, RopeSlice, Selection};
 use glyph_syntax::{LanguageNames, Span};
@@ -199,6 +199,8 @@ pub struct Editor {
     pub(crate) languages: Languages,
     /// What `languages` calls the languages injected into a document.
     language_names: LanguageNames,
+    /// The user's own snippets, for completion.
+    pub(crate) snippets: Vec<Snippet>,
     pub(crate) restoring: Restoring,
     pub(crate) activities: Activities,
     pub(crate) server_messages: ServerMessages,
@@ -258,6 +260,7 @@ impl Editor {
             colors_shown: true,
             hints_toggled: None,
             languages: Languages::builtin(),
+            snippets: Vec::new(),
             language_names: language_names(&Languages::builtin()),
             restoring: Restoring::default(),
             activities: Activities::default(),

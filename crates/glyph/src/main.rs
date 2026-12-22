@@ -110,6 +110,7 @@ fn main() {
         &loaded.languages,
         &loaded.settings.config.experimental,
     ));
+    editor.set_snippets(loaded.snippets.values().flatten().cloned().collect());
     editor.set_theme_names(loaded.theme_names);
     editor.set_theme_name(loaded.settings.config.theme.clone());
     editor.set_home(env::var_os("HOME").map(PathBuf::from));
@@ -129,6 +130,7 @@ fn main() {
         env_level,
         settings: loaded.settings,
         languages: loaded.languages,
+        snippets: loaded.snippets,
     };
     let run = app::run(
         started,

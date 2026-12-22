@@ -1,10 +1,12 @@
-//! The watch on the config dir and its `themes` dir, and the one config
+//! The watch on the config dir and its `themes` and `snippets` dirs, and the one config
 //! read running at a time.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use crate::config_files::{CONFIG_FILE, KEYMAP_FILE, LANGUAGES_FILE, THEMES_DIR};
+use glyph_config::snippets::is_snippet_file;
+
+use crate::config_files::{CONFIG_FILE, KEYMAP_FILE, LANGUAGES_FILE, SNIPPETS_DIR, THEMES_DIR};
 use crate::files::watch::{Dir, Spec};
 
 /// The config dir, the one key of the config watcher.
@@ -18,36 +20,43 @@ impl fmt::Debug for ConfigKey {
     }
 }
 
-/// The config dir, and its `themes` dir when there is one; a `themes`
-/// dir made later shows as a change in the config dir.
+/// The dirs in the config dir whose files are watched too.
+pub(crate) const WATCHED_DIRS: [&str; 2] = [THEMES_DIR, SNIPPETS_DIR];
+
+/// The config dir, and those of `WATCHED_DIRS` there are; one made later
+/// shows as a change in the config dir.
 pub(crate) fn spec(dir: &Path) -> Spec {
-    let themes = dir.join(THEMES_DIR);
     let mut dirs = vec![Dir {
         path: dir.to_path_buf(),
         recursive: false,
     }];
-    if themes.is_dir() {
-        dirs.push(Dir {
-            path: themes,
-            recursive: false,
-        });
-    }
+    let inner = WATCHED_DIRS.map(|name| dir.join(name));
+    dirs.extend(
+        inner
+            .into_iter()
+            .filter(|path| path.is_dir())
+            .map(|path| Dir {
+                path,
+                recursive: false,
+            }),
+    );
     Spec { dirs, ignore }
 }
 
-/// Anything but the config files, the `themes` dir and the theme files.
+/// Anything but the config files, the `themes` and `snippets` dirs and
+/// the theme and snippet files.
 fn ignore(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
         return true;
     };
-    let in_themes = path
-        .parent()
-        .and_then(Path::file_name)
-        .is_some_and(|parent| parent == THEMES_DIR);
-    if in_themes {
+    let parent = path.parent().and_then(Path::file_name);
+    if parent.is_some_and(|parent| parent == THEMES_DIR) {
         return Path::new(name).extension().is_none_or(|ext| ext != "toml");
     }
-    ![CONFIG_FILE, KEYMAP_FILE, LANGUAGES_FILE, THEMES_DIR].contains(&name)
+    if parent.is_some_and(|parent| parent == SNIPPETS_DIR) {
+        return !is_snippet_file(path);
+    }
+    ![CONFIG_FILE, KEYMAP_FILE, LANGUAGES_FILE].contains(&name) && !WATCHED_DIRS.contains(&name)
 }
 
 /// At most one config read runs; reads asked for meanwhile wait as one,
@@ -90,7 +99,7 @@ mod tests {
     use crate::test_dir::TestDir;
 
     #[test]
-    fn only_config_files_and_themes_count() {
+    fn only_config_files_themes_and_snippets_count() {
         let dir = Path::new("/c/glyph");
         for kept in [
             "config.toml",
@@ -98,6 +107,9 @@ mod tests {
             "languages.toml",
             "themes",
             "themes/mine.toml",
+            "snippets",
+            "snippets/rust.json",
+            "snippets/my.code-snippets",
         ] {
             assert!(!ignore(&dir.join(kept)), "{kept}");
         }
@@ -107,13 +119,15 @@ mod tests {
             "other.toml",
             "themes/mine.toml~",
             "themes/notes.txt",
+            "snippets/rust.json~",
+            "snippets/mine.toml",
         ] {
             assert!(ignore(&dir.join(ignored)), "{ignored}");
         }
     }
 
     #[test]
-    fn the_themes_dir_is_watched_when_there_is_one() {
+    fn the_themes_and_snippets_dirs_are_watched_when_there_are() {
         let dir = TestDir::new("config-watch-spec");
         assert_eq!(spec(dir.path()).dirs.len(), 1);
         fs::create_dir(dir.path().join(THEMES_DIR)).unwrap_or_else(|e| panic!("{e}"));
@@ -122,6 +136,8 @@ mod tests {
             dirs,
             [dir.path().to_path_buf(), dir.path().join(THEMES_DIR)]
         );
+        fs::create_dir(dir.path().join(SNIPPETS_DIR)).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(spec(dir.path()).dirs.len(), 3);
     }
 
     #[test]

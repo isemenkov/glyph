@@ -36,7 +36,8 @@ dir has no users yet.
 ## Config files
 
 `crates/glyph/src/config_files.rs` reads `<config dir>/config.toml`,
-its theme, `keymap.toml` and `languages.toml` with `fs::read_to_string`
+its theme, `keymap.toml`, `languages.toml` and the files of
+`snippets/` ([config.md](config.md#snippets)) with `fs::read_to_string`
 on start, after logging is up, and on each
 [reload](config.md#reload) on a worker:
 
@@ -49,7 +50,7 @@ on start, after logging is up, and on each
   the value in use. `read_all` does the reading and parsing (on a
   worker for a reload), `resolve` the keymap against the registry.
 - `crates/glyph/src/config_watch.rs` watches the config dir and its
-  `themes` dir through a `watch::Watcher` of its own; changes to other
+  `themes` and `snippets` dirs through a `watch::Watcher` of its own; changes to other
   names are ignored.
 - The keymap is resolved against the built-in registry
   (`Editor::with_builtin_commands()`); nothing uses it before the event

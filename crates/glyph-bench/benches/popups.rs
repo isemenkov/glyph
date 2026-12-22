@@ -38,7 +38,7 @@ fn items(count: usize) -> Vec<CompletionItem> {
 fn refilter_5000(bencher: Bencher, query: &str) {
     let items = items(5000);
     let order = sort_order(&items);
-    bencher.bench(|| rank(black_box(&items), &order, black_box(query)));
+    bencher.bench(|| rank(black_box(&items), &order, black_box(query), Some(query)));
 }
 
 /// Methods as rust-analyzer sends them.

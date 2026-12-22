@@ -4,6 +4,17 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.55] - 2026-12-22 (untagged)
+
+### Added
+
+- Your own snippets: files in `~/.config/glyph/snippets/` in VS Code's
+  format, `<language>.json`, `global.json` and `*.code-snippets` with a
+  `scope`, show in the completion menu by prefix and expand with
+  tabstops, `tab` and `S-tab` moving between them. Saving a file
+  applies it, and a bad entry is reported with its line while the
+  others load.
+
 ## [0.13.54] - 2026-12-22 (untagged)
 
 ### Added

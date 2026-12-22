@@ -2,7 +2,7 @@ use std::ops;
 use std::path::Path;
 use std::sync::Arc;
 
-use glyph_config::Languages;
+use glyph_config::{Languages, Snippet};
 use glyph_core::Rope;
 use glyph_syntax::{Changed, Grammar, HIGHLIGHT_LINE_LIMIT, LanguageNames, Span, Syntax, Tree};
 
@@ -36,6 +36,11 @@ impl Editor {
         for id in ids {
             self.pick_language(id);
         }
+    }
+
+    /// The snippets completion offers, each in documents of its languages.
+    pub fn set_snippets(&mut self, snippets: Vec<Snippet>) {
+        self.snippets = snippets;
     }
 
     /// The grammar and the language server of the document's language.

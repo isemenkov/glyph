@@ -34,7 +34,7 @@ use winit::window::{ActivationToken, CursorIcon, Window, WindowId};
 
 use crate::activity::{Guard, Loader};
 use crate::blink::Blink;
-use crate::config_files::Settings;
+use crate::config_files::{Settings, Snippets};
 use crate::files::disk::QuitStep;
 use crate::logo::{self, Logo};
 use crate::lsp::Groups;
@@ -261,6 +261,7 @@ pub(crate) struct ConfigFiles {
     /// The languages as the files give them, before experiments add to
     /// them.
     pub(crate) languages: Languages,
+    pub(crate) snippets: Snippets,
 }
 
 /// Where the log goes, the recovery session, the undo histories and the

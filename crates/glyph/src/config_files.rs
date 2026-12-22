@@ -4,10 +4,11 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use glyph_config::{
-    Config, ConfigError, DEFAULT_THEME, Experiment, KeymapFile, Languages, Overrides, Synced,
-    SyntaxStyle, Theme, ThemeFile, UserConfig, keymap,
+    Config, ConfigError, DEFAULT_THEME, Experiment, KeymapFile, Languages, Overrides, Snippet,
+    Synced, SyntaxStyle, Theme, ThemeFile, UserConfig, keymap, snippets,
 };
 use glyph_core::Rope;
+use glyph_editor::edit::snippet;
 use glyph_editor::{Encoding, Keymap, Registry};
 use glyph_syntax::{GRAMMARS, Grammar};
 
@@ -17,6 +18,10 @@ pub(crate) const CONFIG_FILE: &str = "config.toml";
 pub(crate) const KEYMAP_FILE: &str = "keymap.toml";
 pub(crate) const LANGUAGES_FILE: &str = "languages.toml";
 pub(crate) const THEMES_DIR: &str = "themes";
+pub(crate) const SNIPPETS_DIR: &str = "snippets";
+
+/// The snippets of each file of the `snippets` dir.
+pub(crate) type Snippets = BTreeMap<PathBuf, Vec<Snippet>>;
 
 /// `config.toml` with the theme it names under its `[colors]`, and the
 /// theme's syntax colors; with the file's settings, what `:set` gave over
@@ -138,6 +143,7 @@ pub(crate) struct Loaded {
     pub(crate) config_text: ConfigText,
     pub(crate) keymap: Keymap,
     pub(crate) languages: Languages,
+    pub(crate) snippets: Snippets,
     /// The built-in themes and those of the `themes` dir, sorted.
     pub(crate) theme_names: Vec<String>,
     /// One line each, for the log.
@@ -155,19 +161,31 @@ pub(crate) struct Read {
     keymap: Result<KeymapFile, Vec<String>>,
     languages: Languages,
     languages_problems: Vec<String>,
+    snippets: Snippets,
+    snippets_problems: Vec<String>,
     theme_names: Vec<String>,
 }
 
 /// The files from `dir` over the built-in defaults; without a dir only
 /// the defaults.
 pub(crate) fn load(dir: Option<&Path>, registry: &Registry) -> Loaded {
-    let read = read_all(dir, &Settings::defaults(), &Languages::builtin());
+    let read = read_all(
+        dir,
+        &Settings::defaults(),
+        &Languages::builtin(),
+        &Snippets::new(),
+    );
     resolve(read, registry, &builtin_keymap(registry))
 }
 
-/// Every file of `dir`, each bad one keeping its value of `previous` and
-/// `languages`; the defaults without a dir.
-pub(crate) fn read_all(dir: Option<&Path>, previous: &Settings, languages: &Languages) -> Read {
+/// Every file of `dir`, each bad one keeping its value of `previous`,
+/// `languages` and `snippets`; the defaults without a dir.
+pub(crate) fn read_all(
+    dir: Option<&Path>,
+    previous: &Settings,
+    languages: &Languages,
+    snippets: &Snippets,
+) -> Read {
     let Some(dir) = dir else {
         return Read {
             settings: Settings::defaults(),
@@ -177,6 +195,8 @@ pub(crate) fn read_all(dir: Option<&Path>, previous: &Settings, languages: &Lang
             keymap: Ok(KeymapFile::default()),
             languages: Languages::builtin(),
             languages_problems: Vec::new(),
+            snippets: Snippets::new(),
+            snippets_problems: Vec::new(),
             theme_names: theme_names(None),
         };
     };
@@ -184,6 +204,8 @@ pub(crate) fn read_all(dir: Option<&Path>, previous: &Settings, languages: &Lang
     let (settings, config_text) = load_config(dir, previous, &mut config_problems);
     let mut languages_problems = Vec::new();
     let languages = load_languages(dir, languages, &mut languages_problems);
+    let mut snippets_problems = Vec::new();
+    let snippets = load_snippets(dir, snippets, &mut snippets_problems);
     Read {
         settings,
         config_text,
@@ -192,6 +214,8 @@ pub(crate) fn read_all(dir: Option<&Path>, previous: &Settings, languages: &Lang
         keymap: read_keymap(dir),
         languages,
         languages_problems,
+        snippets,
+        snippets_problems,
         theme_names: theme_names(Some(dir)),
     }
 }
@@ -208,11 +232,13 @@ pub(crate) fn resolve(read: Read, registry: &Registry, previous: &Keymap) -> Loa
         &mut problems,
     );
     problems.extend(read.languages_problems);
+    problems.extend(read.snippets_problems);
     Loaded {
         settings: read.settings,
         config_text: read.config_text,
         keymap,
         languages: read.languages,
+        snippets: read.snippets,
         theme_names: read.theme_names,
         problems,
     }
@@ -226,6 +252,7 @@ pub(crate) struct Changes {
     pub(crate) theme: bool,
     pub(crate) keymap: bool,
     pub(crate) languages: bool,
+    pub(crate) snippets: bool,
 }
 
 impl Changes {
@@ -234,6 +261,7 @@ impl Changes {
         settings: &Settings,
         keymap: &Keymap,
         languages: &Languages,
+        snippets: &Snippets,
     ) -> Self {
         Self {
             config: loaded.settings.user != settings.user,
@@ -241,6 +269,7 @@ impl Changes {
                 || loaded.settings.config.theme != settings.config.theme,
             keymap: loaded.keymap != *keymap,
             languages: loaded.languages != *languages,
+            snippets: loaded.snippets != *snippets,
         }
     }
 
@@ -251,6 +280,7 @@ impl Changes {
             (self.theme, format!("theme {theme}")),
             (self.keymap, KEYMAP_FILE.to_owned()),
             (self.languages, LANGUAGES_FILE.to_owned()),
+            (self.snippets, SNIPPETS_DIR.to_owned()),
         ]
         .into_iter()
         .filter_map(|(changed, name)| changed.then_some(name))
@@ -486,6 +516,54 @@ pub(crate) fn load_languages(
             previous.clone()
         }
     }
+}
+
+/// The snippets of every file in `dir`'s `snippets` dir, a bad file
+/// keeping its snippets of `previous`; a bad entry is left out alone.
+pub(crate) fn load_snippets(
+    dir: &Path,
+    previous: &Snippets,
+    problems: &mut Vec<String>,
+) -> Snippets {
+    let dir = dir.join(SNIPPETS_DIR);
+    let entries = match fs::read_dir(&dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Snippets::new(),
+        Err(error) => {
+            let error = format!("cannot read {}: {error}", dir.display());
+            reject(&dir, "snippets", vec![error], problems);
+            return previous.clone();
+        }
+    };
+    let mut paths: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| snippets::is_snippet_file(path) && !path.is_dir())
+        .collect();
+    paths.sort_unstable();
+    let mut loaded = Snippets::new();
+    for path in paths {
+        let parsed = match read(&path) {
+            Ok(None) => continue,
+            Ok(Some(source)) => {
+                snippets::parse(&source, &path, &snippet::check).map_err(|e| e.to_string())
+            }
+            Err(problem) => Err(problem),
+        };
+        match parsed {
+            Ok((found, errors)) => {
+                problems.extend(lines(errors));
+                loaded.insert(path, found);
+            }
+            Err(error) => {
+                reject(&path, "snippets", vec![error], problems);
+                if let Some(kept) = previous.get(&path) {
+                    loaded.insert(path, kept.clone());
+                }
+            }
+        }
+    }
+    loaded
 }
 
 fn read_keymap(dir: &Path) -> Result<KeymapFile, Vec<String>> {
@@ -1073,7 +1151,12 @@ mod tests {
 
     fn reload(dir: &TestDir, current: &Loaded) -> Loaded {
         let registry = Editor::with_builtin_commands();
-        let read = read_all(Some(dir.path()), &current.settings, &current.languages);
+        let read = read_all(
+            Some(dir.path()),
+            &current.settings,
+            &current.languages,
+            &current.snippets,
+        );
         resolve(read, registry.registry(), &current.keymap)
     }
 
@@ -1083,7 +1166,85 @@ mod tests {
             &current.settings,
             &current.keymap,
             &current.languages,
+            &current.snippets,
         )
+    }
+
+    fn write_snippets(dir: &TestDir, name: &str, source: &str) {
+        let snippets = dir.path().join(SNIPPETS_DIR);
+        fs::create_dir_all(&snippets).unwrap_or_else(|e| panic!("{e}"));
+        fs::write(snippets.join(name), source).unwrap_or_else(|e| panic!("{e}"));
+    }
+
+    fn prefixes(loaded: &Loaded) -> Vec<&str> {
+        loaded
+            .snippets
+            .values()
+            .flatten()
+            .flat_map(|snippet| &snippet.prefixes)
+            .map(String::as_str)
+            .collect()
+    }
+
+    #[test]
+    fn a_broken_snippet_file_is_reported_and_the_others_load() {
+        let dir = TestDir::new("config");
+        write_snippets(&dir, "rust.json", r#"{"a": {"prefix": "a", "body": "$1"}}"#);
+        write_snippets(
+            &dir,
+            "my.code-snippets",
+            "{\n\"b\": {\"prefix\": \"b\", \"body\": \"b\", \"scope\": \"go\"},\n\"c\": {\"prefix\": \"c\", \"body\": \"${1\"}\n}",
+        );
+        write_snippets(&dir, "go.json", "{\n");
+        write_snippets(&dir, "notes.txt", "{");
+        let loaded = load_from(&dir);
+        assert_eq!(prefixes(&loaded), ["b", "a"]);
+        let at = |name: &str| dir.path().join(SNIPPETS_DIR).join(name);
+        assert_eq!(
+            loaded.problems,
+            [
+                format!("{}:1: Unterminated object", at("go.json").display()),
+                format!(
+                    "{} not applied, keeping the previous snippets",
+                    at("go.json").display()
+                ),
+                format!(
+                    "{}:3: \"c\": ${{1 is not closed",
+                    at("my.code-snippets").display()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_reload_picks_up_new_snippets_and_keeps_those_of_a_file_gone_bad() {
+        let dir = TestDir::new("config");
+        let current = load_from(&dir);
+        assert_eq!(prefixes(&current), Vec::<&str>::new());
+        write_snippets(&dir, "rust.json", r#"{"a": {"prefix": "a", "body": "a"}}"#);
+        let loaded = reload(&dir, &current);
+        assert_eq!(prefixes(&loaded), ["a"]);
+        let changed = changes(&loaded, &current);
+        assert_eq!(
+            changed,
+            Changes {
+                snippets: true,
+                ..Changes::default()
+            }
+        );
+        assert_eq!(
+            reload_message(&loaded.problems, changed, DEFAULT_THEME, false).as_deref(),
+            Some("reloaded snippets")
+        );
+
+        write_snippets(&dir, "rust.json", "{");
+        write_snippets(&dir, "go.json", r#"{"b": {"prefix": "b", "body": "b"}}"#);
+        let broken = reload(&dir, &loaded);
+        assert_eq!(prefixes(&broken), ["b", "a"]);
+        assert_eq!(broken.problems.len(), 2, "{:?}", broken.problems);
+
+        fs::remove_dir_all(dir.path().join(SNIPPETS_DIR)).unwrap_or_else(|e| panic!("{e}"));
+        assert_eq!(prefixes(&reload(&dir, &broken)), Vec::<&str>::new());
     }
 
     #[test]

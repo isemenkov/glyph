@@ -1,5 +1,5 @@
-//! Snippet syntax of language server completion items: the text it
-//! inserts with its tabstops and their mirrors, variables resolved, the
+//! Snippet syntax of language server completion items and the user's
+//! own snippets: the text it inserts with its tabstops and their mirrors, variables resolved, the
 //! indentation of its lines, and the session that walks the tabstops
 //! after an accept.
 
@@ -169,6 +169,18 @@ pub fn parse(snippet: &str, variable: &dyn Fn(&str) -> Option<String>) -> Snippe
     }
 }
 
+/// Whether `snippet` reads as it is written: no `${` left open and
+/// nothing in one that would be dropped.
+///
+/// # Errors
+///
+/// What is wrong with the first bad `${`.
+pub fn check(snippet: &str) -> Result<(), String> {
+    let mut parser = Parser::new(snippet);
+    parser.nodes(false);
+    parser.bad.map_or(Ok(()), Err)
+}
+
 #[derive(Debug, Clone)]
 enum Node {
     Text(String),
@@ -190,6 +202,8 @@ struct Parser {
     chars: Vec<char>,
     at: usize,
     ids: usize,
+    /// What is wrong with the first `${` that is.
+    bad: Option<String>,
 }
 
 impl Parser {
@@ -198,7 +212,23 @@ impl Parser {
             chars: snippet.chars().collect(),
             at: 0,
             ids: 0,
+            bad: None,
         }
+    }
+
+    /// Notes as bad a `${id` whose closing `}` is not next.
+    fn close(&mut self, id: &str) {
+        match self.peek() {
+            Some('}') => {}
+            Some(c) => self.note(format!(
+                "unexpected {c:?} in ${{{id}, write \\$ for a plain $"
+            )),
+            None => self.note(format!("${{{id} is not closed")),
+        }
+    }
+
+    fn note(&mut self, problem: String) {
+        self.bad.get_or_insert(problem);
     }
 
     fn peek(&self) -> Option<char> {
@@ -289,12 +319,14 @@ impl Parser {
                     Some(':') => {
                         self.at += 1;
                         let body = self.nodes(true);
+                        self.close(&id);
                         self.at += 1;
                         (Some(body), None, false)
                     }
                     Some('|') => {
                         self.at += 1;
                         let choices = self.choices();
+                        self.close(&id);
                         if self.peek() == Some('}') {
                             self.at += 1;
                         }
@@ -303,9 +335,12 @@ impl Parser {
                     Some('/') => {
                         self.at += 1;
                         self.skip_transform();
+                        self.close(&id);
+                        self.at += 1;
                         (None, None, true)
                     }
                     _ => {
+                        self.close(&id);
                         while self.peek().is_some_and(|c| c != '}') {
                             self.at += 1;
                         }
@@ -342,7 +377,7 @@ impl Parser {
     }
 
     /// After a transform's first `/`: its regex, its format, whose
-    /// `${…}` may hold a `/`, its options and the closing `}`.
+    /// `${…}` may hold a `/`, and its options, up to the closing `}`.
     fn skip_transform(&mut self) {
         let mut slashes = 0;
         while let Some(c) = self.peek() {
@@ -369,7 +404,6 @@ impl Parser {
         while self.peek().is_some_and(|c| c != '}') {
             self.at += 1;
         }
-        self.at += 1;
     }
 
     /// The options of a choice, after its `|` and through its closing
@@ -936,7 +970,8 @@ impl SnippetSession {
 }
 
 impl Editor {
-    /// Whether accepting a snippet item starts a session.
+    /// Whether accepting a language server's snippet starts a session;
+    /// the user's own always do.
     pub(crate) fn snippets_on(&self) -> bool {
         self.experiment(EXPERIMENT)
     }
@@ -1267,6 +1302,35 @@ mod tests {
             .iter()
             .map(|stop| (stop.index, stop.ranges.clone()))
             .collect()
+    }
+
+    #[test]
+    fn a_dollar_brace_left_open_or_holding_junk_is_bad() {
+        for good in [
+            "",
+            "plain $ and ${ and \\${1 x",
+            "$1 ${2} ${3:a ${4:b}} ${5|a,b|} $0",
+            "${TM_FILENAME/(.*)\\..+$/${1:/upcase}/g} ${NAME:-x}",
+        ] {
+            assert_eq!(check(good), Ok(()), "{good}");
+        }
+        for (bad, problem) in [
+            ("a ${1", "${1 is not closed"),
+            ("a ${1:b", "${1 is not closed"),
+            ("${1:a ${2:b}", "${1 is not closed"),
+            ("${1|a,b", "${1 is not closed"),
+            (
+                "${1|a,b| }",
+                "unexpected ' ' in ${1, write \\$ for a plain $",
+            ),
+            ("${A/b/c/", "${A is not closed"),
+            (
+                "${file%.*} ${1",
+                "unexpected '%' in ${file, write \\$ for a plain $",
+            ),
+        ] {
+            assert_eq!(check(bad), Err(problem.to_owned()), "{bad}");
+        }
     }
 
     #[test]

@@ -79,7 +79,7 @@ outline of a document without a server `Syntax`. Topics:
 | Crate | Files |
 |---|---|
 | `glyph-lsp` | All of it: `client.rs` (state machine), `protocol.rs` (messages), `framer.rs`, `file_ops.rs`, `uri.rs` |
-| `glyph-editor` | `lsp.rs` and `lsp/` (completion, signature, diagnostics, inline diagnostics, inlays, `inlay_hints.rs` (type and parameter hints), `code_lens.rs` (code lenses), `hierarchy.rs` (call and type hierarchies), colors, `semantic.rs` (semantic tokens), symbols, formatting, workspace edits, server messages), `popup.rs` and `popup/` (completion menu, hover, signature), `navigate.rs` (definition, references), `sync.rs` (text changes for a server), `markup.rs` (markdown of popups), `edit/snippet.rs`, `edit/words.rs`, `path_complete.rs` |
+| `glyph-editor` | `lsp.rs` and `lsp/` (completion, signature, diagnostics, inline diagnostics, inlays, `inlay_hints.rs` (type and parameter hints), `code_lens.rs` (code lenses), `hierarchy.rs` (call and type hierarchies), colors, `semantic.rs` (semantic tokens), symbols, formatting, workspace edits, server messages), `popup.rs` and `popup/` (completion menu, hover, signature), `navigate.rs` (definition, references), `sync.rs` (text changes for a server), `markup.rs` (markdown of popups), `edit/snippet.rs` (snippets of servers and your own, whose files `glyph-config`'s `snippets.rs` reads), `edit/words.rs`, `path_complete.rs` |
 | `glyph` | `lsp.rs` (the `Lsp` struct), `lsp/servers.rs` (processes), `lsp/task.rs` (one server's async task), `lsp/documents.rs` (sync), `lsp/requests.rs`, `lsp/gather.rs` (several servers per document), `lsp/lenses.rs` (code lens commands), `lsp/hierarchy.rs` (call and type hierarchies), `lsp/answer.rs`, `lsp/convert.rs`, `lsp/roots.rs`, `lsp/progress.rs`, `lsp/fault.rs`, `lsp/component.rs` and `module_path.rs` (Vue components), `package.rs` (package conditions), `format.rs` (external formatters), `laravel.rs` |
 | `glyph-laravel` | All of it: the `laravel` experiment |
 | `glyph-config` | `languages.rs` (servers, formatters), `default_languages.toml`, `config.rs` (`[lsp]`) |
@@ -143,7 +143,7 @@ Domain `Session`; `:theme` and `:log` are `Ui`. Topics:
 
 | Crate | Files |
 |---|---|
-| `glyph-config` | `config.rs` (the user's settings file), `settings.rs` (every key with its description, `:set` values over the file), `experimental.rs`, `languages.rs` with `default_languages.toml`, `keymap.rs` and `key.rs` with `default_keymap.toml`, `theme.rs` and `color.rs`, `error.rs`, `lib.rs`; built-in themes in `../themes/` |
+| `glyph-config` | `config.rs` (the user's settings file), `settings.rs` (every key with its description, `:set` values over the file), `experimental.rs`, `languages.rs` with `default_languages.toml`, `keymap.rs` and `key.rs` with `default_keymap.toml`, `theme.rs` and `color.rs`, `snippets.rs` (your own snippet files), `error.rs`, `lib.rs`; built-in themes in `../themes/` |
 | `glyph-editor` | `session.rs` (workspace and shared history), `project.rs` (leaving a project), `projects.rs` (recent projects), `editor/settings.rs`, `editor/history.rs`, `undo_file.rs` (a kept undo history's bytes) |
 | `glyph` | `session.rs` (session files), `recovery.rs`, `undo.rs` (undo histories kept between runs), `project.rs`, `switch.rs` (another project in this run), `instance.rs` (one Glyph per project), `config_files.rs`, `config_watch.rs`, `paths.rs`, `log_file.rs` |
 

@@ -1185,15 +1185,15 @@ own state), `complete.rs` (completion from asking to accepting),
   asks. The answer's items are ranked against the text from the first
   item's edit start (else the word start) to the cursor with
   `nucleo-matcher` (fuzzy atoms), by source (path entries, the
-  server's, then words), folders before files among path entries, then
+  server's with your own snippets, then words), folders before files among path entries, then
   score, then sort text (an order computed once per
   answer; words keep the order they were picked in), then server
   order, preselected items first while the filter is empty; no match
   closes the menu.
 - **Words** (change [133](../plans/changes/133-buffer-words.md),
   module `words`, `word-completion` in `config.toml`, on by default).
-  The menu holds items of two sources (`completion::Source`): the
-  server's, then words of the open documents. A word is a maximal run
+  Besides the server's items the menu holds words of the open documents
+  (`completion::Source`). A word is a maximal run
   of word chars (`class_of`, as `w` uses) of at least 3 chars not
   starting with a digit. Each document keeps a `WordSet` (its distinct
   words in one buffer with their counts, at most 50 000) built on a
@@ -1312,6 +1312,22 @@ own state), `complete.rs` (completion from asking to accepting),
   (source `Choice`, in their order); accepting one replaces the stop's
   text in every copy and leaves the cursors after it. `snippet_marks`
   gives the UI the tabstop ranges, the final stop left out.
+- **Your own snippets** (change [283](../plans/changes/283-user-snippets.md),
+  files in [config.md](config.md#snippets)). `Editor::set_snippets`
+  takes them all; a menu holds an item per prefix (source `Snippet`,
+  `sn`, the description dimmed) of each snippet for the document's
+  language, `glyph_config::Snippet::is_for`. `rank` shows those whose
+  prefix starts with the word before the cursor (in any case unless the
+  word has a capital), scored by that word among the server's items and
+  after them at an equal score, by prefix. Without a word they show
+  only in a menu asked for with `completion`, not in one a trigger
+  character opened, until a word char is typed. They need no server and
+  no `word-completion`: the same triggers then open a menu at once.
+  None show on a path. The box beside the menu shows the description
+  and the text it inserts, tabstops dropped, as code of the language.
+  Accepting replaces the word and always starts a `SnippetSession` as
+  above: the `snippets` experiment covers language servers' snippets
+  only, and `tab` / `S-tab` follow any session that runs.
 - **Signature help** (insert mode). A server trigger character asks;
   while shown, a retrigger character or any other edit asks again as a
   retrigger. The box shows the active signature's label with the active
