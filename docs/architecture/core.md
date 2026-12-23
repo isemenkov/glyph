@@ -238,6 +238,18 @@ A property test compares all searches with skipping one by one.
   one line it is exactly the last match of forward iteration from the
   text start (property test); a match across lines that such
   iteration would skip can be found instead.
+- Both read the text about once (change
+  [312](../plans/changes/312-searches-read-text-once.md)). `Reach`, from
+  the parsed pattern (or its `Form`), says how far a match can reach:
+  its longest match in bytes, and the end of the line when it cannot
+  hold a line break. After wrapping, `find_next` scans only as far as a
+  match from before the cursor can reach, and `find_prev` only back to
+  where a match past the cursor can start. Each window of `find_prev`
+  ends where a match from its new part can reach. Patterns whose matches
+  have no longest and can cross lines (`(?s)a.*b`, `\s+x`) are read as
+  before: `find_next` twice, each window to the end again. One search
+  uses one regex cache. A property test compares both with the scans
+  they replaced.
 - `find_all(text, query, bound, cap)`: every match in order, merged
   where widening made them overlap, at most `cap`, `capped` when more
   exist.
@@ -474,14 +486,17 @@ Search (`search` target, change 031, one run, `multi` inputs, pattern
 
 | Operation | 1 MB | 100 MB | At 256 MiB (fit) |
 |---|---|---|---|
-| `find_next` miss (scan to the end, then wrapped from the start) | 0.59 ms | 79 ms | about 0.2 s |
-| `find_prev` miss (doubling windows, then wrapped) | 1.2 ms | 182 ms | about 0.47 s |
+| `find_next` miss (change 312) | — | 33 ms | about 0.09 s |
+| `find_prev` miss (change 312) | — | 33 ms | about 0.09 s |
 | `find_all`, every `fn` | 0.59 ms | 75 ms | — (worker) |
 | `find_all`, no match | 0.29 ms | 40 ms | — (worker) |
 
 A UI-thread search over a document at the whole-file limit stays under
-the 0.5 s of change 028's scans; a miss with `?` is the slowest case,
-since each doubled window rescans the one before. A pattern that matches
+the 0.5 s of change 028's scans. Before change
+[312](../plans/changes/312-searches-read-text-once.md) a miss read the
+text twice with `/` and almost five times with `?` (75 and 206 ms at
+100 MB); a pattern of any length across lines still does. The numbers
+below are from before it. A pattern that matches
 empty costs no more (`prompt_empty`, longest key at 1 MB: `\b…` 1.1 ms
 with `/` and 2.3 ms with `?`, `missing|word` 2.2 and 2.8 ms), and one
 whose empty matches are skipped stops after 30 and 34 ms at 1 MB, 26 and
@@ -490,9 +505,7 @@ whose empty matches are skipped stops after 30 and 34 ms at 1 MB, 26 and
 Each char typed in a `/` or `?` prompt runs such a search. Its longest
 key (change [305](../plans/changes/305-research-whole-text-keys.md),
 Core i3-6100T): up to 9 ms with `/` and 18 ms with `?` at 10 MB, up to
-160 and 321 ms at 100 MB. That change also measured scans that read the
-text once (a miss at 100 MB from 72 to 36 ms with `/`, from 166 to 35 ms
-with `?`).
+160 and 321 ms at 100 MB.
 
 The one broken budget is grapheme stepping inside a huge cluster:
 `GraphemeCursor` walks the whole cluster, about 37 ns per char forward

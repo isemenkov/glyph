@@ -1,4 +1,4 @@
-//! The candidates of change 305 find what the product's searches find.
+//! The stopping search of change 305 finds what the product's finds.
 
 #![allow(clippy::expect_used)]
 
@@ -9,14 +9,13 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use glyph_core::Rope;
 use glyph_core::grapheme::{snap_to_grapheme_next, snap_to_grapheme_prev};
-use glyph_core::search::{self, Query, Skips, Stopped, find_next, find_prev};
-use search_scans::{
-    BACK_WINDOW, FIXED_WINDOW, Found, Pattern, Windows, next_once, next_stopping, prev,
-};
+use glyph_core::search::{self, Query, Skips, Stopped, find_next};
+use search_scans::{Found, Pattern, next_stopping};
 
 const ALL: usize = usize::MAX;
 const SMALL: usize = 300;
 const BIG: usize = 1;
+const BIG_TEXT: usize = 192 * 1024;
 const PATTERNS: [&str; 34] = [
     "ab",
     "B",
@@ -101,10 +100,10 @@ fn small(rng: &mut Rng) -> Rope {
     Rope::from_str(&text)
 }
 
-/// Several windows of text with few matches.
+/// Many chunks of text with few matches.
 fn big(rng: &mut Rng) -> Rope {
     let mut text = String::new();
-    let target = BACK_WINDOW * 3 + rng.below(BACK_WINDOW);
+    let target = BIG_TEXT + rng.below(BIG_TEXT / 3);
     let rare = 2_000 + rng.below(60_000);
     while text.len() < target {
         if rng.below(rare) == 0 {
@@ -139,11 +138,12 @@ fn check_next(texts: impl Iterator<Item = Rope>, mut rng: Rng) {
                 bound,
                 &mut Skips::unlimited(),
             ));
-            let context = || format!("{name:?} from {from} bound {bound}");
-            let once = next_once(&text, pattern, from, bound);
-            assert_eq!(widened(&text, once), now, "once, {}", context());
             let stopping = next_stopping(&text, pattern, from, bound, &go);
-            assert_eq!(widened(&text, stopping), now, "stopping, {}", context());
+            assert_eq!(
+                widened(&text, stopping),
+                now,
+                "{name:?} from {from} bound {bound}"
+            );
         }
     }
 }
@@ -161,69 +161,6 @@ fn next_finds_the_same_match_in_small_texts() {
 #[test]
 fn next_finds_the_same_match_in_big_texts() {
     check_next(texts(BIG, big), Rng(0x2545_F491_4F6C_DD1D));
-}
-
-#[test]
-fn prev_finds_the_same_match_in_small_texts() {
-    let patterns = PATTERNS.map(|p| (p, pattern(p)));
-    let mut rng = Rng(0x2545_F491_4F6C_DD1D);
-    for text in texts(SMALL, small) {
-        for (name, (_, pattern)) in &patterns {
-            let from = rng.below(text.len_chars() + 1);
-            let bound = bound(&mut rng, &text);
-            let window = 1 + rng.below(20);
-            let find = |windows| prev(&text, pattern, from, bound, windows);
-            let context = || format!("{name:?} from {from} bound {bound} window {window}");
-            let now = find(Windows::Rescanned(window));
-            assert_eq!(
-                find(Windows::Doubled(window)),
-                now,
-                "doubled, {}",
-                context()
-            );
-            if pattern.one_line() {
-                assert_eq!(find(Windows::Fixed(window)), now, "fixed, {}", context());
-            }
-        }
-    }
-}
-
-fn check_prev_in_big_texts(names: &[&str]) {
-    let patterns: Vec<_> = names.iter().map(|&p| (p, pattern(p))).collect();
-    let mut rng = Rng(0x2545_F491_4F6C_DD1D);
-    for text in texts(BIG, big) {
-        for (name, (query, pattern)) in &patterns {
-            let from = rng.below(text.len_chars() + 1);
-            let bound = bound(&mut rng, &text);
-            let now = product(find_prev(
-                text.slice(..),
-                query,
-                from,
-                bound,
-                &mut Skips::unlimited(),
-            ));
-            let find = |windows| widened(&text, prev(&text, pattern, from, bound, windows));
-            let context = || format!("{name:?} from {from} bound {bound}");
-            let rescanned = find(Windows::Rescanned(BACK_WINDOW));
-            assert_eq!(rescanned, now, "the stand-in, {}", context());
-            let doubled = find(Windows::Doubled(BACK_WINDOW));
-            assert_eq!(doubled, now, "doubled, {}", context());
-            if pattern.one_line() {
-                let fixed = find(Windows::Fixed(FIXED_WINDOW));
-                assert_eq!(fixed, now, "fixed, {}", context());
-            }
-        }
-    }
-}
-
-#[test]
-fn prev_finds_the_same_match_in_big_texts() {
-    check_prev_in_big_texts(&PATTERNS[..PATTERNS.len() / 2]);
-}
-
-#[test]
-fn prev_finds_the_same_match_in_big_texts_with_more_patterns() {
-    check_prev_in_big_texts(&PATTERNS[PATTERNS.len() / 2..]);
 }
 
 #[test]

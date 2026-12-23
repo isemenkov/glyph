@@ -11,7 +11,7 @@ use regex_cursor::regex_automata::util::syntax;
 use regex_cursor::regex_automata::{Match, PatternID};
 use regex_cursor::{Cursor, Input, RopeyCursor};
 use regex_syntax::ast::{self, Ast, ClassSetItem};
-use regex_syntax::hir::{Hir, HirKind, Repetition};
+use regex_syntax::hir::{Class, Hir, HirKind, Repetition};
 
 use crate::change::Edit;
 use crate::grapheme::{snap_to_grapheme_next, snap_to_grapheme_prev};
@@ -84,6 +84,7 @@ pub struct Query {
     pattern: String,
     regex: Regex,
     find: Find,
+    reach: Reach,
     ignores_case: bool,
 }
 
@@ -123,9 +124,11 @@ impl Query {
                 };
                 SearchError(message)
             })?;
+        let (find, reach) = Find::new(pattern, &config);
         Ok(Self {
             pattern: pattern.to_owned(),
-            find: Find::new(pattern, &config),
+            find,
+            reach,
             regex,
             ignores_case,
         })
@@ -143,30 +146,123 @@ impl Query {
         self.ignores_case
     }
 
-    const fn finder(&self) -> Option<&Regex> {
-        match &self.find {
-            Find::Own => Some(&self.regex),
-            Find::Form(regex) => Some(regex),
-            Find::Never => None,
+    /// `None` when the pattern matches nothing but empty.
+    fn engine(&self) -> Option<Engine<'_>> {
+        let regex = match &self.find {
+            Find::Own => &self.regex,
+            Find::Form(regex) => regex,
+            Find::Never => return None,
+        };
+        Some(Engine {
+            regex,
+            cache: regex.create_cache(),
+        })
+    }
+}
+
+/// What finds a query's non-empty matches, with the cache all the scans of
+/// one search share.
+struct Engine<'q> {
+    regex: &'q Regex,
+    cache: Cache,
+}
+
+impl Find {
+    /// With the reach of the matches it finds.
+    fn new(pattern: &str, config: &syntax::Config) -> (Self, Reach) {
+        let Ok(hir) = syntax::parse_with(pattern, config) else {
+            return (Self::Own, Reach::UNKNOWN);
+        };
+        let own = Reach::of(&hir);
+        if !matches_empty(&hir) {
+            return (Self::Own, own);
+        }
+        match non_empty(&hir, false) {
+            Some(form) if never_matches(&form) => (Self::Never, own),
+            Some(form) => {
+                let reach = Reach::of(&form);
+                Regex::builder()
+                    .build_many_from_hir(&[form])
+                    .map_or((Self::Own, own), |regex| (Self::Form(regex), reach))
+            }
+            None => (Self::Own, own),
         }
     }
 }
 
-impl Find {
-    fn new(pattern: &str, config: &syntax::Config) -> Self {
-        let Ok(hir) = syntax::parse_with(pattern, config) else {
-            return Self::Own;
-        };
-        if !matches_empty(&hir) {
-            return Self::Own;
+/// How far a match can reach from where it starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Reach {
+    /// The most bytes of a match, if there is a most.
+    longest: Option<usize>,
+    /// No match holds a line break.
+    one_line: bool,
+}
+
+impl Reach {
+    const UNKNOWN: Self = Self {
+        longest: None,
+        one_line: false,
+    };
+
+    fn of(hir: &Hir) -> Self {
+        Self {
+            longest: hir.properties().maximum_len(),
+            one_line: !holds_break(hir),
         }
-        match non_empty(&hir, false) {
-            Some(form) if never_matches(&form) => Self::Never,
-            Some(form) => Regex::builder()
-                .build_many_from_hir(&[form])
-                .map_or(Self::Own, Self::Form),
-            None => Self::Own,
+    }
+
+    /// A byte by which every match starting before byte `at` has ended.
+    fn end_before(self, text: RopeSlice<'_>, at: usize) -> usize {
+        if at == 0 {
+            return 0;
         }
+        let len = text.len_bytes();
+        let by_length = self
+            .longest
+            .map(|longest| at.saturating_add(longest))
+            .filter(|&end| end < len)
+            .map_or(len, |end| text.char_to_byte(text.byte_to_char(end) + 1));
+        if !self.one_line {
+            return by_length;
+        }
+        let line = text.byte_to_line(at - 1);
+        by_length.min(text.line_to_byte(line + 1))
+    }
+
+    /// A byte before which no match ending after byte `at` starts.
+    fn start_after(self, text: RopeSlice<'_>, at: usize) -> usize {
+        if at >= text.len_bytes() {
+            return at;
+        }
+        let by_length = self.longest.map_or(0, |longest| {
+            text.char_to_byte(text.byte_to_char(at.saturating_sub(longest)))
+        });
+        if !self.one_line {
+            return by_length;
+        }
+        by_length.max(text.line_to_byte(text.byte_to_line(at)))
+    }
+}
+
+/// Whether a match of `hir` can hold a char that ends a line of the rope.
+fn holds_break(hir: &Hir) -> bool {
+    match hir.kind() {
+        HirKind::Empty | HirKind::Look(_) => false,
+        HirKind::Literal(literal) => literal.0.iter().any(|byte| matches!(byte, b'\n' | b'\r')),
+        HirKind::Class(Class::Unicode(class)) => class.iter().any(|range| {
+            ['\n', '\r']
+                .iter()
+                .any(|c| (range.start()..=range.end()).contains(c))
+        }),
+        HirKind::Class(Class::Bytes(class)) => class.iter().any(|range| {
+            b"\n\r"
+                .iter()
+                .any(|byte| (range.start()..=range.end()).contains(byte))
+        }),
+        HirKind::Repetition(repetition) => holds_break(&repetition.sub),
+        HirKind::Capture(capture) => holds_break(&capture.sub),
+        HirKind::Concat(parts) | HirKind::Alternation(parts) => parts.iter().any(holds_break),
     }
 }
 
@@ -406,17 +502,17 @@ impl<'a> Scan<'a> {
     }
 }
 
-struct Matches<'a> {
+struct Matches<'a, 'q> {
     scan: Scan<'a>,
-    engine: Option<(&'a Regex, Cache)>,
+    engine: &'a mut Engine<'q>,
     skips: &'a mut Skips,
 }
 
-impl Iterator for Matches<'_> {
+impl Iterator for Matches<'_, '_> {
     type Item = Result<Match, Stopped>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let (regex, cache) = self.engine.as_mut()?;
+        let Engine { regex, cache } = &mut *self.engine;
         loop {
             let mut input = self.scan.input()?;
             let found = regex.search_with(cache, &mut input);
@@ -429,16 +525,16 @@ impl Iterator for Matches<'_> {
 
 /// The non-empty matches of the bytes `start..end`; nothing follows a
 /// `Stopped`.
-fn matches<'a>(
+const fn matches<'a, 'q>(
     text: RopeSlice<'a>,
-    query: &'a Query,
+    engine: &'a mut Engine<'q>,
     start: usize,
     end: usize,
     skips: &'a mut Skips,
-) -> impl Iterator<Item = Result<Match, Stopped>> + 'a {
+) -> Matches<'a, 'q> {
     Matches {
         scan: Scan::new(text, start, end),
-        engine: query.finder().map(|regex| (regex, regex.create_cache())),
+        engine,
         skips,
     }
 }
@@ -465,7 +561,8 @@ fn byte_of(text: RopeSlice<'_>, char_idx: usize) -> usize {
 }
 
 /// The first match starting at or after `from`, else the first one from
-/// the text start, scanning at most about `bound` bytes in all.
+/// the text start, scanning at most about `bound` bytes in all. After
+/// wrapping it scans only as far as a match from before `from` can reach.
 ///
 /// # Errors
 ///
@@ -477,10 +574,14 @@ pub fn find_next(
     bound: usize,
     skips: &mut Skips,
 ) -> Result<Option<Found>, Stopped> {
+    let Some(mut engine) = query.engine() else {
+        return Ok(None);
+    };
     let len = text.len_bytes();
     let start = byte_of(text, from);
     let end = start.saturating_add(bound).min(len);
-    if let Some(m) = matches(text, query, start, end, skips).next().transpose()? {
+    let first = matches(text, &mut engine, start, end, skips).next();
+    if let Some(m) = first.transpose()? {
         return Ok(Some(Found {
             range: widen(text, m),
             wrapped: false,
@@ -490,10 +591,9 @@ pub fn find_next(
         return Ok(None);
     }
     let budget = bound - (len - start);
-    let first = matches(text, query, 0, budget.min(len), skips)
-        .next()
-        .transpose()?;
-    Ok(first.map(|m| Found {
+    let end = budget.min(query.reach.end_before(text, start));
+    let first = matches(text, &mut engine, 0, end, skips).next();
+    Ok(first.transpose()?.map(|m| Found {
         range: widen(text, m),
         wrapped: true,
     }))
@@ -525,10 +625,24 @@ fn find_prev_in(
     window: usize,
     skips: &mut Skips,
 ) -> Result<Option<Found>, Stopped> {
+    let Some(mut engine) = query.engine() else {
+        return Ok(None);
+    };
     let len = text.len_bytes();
     let end = byte_of(text, from);
     let limit = end.saturating_sub(bound);
-    if let Some(m) = last_match(text, query, end, limit, window, skips)? {
+    let mut last = |end, limit| {
+        last_match(
+            text,
+            &mut engine,
+            query.reach,
+            end,
+            limit,
+            window,
+            &mut *skips,
+        )
+    };
+    if let Some(m) = last(end, limit)? {
         return Ok(Some(Found {
             range: widen(text, m),
             wrapped: false,
@@ -538,8 +652,10 @@ fn find_prev_in(
         return Ok(None);
     }
     let budget = bound - end;
-    let last = last_match(text, query, len, len.saturating_sub(budget), window, skips)?;
-    Ok(last.map(|m| Found {
+    let limit = len
+        .saturating_sub(budget)
+        .max(query.reach.start_after(text, end));
+    Ok(last(len, limit)?.map(|m| Found {
         range: widen(text, m),
         wrapped: true,
     }))
@@ -549,26 +665,40 @@ fn find_prev_in(
 /// `limit`. Windows start at line starts and double; a hit counts once it
 /// starts past its window's first line, where a match from before the
 /// window cannot have changed what iteration finds, or the window reached
-/// `limit`.
+/// `limit`. A window ends where no match starting before what the one
+/// before it left open can reach, so it reads little text again.
 fn last_match(
     text: RopeSlice<'_>,
-    query: &Query,
+    engine: &mut Engine<'_>,
+    reach: Reach,
     end: usize,
     limit: usize,
     window: usize,
     skips: &mut Skips,
 ) -> Result<Option<Match>, Stopped> {
     let mut size = window.max(1);
+    let mut scan_end = end;
+    let mut scanned = None;
     loop {
         let want = end.saturating_sub(size).max(limit);
+        size = size.saturating_mul(2);
         let line = text.byte_to_line(want);
         let start = text.line_to_byte(line).max(limit);
+        if scanned == Some(start) {
+            continue;
+        }
+        scanned = Some(start);
         let first_line_end = text.line_to_byte((line + 1).min(text.len_lines()));
-        let last = matches(text, query, start, end, skips).last().transpose()?;
+        let last = matches(text, engine, start, scan_end, skips)
+            .last()
+            .transpose()?;
         match last {
             Some(m) if start == limit || m.start() >= first_line_end => return Ok(Some(m)),
             _ if start == limit => return Ok(None),
-            _ => size = size.saturating_mul(2),
+            _ => {
+                let open = last.map_or(start, |m| m.end());
+                scan_end = scan_end.min(reach.end_before(text, open));
+            }
         }
     }
 }
@@ -579,8 +709,11 @@ fn last_match(
 pub fn find_all(text: RopeSlice<'_>, query: &Query, bound: usize, cap: usize) -> AllMatches {
     let end = bound.min(text.len_bytes());
     let mut all = AllMatches::default();
+    let Some(mut engine) = query.engine() else {
+        return all;
+    };
     let mut skips = Skips::unlimited();
-    for m in matches(text, query, 0, end, &mut skips).map_while(Result::ok) {
+    for m in matches(text, &mut engine, 0, end, &mut skips).map_while(Result::ok) {
         if all.ranges.len() == cap {
             all.capped = true;
             break;
@@ -604,7 +737,10 @@ pub fn matches_in(
 ) -> Result<Vec<Range>, Stopped> {
     let (start, end) = (byte_of(text, range.from()), byte_of(text, range.to()));
     let mut ranges = Vec::new();
-    for m in matches(text, query, start, end, skips) {
+    let Some(mut engine) = query.engine() else {
+        return Ok(ranges);
+    };
+    for m in matches(text, &mut engine, start, end, skips) {
         merge(&mut ranges, widen(text, m?));
     }
     Ok(ranges)
@@ -626,6 +762,9 @@ pub fn replacements(
 ) -> Result<Vec<Edit>, Stopped> {
     let (start, end) = (byte_of(text, range.from()), byte_of(text, range.to()));
     let mut edits = Vec::new();
+    let Some(mut engine) = query.engine() else {
+        return Ok(edits);
+    };
     let mut cache = query.regex.create_cache();
     let mut caps = query.regex.create_captures();
     if matches!(query.find, Find::Own) {
@@ -639,7 +778,7 @@ pub fn replacements(
             }
         }
     } else {
-        for m in matches(text, query, start, end, skips) {
+        for m in matches(text, &mut engine, start, end, skips) {
             let m = m?;
             query.regex.search_captures_with(
                 &mut cache,
@@ -684,6 +823,12 @@ mod tests {
 
     fn query(pattern: &str) -> Query {
         Query::new(pattern).unwrap_or_else(|err| panic!("{pattern}: {err}"))
+    }
+
+    fn engine(query: &Query) -> Engine<'_> {
+        query
+            .engine()
+            .unwrap_or_else(|| panic!("{} matches only empty", query.pattern()))
     }
 
     fn find_next(text: RopeSlice<'_>, query: &Query, from: usize, bound: usize) -> Option<Found> {
@@ -862,6 +1007,7 @@ mod tests {
     fn looping(pattern: &str) -> Query {
         Query {
             find: Find::Own,
+            reach: Reach::UNKNOWN,
             ..query(pattern)
         }
     }
@@ -982,7 +1128,7 @@ mod tests {
         let find =
             |skips| super::find_prev_in(rope.slice(..), &q, 40, 40, 1, &mut Skips(Some(skips)));
         assert_eq!(find(1000), Ok(None));
-        assert_eq!(find(45), Err(Stopped));
+        assert_eq!(find(30), Err(Stopped));
     }
 
     #[test]
@@ -1121,9 +1267,10 @@ mod tests {
             let q = query(pattern);
             let ends = text.char_indices().map(|(at, _)| at).chain([text.len()]);
             for end in ends {
-                let found: Vec<_> = matches(slice, &q, 0, end, &mut Skips::unlimited())
-                    .map(|m| m.map(|m| m.range()))
-                    .collect();
+                let found: Vec<_> =
+                    matches(slice, &mut engine(&q), 0, end, &mut Skips::unlimited())
+                        .map(|m| m.map(|m| m.range()))
+                        .collect();
                 let mut whole = Input::new(text);
                 whole.set_span(0..end);
                 let expected: Vec<_> = q.regex.find_iter(whole).map(|m| Ok(m.range())).collect();
@@ -1153,11 +1300,150 @@ mod tests {
         let slice = rope.slice(..);
         let q = query(pattern);
         let end = byte_of(slice, from);
-        matches(slice, &q, 0, end, &mut Skips::unlimited())
+        matches(slice, &mut engine(&q), 0, end, &mut Skips::unlimited())
             .last()
             .transpose()
             .unwrap_or_else(|err| panic!("{pattern}: {err}"))
             .map(|m| (slice.byte_to_char(m.start()), slice.byte_to_char(m.end())))
+    }
+
+    /// `find_next` as it was before change 312: after wrapping it scans the
+    /// whole text again.
+    fn whole_next(text: RopeSlice<'_>, query: &Query, from: usize, bound: usize) -> Option<Found> {
+        let mut engine = query.engine()?;
+        let mut skips = Skips::unlimited();
+        let mut first = |start, end| {
+            matches(text, &mut engine, start, end, &mut skips)
+                .next()
+                .and_then(Result::ok)
+        };
+        let len = text.len_bytes();
+        let start = byte_of(text, from);
+        let end = start.saturating_add(bound).min(len);
+        let found = |m, wrapped| Found {
+            range: widen(text, m),
+            wrapped,
+        };
+        if let Some(m) = first(start, end) {
+            return Some(found(m, false));
+        }
+        if end < len {
+            return None;
+        }
+        first(0, (bound - (len - start)).min(len)).map(|m| found(m, true))
+    }
+
+    /// `find_prev_in` as it was before change 312: each window, and the
+    /// pass after wrapping, scans up to the end again.
+    fn whole_prev(
+        text: RopeSlice<'_>,
+        query: &Query,
+        from: usize,
+        bound: usize,
+        window: usize,
+    ) -> Option<Found> {
+        let mut engine = query.engine()?;
+        let mut skips = Skips::unlimited();
+        let mut last_match = |end: usize, limit: usize| {
+            let mut size = window;
+            loop {
+                let want = end.saturating_sub(size).max(limit);
+                let line = text.byte_to_line(want);
+                let start = text.line_to_byte(line).max(limit);
+                let first_line_end = text.line_to_byte((line + 1).min(text.len_lines()));
+                let last = matches(text, &mut engine, start, end, &mut skips)
+                    .last()
+                    .and_then(Result::ok);
+                match last {
+                    Some(m) if start == limit || m.start() >= first_line_end => return Some(m),
+                    _ if start == limit => return None,
+                    _ => size = size.saturating_mul(2),
+                }
+            }
+        };
+        let len = text.len_bytes();
+        let end = byte_of(text, from);
+        let limit = end.saturating_sub(bound);
+        let found = |m, wrapped| Found {
+            range: widen(text, m),
+            wrapped,
+        };
+        if let Some(m) = last_match(end, limit) {
+            return Some(found(m, false));
+        }
+        if limit > 0 {
+            return None;
+        }
+        last_match(len, len.saturating_sub(bound - end)).map(|m| found(m, true))
+    }
+
+    fn reach(pattern: &str) -> (Option<usize>, bool) {
+        let Reach { longest, one_line } = query(pattern).reach;
+        (longest, one_line)
+    }
+
+    #[test]
+    fn the_reach_of_a_pattern() {
+        assert_eq!(reach("ab"), (Some(2), true));
+        assert_eq!(reach("(?-i)é|abc"), (Some(3), true));
+        assert_eq!(reach("a.*b"), (None, true));
+        assert_eq!(reach("^a+$"), (None, true));
+        assert_eq!(reach("a\nb"), (Some(3), false));
+        assert_eq!(reach(r"(a\r)?b"), (Some(3), false));
+        assert_eq!(reach("(?s)a.b"), (Some(6), false));
+        assert_eq!(reach("[^a]"), (Some(4), false));
+        assert_eq!(reach(r"a\s+"), (None, false));
+        assert_eq!(reach(r"(?-u:[\n-a])"), (Some(1), false));
+        assert_eq!(reach(r"(?-u:[b-d])"), (Some(1), true));
+    }
+
+    #[test]
+    fn the_reach_is_the_one_of_the_form() {
+        assert!(matches!(query(r"foo|\n{0}").find, Find::Form(_)));
+        assert_eq!(reach(r"foo|\n{0}"), (Some(3), true));
+        assert_eq!(reach("foo|"), (Some(3), true));
+        assert_eq!(reach("a*b*"), (None, true));
+        assert_eq!(reach(r"(|\n)$"), (Some(1), false));
+    }
+
+    #[test]
+    fn a_reach_ends_at_the_longest_match_or_the_line() {
+        let rope = Rope::from_str("abcé\r\nxyz\n");
+        let text = rope.slice(..);
+        let ends = |longest, one_line| {
+            [0, 1, 3, 7, 8, 11].map(|at| Reach { longest, one_line }.end_before(text, at))
+        };
+        assert_eq!(ends(None, false), [0, 11, 11, 11, 11, 11]);
+        assert_eq!(ends(None, true), [0, 7, 7, 7, 11, 11]);
+        assert_eq!(ends(Some(1), false), [0, 3, 5, 9, 10, 11]);
+        assert_eq!(ends(Some(3), true), [0, 5, 7, 7, 11, 11]);
+        let starts = |longest, one_line| {
+            [0, 3, 6, 7, 9, 11].map(|at| Reach { longest, one_line }.start_after(text, at))
+        };
+        assert_eq!(starts(None, false), [0, 0, 0, 0, 0, 11]);
+        assert_eq!(starts(None, true), [0, 0, 0, 7, 7, 11]);
+        assert_eq!(starts(Some(2), false), [0, 1, 3, 5, 7, 11]);
+        assert_eq!(starts(Some(1), true), [0, 2, 5, 7, 8, 11]);
+    }
+
+    #[test]
+    fn a_search_reads_the_text_about_once() {
+        let rope = Rope::from_str(&"x\n".repeat(1_000));
+        let text = rope.slice(..);
+        let q = query("a*b*");
+        let mut skips = Skips(Some(2_100));
+        assert_eq!(super::find_next(text, &q, 1_000, ALL, &mut skips), Ok(None));
+        let mut skips = Skips(Some(2_100));
+        assert_eq!(
+            super::find_prev_in(text, &q, 1_000, ALL, 1, &mut skips),
+            Ok(None)
+        );
+        let rope = Rope::from_str(&format!("x\n{}", "x".repeat(1_000)));
+        let mut skips = Skips(Some(1_100));
+        assert_eq!(
+            super::find_prev_in(rope.slice(..), &q, 1_002, ALL, 1, &mut skips),
+            Ok(None)
+        );
     }
 
     fn reference(text: &str, pattern: &str) -> Vec<(usize, usize)> {
@@ -1224,6 +1510,75 @@ mod tests {
             prop_assert_eq!(
                 replacements(slice, &q, range, "<$0,$1,$2>"),
                 replacements(slice, &old, range, "<$0,$1,$2>")
+            );
+        }
+    }
+
+    const TYPED: [&str; 34] = [
+        "ab",
+        "B",
+        "é",
+        "a{2,3}",
+        "a+",
+        "a+b",
+        "x*",
+        "x|",
+        "|x",
+        "^a",
+        "^ab*",
+        "b$",
+        "^$",
+        "a.*b",
+        "a.*?x",
+        r"\bab\b",
+        r"\bé",
+        r"\w+ x",
+        "[^a]b",
+        "[^x]+x",
+        r"a\sb",
+        r"\s+x",
+        "a\nb",
+        r"a\na",
+        r"b\n?a",
+        r"b\r",
+        r"\n+",
+        r"(?:a\n)+x",
+        "(?s)a.*b",
+        "(?s)x.*?x",
+        r"x\z",
+        r"\Aa",
+        "a|ab",
+        "(?-i)A",
+    ];
+
+    fn texts() -> impl Strategy<Value = String> {
+        let part = prop::sample::select(vec![
+            "a", "b", "a", "b", " ", "\n", "\r\n", "\r", "x", "é", "e\u{301}",
+        ]);
+        prop::collection::vec(part, 0..60).prop_map(|parts| parts.concat())
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(10_000))]
+
+        #[test]
+        fn searches_find_what_whole_scans_find(
+            pattern in prop::sample::select(TYPED.to_vec()),
+            text in texts(),
+            from in 0usize..121,
+            bound in prop_oneof![2 => Just(ALL), 1 => 0usize..260],
+            window in 1usize..21,
+        ) {
+            let rope = Rope::from_str(&text);
+            let slice = rope.slice(..);
+            let q = query(pattern);
+            prop_assert_eq!(
+                find_next(slice, &q, from, bound),
+                whole_next(slice, &q, from, bound)
+            );
+            prop_assert_eq!(
+                find_prev_in(slice, &q, from, bound, window),
+                whole_prev(slice, &q, from, bound, window)
             );
         }
     }

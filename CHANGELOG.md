@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.69] - 2026-12-23 (untagged)
+
+### Changed
+
+- `/` and `?` read the text once when they find nothing, not twice and
+  almost five times: in 100 MB `/` took 75 ms and `?` 206 ms, and both
+  now take 33 ms. Patterns that can match any length across lines
+  (`(?s)a.*b`) take as long as before.
+
 ## [0.13.68] - 2026-12-23 (untagged)
 
 ### Changed

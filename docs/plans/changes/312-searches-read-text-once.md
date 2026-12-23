@@ -66,10 +66,31 @@ The windows and the wrapped pass; the prototypes gone.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Each window reads what is new in it | Also skips a window that starts where the one before did | In a line longer than the window, doubling gives the same start again |
+| The wrapped pass of `?` stops where a match past the cursor can start | From the text's end it reads nothing | No match can end past it |
+| `a_backward_search_counts_skips_over_all_windows` as it was | Its limit is 30 skips, not 45 | The search now skips each empty match once, about 40 in all |
 
 ## Status
 
-Planned.
+Done, 0.13.69 (untagged). The tests of `glyph-core`, `glyph-editor` and
+`glyph-bench` pass (2431) and `make lint` is clean. The full check is
+left to `CI`.
+
+`search` at 100 MB, medians in ms, one run before and five short ones
+after:
+
+| Bench | Before | After |
+|---|---|---|
+| `next_miss` | 75.0 | 33.0 to 33.3 |
+| `prev_miss` | 205.7 | 32.9 to 33.3 |
+| `all_miss` | 39.2 | 33.0 to 33.3 |
+
+A property test with random patterns showed that `regex-cursor` 0.1.5
+can miss a match on a rope that it finds in the same text as one string:
+`(?:ab|\b)b` for some places of the span and the chunk edges. It did so
+before this change too; as the scans now have other spans, it can miss
+at other places. The 34 patterns show no difference.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| The match `regex-cursor` misses | Not from this change, and in a dependency | A change of its own |

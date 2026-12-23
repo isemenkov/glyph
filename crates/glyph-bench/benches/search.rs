@@ -1,6 +1,6 @@
 //! Searches over generated text, and what each char typed in a `/` or
-//! `?` prompt costs the UI thread. Then the candidates of change 305 for
-//! reading the text once and for stopping a search.
+//! `?` prompt costs the UI thread. Then the candidate of change 305 for
+//! stopping a search.
 
 #![allow(clippy::expect_used)]
 
@@ -25,7 +25,7 @@ use glyph_config::{Key, KeyCode, KeymapFile, Modifiers};
 use glyph_core::search::{Query, Skips, find_all, find_next, find_prev};
 use glyph_core::{Rope, Selection};
 use glyph_editor::{Editor, HIT_CAP, KeyPress, Keymap, WHOLE_FILE_LIMIT};
-use search_scans::{BACK_WINDOW, FIXED_WINDOW, Pattern, Windows, next_once, next_stopping, prev};
+use search_scans::{Pattern, next_stopping};
 
 const INPUTS: [&str; 2] = ["multi_1m", "multi_100m"];
 const MISS: &str = "no such text here";
@@ -111,17 +111,7 @@ fn all_miss(bencher: Bencher, input: &str) {
         .bench(|| find_all(black_box(rope.slice(..)), &q, usize::MAX, HIT_CAP));
 }
 
-/// `next_miss` reading the text once.
-#[divan::bench(args = INPUTS)]
-fn next_miss_once(bencher: Bencher, input: &str) {
-    let rope = rope(input);
-    let pattern = Pattern::new(MISS, true);
-    bencher
-        .counter(BytesCount::new(rope.len_bytes()))
-        .bench(|| next_once(black_box(&rope), &pattern, 0, WHOLE_FILE_LIMIT));
-}
-
-/// `next_miss_once` on a cursor that looks for a stop at each chunk.
+/// `next_miss` on a cursor that looks for a stop at each chunk.
 #[divan::bench(args = INPUTS)]
 fn next_miss_stopping(bencher: Bencher, input: &str) {
     let rope = rope(input);
@@ -130,22 +120,6 @@ fn next_miss_stopping(bencher: Bencher, input: &str) {
     bencher
         .counter(BytesCount::new(rope.len_bytes()))
         .bench(|| next_stopping(black_box(&rope), &pattern, 0, WHOLE_FILE_LIMIT, &stop));
-}
-
-/// `prev_miss` with each window read once, windows doubled or of one size.
-#[divan::bench(args = INPUTS, consts = [false, true])]
-fn prev_miss_once<const FIXED: bool>(bencher: Bencher, input: &str) {
-    let rope = rope(input);
-    let pattern = Pattern::new(MISS, true);
-    let windows = if FIXED {
-        Windows::Fixed(FIXED_WINDOW)
-    } else {
-        Windows::Doubled(BACK_WINDOW)
-    };
-    let end = rope.len_chars();
-    bencher
-        .counter(BytesCount::new(rope.len_bytes()))
-        .bench(|| prev(black_box(&rope), &pattern, end, WHOLE_FILE_LIMIT, windows));
 }
 
 /// How long a search over 100 MB still runs once it is told to stop.
