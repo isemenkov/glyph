@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.62] - 2026-12-23 (untagged)
+
+### Changed
+
+- The `typing` bench `highlight_type_char` times each step of a typed
+  char alone (key, highlights, reparse, new tree, highlights again); its
+  history starts anew.
+
 ## [0.13.61] - 2026-12-23 (untagged)
 
 ### Added

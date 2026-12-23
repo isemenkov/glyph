@@ -861,6 +861,21 @@ Change [029](../plans/changes/029-profiling.md) (S35).
 | RADV (R7 240, Oland) | 2.0 ms | 2.5 ms |
 | lavapipe (dev image) | 6.0 ms | 13 ms |
 
+- **How far a `Profile` number can be trusted** (change
+  [306](../plans/changes/306-research-unexplained-numbers.md)). A change
+  that repeats in every run can still come without a change of code, and
+  runs of one binary can differ twofold. Before looking for a cause,
+  compare instruction counts (`perf stat -e instructions:u`), which stay
+  within 0.3 %, and page faults:
+
+| Bench | What moves it | How to read it |
+|---|---|---|
+| `frames wheel_wrapped_4k` | Same instructions, 157 or 174 µs by binary; probably where the linker puts the line break scan of `LineTable::new` | Under about 20 µs, only with more instructions |
+| `typing highlight_type_char` | The reparse, about 95 % of the former sum | By step; the UI thread's are all but `Reparse` |
+| `syntax markdown_edit_one_char` | The benches run before it in the process: median up to 1.7 times | Alone |
+| `picker preview_decode` | Another load on the same core doubles it; probably also where the linker puts std's loop | Not a measure of Glyph's code |
+| `large_file multi_cursor/10000` at 100 MB | Whether the allocator gives 30 MB back to the kernel after each run: 7 300 page faults or none, twofold | With its page faults |
+
 - **Frame hot paths** (change
   [097](../plans/changes/097-frame-hot-paths.md)). Bench target
   `frames`: a 4K compositor frame of parsed Rust (20 000 lines) as a

@@ -2,7 +2,7 @@
 
 mod research;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::hash_map::DefaultHasher;
 use std::env;
 use std::fmt::Write as _;
@@ -22,14 +22,14 @@ use glyph_config::{Key, KeyCode, KeymapFile, Languages, Modifiers};
 use glyph_core::search::{Query, find_all};
 use glyph_core::{ChangeSet, Edit, Range, Rope, Selection};
 use glyph_editor::{
-    Axis, DockSide, Editor, HIT_CAP, Invocation, KeyPress, Keymap, Mode, Request, SearchRequest,
-    SyntaxRequest, ViewId,
+    Axis, DockSide, DocumentId, Editor, HIT_CAP, Invocation, KeyPress, Keymap, Mode, Request,
+    SearchRequest, SyntaxRequest, ViewId,
 };
 use glyph_render::{
     Base, Gpu, Image, ImageDraw, Layer, OffscreenTarget, Quad, Rect, Renderer, Rgba, Scene, Shape,
     TextRun, TextSettings, TextSystem, Viewport,
 };
-use glyph_syntax::{Changed, Grammar, Syntax, highlights, input_edits, parse};
+use glyph_syntax::{Changed, Grammar, Syntax, Tree, highlights, input_edits, parse};
 use glyph_ui::{
     Component, Compositor, Frame, FrameInput, Hit, Lines, Minibuffer, Panes, Picker, Shaped, Size,
     TabBar, Theme, Viewport as PaneViewport,
@@ -1072,6 +1072,14 @@ fn report_medians(name: &str, labels: &[&str], rows: &[Vec<Duration>]) {
 
 /// The typing bench's editor without a GPU: a 4K frame laid out by the
 /// binary's components, the cursor in insert mode on the middle row.
+/// A finished parse on its way to the editor.
+struct Parsed {
+    document: DocumentId,
+    version: u64,
+    tree: Tree,
+    changed: Option<Changed>,
+}
+
 #[derive(Debug)]
 struct Session {
     editor: Editor,
@@ -1158,13 +1166,10 @@ impl Session {
             .expect("key handled");
     }
 
-    /// Answers the parses asked for as the worker would, on a thread of
-    /// their own, dropping every other request; the time the parses
-    /// took. The trees given back are freed on a thread too, as the app
-    /// does: parsing and freeing on the bench's thread would leave its
-    /// allocator to tidy up in the next frame, which the app never sees.
-    fn answer(&mut self) -> Duration {
-        let mut worker = Duration::ZERO;
+    /// Runs the parses asked for as the worker would, on a thread of
+    /// their own, dropping every other request.
+    fn reparse(&mut self) -> Vec<Parsed> {
+        let mut out = Vec::new();
         for request in self.editor.take_requests() {
             if let Request::Syntax(SyntaxRequest::Parse {
                 document,
@@ -1174,23 +1179,46 @@ impl Session {
                 old,
             }) = request
             {
-                let (tree, changed, took) = thread::spawn(move || {
-                    let start = Instant::now();
+                let (tree, changed) = thread::spawn(move || {
                     let tree = parse(grammar, &text, old.as_ref()).expect("a tree");
                     let changed = old.as_ref().map(|old| Changed::between(old, &tree, &text));
-                    (tree, changed, start.elapsed())
+                    (tree, changed)
                 })
                 .join()
                 .expect("the parse thread");
-                worker += took;
-                let freed = match self.editor.parse_result(document, version, tree, changed) {
-                    Ok(replaced) => replaced,
-                    Err(tree) => Some(tree),
-                };
-                thread::spawn(move || drop(freed));
+                out.push(Parsed {
+                    document,
+                    version,
+                    tree,
+                    changed,
+                });
             }
         }
-        worker
+        out
+    }
+
+    /// Gives the editor a parse's tree. The tree given back is freed on
+    /// a thread, as the app does: parsing and freeing on the bench's
+    /// thread would leave its allocator to tidy up in the next frame,
+    /// which the app never sees.
+    fn take(&mut self, parsed: Parsed) {
+        let Parsed {
+            document,
+            version,
+            tree,
+            changed,
+        } = parsed;
+        let freed = match self.editor.parse_result(document, version, tree, changed) {
+            Ok(replaced) => replaced,
+            Err(tree) => Some(tree),
+        };
+        thread::spawn(move || drop(freed));
+    }
+
+    fn answer(&mut self) {
+        for parsed in self.reparse() {
+            self.take(parsed);
+        }
     }
 
     /// The highlight lines a 200-line view at the cursor asks for.
@@ -1326,52 +1354,99 @@ fn remap_d_pending_read<const EDITS: usize>(bencher: Bencher, hits: usize) {
     bencher.bench(|| black_box(&pending).overlapping(shown.clone()));
 }
 
-/// R3 (a): one typed char in a Rust document, the 200 lines' highlights
-/// the next frame asks for, the worker's reparse and the highlights
-/// again with the new tree.
-#[divan::bench(sample_count = 30)]
-fn highlight_type_char(bencher: Bencher) {
-    let mut session = Session::new(None, Some("bench.rs"));
-    let view = session.editor.focused();
-    assert!(
-        session
-            .editor
-            .focused_document()
-            .syntax()
-            .and_then(Syntax::tree)
-            .is_some(),
-        "the Rust document has a tree"
-    );
-    let lines = session.highlight_lines();
-    black_box(session.editor.highlights(view, lines.clone()));
-    let mut rows = Vec::new();
-    bencher.bench_local(|| {
-        let start = Instant::now();
-        session.key();
-        let keyed = Instant::now();
+/// The steps of R3 (a), in the order one typed char takes them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Key,
+    /// The 200 lines' highlights the next frame asks for.
+    Highlight,
+    /// The worker's part, on a thread of its own: the reparse and what
+    /// it changed.
+    Reparse,
+    /// The new tree taken by the editor.
+    TakeTree,
+    /// The highlights again with the new tree.
+    HighlightAgain,
+}
+
+impl Step {
+    const ALL: [Self; 5] = [
+        Self::Key,
+        Self::Highlight,
+        Self::Reparse,
+        Self::TakeTree,
+        Self::HighlightAgain,
+    ];
+}
+
+/// A Rust document being typed into, one step at a time.
+struct Stepped {
+    session: Session,
+    view: ViewId,
+    lines: ops::Range<usize>,
+    next: usize,
+    parsed: Vec<Parsed>,
+}
+
+impl Stepped {
+    fn new() -> Self {
+        let session = Session::new(None, Some("bench.rs"));
+        let view = session.editor.focused();
+        assert!(
+            session
+                .editor
+                .focused_document()
+                .syntax()
+                .and_then(Syntax::tree)
+                .is_some(),
+            "the Rust document has a tree"
+        );
+        let lines = session.highlight_lines();
         black_box(session.editor.highlights(view, lines.clone()));
-        let highlighted = Instant::now();
-        let reparse = session.answer();
-        let answered = Instant::now();
-        black_box(session.editor.highlights(view, lines.clone()));
-        let again = Instant::now();
-        rows.push(vec![
-            keyed - start,
-            highlighted - keyed,
-            reparse,
-            again - answered,
-        ]);
-    });
-    report_medians(
-        "highlight_type_char",
-        &[
-            "key",
-            "highlight",
-            "reparse (worker)",
-            "highlight after parse",
-        ],
-        &rows,
-    );
+        Self {
+            session,
+            view,
+            lines,
+            next: 0,
+            parsed: Vec::new(),
+        }
+    }
+
+    fn step(&mut self) {
+        match Step::ALL[self.next] {
+            Step::Key => self.session.key(),
+            Step::Highlight | Step::HighlightAgain => {
+                black_box(
+                    self.session
+                        .editor
+                        .highlights(self.view, self.lines.clone()),
+                );
+            }
+            Step::Reparse => self.parsed = self.session.reparse(),
+            Step::TakeTree => {
+                for parsed in self.parsed.drain(..) {
+                    self.session.take(parsed);
+                }
+            }
+        }
+        self.next = (self.next + 1) % Step::ALL.len();
+    }
+
+    fn run_up_to(&mut self, step: Step) {
+        while Step::ALL[self.next] != step {
+            self.step();
+        }
+    }
+}
+
+/// R3 (a): one typed char in a Rust document, each of its steps timed
+/// alone, the others run in between.
+#[divan::bench(args = Step::ALL, sample_count = 100, sample_size = 1)]
+fn highlight_type_char(bencher: Bencher, step: Step) {
+    let stepped = RefCell::new(Stepped::new());
+    bencher
+        .with_inputs(|| stepped.borrow_mut().run_up_to(step))
+        .bench_local_values(|()| stepped.borrow_mut().step());
 }
 
 /// The typing document as Rust with its tree, one char typed at the
