@@ -344,7 +344,7 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [304](plans/changes/304-research-key-cost-with-servers.md) | Research: what a key costs with semantic tokens, inlay hints, code lenses and diagnostics held, and with many documents open | in progress: measured, a real session open | 0.13.60 (untagged) |
 | [305](plans/changes/305-research-whole-text-keys.md) | Research: keys that read the whole text on the UI thread: each char of a search prompt, search misses, 10 000 cursors | done | 0.13.61 (untagged) |
 | [306](plans/changes/306-research-unexplained-numbers.md) | Research: profile numbers without a cause: 17 µs more per scrolled frame, benches that differ up to twofold on one commit | done | 0.13.62 (untagged) |
-| [307](plans/changes/307-semantic-tokens-in-blocks.md) | Semantic tokens kept in blocks of lines: an edit no longer renumbers every line after it | planned | next patch (untagged) |
+| [307](plans/changes/307-semantic-tokens-in-blocks.md) | Semantic tokens kept in blocks of lines: an edit no longer renumbers every line after it | done | 0.13.65 (untagged) |
 | [308](plans/changes/308-code-lens-rows-kept.md) | Code lens rows built again on the touched lines only, not all after every key | planned | next patch (untagged) |
 | [309](plans/changes/309-anchored-items-moved-near-edits.md) | Inlay hints, swatches and code lenses after an edit shifted instead of mapped one by one | planned | next patch (untagged) |
 | [310](plans/changes/310-empty-matches-skipped.md) | Patterns that match empty (`\b`, or `foo` with an empty alternative) no longer freeze the window while typed | done | 0.13.63 (untagged) |

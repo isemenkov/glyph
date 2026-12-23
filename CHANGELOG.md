@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.65] - 2026-12-23 (untagged)
+
+### Changed
+
+- Typing in a long file with semantic tokens no longer renumbers the
+  tokens of every line after the edit: at 50 000 lines a key took 3 to
+  7 ms and now takes about 0.2 ms, as without tokens.
+
 ## [0.13.64] - 2026-12-23 (untagged)
 
 ### Fixed

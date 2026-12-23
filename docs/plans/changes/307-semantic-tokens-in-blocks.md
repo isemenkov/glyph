@@ -73,10 +73,23 @@ The type: build, replace lines, a line's row, the rows of a range.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| The property tests of `semantic.rs` stay as they are | One loop reads the rows through `LineBlocks::range` | It iterated the `BTreeMap` field |
+| — | `server_data/mod.rs` and `lsp.md` changed too | The module line of the removed prototype; a sentence on renumbering |
 
 ## Status
 
-Planned.
+Done, 0.13.65 (untagged). The tests of `glyph-editor` and `glyph-bench`
+pass (2217) and `make lint` is clean. The full check is left to `CI`.
+
+`server_keys` `key` at 50 000 lines, the key alone, median of 50 (one
+run before, two after):
+
+| Key | Tokens before | Tokens after | Nothing after |
+|---|---|---|---|
+| char, first line | 6.74 ms | 0.15, 0.17 ms | 0.16, 0.18 ms |
+| char, middle | 3.10 ms | 0.15, 0.20 ms | 0.14, 0.18 ms |
+| `ret`, first line | 5.24 ms | 0.15, 0.15 ms | 0.17, 0.20 ms |
+| `ret`, middle | 3.12 ms | 0.18, 0.19 ms | 0.17, 0.18 ms |
 
 | Deferred | Why | Where it would go |
 |---|---|---|

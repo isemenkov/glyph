@@ -14,9 +14,7 @@ use glyph_editor::{
 };
 use server_data::anchored::{Anchored, map_all, map_near};
 use server_data::lenses::{self, Lens, Lenses};
-use server_data::tokens::{Candidate, Tokens};
 
-const CANDIDATES: [Candidate; 3] = [Candidate::Now, Candidate::Touched, Candidate::Blocks];
 const PASTED: [&str; 9] = ["x", "\n", " ", "ab cd", "\n\n", "a\nbc\n", "\r\n", "\r", ""];
 const SEEDS: u64 = 8;
 const EDITS: usize = 20;
@@ -167,32 +165,6 @@ fn editor_hints(editor: &Editor) -> Vec<(usize, Affinity, String)> {
         .collect()
 }
 
-fn held(editor: &Editor) -> Vec<(usize, usize)> {
-    let text = editor.focused_document().text();
-    editor
-        .semantic_spans(editor.focused(), 0..text.len_lines())
-        .into_iter()
-        .map(|span| {
-            (
-                text.byte_to_char(span.bytes.start),
-                text.byte_to_char(span.bytes.end),
-            )
-        })
-        .collect()
-}
-
-fn given(tokens: &Tokens, text: &Rope) -> Vec<(usize, usize)> {
-    tokens
-        .rows()
-        .into_iter()
-        .flat_map(|(line, row)| {
-            let at = text.line_to_char(line);
-            row.into_iter()
-                .map(move |token| (at + token.start, at + token.end))
-        })
-        .collect()
-}
-
 /// Up to three edits, sorted and apart from each other.
 fn edits(rng: &mut Rng, len: usize) -> Vec<Edit> {
     let mut edits = Vec::new();
@@ -223,13 +195,10 @@ fn candidates_keep_what_the_editor_keeps() {
         let text = text([30, 600, 1_200][rng.below(3)]);
         let mut editor = editor(&text);
         let view = editor.focused();
-        let given_words = words(&text);
-        let mut tokens = CANDIDATES.map(|candidate| Tokens::new(candidate, &text, &given_words));
         let mut all: Vec<Hint> = hints(&text).into_iter().map(Hint).collect();
         let mut near = all.clone();
         let mut rows = [lenses::Candidate::Now, lenses::Candidate::Touched]
             .map(|candidate| Lenses::new(candidate, 4, &text, lens_list(&text)));
-        assert!(!held(&editor).is_empty(), "the editor has tokens");
         assert!(!editor_hints(&editor).is_empty(), "the editor has hints");
         for step in 0..EDITS {
             let at = format!("seed {seed}, edit {step}");
@@ -246,12 +215,6 @@ fn candidates_keep_what_the_editor_keeps() {
                 .unwrap_or_else(|err| panic!("{err}"));
             editor.take_requests();
             let after = editor.focused_document().text().clone();
-
-            let expected = held(&editor);
-            for (candidate, tokens) in CANDIDATES.iter().zip(&mut tokens) {
-                tokens.edited(&changes, &before, &after);
-                assert_eq!(given(tokens, &after), expected, "{candidate:?}, {at}");
-            }
 
             map_all(&mut all, &changes);
             map_near(&mut near, &changes);

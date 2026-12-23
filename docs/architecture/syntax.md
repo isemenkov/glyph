@@ -453,6 +453,13 @@ the server answers, Tree-sitter's colors stay.
   tokens over the lines, sorted, in bytes of the text, each with its
   `TokenKind`. The tokens are kept per line in chars from the line
   start, so a line's bytes are computed only when drawn.
+- Since change [307](../plans/changes/307-semantic-tokens-in-blocks.md)
+  the lines sit in `LineBlocks` (`glyph-editor/src/line_blocks.rs`):
+  blocks of at most 512 lines, a longer one split into parts of 256,
+  each numbering its rows from its own first line. An edit takes out the
+  rows of the touched lines and renumbers only the blocks it reaches, so
+  a key costs the same in a long file as in a short one; an answer of
+  the server builds the blocks anew.
 - The pane (`glyph-ui/src/pane.rs`) turns the highlights and the
   tokens into color spans once per frame: a token takes the style of
   the first of its kind's keys the theme has, each looked up whole

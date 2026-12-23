@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::ops::Range;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -7,6 +6,7 @@ use glyph_core::{Assoc, ChangeSet, Rope};
 
 use crate::document::DocumentId;
 use crate::editor::Editor;
+use crate::line_blocks::{LineBlocks, replaced_lines};
 use crate::line_spans::touched_lines;
 use crate::request::{LspRequest, Request};
 use crate::view::ViewId;
@@ -111,7 +111,7 @@ struct LineToken {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct SemanticState {
     /// Sorted, none empty, each on one line.
-    lines: BTreeMap<usize, Vec<LineToken>>,
+    lines: LineBlocks<Vec<LineToken>>,
     /// The version to ask at once its time comes.
     due: Option<(u64, Instant)>,
     /// The version asked last.
@@ -125,7 +125,7 @@ impl SemanticState {
     /// Replaces the tokens with `tokens` on `rope`: those past its end,
     /// empty ones and ones reaching past their line's end are left out.
     fn set(&mut self, rope: &Rope, mut tokens: Vec<SemanticToken>) {
-        self.lines.clear();
+        let mut rows: Vec<(usize, Vec<LineToken>)> = Vec::new();
         tokens.sort_by_key(|token| token.start);
         let len = rope.len_chars();
         let mut line = 0;
@@ -143,19 +143,21 @@ impl SemanticState {
             if token.end > content {
                 continue;
             }
-            let row = self.lines.entry(line).or_default();
-            if row
-                .last()
-                .is_some_and(|last| last.end > token.start - first)
-            {
-                continue;
-            }
-            row.push(LineToken {
+            let token = LineToken {
                 start: token.start - first,
                 end: token.end - first,
                 kind: token.kind,
-            });
+            };
+            match rows.last_mut() {
+                Some((at, row)) if *at == line => {
+                    if row.last().is_none_or(|last| last.end <= token.start) {
+                        row.push(token);
+                    }
+                }
+                _ => rows.push((line, vec![token])),
+            }
         }
+        self.lines = LineBlocks::new(rope.len_lines(), rows);
     }
 
     /// After `changes` turned `before` into `after`: drops the tokens
@@ -173,43 +175,24 @@ impl SemanticState {
             return;
         }
         let Some(before) = before else {
-            self.lines.clear();
+            self.lines = LineBlocks::default();
             return;
         };
         let touched = touched_lines(changes, before, after);
-        let Some(first) = touched.first() else {
-            return;
-        };
-        let tail = self.lines.split_off(&first.old.start);
-        let mut runs = touched.iter().peekable();
-        let mut shift = 0;
-        let mut moved: Vec<Arc<TokenKind>> = Vec::new();
+        let taken = self.lines.replace(&replaced_lines(&touched));
+        let mut kinds: Vec<Arc<TokenKind>> = Vec::new();
         let mut positions: Vec<(usize, Assoc)> = Vec::new();
-        let mut kept: Vec<(usize, Vec<LineToken>)> = Vec::new();
-        for (line, tokens) in tail {
-            while let Some(run) = runs.peek()
-                && run.old.end <= line
-            {
-                shift = run.shift;
-                runs.next();
-            }
-            if runs.peek().is_some_and(|run| run.old.start <= line) {
-                let at = before.line_to_char(line);
-                for token in tokens {
-                    positions.push((at + token.start, Assoc::After));
-                    positions.push((at + token.end, Assoc::Before));
-                    moved.push(token.kind);
-                }
-                continue;
-            }
-            if let Some(line) = line.checked_add_signed(shift) {
-                kept.push((line, tokens));
+        for (line, tokens) in taken {
+            let at = before.line_to_char(line);
+            for token in tokens {
+                positions.push((at + token.start, Assoc::After));
+                positions.push((at + token.end, Assoc::Before));
+                kinds.push(token.kind);
             }
         }
-        self.lines.extend(kept);
         changes.map_positions(&mut positions);
         let (pairs, _) = positions.as_chunks::<2>();
-        for (&[(start, _), (end, _)], kind) in pairs.iter().zip(moved) {
+        for (&[(start, _), (end, _)], kind) in pairs.iter().zip(kinds) {
             if start >= end {
                 continue;
             }
@@ -218,7 +201,9 @@ impl SemanticState {
                 continue;
             }
             let at = after.line_to_char(line);
-            let row = self.lines.entry(line).or_default();
+            let Some(row) = self.lines.row_mut(line) else {
+                continue;
+            };
             row.push(LineToken {
                 start: start - at,
                 end: end - at,
@@ -232,7 +217,7 @@ impl SemanticState {
     fn spans(&self, rope: &Rope, lines: Range<usize>) -> Vec<SemanticSpan> {
         let mut spans = Vec::new();
         let end = lines.end.min(rope.len_lines());
-        for (&line, tokens) in self.lines.range(lines.start..end.max(lines.start)) {
+        for (line, tokens) in self.lines.range(lines.start..end) {
             let slice = rope.line(line);
             let chars = slice.len_chars();
             let base = rope.line_to_byte(line);
@@ -255,7 +240,7 @@ impl SemanticState {
         let line = rope.char_to_line(pos);
         let offset = pos - rope.line_to_char(line);
         self.lines
-            .get(&line)?
+            .get(line)?
             .iter()
             .find(|token| token.start <= offset && offset < token.end)
             .map(|token| &token.kind)
@@ -609,7 +594,93 @@ mod tests {
         assert!(tokens.lines.is_empty());
     }
 
+    type Rows = Vec<(usize, Vec<LineToken>)>;
+
+    fn rows(state: &SemanticState) -> Rows {
+        state
+            .lines
+            .range(0..usize::MAX)
+            .map(|(line, row)| (line, row.clone()))
+            .collect()
+    }
+
+    /// The rows after `changes` with every token mapped, touched or not.
+    fn moved_in_full(rows: Rows, changes: &ChangeSet, before: &Rope, after: &Rope) -> Rows {
+        let mut moved = Rows::new();
+        for (line, row) in rows {
+            let at = before.line_to_char(line);
+            for token in row {
+                let mut ends = [
+                    (at + token.start, Assoc::After),
+                    (at + token.end, Assoc::Before),
+                ];
+                changes.map_positions(&mut ends);
+                let [(start, _), (end, _)] = ends;
+                if start >= end {
+                    continue;
+                }
+                let line = after.char_to_line(start);
+                if end > content_end(after, line) {
+                    continue;
+                }
+                let at = after.line_to_char(line);
+                let token = LineToken {
+                    start: start - at,
+                    end: end - at,
+                    kind: token.kind,
+                };
+                match moved.last_mut() {
+                    Some((last, row)) if *last == line => row.push(token),
+                    _ => moved.push((line, vec![token])),
+                }
+            }
+        }
+        moved
+    }
+
+    fn piece() -> impl Strategy<Value = String> {
+        prop_oneof![
+            8 => prop::sample::select(vec!["a", "bc", " ", "é", "\n", "\r", "\r\n", "a\nb c\n", ""])
+                .prop_map(str::to_owned),
+            1 => (1usize..700).prop_map(|lines| "b\n".repeat(lines)),
+        ]
+    }
+
     proptest! {
+        #[test]
+        fn moved_tokens_equal_those_moved_in_full(
+            text in proptest::collection::vec(piece(), 0..40),
+            steps in proptest::collection::vec(
+                proptest::collection::vec((0usize..60, 0usize..6, piece()), 1..5),
+                1..6,
+            ),
+        ) {
+            let mut rope = Rope::from_str(&text.concat());
+            let words = (0..rope.len_chars())
+                .map(|at| token(at, at + 1, if at % 2 == 0 { "x" } else { "y" }))
+                .collect();
+            let mut tokens = state(&rope, words);
+            for step in steps {
+                let len = rope.len_chars();
+                let mut from = 0;
+                let mut edits = Vec::new();
+                for (skip, delete, insert) in step {
+                    let start = from + skip;
+                    if start > len {
+                        break;
+                    }
+                    let end = (start + delete).min(len);
+                    edits.push(Edit::replace(start, end, insert));
+                    from = end + 1;
+                }
+                let (changes, after) = edit(&rope, edits);
+                let expected = moved_in_full(rows(&tokens), &changes, &rope, &after);
+                tokens.edited(&changes, Some(&rope), &after);
+                prop_assert_eq!(rows(&tokens), expected, "{:?} to {:?}", rope, after);
+                rope = after;
+            }
+        }
+
         #[test]
         fn moved_tokens_stay_on_one_line_inside_the_text(
             text in "[a-c \n]{0,40}",
@@ -629,7 +700,7 @@ mod tests {
                 let (changes, after) = edit(&rope, vec![Edit::replace(from, to, insert)]);
                 tokens.edited(&changes, Some(&rope), &after);
                 rope = after;
-                for (&line, row) in &tokens.lines {
+                for (line, row) in tokens.lines.range(0..rope.len_lines() + 1) {
                     prop_assert!(line < rope.len_lines());
                     let chars = rope.line(line).len_chars();
                     prop_assert!(row.is_sorted_by_key(|token| token.start));

@@ -4,7 +4,6 @@
 
 pub(crate) mod anchored;
 pub(crate) mod lenses;
-pub(crate) mod tokens;
 
 use std::ops::Range;
 

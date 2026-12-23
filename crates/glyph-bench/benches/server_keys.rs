@@ -2,7 +2,7 @@
 //! semantic tokens, inlay hints, code lenses, diagnostics and symbols,
 //! each alone, all together and none; and one event with 1 to 200
 //! documents open. Then the candidates of change 304 for keeping the
-//! tokens, the hints and the lenses' rows through an edit.
+//! hints and the lenses' rows through an edit.
 
 #![allow(clippy::expect_used)]
 
@@ -30,7 +30,6 @@ use glyph_editor::{
 use glyph_syntax::{Changed, parse};
 use server_data::anchored::{Anchored, map_all, map_near};
 use server_data::lenses::{self, Lens, Lenses};
-use server_data::tokens::{Candidate, Tokens};
 
 const SOURCES: [&str; 6] = [
     include_str!("../fixtures/text.rs"),
@@ -572,50 +571,6 @@ fn idle_event(bencher: Bencher, open: usize) {
     bencher.bench_local(|| session.editor.take_requests());
 }
 
-#[derive(Debug, Clone, Copy)]
-struct Kept {
-    typed: Typed,
-    at: At,
-    lines: usize,
-    candidate: Candidate,
-}
-
-impl fmt::Display for Kept {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let candidate = match self.candidate {
-            Candidate::Now => "now",
-            Candidate::Touched => "touched",
-            Candidate::Blocks => "blocks",
-        };
-        write!(
-            f,
-            "{}_{}_{}_{candidate}",
-            self.typed.name(),
-            self.at.name(),
-            self.lines
-        )
-    }
-}
-
-fn kept() -> Vec<Kept> {
-    let mut cases = Vec::new();
-    for typed in [Typed::Char, Typed::Ret] {
-        for at in [At::First, At::Middle] {
-            for lines in LINES {
-                for candidate in [Candidate::Now, Candidate::Touched, Candidate::Blocks] {
-                    cases.push(Kept {
-                        typed,
-                        at,
-                        lines,
-                        candidate,
-                    });
-                }
-            }
-        }
-    }
-    cases
-}
-
 /// One typed char or line break and the edit that takes it back.
 struct Edited {
     before: Rope,
@@ -672,16 +627,6 @@ impl Edited {
         }
         data
     }
-}
-
-/// The tokens alone moved through one typed char or line break.
-#[divan::bench(args = kept(), sample_count = 100, sample_size = 1)]
-fn tokens_edit(bencher: Bencher, case: &Kept) {
-    let edit = Edited::new(case.typed, case.at, case.lines);
-    let tokens = Tokens::new(case.candidate, &edit.before, &tokens_of(&edit.before));
-    let rows = tokens.rows();
-    let tokens = edit.time(bencher, tokens, Tokens::edited);
-    assert_eq!(tokens.rows(), rows, "the same tokens");
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -341,7 +341,8 @@ owns no sockets and depends on no Glyph crate; `serde` and
   request, drops an older request's answer, and moves the tokens with
   every edit until the next answer: tokens on touched lines move with
   their text (typing inside one grows it, deleting it drops it, a
-  token split across lines is dropped), later lines are renumbered.
+  token split across lines is dropped), later lines move with their
+  block.
   A failed request keeps the tokens shown; `[lsp] semantic-tokens =
   false`, or a document losing its server, drops them. Drawing is in
   [syntax.md](syntax.md#semantic-tokens).

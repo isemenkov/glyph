@@ -21,6 +21,7 @@ mod input;
 mod keymap;
 mod layout;
 mod line;
+mod line_blocks;
 mod line_spans;
 pub mod lsp;
 mod macros;
