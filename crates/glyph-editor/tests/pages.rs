@@ -158,7 +158,7 @@ fn pages_count_virtual_rows() {
     let view = editor.focused();
     let block = Block {
         line: 12,
-        rows: vec![VirtualRow::default(), VirtualRow::default()],
+        rows: vec![VirtualRow::default(); 2].into(),
     };
     assert_eq!(
         editor.set_blocks(view, BlockSource::Test, vec![block]),

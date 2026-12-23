@@ -9,6 +9,7 @@
 
 use std::fmt::Write as _;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Instant;
 
 use divan::{Bencher, black_box};
@@ -51,7 +52,7 @@ fn editor(blocks: bool) -> Editor {
         let blocks = (0..BLOCKS)
             .map(|n| Block {
                 line: n * (LINES / BLOCKS),
-                rows: vec![row(2 * n), row(2 * n + 1)],
+                rows: Arc::new([row(2 * n), row(2 * n + 1)]),
             })
             .collect();
         let view = editor.focused();

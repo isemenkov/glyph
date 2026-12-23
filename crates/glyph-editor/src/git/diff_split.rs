@@ -156,7 +156,7 @@ fn filler_blocks(fillers: &[Filler]) -> Vec<Block> {
         .iter()
         .map(|&(line, count)| Block {
             line,
-            rows: vec![row.clone(); count],
+            rows: vec![row.clone(); count].into(),
         })
         .collect()
 }

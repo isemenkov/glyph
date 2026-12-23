@@ -511,7 +511,7 @@ fn with_blocks(text: &str, blocks: &[(usize, usize)]) -> Case {
         .iter()
         .map(|&(line, n)| Block {
             line,
-            rows: vec![VirtualRow::default(); n],
+            rows: vec![VirtualRow::default(); n].into(),
         })
         .collect();
     let mut case = Case::new(text, None).blocks(blocks);

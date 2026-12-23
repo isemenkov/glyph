@@ -1862,7 +1862,7 @@ mod tests {
             .into_iter()
             .map(|line| Block {
                 line,
-                rows: vec![VirtualRow::default(); 2],
+                rows: vec![VirtualRow::default(); 2].into(),
             })
             .collect();
         editor

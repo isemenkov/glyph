@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::Instant;
 
 use glyph_editor::{
@@ -150,10 +151,10 @@ fn rows_sit_above_a_git_diff_block_on_the_same_line() {
     let view = editor.focused();
     let old = Block {
         line: 1,
-        rows: vec![VirtualRow {
+        rows: Arc::new([VirtualRow {
             text: "old".to_owned(),
             ..VirtualRow::default()
-        }],
+        }]),
     };
     assert_eq!(
         editor.set_blocks(view, BlockSource::GitDiff, vec![old]),

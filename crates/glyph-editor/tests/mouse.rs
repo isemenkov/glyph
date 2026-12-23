@@ -1,3 +1,4 @@
+use std::sync::Arc;
 use std::time::Instant;
 
 use crate::common::{run, setup, state};
@@ -548,13 +549,13 @@ fn new_blocks_do_not_follow_a_view_scrolled_sideways() {
     assert_eq!(editor.scroll_view_x(view, 300.0), Ok(true));
     let block = glyph_editor::Block {
         line: 1,
-        rows: vec![glyph_editor::VirtualRow {
+        rows: Arc::new([glyph_editor::VirtualRow {
             text: "x".to_owned(),
             spans: Vec::new(),
             background: None,
             marks: Vec::new(),
             guides: Vec::new(),
-        }],
+        }]),
     };
     assert_eq!(
         editor.set_blocks(view, glyph_editor::BlockSource::Test, vec![block]),

@@ -1,4 +1,5 @@
 use std::ops::Range;
+use std::sync::Arc;
 
 use glyph_core::{ChangeSet, Rope};
 
@@ -215,14 +216,14 @@ impl LensState {
                 let text = format!("{}{titles}", " ".repeat(indent));
                 Block {
                     line,
-                    rows: vec![VirtualRow {
+                    rows: Arc::new([VirtualRow {
                         spans: vec![RoleSpan {
                             bytes: indent..text.len(),
                             role: Role::Inlay,
                         }],
                         text,
                         ..VirtualRow::default()
-                    }],
+                    }]),
                 }
             })
             .collect()

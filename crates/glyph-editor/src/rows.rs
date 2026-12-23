@@ -118,7 +118,7 @@ pub struct RowGuide {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Block {
     pub line: usize,
-    pub rows: Vec<VirtualRow>,
+    pub rows: Arc<[VirtualRow]>,
 }
 
 /// Who gave a view's blocks; each source replaces only its own.
@@ -186,7 +186,7 @@ pub struct RowMap {
     before: Vec<usize>,
     /// Each block's first row when the text reaches its line.
     starts: Vec<usize>,
-    sources: BTreeMap<BlockSource, Vec<Block>>,
+    sources: BTreeMap<BlockSource, Arc<[Block]>>,
 }
 
 impl RowMap {
@@ -194,21 +194,29 @@ impl RowMap {
     /// generation `generation`.
     pub(crate) fn with(&self, source: BlockSource, blocks: Vec<Block>, generation: u64) -> Self {
         let mut sources = self.sources.clone();
-        sources.insert(source, blocks);
-        sources.retain(|_, blocks| !blocks.is_empty());
-        let mut all: Vec<Block> = sources
+        if blocks.is_empty() {
+            sources.remove(&source);
+        } else {
+            sources.insert(source, blocks.into());
+        }
+        let mut all: Vec<&Block> = sources
             .values()
-            .flatten()
+            .flat_map(|blocks| blocks.iter())
             .filter(|block| !block.rows.is_empty())
-            .cloned()
             .collect();
         all.sort_by_key(|block| block.line);
         let mut blocks: Vec<Block> = Vec::with_capacity(all.len());
-        for block in all {
-            match blocks.last_mut() {
-                Some(last) if last.line == block.line => last.rows.extend(block.rows),
-                _ => blocks.push(block),
-            }
+        for same_line in all.chunk_by(|a, b| a.line == b.line) {
+            blocks.push(match same_line {
+                [block] => (*block).clone(),
+                _ => Block {
+                    line: same_line[0].line,
+                    rows: same_line
+                        .iter()
+                        .flat_map(|block| block.rows.iter().cloned())
+                        .collect(),
+                },
+            });
         }
         let mut before = Vec::with_capacity(blocks.len() + 1);
         let mut starts = Vec::with_capacity(blocks.len());
@@ -239,7 +247,7 @@ impl RowMap {
 
     /// `source`'s blocks in line order.
     pub(crate) fn of(&self, source: BlockSource) -> &[Block] {
-        self.sources.get(&source).map_or(&[], Vec::as_slice)
+        self.sources.get(&source).map_or(&[], |blocks| blocks)
     }
 
     /// Raised by every change of the blocks.
@@ -340,7 +348,7 @@ impl RowMap {
             let first = self.blocks.partition_point(|block| block.line < lines);
             return self.blocks[first..]
                 .iter()
-                .flat_map(|block| &block.rows)
+                .flat_map(|block| block.rows.iter())
                 .nth(index);
         }
         let at = self
@@ -959,7 +967,7 @@ mod tests {
 
     use super::*;
 
-    fn rows(n: usize) -> Vec<VirtualRow> {
+    fn rows(n: usize) -> Arc<[VirtualRow]> {
         (0..n)
             .map(|i| VirtualRow {
                 text: format!("v{i}"),
@@ -1021,6 +1029,59 @@ mod tests {
         assert_eq!(map.block_len(3, 10), 3);
         assert_eq!(map.total(10), 13);
         assert!(map.with(BlockSource::Test, Vec::new(), 2).is_empty());
+    }
+
+    fn block(line: usize, text: &str) -> Block {
+        Block {
+            line,
+            rows: Arc::new([VirtualRow {
+                text: text.to_owned(),
+                ..VirtualRow::default()
+            }]),
+        }
+    }
+
+    #[test]
+    fn replacing_one_source_shares_the_others_rows() {
+        let lens = block(4, "lens");
+        let old = RowMap::default()
+            .with(BlockSource::Lenses, vec![lens.clone()], 1)
+            .with(BlockSource::Diagnostics, vec![block(2, "a")], 2);
+        let new = old.with(BlockSource::Diagnostics, vec![block(3, "b")], 3);
+        assert!(Arc::ptr_eq(
+            &old.sources[&BlockSource::Lenses],
+            &new.sources[&BlockSource::Lenses]
+        ));
+        let lines: Vec<usize> = new.blocks().iter().map(|block| block.line).collect();
+        assert_eq!(lines, [3, 4]);
+        assert!(Arc::ptr_eq(&new.blocks()[1].rows, &lens.rows));
+    }
+
+    #[test]
+    fn sources_on_one_line_keep_their_order() {
+        let map = RowMap::default()
+            .with(BlockSource::Lenses, vec![block(2, "lens")], 1)
+            .with(BlockSource::GitDiff, vec![block(2, "old")], 2)
+            .with(BlockSource::Diagnostics, vec![block(2, "bad")], 3);
+        assert_eq!(map.blocks().len(), 1);
+        let texts: Vec<&str> = map.blocks()[0]
+            .rows
+            .iter()
+            .map(|row| row.text.as_str())
+            .collect();
+        assert_eq!(texts, ["bad", "old", "lens"]);
+        assert_eq!(map.of(BlockSource::GitDiff), [block(2, "old")]);
+    }
+
+    #[test]
+    fn an_emptied_source_drops_out() {
+        let map = RowMap::default()
+            .with(BlockSource::Lenses, vec![block(2, "lens")], 1)
+            .with(BlockSource::GitDiff, vec![block(2, "old")], 2)
+            .with(BlockSource::GitDiff, Vec::new(), 3);
+        assert!(!map.sources.contains_key(&BlockSource::GitDiff));
+        assert_eq!(map.of(BlockSource::GitDiff), []);
+        assert_eq!(map.blocks(), [block(2, "lens")]);
     }
 
     #[test]

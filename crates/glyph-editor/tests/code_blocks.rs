@@ -265,7 +265,7 @@ fn a_blocks_gap_lies_below_the_virtual_rows_above_its_first_line() {
     let view = editor.focused();
     let block = Block {
         line: 1,
-        rows: vec![VirtualRow::default(); 2],
+        rows: vec![VirtualRow::default(); 2].into(),
     };
     assert_eq!(
         editor.set_blocks(view, BlockSource::Test, vec![block]),

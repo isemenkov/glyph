@@ -52,7 +52,7 @@ fn rows(editor: &Editor) -> Vec<VirtualRow> {
         .blocks(editor.focused())
         .unwrap_or_else(|err| panic!("{err}"))
         .iter()
-        .flat_map(|block: &Block| block.rows.clone())
+        .flat_map(|block: &Block| block.rows.to_vec())
         .collect()
 }
 

@@ -174,7 +174,7 @@ fn blocks_above_a_wrapped_line_count_as_rows() {
     let view = editor.focused();
     let block = Block {
         line: 1,
-        rows: vec![VirtualRow::default(); 2],
+        rows: vec![VirtualRow::default(); 2].into(),
     };
     assert_eq!(
         editor.set_blocks(view, BlockSource::Test, vec![block]),

@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Instant;
 
 use glyph_config::keymap;
@@ -236,10 +237,10 @@ fn virtual_rows_take_rows_and_hold_no_targets() {
     assert_eq!(editor.set_view_size(view, 3, 80), Ok(()));
     let block = Block {
         line: 2,
-        rows: vec![VirtualRow {
+        rows: Arc::new([VirtualRow {
             text: "ab".to_owned(),
             ..VirtualRow::default()
-        }],
+        }]),
     };
     assert_eq!(
         editor.set_blocks(view, BlockSource::Test, vec![block]),

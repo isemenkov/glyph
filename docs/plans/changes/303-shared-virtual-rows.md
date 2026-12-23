@@ -111,10 +111,34 @@ every block's height); the text and layout of the rows; `wrap.rs`'s
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `diagnostics_rows` −40 % in the dev container | −28 % | Both causes are gone or small, the rest is laying out the rows; breakdown under Status |
+| `line_at` from the chunk holding the char | It looks for the breaks outward from the char, not with `ropey`'s line functions | The first version asked them for both bounds and read the whole chunk several times: 3 % slower than the three lookups it replaced |
+| — | `OldRows`, the cache of the old lines of inline changes, holds `Arc<[VirtualRow]>` too | It cloned a hunk's rows for every rebuild |
 
 ## Status
 
-Planned.
+Done, 0.13.59 (untagged); the goal is missed. `cargo nextest run -p
+glyph-core -p glyph-editor -p glyph-ui` passes (2783 tests) and `make
+lint` is clean; the full check is left to `CI`. Medians in the dev
+container, three runs taken in turns:
+
+| `diagnostics_rows` | Median |
+|---|---|
+| Before | 41.4–45.2 ms |
+| Phase A, shared rows | 35.1–40.1 ms |
+| Phase B, one line lookup | 30.8–32.3 ms |
+
+`scroll_frame_4k` is the same within its noise (431–434 µs with blocks,
+438–443 µs before). The time on the profile server waits for a `Profile`
+run; the same share off its 28.0 ms would be about 20 ms, over the 16 ms
+aimed for.
+
+What is left, from a profile of the final code: laying out the rows
+(`layout`: wrapping messages, building strings) 36 %, the columns of the
+diagnostics (slicing the line, its graphemes) 19 %, `by_line` with
+`line_at` about 15 %, setting the blocks and freeing the old rows about
+6 %. `RowMap::with` is under 1 %, from about a quarter.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| Fewer allocations in `layout`, or a diagnostic's rows kept while its message and column stay | Now the largest part; the plan leaves the text and layout of the rows out | A follow-up performance change |

@@ -1,6 +1,43 @@
 use std::ops;
 
+use ropey::str_utils::{byte_to_line_idx, char_to_byte_idx};
+
 use crate::text::RopeSlice;
+
+/// The line holding `char` and its chars with its break, from one lookup
+/// in the rope's tree when the line lies in one chunk.
+///
+/// # Panics
+///
+/// When `char` is past the end of `text`.
+#[must_use]
+pub fn line_at(text: RopeSlice<'_>, char: usize) -> (usize, ops::Range<usize>) {
+    let (chunk, chunk_byte, chunk_char, chunk_line) = text.chunk_at_char(char);
+    let at = char_to_byte_idx(chunk, char - chunk_char);
+    let bytes = chunk.as_bytes();
+    let is_break = |&b: &u8| b == b'\n' || b == b'\r';
+    // The rope never splits a `\r\n` between chunks.
+    let inside_crlf = bytes[..at].ends_with(b"\r") && bytes[at..].starts_with(b"\n");
+    let from = match bytes[..at - usize::from(inside_crlf)]
+        .iter()
+        .rposition(is_break)
+    {
+        Some(before) => Some(before + 1),
+        None => (chunk_byte == 0).then_some(0),
+    };
+    let to = match bytes[at..].iter().position(is_break) {
+        Some(n) if bytes[at + n..].starts_with(b"\r\n") => Some(at + n + 2),
+        Some(n) => Some(at + n + 1),
+        None => (chunk_byte + chunk.len() == text.len_bytes()).then_some(chunk.len()),
+    };
+    if let (Some(from), Some(to)) = (from, to) {
+        let start = char - chunk[from..at].chars().count();
+        let end = char + chunk[at..to].chars().count();
+        return (chunk_line + byte_to_line_idx(chunk, at), start..end);
+    }
+    let line = text.char_to_line(char);
+    (line, text.line_to_char(line)..text.line_to_char(line + 1))
+}
 
 /// One text line: char offsets of its start, content end and break end,
 /// byte offsets of its start and content end, and its text without the
@@ -218,6 +255,8 @@ impl<'a> Walk<'a> {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
     use crate::Rope;
     use crate::position::line_content_len;
@@ -325,5 +364,50 @@ mod tests {
         let table = LineTable::new(empty.slice(..), 0..1);
         assert_eq!(table.chars(), (0, 0));
         assert_eq!(table.line_of(0), 0);
+    }
+
+    fn assert_line_at_matches_rope(rope: &Rope) {
+        let text = rope.slice(..);
+        for char in 0..=text.len_chars() {
+            let line = text.char_to_line(char);
+            assert_eq!(
+                line_at(text, char),
+                (line, text.line_to_char(line)..text.line_to_char(line + 1)),
+                "{text:?} char {char}"
+            );
+        }
+    }
+
+    #[test]
+    fn line_at_gives_the_line_and_its_chars_with_the_break() {
+        let rope = Rope::from_str("ab\r\nc\n");
+        let text = rope.slice(..);
+        assert_eq!(line_at(text, 0), (0, 0..4));
+        assert_eq!(line_at(text, 3), (0, 0..4));
+        assert_eq!(line_at(text, 4), (1, 4..6));
+        assert_eq!(line_at(text, 6), (2, 6..6));
+        assert_eq!(line_at(Rope::new().slice(..), 0), (0, 0..0));
+    }
+
+    #[test]
+    fn line_at_equals_the_ropes_own_lookups() {
+        for text in texts(&["a", "日", "👍", "\u{85}", "\r", "\n", "\r\n"], 4) {
+            assert_line_at_matches_rope(&Rope::from_str(&text));
+        }
+    }
+
+    proptest! {
+        #[test]
+        fn line_at_equals_the_ropes_own_lookups_across_chunks(
+            parts in prop::collection::vec(("[ab日👍]{0,30}", "\r|\n|\r\n|"), 0..40),
+            pieces in prop::collection::vec((any::<prop::sample::Index>(), "[a\r\n]{1,3}"), 0..8),
+        ) {
+            let text: String = parts.into_iter().flat_map(|(line, end)| [line, end]).collect();
+            let mut rope = Rope::from_str(&text);
+            for (at, piece) in pieces {
+                rope.insert(at.index(rope.len_chars() + 1), &piece);
+            }
+            assert_line_at_matches_rope(&rope);
+        }
     }
 }

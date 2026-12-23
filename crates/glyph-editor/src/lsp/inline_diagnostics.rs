@@ -2,6 +2,7 @@ use std::ops;
 
 use glyph_core::RopeSlice;
 use glyph_core::grapheme::{graphemes, next_grapheme_boundary};
+use glyph_core::line_table::line_at;
 use unicode_width::UnicodeWidthStr;
 
 use crate::command::{Command, Context, Scope};
@@ -421,13 +422,12 @@ fn by_line<'a>(
         if at >= end {
             return None;
         }
-        let line = text.char_to_line(items[at].start);
+        let (line, chars) = line_at(text, items[at].start);
         let next = if line + 1 < total {
-            text.line_to_char(line + 1)
+            chars.end
         } else {
             usize::MAX
         };
-        let chars = text.line_to_char(line)..next.min(text.len_chars());
         let stop = at + items[at..end].partition_point(|item| item.start < next);
         let found = (line, chars, &items[at..stop]);
         at = stop;
@@ -555,7 +555,7 @@ impl Editor {
             lines.push(line);
             blocks.push(Block {
                 line: line + 1,
-                rows: layout(&placed, v.width),
+                rows: layout(&placed, v.width).into(),
             });
         }
         let had = v.diagnostics_key.is_some() || !v.diagnostic_lines.is_empty();

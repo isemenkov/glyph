@@ -1258,7 +1258,7 @@ type OldKey = (Range<usize>, bool, bool);
 pub(crate) struct OldRows {
     /// The changes serial and base syntax serial the rows are for.
     key: (u64, u64),
-    rows: HashMap<OldKey, Vec<VirtualRow>>,
+    rows: HashMap<OldKey, Arc<[VirtualRow]>>,
 }
 
 /// The old lines of one base of a document's inline changes.
@@ -1297,10 +1297,10 @@ fn change_blocks(
         let id = (hunk.base.clone(), hunk.words.is_some(), staged);
         let old = kept
             .remove(&id)
-            .unwrap_or_else(|| old_rows(hunk, head, syntax));
+            .unwrap_or_else(|| old_rows(hunk, head, syntax).into());
         blocks.push(Block {
             line: hunk.current.start,
-            rows: old.clone(),
+            rows: Arc::clone(&old),
         });
         rows.insert(id, old);
     }

@@ -320,8 +320,9 @@ commands. It builds on `glyph-core` for text and transactions,
   line's slice (change
   [225](../plans/changes/225-inline-diagnostics-placement.md)); setting
   10 000 diagnostics on a 100 000-line file with `other-lines` on
-  rebuilds the rows in about 55 ms (median, dev container; 90 ms
-  before change 225).
+  rebuilds the rows in about 31 ms (median, dev container; 90 ms
+  before change 225, 42 to 45 ms before change
+  [303](../plans/changes/303-shared-virtual-rows.md)).
 - **Inline blame** (change [277](../plans/changes/277-git-blame.md),
   module `git::blame`). `toggle_inline_blame` (`space t a`, off at
   start) shows, after the cursor line of each window's focused view
@@ -358,7 +359,7 @@ commands. It builds on `glyph-core` for text and transactions,
 - **Virtual rows** (change
   [064](../plans/changes/064-virtual-rows.md), module `rows`). A view
   can show read-only rows that are not text: `Block { line, rows:
-  Vec<VirtualRow> }` above `line` (at or past the line count: after
+  Arc<[VirtualRow]> }` above `line` (at or past the line count: after
   the last line), `VirtualRow { text, spans: Vec<RoleSpan>,
   background: Option<Role>, marks: Vec<RoleSpan> }` with the popups'
   roles ([popups](#popups)); `marks` are bytes drawn on their role's
@@ -374,7 +375,10 @@ commands. It builds on `glyph-core` for text and transactions,
   filler rows of a [side-by-side diff](git.md#side-by-side-diff)
   (change 280), `BlockSource::Lenses` for the code lenses of the line
   below, last so they touch it. `Editor::blocks(view)` and `View::rows()` give them
-  merged per line, sorted, empty ones dropped. A `RowMap` over them
+  merged per line, sorted, empty ones dropped. The merged list shares
+  its rows with the sources, and one map the untouched sources with the
+  next (change [303](../plans/changes/303-shared-virtual-rows.md)); only
+  a line two sources share gets a copy of both's rows. A `RowMap` over them
   answers in `O(log blocks)` for any line count, so an edit needs no
   rebuild: `total`, `row_of(line)` (after its block), `block_start`,
   `block_len`, `at(row)` (`ViewRow::Line(line)` or `ViewRow::Virtual

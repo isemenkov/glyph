@@ -73,6 +73,14 @@ rope's own lookups for every text of up to four of `a`, `日`, `👍`,
 `\u{85}`, `\r`, `\n`, `\r\n` and every run of its lines, and over a
 text of many chunks.
 
+`line_at(text, char)` (change
+[303](../plans/changes/303-shared-virtual-rows.md)) gives one char's
+line and that line's chars with its break from a single lookup of the
+chunk holding the char, asking the rope only when the line leaves that
+chunk. The inline diagnostics find their lines with it. Tests compare it
+with the rope's own lookups on the same short texts and, by property, on
+edited texts of many chunks.
+
 ## Diff
 
 `diff::diff(old, new)` (change

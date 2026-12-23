@@ -646,7 +646,7 @@ fn block_rows(blocks: &[(usize, usize)]) -> RowMap {
         .iter()
         .map(|&(line, n)| Block {
             line,
-            rows: vec![crate::rows::VirtualRow::default(); n],
+            rows: vec![crate::rows::VirtualRow::default(); n].into(),
         })
         .collect();
     RowMap::default().with(BlockSource::Test, blocks, 1)
