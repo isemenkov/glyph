@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use glyph_core::search::{self as core_search, Query, Skips, Stopped};
+use glyph_core::search::{self as core_search, Query, Searched, Skips, Stopped};
 use glyph_core::{Assoc, ChangeSet, Operation, Range, RopeSlice, Selection, Transaction};
 
 use crate::command::{Command, Context, Scope};
@@ -332,31 +332,22 @@ pub(crate) fn outcome(
     bound: usize,
 ) -> Result<Outcome, EditorError> {
     let mut skips = Skips::limited();
-    let backward = match kind {
-        SearchKind::Forward => false,
-        SearchKind::Backward => true,
-        SearchKind::Select | SearchKind::Split | SearchKind::Keep | SearchKind::Remove => {
-            check_size(text, selection, bound)?;
-            let selected = regex_selection(text, selection, query, kind, &mut skips)?
-                .map(|selected| selected.transform(|range| commands::fit(text, range, mode)));
-            return Ok(
-                selected.map_or(Outcome::NoMatch, |selection| Outcome::Selected {
-                    selection,
-                    wrapped: false,
-                }),
-            );
-        }
-    };
+    if !kind.picks_one() {
+        check_size(text, selection, bound)?;
+        let selected = regex_selection(text, selection, query, kind, &mut skips)?
+            .map(|selected| selected.transform(|range| commands::fit(text, range, mode)));
+        return Ok(
+            selected.map_or(Outcome::NoMatch, |selection| Outcome::Selected {
+                selection,
+                wrapped: false,
+            }),
+        );
+    }
     let mut current = selection.clone();
     let mut wrapped = false;
     for step in 0..count.max(1) {
-        let primary = current.primary();
-        let found = if backward {
-            core_search::find_prev(text, query, primary.from(), bound, &mut skips)?
-        } else {
-            core_search::find_next(text, query, primary.to(), bound, &mut skips)?
-        };
-        let Some(found) = found else {
+        let searched = find(text, query, kind, current.primary(), bound, &mut skips)?;
+        let Some(found) = searched.found else {
             if step == 0 {
                 return Ok(Outcome::NoMatch);
             }
@@ -369,6 +360,33 @@ pub(crate) fn outcome(
         selection: current,
         wrapped,
     })
+}
+
+/// The char a search of `kind` starts at from the range `primary`.
+pub(crate) fn start(kind: SearchKind, primary: Range) -> usize {
+    if kind == SearchKind::Backward {
+        primary.from()
+    } else {
+        primary.to()
+    }
+}
+
+/// The match `?` goes to from `primary` when `kind` is `Backward`, else
+/// the one `/` does.
+pub(crate) fn find(
+    text: RopeSlice<'_>,
+    query: &Query,
+    kind: SearchKind,
+    primary: Range,
+    bound: usize,
+    skips: &mut Skips<'_>,
+) -> Result<Searched, Stopped> {
+    let from = start(kind, primary);
+    if kind == SearchKind::Backward {
+        core_search::find_prev(text, query, from, bound, skips)
+    } else {
+        core_search::find_next(text, query, from, bound, skips)
+    }
 }
 
 /// `selection` after a search picks the match `range`: the only range,
@@ -396,7 +414,7 @@ fn regex_selection(
     selection: &Selection,
     query: &Query,
     kind: SearchKind,
-    skips: &mut Skips,
+    skips: &mut Skips<'_>,
 ) -> Result<Option<Selection>, Stopped> {
     match kind {
         SearchKind::Select => select_matches(text, selection, query, skips),
@@ -442,7 +460,7 @@ pub(crate) fn select_matches(
     text: RopeSlice<'_>,
     selection: &Selection,
     query: &Query,
-    skips: &mut Skips,
+    skips: &mut Skips<'_>,
 ) -> Result<Option<Selection>, Stopped> {
     rebuild(selection, |range, ranges| {
         ranges.extend(core_search::matches_in(text, query, range, skips)?);
@@ -454,7 +472,7 @@ pub(crate) fn split_matches(
     text: RopeSlice<'_>,
     selection: &Selection,
     query: &Query,
-    skips: &mut Skips,
+    skips: &mut Skips<'_>,
 ) -> Result<Option<Selection>, Stopped> {
     rebuild(selection, |range, ranges| {
         let mut start = range.from();
@@ -476,7 +494,7 @@ pub(crate) fn keep_matches(
     selection: &Selection,
     query: &Query,
     keep: bool,
-    skips: &mut Skips,
+    skips: &mut Skips<'_>,
 ) -> Result<Option<Selection>, Stopped> {
     rebuild(selection, |range, ranges| {
         if core_search::matches_in(text, query, range, skips)?.is_empty() != keep {
@@ -630,6 +648,15 @@ pub(crate) fn run(
         ctx.count(),
         bound,
     )?;
+    apply(ctx, query, outcome)
+}
+
+/// Carries out `outcome`, what `query` made of the selection.
+pub(crate) fn apply(
+    ctx: &mut Context<'_>,
+    query: &Query,
+    outcome: Outcome,
+) -> Result<(), EditorError> {
     match outcome {
         Outcome::Selected { selection, wrapped } => {
             ctx.set_selection(selection)?;

@@ -10,17 +10,19 @@ use super::ssh::Route;
 use super::{Ctx, Then};
 use crate::activity::Shown;
 use crate::files::walk::{FILE_CAP, Listed, RankDone, RankJob, Walk};
-use crate::find::{FindDone, FindJob, Latest};
+use crate::find::{FindDone, FindJob, Latest, PromptDone, PromptJob};
 use crate::grep::{GrepJob, Grepped};
 use crate::outcome::{Outcome, SearchOutcome};
 use crate::profile::JobKind;
 use crate::words::{Indexes, WordsDone, WordsJob};
 
 /// The searches, word indexes and rankings running, and the file
-/// listings and grep searches by picker, with what stops each.
+/// listings and grep searches by picker and the searches of `/` and `?`
+/// prompts by generation, with what stops each.
 #[derive(Debug, Default)]
 pub(super) struct SearchDomain {
     finder: Latest<FindJob>,
+    prompts: BTreeMap<u64, Arc<AtomicBool>>,
     indexes: Indexes,
     ranker: Latest<RankJob>,
     walks: BTreeMap<PickerId, Arc<AtomicBool>>,
@@ -28,8 +30,17 @@ pub(super) struct SearchDomain {
 }
 
 impl SearchDomain {
-    /// Stops the file listings and grep searches whose picker is gone.
+    /// Stops the file listings and grep searches whose picker is gone, and
+    /// the prompt searches whose pattern changed or whose prompt closed.
     pub(super) fn stop_closed(&mut self, editor: &Editor) {
+        let asked = editor.prompt_searches();
+        self.prompts.retain(|generation, stop| {
+            let wanted = asked.contains(generation);
+            if !wanted {
+                stop.store(true, Ordering::Relaxed);
+            }
+            wanted
+        });
         let listing = editor.listing_ids();
         self.walks.retain(|picker, stop| {
             let wanted = listing.contains(picker);
@@ -68,6 +79,24 @@ impl SearchDomain {
                     self.start_find(ctx, job);
                 }
             }
+            SearchRequest::FindPrompt {
+                generation,
+                pattern,
+                text,
+                from,
+                backward,
+                bound,
+            } => self.start_prompt(
+                ctx,
+                PromptJob {
+                    generation,
+                    pattern,
+                    text,
+                    from,
+                    backward,
+                    bound,
+                },
+            ),
             SearchRequest::IndexWords {
                 document,
                 version,
@@ -125,6 +154,7 @@ impl SearchDomain {
     pub(super) fn finished(&mut self, ctx: &mut Ctx<'_>, outcome: SearchOutcome) {
         match outcome {
             SearchOutcome::Found(done) => self.found(ctx, done),
+            SearchOutcome::PromptFound(done) => self.prompt_found(ctx, done),
             SearchOutcome::Words(done) => self.words_indexed(ctx, done),
             SearchOutcome::Listed(listed) => self.listed(ctx, listed),
             SearchOutcome::Grepped(done) => self.grepped(ctx, done),
@@ -151,6 +181,19 @@ impl SearchDomain {
         }
         if let Some(next) = self.finder.finished() {
             self.start_find(ctx, next);
+        }
+    }
+
+    /// Hands the match of a search prompt to the editor.
+    fn prompt_found(&mut self, ctx: &mut Ctx<'_>, done: PromptDone) {
+        self.prompts.remove(&done.generation);
+        match done.result {
+            Ok(found) => {
+                if ctx.editor.prompt_result(done.generation, found) {
+                    ctx.then(Then::Redraw);
+                }
+            }
+            Err(message) => debug!("prompt search: {message}"),
         }
     }
 
@@ -253,6 +296,27 @@ impl SearchDomain {
         }
     }
 
+    /// Finds the match of a search prompt on a worker. The one before it is
+    /// stopped by `stop_closed` and ends on its own.
+    fn start_prompt(&mut self, ctx: &mut Ctx<'_>, job: PromptJob) {
+        let generation = job.generation;
+        let stop = Arc::new(AtomicBool::new(false));
+        self.prompts.insert(generation, Arc::clone(&stop));
+        let started = ctx.workers.blocking(
+            move || Outcome::Search(SearchOutcome::PromptFound(job.run(&stop))),
+            move |message| {
+                Outcome::Search(SearchOutcome::PromptFound(PromptDone {
+                    generation,
+                    result: Err(message),
+                }))
+            },
+        );
+        if let Err(message) = started {
+            warn!("{message}");
+            self.prompts.remove(&generation);
+        }
+    }
+
     /// Indexes a document's words on a worker; one that cannot start
     /// lets the next waiting one try.
     fn start_words(&mut self, ctx: &mut Ctx<'_>, job: WordsJob) {
@@ -350,7 +414,7 @@ impl SearchDomain {
 
 pub(super) const fn job_kind(outcome: &SearchOutcome) -> JobKind {
     match outcome {
-        SearchOutcome::Found(_) => JobKind::Find,
+        SearchOutcome::Found(_) | SearchOutcome::PromptFound(_) => JobKind::Find,
         SearchOutcome::Words(_) => JobKind::Words,
         SearchOutcome::Listed(_) => JobKind::ListFiles,
         SearchOutcome::Grepped(_) => JobKind::Grep,
@@ -362,6 +426,7 @@ pub(crate) fn shown(request: &SearchRequest) -> Shown {
     match request {
         SearchRequest::ListFiles { .. } | SearchRequest::Grep { .. } => Shown::Rows,
         SearchRequest::FindAll { .. }
+        | SearchRequest::FindPrompt { .. }
         | SearchRequest::IndexWords { .. }
         | SearchRequest::CancelGrep { .. }
         | SearchRequest::RankPicker { .. } => Shown::Nothing,
@@ -372,6 +437,7 @@ pub(super) const fn route(request: &SearchRequest) -> Route {
     match request {
         SearchRequest::ListFiles { .. } => Route::Placed,
         SearchRequest::FindAll { .. }
+        | SearchRequest::FindPrompt { .. }
         | SearchRequest::IndexWords { .. }
         | SearchRequest::RankPicker { .. }
         | SearchRequest::CancelGrep { .. } => Route::Here,

@@ -3480,7 +3480,19 @@ cached for the next use.
   selection the prompt found, scrolling to it; an invalid pattern
   leaves the preview as it was, no match shows the selection the
   prompt found. Only documents with whole-file features preview.
-  `ret` puts the selection back, then runs the pattern (an empty line
+  A key of `/` or `?` scans at most 4 MiB (`PROMPT_BOUND`) and skips at
+  most 5 000 empty matches (change
+  [313](../plans/changes/313-prompt-search-on-a-worker.md)). When that
+  does not settle the match, the view keeps what it shows, without
+  labels, and `take_requests` adds a `SearchRequest::FindPrompt {
+  generation, pattern, text, from, backward, bound }`;
+  `Editor::prompt_result(generation, found)` shows the match, or on none
+  goes back to the start. An answer is dropped once the pattern, the text
+  or the mode changed or the prompt closed; `Editor::prompt_searches()`
+  lists the ones still wanted.
+  `ret` puts the selection back, then takes the worker's answer for the
+  pattern if it is in, else runs the pattern on the UI thread, so the
+  next key finds the selection in place (an empty line
   takes `/`, `register / is empty` without one; an invalid one is
   `invalid regex: <parser message>` with the selection kept), and
   stores it in `/` and the pattern history; `esc` / `C-c` /
@@ -3538,14 +3550,16 @@ cached for the next use.
   Message `replaced <n>` or `no match for <pattern>`; a wrong shape is
   `replace takes /pattern/replacement/, with any delimiter in place of
   /`; read-only documents refuse it. `% :s/a/b/` is the whole file.
-- **Scan bound.** Searches, previews, regex selections and replace run
-  on the UI thread and scan at most `Editor::scan_limit()` bytes
+- **Scan bound.** Searches, previews (but for the far matches of `/` and
+  `?`), regex selections and replace run on the UI thread and scan at most `Editor::scan_limit()` bytes
   (`WHOLE_FILE_LIMIT` unless set): a search finds nothing past it, a
   regex selection or replace over more selected text is `selection too
   large to search`. A pattern whose empty matches have to be skipped one
   by one ([core.md](core.md#search)) stops after 50 000 of them with
   `search stopped: the pattern matches empty text`, the selection and
-  text unchanged; a preview shows the selection the prompt found.
+  text unchanged; a preview of `s`, `S`, `K` or `A-K` shows the selection
+  the prompt found, one of `/` or `?` goes on in the worker without that
+  limit, and `ret` takes its answer.
 - **Hits.** Every match of `/` in the focused document, found on a
   worker ([concurrency.md](concurrency.md)) and drawn by the pane
   ([ui.md](ui.md#components)). `Editor::search_hits()` gives `Hits`

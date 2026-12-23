@@ -223,15 +223,29 @@ of three ways, `Find`, chosen in `Query::new` from the parsed pattern:
   skipped by a new search one char on. `Skips` counts them:
   `Skips::limited()` allows 50 000 (about 20 to 35 ms) and then the
   search returns `Stopped`; the UI thread shares one over all the
-  searches of a command, windows and ranges included. `find_all`, on the
-  worker, has no limit.
+  searches of a command, windows and ranges included. A key of a search
+  prompt gets `Skips::few()`, 5 000. `find_all`, on the worker, has no
+  limit, nor has `Skips::until(stop)`.
 
 A property test compares all searches with skipping one by one.
 
 - `find_next(text, query, from, bound, skips)`: the first match starting at
   or after `from`, else wrapped from the text start; `find_prev` the
   last one ending at or before `from`, else the text's last. `Found {
-  range, wrapped }`. Both scan about `bound` bytes at most.
+  range, wrapped }`. Both scan about `bound` bytes at most, cut at a char.
+- Both answer `Searched { found, sure }` (change
+  [313](../plans/changes/313-prompt-search-on-a-worker.md)): `sure` when a
+  search without a bound finds the same. It is not when the bound left
+  text unread before a match was found, nor when a match starting no
+  later than the one found could reach past the bound (`Reach`): `a+` cut
+  short, or `a.*c|b` with the `c` out of reach. Going back, a match in a
+  window that the bound cut is sure only for patterns within one line. A
+  property test compares sure answers with unbounded ones.
+- `Skips::until(stop)` ends a search with `Stopped` once the flag is set:
+  it is looked at before the cursor goes on to a chunk not read yet and
+  after each match, empty ones included. The text then seems to end at
+  the last chunk read, so the engine finishes on its own; what it found
+  is dropped.
 - `find_prev` scans windows that start at line starts, 64 KiB first,
   doubling backwards; a hit counts once it starts past its window's
   first line (or the window reached the bound), so for patterns within
@@ -502,10 +516,16 @@ with `/` and 2.3 ms with `?`, `missing|word` 2.2 and 2.8 ms), and one
 whose empty matches are skipped stops after 30 and 34 ms at 1 MB, 26 and
 32 ms at 100 MB.
 
-Each char typed in a `/` or `?` prompt runs such a search. Its longest
-key (change [305](../plans/changes/305-research-whole-text-keys.md),
-Core i3-6100T): up to 9 ms with `/` and 18 ms with `?` at 10 MB, up to
-160 and 321 ms at 100 MB.
+Each char typed in a `/` or `?` prompt scans at most 4 MiB on the UI
+thread and leaves the rest to a worker (change
+[313](../plans/changes/313-prompt-search-on-a-worker.md)). Its longest
+key, a median of five: 2.2 ms at 10 MB, 2.4 ms at 100 MB, 2.2 ms at
+256 MB, and 3.0 ms with a pattern whose empty matches are skipped.
+Before changes 312 and 313 it was up to 160 ms with `/` and 321 ms with
+`?` at 100 MB (change
+[305](../plans/changes/305-research-whole-text-keys.md)). A search told
+to stop ends within 0.1 ms, and looking for the stop costs nothing
+measurable.
 
 The one broken budget is grapheme stepping inside a huge cluster:
 `GraphemeCursor` walks the whole cluster, about 37 ns per char forward

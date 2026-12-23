@@ -1,7 +1,10 @@
-//! Every match of the last search, found on a worker over a rope clone,
-//! and the one-at-a-time scheduling it and picker rankings share.
+//! Every match of the last search and the match a search prompt goes to,
+//! found on a worker over a rope clone, and the one-at-a-time scheduling
+//! the first and picker rankings share.
 
-use glyph_core::search::{self, Query};
+use std::sync::atomic::AtomicBool;
+
+use glyph_core::search::{self, Found, Query, Skips};
 use glyph_core::{Range, Rope};
 use glyph_editor::{DocumentId, HIT_CAP};
 
@@ -39,6 +42,48 @@ impl FindJob {
         FindDone {
             document: self.document,
             version: self.version,
+            generation: self.generation,
+            result,
+        }
+    }
+}
+
+/// The match a `/` or `?` prompt goes to, asked for when the UI thread
+/// did not find it near the cursor.
+#[derive(Debug, Clone)]
+pub(crate) struct PromptJob {
+    pub(crate) generation: u64,
+    pub(crate) pattern: String,
+    pub(crate) text: Rope,
+    pub(crate) from: usize,
+    pub(crate) backward: bool,
+    pub(crate) bound: usize,
+}
+
+/// The match, `None` when there is none, or why that is not known.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct PromptDone {
+    pub(crate) generation: u64,
+    pub(crate) result: Result<Option<Found>, String>,
+}
+
+impl PromptJob {
+    /// Ends soon after `stop` is set.
+    pub(crate) fn run(self, stop: &AtomicBool) -> PromptDone {
+        let result = Query::new(&self.pattern)
+            .map_err(|err| err.to_string())
+            .and_then(|query| {
+                let text = self.text.slice(..);
+                let mut skips = Skips::until(stop);
+                if self.backward {
+                    search::find_prev(text, &query, self.from, self.bound, &mut skips)
+                } else {
+                    search::find_next(text, &query, self.from, self.bound, &mut skips)
+                }
+                .map(|searched| searched.found)
+                .map_err(|err| err.to_string())
+            });
+        PromptDone {
             generation: self.generation,
             result,
         }
@@ -110,6 +155,38 @@ mod tests {
         );
         let failed = job(1, "a(", "a").run();
         assert_eq!(failed.result, Err("unclosed group".to_owned()));
+    }
+
+    #[test]
+    fn a_prompt_job_finds_one_match_or_none_until_stopped() {
+        let stop = AtomicBool::new(false);
+        let run = |pattern: &str, backward| {
+            let job = PromptJob {
+                generation: 4,
+                pattern: pattern.to_owned(),
+                text: Rope::from_str("ab x ab x"),
+                from: 3,
+                backward,
+                bound: usize::MAX,
+            };
+            let done = job.run(&stop);
+            assert_eq!(done.generation, 4);
+            done.result
+        };
+        let found = |from, to, wrapped| {
+            Ok(Some(Found {
+                range: Range::new(from, to),
+                wrapped,
+            }))
+        };
+        assert_eq!(run("ab", false), found(5, 7, false));
+        assert_eq!(run("ab", true), found(0, 2, false));
+        assert_eq!(run("x", true), found(8, 9, true));
+        assert_eq!(run("y", false), Ok(None));
+        assert_eq!(run("a(", false), Err("unclosed group".to_owned()));
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert!(run("ab", false).is_err());
+        assert!(run("a*b*", true).is_err());
     }
 
     #[test]

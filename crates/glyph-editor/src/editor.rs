@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use glyph_config::{Experiments, Languages, Snippet};
-use glyph_core::search::Query;
+use glyph_core::search::{Found, Query};
 use glyph_core::{Rope, RopeSlice, Selection};
 use glyph_syntax::{LanguageNames, Span};
 
@@ -27,7 +27,7 @@ use crate::navigate::Asks;
 use crate::panels::locations::Locations;
 use crate::pickers::PickerState;
 use crate::project::Project;
-use crate::prompt::{Prompt, PromptKind};
+use crate::prompt::{Prompt, PromptKind, SearchKind};
 use crate::request::Request;
 use crate::rows::Top;
 use crate::session::Restoring;
@@ -102,6 +102,33 @@ pub(crate) struct Preview {
     mode: Mode,
     selection: Selection,
     top: Top,
+    far: Option<FarSearch>,
+}
+
+impl Preview {
+    /// The search a worker runs for it.
+    pub(crate) fn asked(&self) -> Option<u64> {
+        match self.far.as_ref()?.state {
+            FarState::Asked(generation) => Some(generation),
+            FarState::Due | FarState::Answered(_) => None,
+        }
+    }
+}
+
+/// The search of a `/` or `?` prompt that the UI thread left to a worker.
+#[derive(Debug)]
+struct FarSearch {
+    kind: SearchKind,
+    pattern: String,
+    state: FarState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FarState {
+    Due,
+    /// With the generation of the request.
+    Asked(u64),
+    Answered(Option<Found>),
 }
 
 /// The highlights a view was given last, for the frames that draw the
@@ -477,7 +504,8 @@ impl Editor {
     }
 
     /// The queued requests in the order they were made; empties the queue.
-    /// Then a parse for every document whose tree is behind its text, a
+    /// Then a parse for every document whose tree is behind its text, the
+    /// search the open `/` or `?` prompt left to a worker, a
     /// find-all for the hits of the focused document when they are stale,
     /// a ranking for the open picker when its newest query or items are
     /// not ranked yet, a `GitRequest::Diff` for every document whose git base
@@ -503,6 +531,7 @@ impl Editor {
         self.sync_colors();
         self.sync_conflicts();
         self.align_diff_splits();
+        self.queue_prompt_search();
         self.queue_find_all();
         self.queue_outline();
         self.queue_ranking();

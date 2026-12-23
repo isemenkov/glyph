@@ -108,7 +108,7 @@ are in that feature's domain. Topics:
 |---|---|
 | `glyph-core` | `search.rs` (regex over the rope) |
 | `glyph-editor` | `search.rs` and `editor/search.rs` (search, replace, hits), `grep.rs` (project grep, go to line), `replace_files.rs` (replace across files from grep: review, apply), `pickers.rs` (the pickers and their actions), `picker/` (the picker itself: rows, columns, ranking, filters, tree, keys), `frecency.rs`, `edit/words.rs` |
-| `glyph` | `find.rs` (matches of the last search, one-at-a-time jobs), `grep.rs`, `files/walk.rs` (file listing, ranking), `words.rs` |
+| `glyph` | `find.rs` (matches of the last search, far match of a search prompt, one-at-a-time jobs), `grep.rs`, `files/walk.rs` (file listing, ranking), `words.rs` |
 | `glyph-ui` | `picker.rs`, `guides.rs` (tree guides), `scrollbar.rs` (hit ticks) |
 
 ## Syntax

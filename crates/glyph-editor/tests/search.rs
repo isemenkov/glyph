@@ -3,7 +3,8 @@ use std::time::Instant;
 
 use crate::common::{setup_keys, state};
 use glyph_config::{Key, KeyCode, KeySequence};
-use glyph_core::{Range, Rope};
+use glyph_core::search::{Found, Query, Skips, find_next, find_prev};
+use glyph_core::{ChangeSet, Edit, Range, Rope};
 use glyph_editor::{
     DocumentId, Editor, EditorError, FileText, KeyPress, Mode, Place, PromptKind, ReadOnly,
     Request, SearchKind, SearchRequest,
@@ -752,4 +753,255 @@ fn no_hits_without_whole_file_features() {
     keys(&mut e, "ret");
     assert_eq!(e.focused_view().selection().primary(), Range::new(3, 5));
     assert_eq!(find_alls(&mut e), []);
+}
+
+/// More than a `/` or `?` prompt scans on the UI thread.
+const FAR: usize = (4 << 20) + (128 << 10);
+
+fn filler() -> String {
+    "......\n".repeat(FAR / 7 + 1)
+}
+
+/// The cursor on the first char of `head`, then `FAR` bytes of short
+/// lines and `tail`.
+fn far_editor(head: &str, tail: &str) -> Editor {
+    let mut e = editor("#[x|]#");
+    let text = format!("{head}\n{}{tail}", filler());
+    let file = FileText::new(Rope::from_str(&text));
+    e.open_file(PathBuf::from("/far"), file, Place::Focused);
+    let view = e.focused();
+    e.set_view_size(view, 10, 80)
+        .unwrap_or_else(|err| panic!("{err}"));
+    e
+}
+
+/// The prompt searches asked for, and what each finds.
+fn prompt_jobs(e: &mut Editor) -> Vec<(u64, Option<Found>)> {
+    e.take_requests()
+        .into_iter()
+        .filter_map(|request| match request {
+            Request::Search(SearchRequest::FindPrompt {
+                generation,
+                pattern,
+                text,
+                from,
+                backward,
+                bound,
+            }) => {
+                let query = Query::new(&pattern).unwrap_or_else(|err| panic!("{err}"));
+                let find = if backward { find_prev } else { find_next };
+                let mut skips = Skips::unlimited();
+                let searched = find(text.slice(..), &query, from, bound, &mut skips)
+                    .unwrap_or_else(|err| panic!("{err}"));
+                Some((generation, searched.found))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn prompt_job(e: &mut Editor) -> (u64, Option<Found>) {
+    let jobs = prompt_jobs(e);
+    let [job] = jobs.as_slice() else {
+        panic!("{jobs:?}");
+    };
+    *job
+}
+
+/// `text` added before the focused document's, as when its file changed.
+fn reload(e: &mut Editor, text: &str) {
+    let doc = e.focused_view().document();
+    let version = e.focused_document().version();
+    let len = e.focused_document().text().len_chars();
+    let changes = ChangeSet::from_edits(len, vec![Edit::insert(0, text)])
+        .unwrap_or_else(|err| panic!("{err}"));
+    let mut after = e.focused_document().text().clone();
+    after.insert(0, text);
+    let file = FileText::new(after);
+    assert_eq!(e.reload(doc, version, &changes, &file), Ok(true));
+}
+
+/// The text of the primary range, and the view's top line.
+fn shown(e: &Editor) -> (String, usize) {
+    let view = e.focused_view();
+    let range = view.selection().primary();
+    let text = e.focused_document().text();
+    (text.slice(range.from()..range.to()).to_string(), view.top())
+}
+
+#[test]
+fn a_near_match_shows_at_once_and_asks_nothing() {
+    let mut e = far_editor("start near", "far");
+    keys(&mut e, "/");
+    typing(&mut e, "near");
+    assert_eq!(shown(&e), ("near".to_owned(), 0));
+    assert_eq!(prompt_jobs(&mut e), []);
+    assert_eq!(e.prompt_searches(), [] as [u64; 0]);
+}
+
+#[test]
+fn a_far_match_shows_with_the_answer() {
+    for (prompt, wrapped) in [("/", false), ("?", true)] {
+        let mut e = far_editor("start near", &format!("far\n{}", filler()));
+        if wrapped {
+            keys(&mut e, "/");
+            typing(&mut e, "near");
+            keys(&mut e, "ret");
+            e.take_requests();
+        }
+        let before = shown(&e);
+        keys(&mut e, prompt);
+        typing(&mut e, "fa");
+        assert_eq!(shown(&e), before);
+        let (generation, found) = prompt_job(&mut e);
+        assert_eq!(found.map(|found| found.wrapped), Some(wrapped));
+        assert_eq!(e.prompt_searches(), [generation]);
+        assert_eq!(prompt_jobs(&mut e), [], "asked once");
+        assert!(e.prompt_result(generation, found));
+        assert_eq!(shown(&e).0, "fa");
+        assert!(shown(&e).1 > 1000);
+        assert_eq!(e.prompt_searches(), [] as [u64; 0]);
+        assert!(!e.prompt_result(generation, found), "answered once");
+        keys(&mut e, "esc");
+        assert_eq!(shown(&e), before);
+    }
+}
+
+#[test]
+fn the_view_keeps_what_it_shows_until_the_answer_is_no_match() {
+    let mut e = far_editor(&format!("start{} nearby", "\n".repeat(50)), "");
+    keys(&mut e, "/");
+    typing(&mut e, "near");
+    let near = shown(&e);
+    assert_eq!(near.0, "near");
+    assert!(near.1 > 20, "{near:?}");
+    typing(&mut e, "x");
+    let (generation, found) = prompt_job(&mut e);
+    assert_eq!(found, None);
+    assert_eq!(shown(&e), near);
+    assert!(e.prompt_result(generation, found));
+    assert_eq!(shown(&e), ("s".to_owned(), 0));
+}
+
+#[test]
+fn late_answers_of_prompts_are_dropped() {
+    let mut e = far_editor("start near", "far");
+    let before = shown(&e);
+    keys(&mut e, "/");
+    typing(&mut e, "f");
+    let (older, found) = prompt_job(&mut e);
+    typing(&mut e, "a");
+    assert_eq!(e.prompt_searches(), [] as [u64; 0]);
+    let (newer, _) = prompt_job(&mut e);
+    assert_eq!(e.prompt_searches(), [newer]);
+    assert!(!e.prompt_result(older, found));
+    assert_eq!(shown(&e), before);
+    keys(&mut e, "esc");
+    assert_eq!(e.prompt_searches(), [] as [u64; 0]);
+    assert!(!e.prompt_result(newer, found));
+    keys(&mut e, "/");
+    typing(&mut e, "fa");
+    assert!(!e.prompt_result(newer, found), "an older prompt's");
+    let (generation, found) = prompt_job(&mut e);
+    reload(&mut e, "new ");
+    assert!(!e.prompt_result(generation, found));
+    assert_eq!(shown(&e), before);
+}
+
+#[test]
+fn only_the_last_pattern_typed_ahead_is_asked_for() {
+    let mut e = far_editor("start near", "far");
+    keys(&mut e, "/");
+    typing(&mut e, "far");
+    assert_eq!(prompt_jobs(&mut e).len(), 1);
+    typing(&mut e, "(");
+    assert_eq!(prompt_jobs(&mut e), []);
+    assert_eq!(e.prompt_searches(), [] as [u64; 0]);
+}
+
+#[test]
+fn ret_selects_the_same_before_and_after_the_answer() {
+    for prompt in ["/", "?"] {
+        for pattern in ["far", "fa?r", "none", r"(?s)near.*far"] {
+            let run = |answer: bool| {
+                let mut e = far_editor("begin near", &format!("far\n......\nfar\n{}", filler()));
+                keys(&mut e, prompt);
+                typing(&mut e, pattern);
+                if answer {
+                    let (generation, found) = prompt_job(&mut e);
+                    assert!(e.prompt_result(generation, found));
+                }
+                keys(&mut e, "ret");
+                assert_eq!(e.prompt_searches(), [] as [u64; 0]);
+                assert_eq!(prompt_jobs(&mut e), []);
+                let view = e.focused_view();
+                let place = (view.selection().clone(), view.top());
+                keys(&mut e, "C-o");
+                let back = e.focused_view().selection().clone();
+                (place, message(&e).map(str::to_owned), back)
+            };
+            assert_eq!(run(false), run(true), "{prompt}{pattern}");
+        }
+    }
+}
+
+#[test]
+fn an_answer_is_not_used_for_another_text() {
+    let mut e = far_editor("start near", "far");
+    keys(&mut e, "/");
+    typing(&mut e, "far");
+    let (generation, found) = prompt_job(&mut e);
+    assert!(e.prompt_result(generation, found));
+    reload(&mut e, "new ");
+    keys(&mut e, "ret");
+    assert_eq!(shown(&e).0, "far");
+}
+
+#[test]
+fn keys_after_a_far_search_act_on_its_match() {
+    let mut e = far_editor("start near", "far end");
+    keys(&mut e, "/ f a r ret d");
+    let text = e.focused_document().text().to_string();
+    assert!(text.starts_with("start near") && text.ends_with(".\n end"));
+}
+
+#[test]
+fn a_far_match_joins_the_selection_in_select_mode() {
+    let mut e = far_editor("start near", "far");
+    keys(&mut e, "v /");
+    typing(&mut e, "far");
+    let (generation, found) = prompt_job(&mut e);
+    assert!(e.prompt_result(generation, found));
+    assert_eq!(e.focused_view().selection().len(), 2);
+    keys(&mut e, "ret");
+    assert_eq!(e.focused_view().selection().len(), 2);
+}
+
+#[test]
+fn labels_show_with_the_far_match() {
+    let mut e = far_editor("start", "far far\n");
+    e.set_search_labels(true);
+    keys(&mut e, "/");
+    typing(&mut e, "far");
+    assert_eq!(e.jump_marks(e.focused()), []);
+    let (generation, found) = prompt_job(&mut e);
+    assert!(e.prompt_result(generation, found));
+    let marks = e.jump_marks(e.focused());
+    let [mark] = marks.as_slice() else {
+        panic!("{marks:?}");
+    };
+    assert!(mark.label.is_some());
+}
+
+#[test]
+fn a_prompt_leaves_many_empty_matches_to_a_worker() {
+    let mut e = editor("#[x|]#");
+    let text = Rope::from_str(&format!("{}ab", "x".repeat(60_000)));
+    e.open_file(PathBuf::from("/xs"), FileText::new(text), Place::Focused);
+    keys(&mut e, "/");
+    typing(&mut e, "a*b*");
+    let (generation, found) = prompt_job(&mut e);
+    assert!(e.prompt_result(generation, found));
+    keys(&mut e, "ret");
+    assert_eq!(shown(&e).0, "ab");
 }

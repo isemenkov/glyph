@@ -1,13 +1,10 @@
 //! Searches over generated text, and what each char typed in a `/` or
-//! `?` prompt costs the UI thread. Then the candidate of change 305 for
-//! stopping a search.
+//! `?` prompt costs the UI thread, the part left to a worker not counted.
 
 #![allow(clippy::expect_used)]
 
 #[allow(dead_code)]
 mod common;
-#[allow(dead_code)]
-mod search_scans;
 
 use std::cell::RefCell;
 use std::fmt;
@@ -25,7 +22,6 @@ use glyph_config::{Key, KeyCode, KeymapFile, Modifiers};
 use glyph_core::search::{Query, Skips, find_all, find_next, find_prev};
 use glyph_core::{Rope, Selection};
 use glyph_editor::{Editor, HIT_CAP, KeyPress, Keymap, WHOLE_FILE_LIMIT};
-use search_scans::{Pattern, next_stopping};
 
 const INPUTS: [&str; 2] = ["multi_1m", "multi_100m"];
 const MISS: &str = "no such text here";
@@ -111,29 +107,40 @@ fn all_miss(bencher: Bencher, input: &str) {
         .bench(|| find_all(black_box(rope.slice(..)), &q, usize::MAX, HIT_CAP));
 }
 
-/// `next_miss` on a cursor that looks for a stop at each chunk.
+/// `next_miss` as the worker runs it, looking for a stop at each chunk.
 #[divan::bench(args = INPUTS)]
-fn next_miss_stopping(bencher: Bencher, input: &str) {
+fn next_miss_stoppable(bencher: Bencher, input: &str) {
     let rope = rope(input);
-    let pattern = Pattern::new(MISS, true);
+    let q = query(MISS);
     let stop = AtomicBool::new(false);
     bencher
         .counter(BytesCount::new(rope.len_bytes()))
-        .bench(|| next_stopping(black_box(&rope), &pattern, 0, WHOLE_FILE_LIMIT, &stop));
+        .bench(|| {
+            let mut skips = Skips::until(&stop);
+            find_next(
+                black_box(rope.slice(..)),
+                &q,
+                0,
+                WHOLE_FILE_LIMIT,
+                &mut skips,
+            )
+        });
 }
 
 /// How long a search over 100 MB still runs once it is told to stop.
-#[divan::bench(args = [MISS, WORDS_MISS], sample_count = 20, sample_size = 1)]
+#[divan::bench(args = [MISS, WORDS_MISS, EMPTY_MISS], sample_count = 20, sample_size = 1)]
 fn stop(bencher: Bencher, pattern: &str) {
     let rope = rope("multi_100m");
-    let pattern = Arc::new(Pattern::new(pattern, true));
+    let q = query(pattern);
     bencher
         .with_inputs(|| {
             let stop = Arc::new(AtomicBool::new(false));
             let search = thread::spawn({
-                let (rope, pattern, stop) =
-                    (Arc::clone(&rope), Arc::clone(&pattern), Arc::clone(&stop));
-                move || next_stopping(&rope, &pattern, 0, WHOLE_FILE_LIMIT, &stop)
+                let (rope, q, stop) = (Arc::clone(&rope), q.clone(), Arc::clone(&stop));
+                move || {
+                    let mut skips = Skips::until(&stop);
+                    find_next(rope.slice(..), &q, 0, WHOLE_FILE_LIMIT, &mut skips)
+                }
             });
             thread::sleep(Duration::from_millis(5));
             (stop, search)
@@ -151,8 +158,8 @@ const END: &str = "Distant Star distant star";
 /// Lines between a planted one and the text's start or end.
 const NEAR: usize = 100;
 const WORDS_MISS: &str = r"\bmissing\b";
-/// The bytes the UI thread scans at most in `prompt_bounded`.
-const UI_BOUND: usize = 4 * 1024 * 1024;
+/// Empty matches skipped one by one.
+const EMPTY_MISS: &str = "~*`*";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Typed {
@@ -304,14 +311,13 @@ struct Session {
 }
 
 impl Session {
-    fn new(prompt: Prompt, bound: usize) -> Self {
+    fn new(prompt: Prompt) -> Self {
         let text = prompt_text(prompt.megabytes);
         let from = if prompt.backward { text.len_chars() } else { 0 };
         let mut editor = Editor::with_builtin_commands();
         let keymap = Keymap::resolve(&defaults(), &KeymapFile::default(), editor.registry())
             .expect("the default keymap");
         editor.set_keymap(keymap);
-        editor.set_scan_limit(bound);
         let document = editor.open_document(text, None);
         editor.show_document(document).expect("shown");
         let view = editor.focused();
@@ -370,8 +376,8 @@ impl Session {
 }
 
 /// Types the whole pattern; the longest key goes to stderr.
-fn type_prompt(bencher: Bencher, name: &str, prompt: Prompt, bound: usize) {
-    let session = RefCell::new(Session::new(prompt, bound));
+fn type_prompt(bencher: Bencher, name: &str, prompt: Prompt) {
+    let session = RefCell::new(Session::new(prompt));
     bencher
         .with_inputs(|| session.borrow_mut().open())
         .bench_local_values(|()| session.borrow_mut().type_query());
@@ -390,22 +396,15 @@ fn type_prompt(bencher: Bencher, name: &str, prompt: Prompt, bound: usize) {
 
 #[divan::bench(args = Prompt::all(&[1, 10]), sample_count = 5, sample_size = 1)]
 fn prompt(bencher: Bencher, prompt: &Prompt) {
-    type_prompt(bencher, "prompt", *prompt, WHOLE_FILE_LIMIT);
+    type_prompt(bencher, "prompt", *prompt);
 }
 
-#[divan::bench(args = Prompt::empty(&[1, 100]), sample_count = 1, sample_size = 1)]
+#[divan::bench(args = Prompt::empty(&[1, 100]), sample_count = 5, sample_size = 1)]
 fn prompt_empty(bencher: Bencher, prompt: &Prompt) {
-    type_prompt(bencher, "prompt_empty", *prompt, WHOLE_FILE_LIMIT);
+    type_prompt(bencher, "prompt_empty", *prompt);
 }
 
-#[divan::bench(args = Prompt::all(&[100, 256]), sample_count = 1, sample_size = 1)]
+#[divan::bench(args = Prompt::all(&[100, 256]), sample_count = 5, sample_size = 1)]
 fn prompt_large(bencher: Bencher, prompt: &Prompt) {
-    type_prompt(bencher, "prompt_large", *prompt, WHOLE_FILE_LIMIT);
-}
-
-/// The UI thread's part when it scans `UI_BOUND` and leaves the rest to a
-/// worker.
-#[divan::bench(args = Prompt::all(&[100]), sample_count = 5, sample_size = 1)]
-fn prompt_bounded(bencher: Bencher, prompt: &Prompt) {
-    type_prompt(bencher, "prompt_bounded", *prompt, UI_BOUND);
+    type_prompt(bencher, "prompt_large", *prompt);
 }

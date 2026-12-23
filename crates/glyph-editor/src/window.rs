@@ -271,6 +271,15 @@ impl Editor {
             .collect()
     }
 
+    /// The generations of the `SearchRequest::FindPrompt`s whose answer a
+    /// prompt of any window waits for.
+    #[must_use]
+    pub fn prompt_searches(&self) -> Vec<u64> {
+        self.all_windows()
+            .filter_map(|window| window.preview.as_ref()?.asked())
+            .collect()
+    }
+
     /// The ids of the pickers and explorers open in any window.
     #[must_use]
     pub fn overlay_ids(&self) -> Vec<PickerId> {

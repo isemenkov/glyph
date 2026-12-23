@@ -83,10 +83,30 @@ The job, one at a time, stopped by the next.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Three answers: found, none, not read to the end | `Searched { found, sure }`; a match that text past the bound could change is not sure either | `a+` or `a.*c` cut at 4 MiB would show another match than `ret` selects. Patterns of any length across lines (`foo\s+bar`) in texts over 4 MiB so always wait for the worker |
+| 4 MiB bound alone | Also at most 5 000 skipped empty matches per key, and no such limit in the worker | 50 000 take 20 to 35 ms. For patterns like `a*b*` the answer can so find a match where `ret` without it says `search stopped`, as it did before |
+| One job at a time through `Latest` | Each job starts at once with its own stop flag, the older one stopped after the same input | With `Latest`, one window's prompt could displace another's waiting search |
+| A stop looked at on each rope chunk | Only before a chunk not read yet | The engine steps back and forth over chunks it has read and could be left in between |
+| Stopping benches removed with the prototype | `stop` and `next_miss_stoppable` kept, on the product's search | They check the 0.1 ms |
+| Files listed | Also `route.rs`, `window.rs`, `outcome/search.rs`, `tests/windows.rs`, the bench's `Cargo.toml` | Answers go to the window that asked; two bench dependencies are no longer used |
 
 ## Status
 
-Planned.
+Done, 0.13.70 (untagged). The tests of `glyph-core`, `glyph-editor`,
+`glyph`, `glyph-ui` and `glyph-bench` pass and `make lint` is clean. The
+full check is left to `CI`.
+
+Longest key of each bench, the highest median of five runs, in ms:
+
+| Bench | Longest key |
+|---|---|
+| `prompt` (1 and 10 MB) | 2.2 |
+| `prompt_large`, 100 MB | 2.4 |
+| `prompt_large`, 256 MB | 2.2 |
+| `prompt_empty` (1 and 100 MB) | 3.0 |
+
+`next_miss` at 100 MB takes 33.0 ms with and without a stop flag; a
+search told to stop ends within 0.1 ms.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

@@ -6,3 +6,4 @@
 # everyone who runs the test benefits from these saved cases.
 cc e123e20fed38f968874ccbc3266a59e556a7e0e1ca2de475cbe9b83f408ad0e9 # shrinks to text = "\u{301}é\u{301}\u{301}é\u{301}", literal = "\u{301}é\u{301}"
 cc 2515f9ca1a8ef6054480c55dd4313f40b2f0bc48c6eef84747c7d950e7c19a66 # shrinks to pattern = "b(?:a|\\b)", text = "\u{301}  é\ré\r \n b\n\naaé ", (from, to) = (0, 0), bound = 14, window = 1
+cc 1ccf779778cdf789b7da1af3f3c778f1c8b5dd93c0255221345693d5bb9db8f6 # shrinks to pattern = "[^x]+x", text = "aéa\r\naaéxa", from = 8, bound = 13, window = 1

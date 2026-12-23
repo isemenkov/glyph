@@ -342,6 +342,36 @@ fn a_search_answer_reaches_the_window_that_asked() {
 }
 
 #[test]
+fn a_prompt_answer_reaches_the_window_that_asked() {
+    let mut editor = editor();
+    let text = format!("start\n{}far", "......\n".repeat(1 << 20));
+    let file = glyph_editor::FileText::new(glyph_core::Rope::from_str(&text));
+    editor.open_file("/far".into(), file, glyph_editor::Place::Focused);
+    let (first, window) = second(&mut editor);
+    keys(&mut editor, "/ f a r");
+    let requests = editor.take_requests();
+    let Some(generation) = requests.iter().find_map(|request| match request {
+        Request::Search(SearchRequest::FindPrompt { generation, .. }) => Some(*generation),
+        _ => None,
+    }) else {
+        panic!("{requests:?}");
+    };
+    activate(&mut editor, first);
+    let before = editor.focused_view().selection().clone();
+    assert_eq!(editor.prompt_searches(), [generation]);
+    let end = text.len();
+    let range = glyph_core::Range::new(end - 3, end);
+    let found = glyph_core::search::Found {
+        range,
+        wrapped: false,
+    };
+    assert!(editor.prompt_result(generation, Some(found)));
+    assert_eq!(*editor.focused_view().selection(), before);
+    activate(&mut editor, window);
+    assert_eq!(editor.focused_view().selection().primary(), range);
+}
+
+#[test]
 fn drawing_another_window_seals_nothing() {
     let mut editor = editor();
     let (first, window) = second(&mut editor);

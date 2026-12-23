@@ -1,5 +1,5 @@
 use crate::files::walk::{Listed, RankDone};
-use crate::find::FindDone;
+use crate::find::{FindDone, PromptDone};
 use crate::grep::Grepped;
 use crate::words::WordsDone;
 
@@ -7,6 +7,7 @@ use crate::words::WordsDone;
 #[derive(Debug)]
 pub(crate) enum SearchOutcome {
     Found(FindDone),
+    PromptFound(PromptDone),
     Words(WordsDone),
     Listed(Listed),
     Grepped(Grepped),

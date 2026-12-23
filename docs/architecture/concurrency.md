@@ -114,6 +114,16 @@ The terminal blueprint's `tokio` is not used.
   At most one runs (`find::Latest<FindJob>`, generic since change 037);
   a newer request waits in place of any older waiting one, so typing in
   a large file never stacks scans.
+- **Search prompt** (change
+  [313](../plans/changes/313-prompt-search-on-a-worker.md),
+  [editing-model.md](editing-model.md#search)): a
+  `SearchRequest::FindPrompt` is a blocking job (`find::PromptJob`)
+  started at once, with a stop flag kept by generation. After each input
+  `SearchDomain::stop_closed` sets the flag of every job that
+  `Editor::prompt_searches` no longer lists (another char typed, the
+  prompt or its window closed), which ends it at its next rope chunk or
+  empty match. So each window has one search that counts, and one window
+  never holds up another's.
 - **Word index** (change
   [133](../plans/changes/133-buffer-words.md),
   [editing-model.md](editing-model.md#popups)): `take_requests` asks

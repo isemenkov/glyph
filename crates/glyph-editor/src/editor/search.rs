@@ -1,11 +1,11 @@
 use std::time::Instant;
 
-use glyph_core::search::Query;
-use glyph_core::{Range, Rope};
+use glyph_core::search::{Found, Query, Searched, Skips};
+use glyph_core::{Range, Rope, Selection};
 
-use super::{Editor, Preview, Wanted};
+use super::{Editor, FarSearch, FarState, Preview, Wanted};
 use crate::command::{Context, Invocation};
-use crate::document::DocumentId;
+use crate::document::{Document, DocumentId};
 use crate::edit::jump;
 use crate::error::EditorError;
 use crate::input::{KeyPress, has_command_modifier, printable};
@@ -13,6 +13,10 @@ use crate::prompt::{Prompt, PromptKind, SearchKind};
 use crate::register::SEARCH_REGISTER;
 use crate::request::{Request, SearchRequest};
 use crate::search::{self, Hits};
+
+/// The bytes each key of a `/` or `?` prompt scans at most on the UI
+/// thread, a few milliseconds; a worker does the rest.
+const PROMPT_BOUND: usize = 4 * 1024 * 1024;
 
 impl Editor {
     /// Opens a pattern prompt on the focused view, keeping its selection
@@ -32,6 +36,7 @@ impl Editor {
             mode: self.window.mode,
             selection: view.selection.clone(),
             top: view.top,
+            far: None,
         });
     }
 
@@ -56,71 +61,194 @@ impl Editor {
     /// Shows in the focused view what the pattern typed so far would
     /// select, and for `/` and `?` labels the other visible matches when
     /// `search-labels` is on; an invalid pattern leaves the selection as
-    /// it is and shows no labels. Only documents with whole-file features.
+    /// it is and shows no labels. A `/` or `?` that does not know its match
+    /// after `PROMPT_BOUND` bytes leaves the view as it is until a worker
+    /// answers. Only documents with whole-file features.
     pub(super) fn preview_search(&mut self, kind: SearchKind) {
         self.drop_search_labels();
-        let (Some(preview), Some(prompt)) = (&self.window.preview, &self.window.prompt) else {
+        let (Some(preview), Some(prompt)) = (&mut self.window.preview, &self.window.prompt) else {
             return;
         };
-        let Some(view) = self.views.get(&preview.view) else {
+        preview.far = None;
+        let input = prompt.input().to_owned();
+        let Some(doc) = self.previewed() else {
             return;
         };
-        let doc = &self.documents[&view.document];
-        let stale = doc.version != preview.version || self.window.mode != preview.mode;
-        if !doc.whole_file_features() || stale {
+        if !doc.whole_file_features() {
             return;
         }
-        let input = prompt.input().to_owned();
-        let mut labeled = None;
-        let selection = if input.is_empty() {
-            preview.selection.clone()
-        } else {
-            let Ok(query) = self.query(&input) else {
-                return;
-            };
-            if kind.picks_one() {
-                labeled = Some(query.clone());
-            }
-            let Some(preview) = &self.window.preview else {
-                return;
-            };
-            let doc = &self.documents[&self.views[&preview.view].document];
+        if input.is_empty() {
+            self.show_preview(None);
+            return;
+        }
+        let Ok(query) = self.query(&input) else {
+            return;
+        };
+        let (Some(preview), Some(doc)) = (&self.window.preview, self.previewed()) else {
+            return;
+        };
+        let text = doc.rope.slice(..);
+        let bound = self.settings.scan_limit();
+        if !kind.picks_one() {
             let outcome = search::outcome(
-                doc.rope.slice(..),
+                text,
                 &preview.selection,
                 &query,
                 kind,
                 self.window.mode,
                 1,
-                self.settings.scan_limit(),
+                bound,
             );
-            match outcome {
-                Ok(search::Outcome::Selected { selection, .. }) => selection,
-                Ok(search::Outcome::NoMatch) | Err(_) => preview.selection.clone(),
-            }
-        };
+            self.show_preview(match outcome {
+                Ok(search::Outcome::Selected { selection, .. }) => Some(selection),
+                Ok(search::Outcome::NoMatch) | Err(_) => None,
+            });
+            return;
+        }
+        let searched = search::find(
+            text,
+            &query,
+            kind,
+            preview.selection.primary(),
+            bound.min(PROMPT_BOUND),
+            &mut Skips::few(),
+        );
+        if let Ok(Searched { found, sure: true }) = searched {
+            self.show_found(&query, found);
+        } else if let Some(preview) = &mut self.window.preview {
+            preview.far = Some(FarSearch {
+                kind,
+                pattern: input,
+                state: FarState::Due,
+            });
+        }
+    }
+
+    /// The document a pattern prompt previews in, unless its text or the
+    /// mode changed since the prompt opened.
+    fn previewed(&self) -> Option<&Document> {
+        let preview = self.window.preview.as_ref()?;
+        let doc = self
+            .documents
+            .get(&self.views.get(&preview.view)?.document)?;
+        (doc.version == preview.version && self.window.mode == preview.mode).then_some(doc)
+    }
+
+    /// Gives the previewed view `selection` and scrolls to it, or for
+    /// `None` puts back what the prompt found.
+    fn show_preview(&mut self, selection: Option<Selection>) {
         let Some(preview) = &self.window.preview else {
             return;
         };
-        let (id, top, back) = (preview.view, preview.top, selection == preview.selection);
+        let id = preview.view;
+        let selection = selection.filter(|selection| *selection != preview.selection);
+        let back = selection.is_none();
         if let Some(view) = self.views.get_mut(&id) {
-            view.selection = selection;
+            view.selection = selection.unwrap_or_else(|| preview.selection.clone());
             if back {
-                view.top = top;
+                view.top = preview.top;
             }
         }
         if !back {
             self.scroll_to_cursor(id);
         }
-        if let Some(query) = labeled
-            && let Some(preview) = &self.window.preview
-        {
-            let from = preview.selection.primary();
-            let picked = (!back)
-                .then(|| self.views.get(&id).map(|view| view.selection.primary()))
-                .flatten();
-            self.label_search(id, &query, from, picked);
+    }
+
+    /// Previews the match `query` goes to and labels the others.
+    fn show_found(&mut self, query: &Query, found: Option<Found>) {
+        let (Some(preview), Some(doc)) = (&self.window.preview, self.previewed()) else {
+            return;
+        };
+        let (id, start) = (preview.view, preview.selection.clone());
+        let selection = found.map(|found| {
+            search::select_match(doc.rope.slice(..), &start, found.range, self.window.mode)
+        });
+        self.show_preview(selection);
+        let picked = self
+            .views
+            .get(&id)
+            .filter(|view| view.selection != start)
+            .map(|view| view.selection.primary());
+        self.label_search(id, query, start.primary(), picked);
+    }
+
+    /// Asks a worker for the match the open `/` or `?` prompt does not
+    /// know yet, unless that was asked already.
+    pub(super) fn queue_prompt_search(&mut self) {
+        let Some(text) = self.previewed().map(|doc| doc.rope.clone()) else {
+            return;
+        };
+        let bound = self.settings.scan_limit();
+        let Some(preview) = &mut self.window.preview else {
+            return;
+        };
+        let Some(far) = preview
+            .far
+            .as_mut()
+            .filter(|far| far.state == FarState::Due)
+        else {
+            return;
+        };
+        let generation = self.serials.next_generation();
+        far.state = FarState::Asked(generation);
+        self.requests
+            .push(Request::Search(SearchRequest::FindPrompt {
+                generation,
+                pattern: far.pattern.clone(),
+                text,
+                from: search::start(far.kind, preview.selection.primary()),
+                backward: far.kind == SearchKind::Backward,
+                bound,
+            }));
+    }
+
+    /// The answer to `SearchRequest::FindPrompt`, shown while the prompt
+    /// waits for it and the text is the one searched. True when taken.
+    pub(crate) fn prompt_result_here(&mut self, generation: u64, found: Option<Found>) -> bool {
+        if self.previewed().is_none() {
+            return false;
         }
+        let Some(far) = self
+            .window
+            .preview
+            .as_mut()
+            .filter(|preview| preview.asked() == Some(generation))
+            .and_then(|preview| preview.far.as_mut())
+        else {
+            return false;
+        };
+        far.state = FarState::Answered(found);
+        let pattern = far.pattern.clone();
+        let Ok(query) = self.query(&pattern) else {
+            return false;
+        };
+        self.show_found(&query, found);
+        true
+    }
+
+    /// What `ret` does with `kind` and `pattern` by a worker's answer, if
+    /// there is one that still holds for the focused view.
+    fn answered(&self, kind: SearchKind, pattern: &str) -> Option<search::Outcome> {
+        let text = self.previewed()?.rope.slice(..);
+        let preview = self.window.preview.as_ref()?;
+        let far = preview.far.as_ref()?;
+        let FarState::Answered(found) = far.state else {
+            return None;
+        };
+        if preview.view != self.window.focused || far.kind != kind || far.pattern != pattern {
+            return None;
+        }
+        Some(found.map_or(search::Outcome::NoMatch, |found| {
+            search::Outcome::Selected {
+                selection: search::select_match(
+                    text,
+                    &preview.selection,
+                    found.range,
+                    self.window.mode,
+                ),
+                wrapped: found.wrapped,
+            }
+        }))
     }
 
     /// Accepts the pattern prompt's `line` as `ret` does, but selecting
@@ -158,13 +286,15 @@ impl Editor {
     }
 
     /// Runs the pattern accepted with `ret` from the selection the prompt
-    /// found; an empty line takes the `/` register.
+    /// found, or takes the match a worker answered for it; an empty line
+    /// takes the `/` register.
     pub(super) fn accept_search(
         &mut self,
         kind: SearchKind,
         line: &str,
         now: Instant,
     ) -> Result<(), EditorError> {
+        let answered = self.answered(kind, line);
         self.end_preview();
         let pattern = if line.is_empty() {
             self.search_pattern()
@@ -174,9 +304,14 @@ impl Editor {
         };
         let query = self.query(&pattern)?;
         self.set_search_pattern(&pattern);
-        let result = jump::jumping(&mut Context::new(self, None, Invocation::new(now)), |ctx| {
-            search::run(ctx, kind, &query)
-        });
+        let result =
+            jump::jumping(
+                &mut Context::new(self, None, Invocation::new(now)),
+                |ctx| match answered {
+                    Some(outcome) => search::apply(ctx, &query, outcome),
+                    None => search::run(ctx, kind, &query),
+                },
+            );
         self.after_command(result)
     }
 

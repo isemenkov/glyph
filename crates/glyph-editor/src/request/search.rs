@@ -19,6 +19,19 @@ pub enum SearchRequest {
         pattern: String,
         text: Rope,
     },
+    /// The match a `/` or `?` prompt goes to with `pattern` from the char
+    /// `from` of `text`, `backward` for `?`, scanning at most `bound`
+    /// bytes; the answer goes to `Editor::prompt_result` with
+    /// `generation`. Wanted while `Editor::prompt_searches` lists
+    /// `generation`.
+    FindPrompt {
+        generation: u64,
+        pattern: String,
+        text: Rope,
+        from: usize,
+        backward: bool,
+        bound: usize,
+    },
     /// The words of `text`, the document's text at `version`; the answer
     /// goes to `Editor::words_result`.
     IndexWords {

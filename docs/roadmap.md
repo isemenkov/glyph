@@ -350,5 +350,5 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [310](plans/changes/310-empty-matches-skipped.md) | Patterns that match empty (`\b`, or `foo` with an empty alternative) no longer freeze the window while typed | done | 0.13.63 (untagged) |
 | [311](plans/changes/311-keep-breaks-without-applying.md) | Line breaks checked without applying each edit to a copy: a key at many cursors in under half the time | done | 0.13.68 (untagged) |
 | [312](plans/changes/312-searches-read-text-once.md) | `/` and `?` that find nothing read the text once, not twice and five times | done | 0.13.69 (untagged) |
-| [313](plans/changes/313-prompt-search-on-a-worker.md) | The search prompt scans 4 MiB per typed char and leaves the rest to a worker | planned | next patch (untagged) |
+| [313](plans/changes/313-prompt-search-on-a-worker.md) | The search prompt scans 4 MiB per typed char and leaves the rest to a worker | done | 0.13.70 (untagged) |
 | [314](plans/changes/314-search-past-the-span-end.md) | Failing tests: a search no longer reads text past its end (an overflow panic in debug builds), a worker test waits for its wake | done | 0.13.64 (untagged) |

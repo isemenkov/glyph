@@ -4,6 +4,17 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.70] - 2026-12-23 (untagged)
+
+### Changed
+
+- Typing in a `/` or `?` prompt no longer waits for matches far from the
+  cursor: a key searches 4 MiB and a worker the rest, and the view moves
+  when the match is found. Until then it keeps what it shows. `ret`
+  selects the same match as before.
+- Patterns that match empty in too many places (`a*b*`) find their far
+  matches while typed in `/` and `?`, and `ret` then takes them.
+
 ## [0.13.69] - 2026-12-23 (untagged)
 
 ### Changed

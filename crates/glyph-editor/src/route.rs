@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use glyph_core::search::Found;
 use glyph_core::{ChangeSet, Range};
 use glyph_git::{Details, ObjectId, Patch, Repo};
 use glyph_syntax::SyntaxSymbol;
@@ -285,6 +286,19 @@ impl Editor {
                 e.search_result_here(document, version, generation, ranges, capped)
             })
         })
+        .unwrap_or(false)
+    }
+
+    /// The answer to `SearchRequest::FindPrompt`; dropped unless a prompt
+    /// still waits for it. True when taken.
+    pub fn prompt_result(&mut self, generation: u64, found: Option<Found>) -> bool {
+        self.window_where(|window| {
+            window
+                .preview
+                .as_ref()
+                .is_some_and(|preview| preview.asked() == Some(generation))
+        })
+        .and_then(|id| self.in_window(id, |e| e.prompt_result_here(generation, found)))
         .unwrap_or(false)
     }
 
