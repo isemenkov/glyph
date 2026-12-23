@@ -97,3 +97,6 @@ harness = false
 name = "symbols"
 harness = false
 
+[[bench]]
+name = "server_keys"
+harness = false
