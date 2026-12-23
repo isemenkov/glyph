@@ -112,6 +112,7 @@ pub(crate) struct Resume {
     scroll: usize,
     marks: Vec<Target>,
     preview_scroll: isize,
+    /// None for grep, which searches again.
     items: Items,
     /// The name path of the outline's selected symbol.
     symbol: Option<Vec<String>>,
@@ -192,7 +193,6 @@ impl Editor {
                 .push(Request::Search(SearchRequest::CancelGrep {
                     picker: picker.id(),
                 }));
-            self.pickers.grep.found.clear();
         }
         self.forget_previews();
         let symbol = self.close_outline(&picker);
@@ -209,7 +209,10 @@ impl Editor {
             scroll: picker.scroll(),
             marks: picker.marked_targets(),
             preview_scroll: picker.preview_scroll(),
-            items: picker.items().clone(),
+            items: match picker.kind() {
+                PickerKind::Grep { .. } => Items::default(),
+                _ => picker.items().clone(),
+            },
             symbol,
             prefix: picker.prefix(),
             changes,
@@ -1090,6 +1093,7 @@ impl Editor {
             Target::Spot(spot) | Target::Mark { spot, .. } | Target::Symbol { spot, .. } => {
                 self.open_spot(spot, place)
             }
+            Target::Match(at) => self.open_spot(at.spot.clone(), place),
             Target::Command(_)
             | Target::Project(_)
             | Target::Action { .. }
@@ -1233,6 +1237,7 @@ impl Editor {
             target @ (Target::Path(_)
             | Target::Document(_)
             | Target::Spot(_)
+            | Target::Match(_)
             | Target::Mark { .. }
             | Target::Symbol { .. }) => {
                 self.close_picker();
@@ -1435,7 +1440,8 @@ impl Editor {
                 }),
             },
             Target::Document(id) => document(*id, None),
-            Target::Spot(spot) | Target::Mark { spot, .. } | Target::Symbol { spot, .. } => {
+            Target::Spot(_) | Target::Match(_) | Target::Mark { .. } | Target::Symbol { .. } => {
+                let spot = target.spot()?;
                 match &spot.at {
                     Where::Open(id) => document(*id, Some(spot)),
                     Where::Closed { path, line, .. } => {
@@ -2049,8 +2055,10 @@ fn row_file<'a>(
     documents: &'a BTreeMap<DocumentId, Document>,
     target: &'a Target,
 ) -> Option<RowFile<'a>> {
-    let Target::Spot(spot) = target else {
-        return None;
+    let spot = match target {
+        Target::Spot(spot) => spot,
+        Target::Match(at) => &at.spot,
+        _ => return None,
     };
     Some(match &spot.at {
         Where::Open(id) => documents

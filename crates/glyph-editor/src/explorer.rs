@@ -11,6 +11,7 @@ mod rows;
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::editor::Editor;
 use crate::error::EditorError;
@@ -346,10 +347,11 @@ impl Explorer {
                 _ => None,
             };
             let mut item = item.clone();
-            if let Some(name) = item.cells.get_mut(NAME_COLUMN) {
+            let cells = Arc::make_mut(&mut item.cells);
+            if let Some(name) = cells.get_mut(NAME_COLUMN) {
                 name.style = name_style(dir, mark);
             }
-            if let Some(cell) = item.cells.get_mut(GIT_COLUMN) {
+            if let Some(cell) = cells.get_mut(GIT_COLUMN) {
                 *cell = git_cell(mark);
             }
             item

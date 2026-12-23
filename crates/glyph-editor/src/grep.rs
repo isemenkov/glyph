@@ -2,7 +2,7 @@
 //! frozen to rank its rows; the go-to-line picker; the file picker's
 //! query prefixes that switch it to other pickers.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -76,6 +76,25 @@ impl GrepMatch {
     }
 }
 
+/// A match with its place, what a grep row opens. Equal to another by
+/// place, line and column: the place alone is clamped to its document,
+/// so two matches can share it.
+#[derive(Debug)]
+pub struct Located {
+    pub(crate) spot: Spot,
+    pub(crate) found: GrepMatch,
+}
+
+impl PartialEq for Located {
+    fn eq(&self, other: &Self) -> bool {
+        self.found.line == other.found.line
+            && self.found.range.start == other.found.range.start
+            && self.spot == other.spot
+    }
+}
+
+impl Eq for Located {}
+
 /// An answer to `SearchRequest::Grep`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GrepAnswer {
@@ -97,8 +116,6 @@ pub(crate) struct GrepState {
     files: HashSet<PathBuf>,
     matches: usize,
     capped: bool,
-    /// The match of each row, by the row's place.
-    pub(crate) found: HashMap<Spot, GrepMatch>,
 }
 
 impl GrepState {
@@ -161,11 +178,23 @@ pub(crate) fn cut_line(found: &GrepMatch, with: Option<&str>) -> (String, Range<
         .and_then(|back| before.char_indices().nth_back(back))
         .map_or(before.len(), |(at, _)| at);
     shown.push_str(&before[shown_from..]);
-    shown.extend(middle.chars().chain(after.chars()).take(to - start));
+    let room = to - start;
+    shown.push_str(first_chars(middle, room));
+    shown.push_str(first_chars(after, room.saturating_sub(middle_chars)));
     let shift = usize::from(cut);
     let hit = start - from + shift;
     let hit_end = (start + middle_chars).min(to) - from + shift;
     (shown, hit..hit_end)
+}
+
+/// At most `count` chars from the start of `text`.
+fn first_chars(text: &str, count: usize) -> &str {
+    if text.len() <= count {
+        return text;
+    }
+    text.char_indices()
+        .nth(count)
+        .map_or(text, |(at, _)| &text[..at])
 }
 
 impl Editor {
@@ -197,7 +226,6 @@ impl Editor {
             picker.stop_search();
             picker.replace_items(Items::default());
             picker.set_note(None);
-            self.pickers.grep.found.clear();
             self.requests
                 .push(Request::Search(SearchRequest::CancelGrep {
                     picker: picker.id(),
@@ -219,7 +247,6 @@ impl Editor {
         self.pickers.grep.files.clear();
         self.pickers.grep.matches = 0;
         self.pickers.grep.capped = false;
-        self.pickers.grep.found.clear();
         let documents: Vec<(PathBuf, Rope)> = self
             .documents
             .values()
@@ -316,21 +343,15 @@ impl Editor {
                     }
                 }
                 let items: Vec<Item> = matches
-                    .iter()
+                    .into_iter()
                     .map(|found| self.grep_item(&root, found))
                     .collect();
-                for (item, found) in items.iter().zip(matches) {
-                    if let Target::Spot(spot) = &item.target {
-                        self.pickers.grep.found.insert(spot.clone(), found);
-                    }
-                }
                 let note = self.grep_note();
                 if let Some(open) = &mut self.window.picker {
                     open.append(items, done);
                     if done {
-                        let mut sorted: Vec<Item> = open.items().iter().cloned().collect();
-                        sorted.sort_by_cached_key(sort_key);
-                        open.replace_items(sorted.into_iter().collect());
+                        let sorted = sorted(open.items());
+                        open.reorder_items(sorted);
                     }
                     open.set_note(Some(note));
                 }
@@ -349,16 +370,16 @@ impl Editor {
     }
 
     /// The row of a match: its path relative to `root`, `<line>:<col>`
-    /// and the line, the match marked; the target the match's place,
-    /// in its open document when there is one.
-    fn grep_item(&self, root: &Path, found: &GrepMatch) -> Item {
+    /// and the line, the match marked; the target the match and its
+    /// place, in its open document when there is one.
+    fn grep_item(&self, root: &Path, found: GrepMatch) -> Item {
         let label = found
             .path
             .strip_prefix(root)
             .unwrap_or(&found.path)
             .to_string_lossy()
             .into_owned();
-        let (text, hit) = cut_line(found, None);
+        let (text, hit) = cut_line(&found, None);
         let place = format!("{}:{}", found.line + 1, found.range.start + 1);
         let cells = [
             Cell::file_icon(&label),
@@ -366,7 +387,8 @@ impl Editor {
             Cell::styled(place, CellStyle::Dim),
             Cell::matched(text).with_hits([hit]),
         ];
-        Item::new(cells, Target::Spot(self.grep_spot(found)))
+        let spot = self.grep_spot(&found);
+        Item::new(cells, Target::Match(Arc::new(Located { spot, found })))
     }
 
     fn grep_spot(&self, found: &GrepMatch) -> Spot {
@@ -429,9 +451,8 @@ impl Editor {
                 let walking = picker.walking();
                 picker.stop_search();
                 if walking {
-                    let mut sorted: Vec<Item> = picker.items().iter().cloned().collect();
-                    sorted.sort_by_cached_key(sort_key);
-                    picker.replace_items(sorted.into_iter().collect());
+                    let sorted = sorted(picker.items());
+                    picker.reorder_items(sorted);
                 }
                 picker.set_kind(PickerKind::Grep {
                     root,
@@ -653,15 +674,21 @@ fn parse_line(query: &str) -> Option<(usize, Option<usize>)> {
     Some((line, column))
 }
 
+/// Grep's rows by the path shown, then line and column.
+fn sorted(items: &Items) -> Items {
+    let mut rows: Vec<&Item> = items.iter().collect();
+    rows.sort_by_cached_key(|&item| sort_key(item));
+    rows.into_iter().cloned().collect()
+}
+
 /// A grep row's place: its path, then line and column.
-fn sort_key(item: &Item) -> (Box<str>, usize, usize) {
-    let text = |n: usize| item.cells.get(n).map_or("", |cell| &cell.text);
-    let (line, column) = text(2).split_once(':').unwrap_or_default();
-    (
-        text(1).into(),
-        line.parse().unwrap_or(0),
-        column.parse().unwrap_or(0),
-    )
+fn sort_key(item: &Item) -> (&str, usize, usize) {
+    let path = item.cells.get(1).map_or("", |cell| &cell.text);
+    let (line, column) = match &item.target {
+        Target::Match(at) => (at.found.line, at.found.range.start),
+        _ => (0, 0),
+    };
+    (path, line, column)
 }
 
 #[cfg(test)]

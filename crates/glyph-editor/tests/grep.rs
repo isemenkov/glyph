@@ -6,7 +6,7 @@ use crate::common::keys;
 use crate::picker::{editor, open, rankings, rows, type_text};
 use glyph_core::Rope;
 use glyph_editor::{
-    Editor, FileRequest, GrepAnswer, GrepLine, GrepMatch, GrepOptions, Picker, PickerId,
+    Editor, FileRequest, GrepAnswer, GrepLine, GrepMatch, GrepOptions, PanelKind, Picker, PickerId,
     PickerKind, Place, PreviewBody, PreviewFile, Request, SearchRequest, Target, TitlePart, Where,
 };
 
@@ -454,7 +454,7 @@ fn title_parts_mark_the_options_on() {
 
 fn spot_at(editor: &Editor, row: usize) -> Option<Where> {
     match &picker(editor).row(row)?.0.target {
-        Target::Spot(spot) => Some(spot.at().clone()),
+        target @ Target::Match(_) => target.spot().map(|spot| spot.at().clone()),
         _ => None,
     }
 }
@@ -516,4 +516,73 @@ fn a_file_opened_while_matches_come_is_one_file_with_its_closed_rows() {
     assert_eq!(picker(&editor).selected(), Some(2));
     keys(&mut editor, "A-J");
     assert_eq!(picker(&editor).selected(), Some(0));
+}
+
+#[test]
+fn rows_sort_by_the_path_shown_then_line_and_column_as_numbers() {
+    let mut editor = editor();
+    keys(&mut editor, "space /");
+    let asked = search(&mut editor, "rank");
+    let text = "rank    rank rank";
+    assert!(answer(
+        &mut editor,
+        &asked,
+        vec![
+            found("/w/a/b.rs", 0, text, 0..4),
+            found("/w/a.rs", 9, text, 0..4),
+            found("/w/a.rs", 1, text, 13..17),
+            found("/w/a.rs", 1, text, 8..12),
+            found("/w/a-b.rs", 0, text, 0..4),
+        ],
+        true
+    ));
+    let shown = rows(&editor);
+    let places: Vec<&str> = shown
+        .iter()
+        .filter_map(|row| row.strip_suffix(&format!("  {text}")))
+        .collect();
+    assert_eq!(
+        places,
+        [
+            "a-b.rs  1:1",
+            "a.rs  2:9",
+            "a.rs  2:14",
+            "a.rs  10:1",
+            "a/b.rs  1:1"
+        ]
+    );
+}
+
+#[test]
+fn resume_selects_the_row_again_when_its_line_changed() {
+    let mut editor = editor();
+    keys(&mut editor, "space /");
+    let asked = search(&mut editor, "rank");
+    assert!(answer(&mut editor, &asked, three(), true));
+    keys(&mut editor, "up");
+    assert_eq!(picker(&editor).selected(), Some(1));
+    keys(&mut editor, "esc space .");
+    let again = greps(&mut editor).remove(0);
+    let mut matches = three();
+    matches[1] = found("/w/a.rs", 9, "    let r = rank(changed);", 12..16);
+    assert!(answer(&mut editor, &again, matches, true));
+    assert_eq!(picker(&editor).selected(), Some(1));
+}
+
+#[test]
+fn c_q_keeps_the_marked_matches_in_locations() {
+    let mut editor = editor();
+    let doc = open(&mut editor, "/w/a.rs", "one\nrank\n");
+    keys(&mut editor, "space /");
+    let asked = search(&mut editor, "rank");
+    let mut matches = three();
+    matches.remove(1);
+    assert!(answer(&mut editor, &asked, matches, true));
+    assert_eq!(spot_at(&editor, 0), Some(Where::Open(doc)));
+    keys(&mut editor, "C-q");
+    assert!(editor.picker().is_none());
+    let panel = editor
+        .panel_of(PanelKind::Locations)
+        .unwrap_or_else(|| panic!("no panel"));
+    assert_eq!((panel.title(), panel.count().as_str()), ("Grep", "2"));
 }

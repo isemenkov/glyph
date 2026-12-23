@@ -306,3 +306,67 @@ fn matches_sharing_a_long_line_are_replaced_and_undone_in_one_step() {
     assert_eq!(editor.undo(view), Ok(true));
     assert_eq!(text_of(&editor, a), text);
 }
+
+#[test]
+fn rows_marked_while_the_search_runs_are_the_ones_replaced() {
+    let mut editor = editor();
+    keys(&mut editor, "space /");
+    let asked = search(&mut editor, "rank");
+    answer(&mut editor, asked, vec![found(C, 3, "rank", 0..4)], false);
+    keys(&mut editor, "tab");
+    answer(
+        &mut editor,
+        asked,
+        vec![found(B, 0, "rank b", 0..4), found(A, 0, "rank a", 0..4)],
+        true,
+    );
+    replace_with(&mut editor, "score");
+    assert_eq!(rows(&editor), ["c.rs  4:1  rank  score"]);
+}
+
+#[test]
+fn frozen_rows_ranked_by_a_query_are_the_ones_replaced() {
+    let mut editor = editor();
+    keys(&mut editor, "space /");
+    let asked = search(&mut editor, "rank");
+    answer(
+        &mut editor,
+        asked,
+        vec![found(C, 3, "rank c", 0..4), found(B, 0, "rank b", 0..4)],
+        false,
+    );
+    keys(&mut editor, "A-f");
+    type_text(&mut editor, "b.rs");
+    crate::picker::answer(&mut editor);
+    replace_with(&mut editor, "score");
+    assert_eq!(rows(&editor), ["b.rs  1:1  rank  score b"]);
+}
+
+#[test]
+fn matches_clamped_to_one_place_of_a_shorter_document_are_both_offered() {
+    let mut editor = editor();
+    open(&mut editor, A, "rank");
+    keys(&mut editor, "space /");
+    let asked = search(&mut editor, "rank");
+    answer(
+        &mut editor,
+        asked,
+        vec![found(A, 7, "rank y", 0..4), found(A, 5, "rank x", 0..4)],
+        true,
+    );
+    let spots: Vec<_> = editor
+        .picker()
+        .into_iter()
+        .flat_map(|picker| (0..2).filter_map(|n| picker.row(n)))
+        .map(|(item, _)| item.target.spot().cloned())
+        .collect();
+    assert_eq!(spots.len(), 2);
+    assert_eq!(spots[0], spots[1]);
+    replace_with(&mut editor, "score");
+    assert_eq!(
+        rows(&editor),
+        ["a.rs  6:1  rank  score x", "a.rs  8:1  rank  score y"]
+    );
+    keys(&mut editor, "A-d");
+    assert_eq!(rows(&editor), ["a.rs  8:1  rank  score y"]);
+}

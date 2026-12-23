@@ -8,6 +8,7 @@ use crate::edit::jump::Spot;
 use crate::file_icon::FileIcon;
 use crate::git::explorer::GitMark;
 use crate::git::tree::ChangeGroup;
+use crate::grep::Located;
 use crate::projects::ProjectAt;
 use crate::rows::Guide;
 
@@ -338,6 +339,8 @@ pub enum Target {
     Command(CommandEntry),
     /// A jump list entry or a place a language server named.
     Spot(Spot),
+    /// A match grep found, or its change under review.
+    Match(Arc<Located>),
     /// The mark `name`.
     Mark {
         name: char,
@@ -401,6 +404,18 @@ pub enum Target {
     },
 }
 
+impl Target {
+    /// The place it opens, for a target that is one.
+    #[must_use]
+    pub fn spot(&self) -> Option<&Spot> {
+        match self {
+            Self::Spot(spot) | Self::Mark { spot, .. } | Self::Symbol { spot, .. } => Some(spot),
+            Self::Match(at) => Some(&at.spot),
+            _ => None,
+        }
+    }
+}
+
 /// A command palette row beside its name.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandEntry {
@@ -427,14 +442,14 @@ pub enum Run {
 /// `bonus` is added to the matcher's score.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
-    pub cells: Box<[Cell]>,
+    pub cells: Arc<[Cell]>,
     pub target: Target,
     pub bonus: u32,
 }
 
 impl Item {
     #[must_use]
-    pub fn new(cells: impl Into<Box<[Cell]>>, target: Target) -> Self {
+    pub fn new(cells: impl Into<Arc<[Cell]>>, target: Target) -> Self {
         Self {
             cells: cells.into(),
             target,

@@ -1448,6 +1448,20 @@ impl Picker {
     /// New items in place of the old: the selection and the marks stay on
     /// the items with their targets, the others' go.
     pub(crate) fn replace_items(&mut self, items: Items) {
+        self.widths.clear();
+        for item in items.iter() {
+            item::widen(
+                &mut self.widths,
+                self.kind.columns(),
+                std::slice::from_ref(item),
+            );
+        }
+        self.reorder_items(items);
+    }
+
+    /// As `replace_items` for the same items in another order: the
+    /// columns keep their widths.
+    pub(crate) fn reorder_items(&mut self, items: Items) {
         let selected = self.target().cloned();
         let marks = self.marked_targets();
         let row = self.selected;
@@ -1458,14 +1472,6 @@ impl Picker {
             .collect();
         self.order = Order::default();
         self.ranked = None;
-        self.widths.clear();
-        for item in self.items.iter() {
-            item::widen(
-                &mut self.widths,
-                self.kind.columns(),
-                std::slice::from_ref(item),
-            );
-        }
         self.generation += 1;
         let item = selected.and_then(|target| self.items.position(&target));
         self.selected = item

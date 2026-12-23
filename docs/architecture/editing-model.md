@@ -2598,7 +2598,7 @@ do nothing.
   `Target::Project(root)`. `Items` keeps append-only chunks
   (`Arc<[Item]>`), so a copy for a worker is a few `Arc`s and indices
   stay valid while files stream in.
-- **Cells** (change 081, `picker/item.rs`). A row is `cells: Box<[Cell
+- **Cells** (change 081, `picker/item.rs`). A row is `cells: Arc<[Cell
   { text, style, matched }]>`, `CellStyle` `Normal`, `Dim` (status text
   color), `Modified` (`warning`), `Error`, `Warning`, `Info`, `Hint`,
   `Mark`, `Dir` (`explorer-dir`), and since change 067 `Added`
@@ -2928,8 +2928,11 @@ do nothing.
     after `…`. `cut_line` walks only the chars shown, from the match's
     byte range and what `GrepLine` counted once for the line (its chars
     and leading blanks), so a row costs the same however long its line
-    (change [301](../plans/changes/301-grep-long-lines.md)). Targets
-    are spots: in the open document of the path when there is one, else
+    (change [301](../plans/changes/301-grep-long-lines.md)). A target
+    is `Target::Match(Arc<Located>)`, the `GrepMatch` with its `Spot`
+    (change [302](../plans/changes/302-grep-rows-carry-matches.md));
+    two are equal by spot, line and column, so matches clamped to one
+    place stay apart. The spot is in the open document of the path when there is one, else
     `Where::Closed` with the match selected when its char in the file is
     known (files read whole, up to 64 MiB).
   - **Actions and preview**: `ret` goes to the match pushing a jump,
@@ -2949,10 +2952,9 @@ do nothing.
     under `grep`, apart from the file queries.
   - **Replace across files** (`A-R`, change
     [282](../plans/changes/282-replace-across-files.md),
-    `replace_files.rs`). `GrepState::found` keeps each row's
-    `GrepMatch` by its `Spot`. `A-R` takes the marked rows, else every
-    row shown (`the search is still running` while a search runs or is
-    due), closes grep (resumable) and opens the `ReplaceFiles` prompt
+    `replace_files.rs`). `A-R` takes the matches of the marked
+    rows, else of every row shown (`the search is still running` while a
+    search runs or is due), closes grep (resumable) and opens the `ReplaceFiles` prompt
     `replace <n> in <m> files with: `; `esc` forgets the matches. `ret`
     builds the change of each match from its line as grep read it: the
     search text compiled as grep did (`Query`, escaped unless regex,

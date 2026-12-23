@@ -1583,7 +1583,8 @@ mod tests {
             "",
         );
         let mut context = context;
-        context.cells[0] = Cell::guides(vec![Guide::Through, Guide::Middle], true);
+        std::sync::Arc::make_mut(&mut context.cells)[0] =
+            Cell::guides(vec![Guide::Through, Guide::Middle], true);
         let row = symbols_row(&context, 40, false);
         assert!(row.guides.iter().all(|guide| guide.context));
         let tag = row.text.find("fn").unwrap_or_default();

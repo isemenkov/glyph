@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.58] - 2026-12-23 (untagged)
+
+### Changed
+
+- Project search shows its matches with less work on the UI thread,
+  while they arrive and when the search ends and sorts them.
+
 ## [0.13.57] - 2026-12-23 (untagged)
 
 ### Fixed

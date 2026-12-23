@@ -10,9 +10,8 @@ use glyph_core::position::{Encoding, LineCol};
 use glyph_core::search::{self as core_search, Query};
 use glyph_core::{Range, Rope};
 
-use crate::edit::jump::Spot;
 use crate::editor::Editor;
-use crate::grep::{GrepLine, GrepMatch, cut_line};
+use crate::grep::{GrepLine, GrepMatch, Located, cut_line};
 use crate::lsp::workspace_edit::{FileEdit, LspEdit, WorkspaceEdit};
 use crate::picker::{
     Cell, CellStyle, GrepOptions, Item, Items, Picker, PickerId, PickerKind, Target,
@@ -36,7 +35,7 @@ struct Ask {
     root: PathBuf,
     pattern: String,
     options: GrepOptions,
-    matches: Vec<(Spot, GrepMatch)>,
+    matches: Vec<Arc<Located>>,
 }
 
 /// The changes listed for review.
@@ -51,8 +50,7 @@ struct Review {
 /// A match and the text that replaces it.
 #[derive(Debug)]
 struct Change {
-    spot: Spot,
-    found: GrepMatch,
+    at: Arc<Located>,
     with: String,
 }
 
@@ -102,8 +100,8 @@ fn review_note(review: &Review) -> String {
 fn files_of(changes: &[Change]) -> Vec<&Path> {
     let mut files: Vec<&Path> = Vec::new();
     for change in changes {
-        if !files.contains(&change.found.path.as_path()) {
-            files.push(&change.found.path);
+        if !files.contains(&change.at.found.path.as_path()) {
+            files.push(&change.at.found.path);
         }
     }
     files
@@ -112,7 +110,7 @@ fn files_of(changes: &[Change]) -> Vec<&Path> {
 /// The row of a change: its path relative to `root`, `<line>:<col>`, the
 /// matched text, and the line as it becomes, the new text marked.
 fn change_item(root: &Path, change: &Change) -> Item {
-    let found = &change.found;
+    let found = &change.at.found;
     let label = found
         .path
         .strip_prefix(root)
@@ -128,7 +126,7 @@ fn change_item(root: &Path, change: &Change) -> Item {
         Cell::styled(found.matched(), CellStyle::Deleted),
         Cell::matched(text).with_hits([hit]),
     ];
-    Item::new(cells, Target::Spot(change.spot.clone()))
+    Item::new(cells, Target::Match(Arc::clone(&change.at)))
 }
 
 impl Editor {
@@ -160,13 +158,10 @@ impl Editor {
                 .map(|(item, _)| &item.target)
                 .collect()
         };
-        let matches: Vec<(Spot, GrepMatch)> = targets
+        let matches: Vec<Arc<Located>> = targets
             .into_iter()
             .filter_map(|target| match target {
-                Target::Spot(spot) => {
-                    let found = self.pickers.grep.found.get(spot)?;
-                    Some((spot.clone(), found.clone()))
-                }
+                Target::Match(at) => Some(Arc::clone(at)),
                 _ => None,
             })
             .collect();
@@ -175,7 +170,7 @@ impl Editor {
             return;
         }
         let count = matches.len();
-        let mut files: Vec<&Path> = matches.iter().map(|(_, found)| &*found.path).collect();
+        let mut files: Vec<&Path> = matches.iter().map(|at| &*at.found.path).collect();
         files.sort_unstable();
         files.dedup();
         let noun = if files.len() == 1 { "file" } else { "files" };
@@ -217,7 +212,8 @@ impl Editor {
         let mut changes = Vec::new();
         let mut skipped = 0;
         let mut last: Option<(Arc<GrepLine>, Rope)> = None;
-        for (spot, found) in ask.matches {
+        for at in ask.matches {
+            let found = &at.found;
             let (_, line) = match last.take() {
                 Some(kept) if Arc::ptr_eq(&kept.0, &found.line_text) => last.insert(kept),
                 _ => last.insert((
@@ -225,13 +221,9 @@ impl Editor {
                     Rope::from_str(found.line_text.text()),
                 )),
             };
-            match replaced(&query, line, &found, &template) {
+            match replaced(&query, line, found, &template) {
                 Some(new) if new == found.matched() => {}
-                Some(new) => changes.push(Change {
-                    spot,
-                    found,
-                    with: new,
-                }),
+                Some(new) => changes.push(Change { at, with: new }),
                 None => skipped += 1,
             }
         }
@@ -309,7 +301,7 @@ impl Editor {
         review.changes.retain(|change| {
             !targets
                 .iter()
-                .any(|target| matches!(target, Target::Spot(spot) if *spot == change.spot))
+                .any(|target| matches!(target, Target::Match(at) if *at == change.at))
         });
         if review.changes.is_empty() {
             self.pickers.replace.review = None;
@@ -335,7 +327,7 @@ impl Editor {
         let mut files: Vec<FileEdit> = Vec::new();
         let mut lines: Vec<Vec<Arc<GrepLine>>> = Vec::new();
         for change in review.changes {
-            let found = change.found;
+            let found = &change.at.found;
             let at = |col| LineCol {
                 line: found.line,
                 col,
@@ -347,13 +339,13 @@ impl Editor {
             };
             if let Some(n) = files.iter().position(|file| file.path == found.path) {
                 files[n].edits.push(edit);
-                lines[n].push(found.line_text);
+                lines[n].push(Arc::clone(&found.line_text));
             } else {
                 files.push(FileEdit {
-                    path: found.path,
+                    path: found.path.clone(),
                     edits: vec![edit],
                 });
-                lines.push(vec![found.line_text]);
+                lines.push(vec![Arc::clone(&found.line_text)]);
             }
         }
         let edit = WorkspaceEdit {

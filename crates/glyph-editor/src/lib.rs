@@ -108,7 +108,7 @@ pub use glyph_git::{
 pub use glyph_git::{
     Head as GitHead, Operation as GitOperation, RefEntry, Remote, Stash, StashStep, SyncCommand,
 };
-pub use grep::{GREP_CAP, GrepAnswer, GrepLine, GrepMatch};
+pub use grep::{GREP_CAP, GrepAnswer, GrepLine, GrepMatch, Located};
 pub use input::{INSERT_REGISTER, KeyPress, MAX_COUNT, Pending, REGISTER_PREFIX};
 pub use keymap::{Keymap, Lookup};
 pub use layout::{Area, Axis, Direction, Gaps, Layout, LayoutRoom, ViewEdge};

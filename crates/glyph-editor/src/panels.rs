@@ -599,6 +599,10 @@ impl Editor {
             .into_iter()
             .filter_map(|(target, text)| match target {
                 Target::Spot(spot) | Target::Mark { spot, .. } => Some(Location { spot, text }),
+                Target::Match(at) => Some(Location {
+                    spot: at.spot.clone(),
+                    text,
+                }),
                 _ => None,
             })
             .collect();
