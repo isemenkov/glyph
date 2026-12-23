@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.73] - 2026-12-23 (untagged)
+
+### Fixed
+
+- A property test of the searches no longer fails on some random cases:
+  the reference search it compares with overflowed when a bound ended
+  inside the text's first character.
+
 ## [0.13.72] - 2026-12-23 (untagged)
 
 ### Changed

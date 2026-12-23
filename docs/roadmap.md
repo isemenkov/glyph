@@ -352,3 +352,4 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [312](plans/changes/312-searches-read-text-once.md) | `/` and `?` that find nothing read the text once, not twice and five times | done | 0.13.69 (untagged) |
 | [313](plans/changes/313-prompt-search-on-a-worker.md) | The search prompt scans 4 MiB per typed char and leaves the rest to a worker | done | 0.13.70 (untagged) |
 | [314](plans/changes/314-search-past-the-span-end.md) | Failing tests: a search no longer reads text past its end (an overflow panic in debug builds), a worker test waits for its wake | done | 0.13.64 (untagged) |
+| [315](plans/changes/315-reference-search-bound-in-a-char.md) | Flaky test: the reference search of `searches_find_what_whole_scans_find` no longer overflows when a bound ends inside the text's first character | done | 0.13.73 (untagged) |

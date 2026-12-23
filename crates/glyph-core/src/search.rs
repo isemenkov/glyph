@@ -1594,7 +1594,27 @@ mod tests {
         if limit > 0 {
             return None;
         }
-        last_match(len, char_start(text, len.saturating_sub(bound - end))).map(|m| found(m, true))
+        let budget = bound.saturating_sub(end);
+        last_match(len, char_start(text, len.saturating_sub(budget))).map(|m| found(m, true))
+    }
+
+    #[test]
+    fn a_bound_ending_in_the_first_char_leaves_nothing_to_wrap() {
+        let rope = Rope::from_str("éab\né");
+        let text = rope.slice(..);
+        for pattern in ["é", "b", "x"] {
+            let q = query(pattern);
+            for from in 0..=text.len_chars() {
+                for bound in 0..=2 * text.len_bytes() {
+                    assert_eq!(
+                        find_prev_in(text, &q, from, bound, 1),
+                        whole_prev(text, &q, from, bound, 1),
+                        "{pattern} from {from}, bound {bound}"
+                    );
+                }
+            }
+        }
+        assert_eq!(find_prev_in(text, &query("b"), 1, 1, 1), None);
     }
 
     fn reach(pattern: &str) -> (Option<usize>, bool) {
