@@ -334,53 +334,17 @@ pub fn keep_breaks(
     ending: &str,
 ) -> Result<ChangeSet, ChangeError> {
     check_len(changes.len_before, text.len_chars())?;
+    let joins = joined_breaks(text, changes);
+    if joins.is_empty() {
+        return Ok(ChangeSet::identity(changes.len_after));
+    }
     let mut after = text.clone();
     changes.apply(&mut after)?;
-    let old = |pos: usize| (pos < text.len_chars()).then(|| text.char(pos));
-    let new = |pos: usize| (pos < after.len_chars()).then(|| after.char(pos));
-    let mut joins = Vec::new();
-    let (mut old_pos, mut new_pos) = (0, 0);
-    let mut ops = changes.ops.iter().peekable();
-    while let Some(op) = ops.next() {
-        if let Op::Retain(n) = op {
-            old_pos += n;
-            new_pos += n;
-            continue;
-        }
-        let (mut deleted, mut inserted) = (0, 0);
-        let mut current = Some(op);
-        while let Some(op) = current {
-            match op {
-                Op::Delete(n) => deleted += n,
-                Op::Insert { chars, .. } => inserted += chars,
-                Op::Retain(_) => {}
-            }
-            current = ops.next_if(|op| !matches!(op, Op::Retain(_)));
-        }
-        let (old_end, new_end) = (old_pos + deleted, new_pos + inserted);
-        let prev_lone = new_pos > 0 && new(new_pos - 1) == Some('\r') && old(old_pos) != Some('\n');
-        let next_alone =
-            new(new_end) == Some('\n') && (old_end == 0 || old(old_end - 1) != Some('\r'));
-        if inserted == 0 {
-            if prev_lone && next_alone {
-                joins.push(new_pos - 1);
-            }
-        } else {
-            if prev_lone && new(new_pos) == Some('\n') {
-                joins.push(new_pos - 1);
-            }
-            if next_alone && new(new_end - 1) == Some('\r') {
-                joins.push(new_end - 1);
-            }
-        }
-        old_pos = old_end;
-        new_pos = new_end;
-    }
     let mut edits = Vec::with_capacity(joins.len());
     for join in joins {
         let mut from = join;
         if ending.starts_with('\n') {
-            while from > 0 && new(from - 1) == Some('\r') {
+            while from > 0 && after.char(from - 1) == '\r' {
                 from -= 1;
             }
         }
@@ -391,6 +355,59 @@ pub fn keep_breaks(
         ));
     }
     ChangeSet::from_edits(after.len_chars(), edits)
+}
+
+/// Where, in the text `changes` makes of `text`, each `\r` stands that an
+/// edit joins with a `\n`. Reads only the chars next to each edit: ops
+/// without a kept char between them are one edit, so its neighbours are
+/// always chars of `text`.
+fn joined_breaks(text: &Rope, changes: &ChangeSet) -> Vec<usize> {
+    let old = |pos: usize| (pos < text.len_chars()).then(|| text.char(pos));
+    let mut joins = Vec::new();
+    let (mut old_pos, mut new_pos) = (0, 0);
+    let mut ops = changes.ops.iter().peekable();
+    while let Some(op) = ops.next() {
+        if let Op::Retain(n) = op {
+            old_pos += n;
+            new_pos += n;
+            continue;
+        }
+        let (mut deleted, mut inserted) = (0, 0);
+        let (mut first, mut last) = (None, None);
+        let mut current = Some(op);
+        while let Some(op) = current {
+            match op {
+                Op::Delete(n) => deleted += n,
+                Op::Insert { text, chars } => {
+                    inserted += chars;
+                    first = first.or_else(|| text.chars().next());
+                    last = text.chars().next_back().or(last);
+                }
+                Op::Retain(_) => {}
+            }
+            current = ops.next_if(|op| !matches!(op, Op::Retain(_)));
+        }
+        let (old_end, new_end) = (old_pos + deleted, new_pos + inserted);
+        let prev_lone =
+            || old_pos > 0 && old(old_pos - 1) == Some('\r') && old(old_pos) != Some('\n');
+        let next_alone =
+            || old(old_end) == Some('\n') && (old_end == 0 || old(old_end - 1) != Some('\r'));
+        if inserted == 0 {
+            if prev_lone() && next_alone() {
+                joins.push(new_pos - 1);
+            }
+        } else {
+            if first == Some('\n') && prev_lone() {
+                joins.push(new_pos - 1);
+            }
+            if last == Some('\r') && next_alone() {
+                joins.push(new_end - 1);
+            }
+        }
+        old_pos = old_end;
+        new_pos = new_end;
+    }
+    joins
 }
 
 /// `pos` mapped through `fix`, a change from `keep_breaks`, so that each
@@ -616,6 +633,8 @@ impl<'a> Walk<'a> {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
 
     fn ops(changes: &ChangeSet) -> Vec<Operation<'_>> {
@@ -1065,5 +1084,101 @@ mod tests {
                 actual: 2
             })
         );
+    }
+
+    /// `keep_breaks` as it was before change 311: the joins read from the
+    /// edited text.
+    fn kept_by_applying(
+        text: &Rope,
+        changes: &ChangeSet,
+        ending: &str,
+    ) -> Result<ChangeSet, ChangeError> {
+        check_len(changes.len_before, text.len_chars())?;
+        let mut after = text.clone();
+        changes.apply(&mut after)?;
+        let old = |pos: usize| (pos < text.len_chars()).then(|| text.char(pos));
+        let new = |pos: usize| (pos < after.len_chars()).then(|| after.char(pos));
+        let mut joins = Vec::new();
+        let (mut old_pos, mut new_pos) = (0, 0);
+        let mut ops = changes.ops.iter().peekable();
+        while let Some(op) = ops.next() {
+            if let Op::Retain(n) = op {
+                old_pos += n;
+                new_pos += n;
+                continue;
+            }
+            let (mut deleted, mut inserted) = (0, 0);
+            let mut current = Some(op);
+            while let Some(op) = current {
+                match op {
+                    Op::Delete(n) => deleted += n,
+                    Op::Insert { chars, .. } => inserted += chars,
+                    Op::Retain(_) => {}
+                }
+                current = ops.next_if(|op| !matches!(op, Op::Retain(_)));
+            }
+            let (old_end, new_end) = (old_pos + deleted, new_pos + inserted);
+            let prev_lone =
+                new_pos > 0 && new(new_pos - 1) == Some('\r') && old(old_pos) != Some('\n');
+            let next_alone =
+                new(new_end) == Some('\n') && (old_end == 0 || old(old_end - 1) != Some('\r'));
+            if inserted == 0 {
+                if prev_lone && next_alone {
+                    joins.push(new_pos - 1);
+                }
+            } else {
+                if prev_lone && new(new_pos) == Some('\n') {
+                    joins.push(new_pos - 1);
+                }
+                if next_alone && new(new_end - 1) == Some('\r') {
+                    joins.push(new_end - 1);
+                }
+            }
+            old_pos = old_end;
+            new_pos = new_end;
+        }
+        let mut edits = Vec::with_capacity(joins.len());
+        for join in joins {
+            let mut from = join;
+            if ending.starts_with('\n') {
+                while from > 0 && new(from - 1) == Some('\r') {
+                    from -= 1;
+                }
+            }
+            edits.push(Edit::replace(
+                from,
+                join + 1,
+                ending.repeat(join + 1 - from),
+            ));
+        }
+        ChangeSet::from_edits(after.len_chars(), edits)
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(4096))]
+
+        #[test]
+        fn breaks_are_kept_as_by_applying_the_edit(
+            text in "[a\r\n]{0,16}",
+            edits in proptest::collection::vec((0usize..6, 0usize..4, "[x\r\n]{0,3}"), 1..5),
+            ending in prop::sample::select(vec!["\n", "\r\n", "\r"]),
+        ) {
+            let text = Rope::from_str(&text);
+            let len = text.len_chars();
+            let mut at = 0;
+            let edits: Vec<Edit> = edits
+                .into_iter()
+                .map(|(skip, removed, inserted)| {
+                    let from = (at + skip).min(len);
+                    at = (from + removed).min(len);
+                    Edit::replace(from, at, inserted)
+                })
+                .collect();
+            let changes = ChangeSet::from_edits(len, edits).unwrap();
+            prop_assert_eq!(
+                keep_breaks(&text, &changes, ending),
+                kept_by_applying(&text, &changes, ending)
+            );
+        }
     }
 }

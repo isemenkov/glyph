@@ -27,6 +27,9 @@ Editing Engine and Undo Architecture".
   turns such a `\r` into the document's line ending (with an LF
   ending, the lone `\r`s right before it too), and `map_kept` maps a
   position through it so each replaced `\r` keeps its place.
+  `keep_breaks` finds the joins from the chars next to each edit in the
+  old text, and applies the change to a copy only when there is one
+  (change [311](../plans/changes/311-keep-breaks-without-applying.md)).
   `Editor::apply` composes it into every command's and typed edit
   before the history records it; undo, redo, `reload` and `restore`
   apply text exactly. Pairs inside one inserted text, and a `\r` or
@@ -502,9 +505,10 @@ cap of 1 000 chars a step in the 10 MB cluster takes 36 µs forward and
 14 µs back (10 000: 339 / 117 µs), and recommends 1 000. 10 000 cursors take 43 ms at 1 GB,
 almost all of it applying the change set to the rope; building it and
 moving the selection take under 1 ms (change
-[305](../plans/changes/305-research-whole-text-keys.md)). In the editor
-the same key costs more than twice that, since `keep_breaks` first
-applies the change to a copy; recorded, no budget.
+[305](../plans/changes/305-research-whole-text-keys.md)). `keep_breaks`,
+which the editor runs before each edit, adds under 0.1 ms (change
+[311](../plans/changes/311-keep-breaks-without-applying.md)); recorded,
+no budget.
 
 ## Open questions
 

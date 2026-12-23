@@ -2,7 +2,6 @@
 
 #[allow(dead_code)]
 mod common;
-mod edit_breaks;
 
 use std::hint::black_box;
 use std::io::{self, Write};
@@ -12,7 +11,6 @@ use std::time::{Duration, Instant, SystemTime};
 use common::{Input, check, generate};
 use divan::Bencher;
 use divan::counter::BytesCount;
-use edit_breaks::joins_breaks;
 use glyph_core::change::keep_breaks;
 use glyph_core::grapheme::{
     SCAN_CAP, is_grapheme_boundary, next_grapheme_boundary, prev_grapheme_boundary,
@@ -175,27 +173,21 @@ fn multi_cursor(bencher: Bencher, input: Input, cursors: usize) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Part {
     Build,
-    /// `keep_breaks`, which applies the edit to a copy of the rope.
+    /// `keep_breaks`, with nothing to keep.
     Breaks,
-    /// The same answer from the old text and the edit alone.
-    BreaksUnapplied,
     Apply,
     MapSelection,
     /// Build, breaks, apply and map, one after the other.
     Key,
-    /// `Key` with `BreaksUnapplied`.
-    KeyUnapplied,
 }
 
 impl Part {
-    const ALL: [Self; 7] = [
+    const ALL: [Self; 5] = [
         Self::Build,
         Self::Breaks,
-        Self::BreaksUnapplied,
         Self::Apply,
         Self::MapSelection,
         Self::Key,
-        Self::KeyUnapplied,
     ];
 }
 
@@ -216,24 +208,15 @@ fn cursor_part(bencher: Bencher, input: Input, cursors: usize, part: Part) {
     };
     let made = changes(&fixture.rope);
     assert!(keeps_breaks(&fixture.rope, made.changes()));
-    assert!(!joins_breaks(&fixture.rope, made.changes()));
     let bencher = bencher.with_inputs(|| fixture.rope.clone());
     match part {
         Part::Build => bencher.bench_local_refs(|rope| changes(rope)),
         Part::Breaks => bencher.bench_local_refs(|rope| keeps_breaks(rope, made.changes())),
-        Part::BreaksUnapplied => {
-            bencher.bench_local_refs(|rope| joins_breaks(rope, made.changes()));
-        }
         Part::Apply => bencher.bench_local_refs(|rope| made.apply(rope)),
         Part::MapSelection => bencher.bench_local_refs(|_| before.map(made.changes())),
-        Part::Key | Part::KeyUnapplied => bencher.bench_local_refs(|rope| {
+        Part::Key => bencher.bench_local_refs(|rope| {
             let tx = changes(rope);
-            let kept = if part == Part::Key {
-                keeps_breaks(rope, tx.changes())
-            } else {
-                !joins_breaks(rope, tx.changes())
-            };
-            assert!(kept);
+            assert!(keeps_breaks(rope, tx.changes()));
             tx.apply(rope).expect("the change is of this rope");
             before.map(tx.changes())
         }),

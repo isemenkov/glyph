@@ -65,7 +65,18 @@ The new check; the prototype gone.
 
 ## Status
 
-Planned.
+Done, 0.13.68 (untagged). The tests of `glyph-core`, `glyph-editor` and
+`glyph-bench` pass (2429) and `make lint` is clean. The full check is
+left to `CI`.
+
+`large_file` `cursor_part` at 10 000 cursors, medians in ms, one run
+before and one after:
+
+| Input | `Breaks` before | `Breaks` after | `Key` before | `Key` after |
+|---|---|---|---|---|
+| 1 MB | 5.2 | 0.06 | 8.8 | 3.7 |
+| 100 MB | 25.5 | 0.06 | 42.7 | 15.6 |
+| 1 GB | 52.8 | 0.08 | 92.0 | 40.9 |
 
 | Deferred | Why | Where it would go |
 |---|---|---|

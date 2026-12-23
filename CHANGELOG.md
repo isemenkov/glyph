@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.68] - 2026-12-23 (untagged)
+
+### Changed
+
+- Typing, pasting and workspace edits no longer apply each edit twice to
+  check line breaks: a key at 10 000 cursors in 100 MB took 43 ms and
+  now takes 16 ms.
+
 ## [0.13.67] - 2026-12-23 (untagged)
 
 ### Changed

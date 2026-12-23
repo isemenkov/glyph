@@ -348,7 +348,7 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [308](plans/changes/308-code-lens-rows-kept.md) | Code lens rows built again on the touched lines only, not all after every key | done | 0.13.66 (untagged) |
 | [309](plans/changes/309-anchored-items-moved-near-edits.md) | Inlay hints, swatches and code lenses after an edit shifted instead of mapped one by one: a key with hints at 50 000 lines from 3 to 4 ms to 0.3 to 0.6 ms, short of the 0.25 ms over "nothing" aimed for on the first line | done | 0.13.67 (untagged) |
 | [310](plans/changes/310-empty-matches-skipped.md) | Patterns that match empty (`\b`, or `foo` with an empty alternative) no longer freeze the window while typed | done | 0.13.63 (untagged) |
-| [311](plans/changes/311-keep-breaks-without-applying.md) | Line breaks checked without applying each edit to a copy: a key at many cursors in under half the time | planned | next patch (untagged) |
+| [311](plans/changes/311-keep-breaks-without-applying.md) | Line breaks checked without applying each edit to a copy: a key at many cursors in under half the time | done | 0.13.68 (untagged) |
 | [312](plans/changes/312-searches-read-text-once.md) | `/` and `?` that find nothing read the text once, not twice and five times | planned | next patch (untagged) |
 | [313](plans/changes/313-prompt-search-on-a-worker.md) | The search prompt scans 4 MiB per typed char and leaves the rest to a worker | planned | next patch (untagged) |
 | [314](plans/changes/314-search-past-the-span-end.md) | Failing tests: a search no longer reads text past its end (an overflow panic in debug builds), a worker test waits for its wake | done | 0.13.64 (untagged) |
