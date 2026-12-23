@@ -5,11 +5,13 @@ use std::error::Error;
 use std::fmt;
 
 use regex_cursor::engines::meta::{Cache, Regex};
+use regex_cursor::regex_automata::util::captures::Captures;
 use regex_cursor::regex_automata::util::interpolate;
 use regex_cursor::regex_automata::util::syntax;
 use regex_cursor::regex_automata::{Match, PatternID};
 use regex_cursor::{Input, RopeyCursor};
 use regex_syntax::ast::{self, Ast, ClassSetItem};
+use regex_syntax::hir::{Hir, HirKind, Repetition};
 
 use crate::change::Edit;
 use crate::grapheme::{snap_to_grapheme_next, snap_to_grapheme_prev};
@@ -18,6 +20,10 @@ use crate::text::RopeSlice;
 
 /// The first window a backward search scans before doubling it.
 const BACK_WINDOW: usize = 64 * 1024;
+
+/// The empty matches `Skips::limited` lets a search skip, each a search of
+/// its own: about 20 ms.
+const SKIP_LIMIT: usize = 50_000;
 
 /// Why a pattern does not compile: the regex parser's message.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,6 +37,45 @@ impl fmt::Display for SearchError {
 
 impl Error for SearchError {}
 
+/// A search gave up: its pattern matched empty more often than its `Skips`
+/// allow, so whether there is another match is not known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stopped;
+
+impl fmt::Display for Stopped {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("search stopped: the pattern matches empty text")
+    }
+}
+
+impl Error for Stopped {}
+
+/// The empty matches searches may still skip, shared by all the searches
+/// of one key.
+#[derive(Debug, Clone)]
+pub struct Skips(Option<usize>);
+
+impl Skips {
+    /// For the UI thread.
+    #[must_use]
+    pub const fn limited() -> Self {
+        Self(Some(SKIP_LIMIT))
+    }
+
+    /// For a thread that blocks nobody.
+    #[must_use]
+    pub const fn unlimited() -> Self {
+        Self(None)
+    }
+
+    fn take(&mut self) -> Result<(), Stopped> {
+        if let Some(left) = &mut self.0 {
+            *left = left.checked_sub(1).ok_or(Stopped)?;
+        }
+        Ok(())
+    }
+}
+
 /// A compiled pattern: multi-line, `^` and `$` at `\n`, `\r\n` and lone
 /// `\r` breaks, Unicode on, and case-insensitive unless the pattern has
 /// an uppercase letter.
@@ -38,7 +83,20 @@ impl Error for SearchError {}
 pub struct Query {
     pattern: String,
     regex: Regex,
+    find: Find,
     ignores_case: bool,
+}
+
+/// What finds the non-empty matches of a query.
+#[derive(Debug, Clone)]
+enum Find {
+    /// The pattern's own regex, its empty matches skipped one by one.
+    Own,
+    /// A regex that matches only where the pattern's match is not empty,
+    /// and the same there. Its groups are not the pattern's.
+    Form(Regex),
+    /// The pattern matches nothing but empty.
+    Never,
 }
 
 impl Query {
@@ -67,6 +125,7 @@ impl Query {
             })?;
         Ok(Self {
             pattern: pattern.to_owned(),
+            find: Find::new(pattern, &config),
             regex,
             ignores_case,
         })
@@ -82,6 +141,122 @@ impl Query {
     #[must_use]
     pub const fn ignores_case(&self) -> bool {
         self.ignores_case
+    }
+
+    const fn finder(&self) -> Option<&Regex> {
+        match &self.find {
+            Find::Own => Some(&self.regex),
+            Find::Form(regex) => Some(regex),
+            Find::Never => None,
+        }
+    }
+}
+
+impl Find {
+    fn new(pattern: &str, config: &syntax::Config) -> Self {
+        let Ok(hir) = syntax::parse_with(pattern, config) else {
+            return Self::Own;
+        };
+        if !matches_empty(&hir) {
+            return Self::Own;
+        }
+        match non_empty(&hir, false) {
+            Some(form) if never_matches(&form) => Self::Never,
+            Some(form) => Regex::builder()
+                .build_many_from_hir(&[form])
+                .map_or(Self::Own, Self::Form),
+            None => Self::Own,
+        }
+    }
+}
+
+fn matches_empty(hir: &Hir) -> bool {
+    hir.properties().minimum_len() == Some(0)
+}
+
+fn only_matches_empty(hir: &Hir) -> bool {
+    hir.properties().maximum_len() == Some(0)
+}
+
+fn never_matches(hir: &Hir) -> bool {
+    hir.properties().minimum_len().is_none()
+}
+
+/// Whether `hir` matches at every position, if only empty.
+fn always_matches(hir: &Hir) -> bool {
+    match hir.kind() {
+        HirKind::Empty => true,
+        HirKind::Repetition(repetition) => repetition.min == 0 || always_matches(&repetition.sub),
+        HirKind::Capture(capture) => always_matches(&capture.sub),
+        HirKind::Concat(parts) => parts.iter().all(always_matches),
+        HirKind::Alternation(branches) => branches.iter().any(always_matches),
+        HirKind::Literal(_) | HirKind::Class(_) | HirKind::Look(_) => false,
+    }
+}
+
+/// An expression that matches at a position what `hir` prefers there when
+/// that is not empty, and nothing when it is. `None` when no simple one is
+/// known to.
+///
+/// With `retried` an assertion follows and can refuse the preferred match
+/// for a later one, so the form has to keep all the non-empty ones in
+/// order, and `hir` may prefer an empty one only after all of them.
+fn non_empty(hir: &Hir, retried: bool) -> Option<Hir> {
+    if !matches_empty(hir) {
+        return Some(hir.clone());
+    }
+    if only_matches_empty(hir) {
+        return Some(Hir::fail());
+    }
+    match hir.kind() {
+        HirKind::Capture(capture) => non_empty(&capture.sub, retried),
+        HirKind::Repetition(repetition) if repetition.min == 0 => {
+            if !repetition.greedy {
+                return (!retried).then(Hir::fail);
+            }
+            if repetition.max == Some(1) {
+                return non_empty(&repetition.sub, retried);
+            }
+            (!matches_empty(&repetition.sub)).then(|| {
+                Hir::repetition(Repetition {
+                    min: 1,
+                    ..repetition.clone()
+                })
+            })
+        }
+        HirKind::Alternation(branches) => {
+            let reached = if retried {
+                None
+            } else {
+                branches.iter().position(always_matches)
+            };
+            let (last, before) =
+                branches[..reached.map_or(branches.len(), |idx| idx + 1)].split_last()?;
+            if before.iter().any(matches_empty) {
+                return None;
+            }
+            let last = non_empty(last, retried)?;
+            let mut kept = before.to_vec();
+            if !never_matches(&last) {
+                kept.push(last);
+            }
+            Some(Hir::alternation(kept))
+        }
+        HirKind::Concat(parts) => {
+            let idx = parts.iter().position(|part| !only_matches_empty(part))?;
+            let after = &parts[idx + 1..];
+            if !after.iter().all(only_matches_empty) {
+                return None;
+            }
+            let form = non_empty(&parts[idx], retried || !after.is_empty())?;
+            if never_matches(&form) {
+                return Some(form);
+            }
+            let mut parts = parts.clone();
+            parts[idx] = form;
+            Some(Hir::concat(parts))
+        }
+        _ => None,
     }
 }
 
@@ -176,52 +351,58 @@ impl<'a> Scan<'a> {
 
     /// Moves past what the last search found, one char on after an empty
     /// match; the match unless it is empty.
-    fn pass(&mut self, found: Option<Match>) -> Option<Match> {
+    fn pass(&mut self, found: Option<Match>, skips: &mut Skips) -> Result<Option<Match>, Stopped> {
         match found {
             Some(m) if !m.is_empty() => {
                 self.at = Some(m.end());
-                return found;
+                return Ok(found);
             }
             Some(m) if m.end() < self.end => {
+                self.at = None;
+                skips.take()?;
                 let next = self.text.char_to_byte(self.text.byte_to_char(m.end()) + 1);
                 self.at = Some(next).filter(|&next| next <= self.end);
             }
             _ => self.at = None,
         }
-        None
+        Ok(None)
     }
 }
 
 struct Matches<'a> {
     scan: Scan<'a>,
-    regex: &'a Regex,
-    cache: Cache,
+    engine: Option<(&'a Regex, Cache)>,
+    skips: &'a mut Skips,
 }
 
 impl Iterator for Matches<'_> {
-    type Item = Match;
+    type Item = Result<Match, Stopped>;
 
-    fn next(&mut self) -> Option<Match> {
+    fn next(&mut self) -> Option<Self::Item> {
+        let (regex, cache) = self.engine.as_mut()?;
         loop {
             let mut input = self.scan.input()?;
-            let found = self.regex.search_with(&mut self.cache, &mut input);
-            if let Some(m) = self.scan.pass(found) {
-                return Some(m);
+            let found = regex.search_with(cache, &mut input);
+            if let Some(item) = self.scan.pass(found, self.skips).transpose() {
+                return Some(item);
             }
         }
     }
 }
 
+/// The non-empty matches of the bytes `start..end`; nothing follows a
+/// `Stopped`.
 fn matches<'a>(
     text: RopeSlice<'a>,
     query: &'a Query,
     start: usize,
     end: usize,
-) -> impl Iterator<Item = Match> + 'a {
+    skips: &'a mut Skips,
+) -> impl Iterator<Item = Result<Match, Stopped>> + 'a {
     Matches {
         scan: Scan::new(text, start, end),
-        regex: &query.regex,
-        cache: query.regex.create_cache(),
+        engine: query.finder().map(|regex| (regex, regex.create_cache())),
+        skips,
     }
 }
 
@@ -248,35 +429,55 @@ fn byte_of(text: RopeSlice<'_>, char_idx: usize) -> usize {
 
 /// The first match starting at or after `from`, else the first one from
 /// the text start, scanning at most about `bound` bytes in all.
-#[must_use]
-pub fn find_next(text: RopeSlice<'_>, query: &Query, from: usize, bound: usize) -> Option<Found> {
+///
+/// # Errors
+///
+/// `Stopped` when `skips` ran out.
+pub fn find_next(
+    text: RopeSlice<'_>,
+    query: &Query,
+    from: usize,
+    bound: usize,
+    skips: &mut Skips,
+) -> Result<Option<Found>, Stopped> {
     let len = text.len_bytes();
     let start = byte_of(text, from);
     let end = start.saturating_add(bound).min(len);
-    if let Some(m) = matches(text, query, start, end).next() {
-        return Some(Found {
+    if let Some(m) = matches(text, query, start, end, skips).next().transpose()? {
+        return Ok(Some(Found {
             range: widen(text, m),
             wrapped: false,
-        });
+        }));
     }
     if end < len {
-        return None;
+        return Ok(None);
     }
     let budget = bound - (len - start);
-    let m = matches(text, query, 0, budget.min(len)).next()?;
-    Some(Found {
+    let first = matches(text, query, 0, budget.min(len), skips)
+        .next()
+        .transpose()?;
+    Ok(first.map(|m| Found {
         range: widen(text, m),
         wrapped: true,
-    })
+    }))
 }
 
 /// The last match ending at or before `from`, else the last one of the
 /// text, scanning at most about `bound` bytes in all. It is the last one
 /// forward iteration from the text start finds, except for a match
 /// crossing lines that such iteration would skip.
-#[must_use]
-pub fn find_prev(text: RopeSlice<'_>, query: &Query, from: usize, bound: usize) -> Option<Found> {
-    find_prev_in(text, query, from, bound, BACK_WINDOW)
+///
+/// # Errors
+///
+/// `Stopped` when `skips` ran out.
+pub fn find_prev(
+    text: RopeSlice<'_>,
+    query: &Query,
+    from: usize,
+    bound: usize,
+    skips: &mut Skips,
+) -> Result<Option<Found>, Stopped> {
+    find_prev_in(text, query, from, bound, BACK_WINDOW, skips)
 }
 
 fn find_prev_in(
@@ -285,25 +486,26 @@ fn find_prev_in(
     from: usize,
     bound: usize,
     window: usize,
-) -> Option<Found> {
+    skips: &mut Skips,
+) -> Result<Option<Found>, Stopped> {
     let len = text.len_bytes();
     let end = byte_of(text, from);
     let limit = end.saturating_sub(bound);
-    if let Some(m) = last_match(text, query, end, limit, window) {
-        return Some(Found {
+    if let Some(m) = last_match(text, query, end, limit, window, skips)? {
+        return Ok(Some(Found {
             range: widen(text, m),
             wrapped: false,
-        });
+        }));
     }
     if limit > 0 {
-        return None;
+        return Ok(None);
     }
     let budget = bound - end;
-    let m = last_match(text, query, len, len.saturating_sub(budget), window)?;
-    Some(Found {
+    let last = last_match(text, query, len, len.saturating_sub(budget), window, skips)?;
+    Ok(last.map(|m| Found {
         range: widen(text, m),
         wrapped: true,
-    })
+    }))
 }
 
 /// The last match ending at or before byte `end`, not starting before
@@ -317,29 +519,31 @@ fn last_match(
     end: usize,
     limit: usize,
     window: usize,
-) -> Option<Match> {
+    skips: &mut Skips,
+) -> Result<Option<Match>, Stopped> {
     let mut size = window.max(1);
     loop {
         let want = end.saturating_sub(size).max(limit);
         let line = text.byte_to_line(want);
         let start = text.line_to_byte(line).max(limit);
         let first_line_end = text.line_to_byte((line + 1).min(text.len_lines()));
-        let last = matches(text, query, start, end).last();
+        let last = matches(text, query, start, end, skips).last().transpose()?;
         match last {
-            Some(m) if start == limit || m.start() >= first_line_end => return Some(m),
-            _ if start == limit => return None,
+            Some(m) if start == limit || m.start() >= first_line_end => return Ok(Some(m)),
+            _ if start == limit => return Ok(None),
             _ => size = size.saturating_mul(2),
         }
     }
 }
 
 /// Every match from the text start, at most `cap`, scanning at most
-/// `bound` bytes.
+/// `bound` bytes and skipping any number of empty ones.
 #[must_use]
 pub fn find_all(text: RopeSlice<'_>, query: &Query, bound: usize, cap: usize) -> AllMatches {
     let end = bound.min(text.len_bytes());
     let mut all = AllMatches::default();
-    for m in matches(text, query, 0, end) {
+    let mut skips = Skips::unlimited();
+    for m in matches(text, query, 0, end, &mut skips).map_while(Result::ok) {
         if all.ranges.len() == cap {
             all.capped = true;
             break;
@@ -351,56 +555,84 @@ pub fn find_all(text: RopeSlice<'_>, query: &Query, bound: usize, cap: usize) ->
 
 /// The matches inside `range`; the text around it counts for `^`, `$`
 /// and `\b`.
-#[must_use]
-pub fn matches_in(text: RopeSlice<'_>, query: &Query, range: Range) -> Vec<Range> {
+///
+/// # Errors
+///
+/// `Stopped` when `skips` ran out.
+pub fn matches_in(
+    text: RopeSlice<'_>,
+    query: &Query,
+    range: Range,
+    skips: &mut Skips,
+) -> Result<Vec<Range>, Stopped> {
     let (start, end) = (byte_of(text, range.from()), byte_of(text, range.to()));
     let mut ranges = Vec::new();
-    for m in matches(text, query, start, end) {
-        merge(&mut ranges, widen(text, m));
+    for m in matches(text, query, start, end, skips) {
+        merge(&mut ranges, widen(text, m?));
     }
-    ranges
+    Ok(ranges)
 }
 
 /// An edit for every match inside `range`, as `matches_in` finds them but
 /// not widened: the match replaced by `replacement` with `$1`, `${name}`
 /// and `$$` filled in from its groups.
-#[must_use]
+///
+/// # Errors
+///
+/// `Stopped` when `skips` ran out.
 pub fn replacements(
     text: RopeSlice<'_>,
     query: &Query,
     range: Range,
     replacement: &str,
-) -> Vec<Edit> {
+    skips: &mut Skips,
+) -> Result<Vec<Edit>, Stopped> {
     let (start, end) = (byte_of(text, range.from()), byte_of(text, range.to()));
     let mut edits = Vec::new();
-    let mut scan = Scan::new(text, start, end);
     let mut cache = query.regex.create_cache();
     let mut caps = query.regex.create_captures();
-    while let Some(mut input) = scan.input() {
-        query
-            .regex
-            .search_captures_with(&mut cache, &mut input, &mut caps);
-        let Some(m) = scan.pass(caps.get_match()) else {
-            continue;
-        };
-        let mut value = String::new();
-        interpolate::string(
-            replacement,
-            |group, dst| {
-                if let Some(span) = caps.get_group(group) {
-                    dst.extend(text.byte_slice(span.start..span.end).chunks());
-                }
-            },
-            |name| caps.group_info().to_index(PatternID::ZERO, name),
-            &mut value,
-        );
-        edits.push(Edit::replace(
-            text.byte_to_char(m.start()),
-            text.byte_to_char(m.end()),
-            value,
-        ));
+    if matches!(query.find, Find::Own) {
+        let mut scan = Scan::new(text, start, end);
+        while let Some(mut input) = scan.input() {
+            query
+                .regex
+                .search_captures_with(&mut cache, &mut input, &mut caps);
+            if let Some(m) = scan.pass(caps.get_match(), skips)? {
+                edits.push(filled(text, m, &caps, replacement));
+            }
+        }
+    } else {
+        for m in matches(text, query, start, end, skips) {
+            let m = m?;
+            query.regex.search_captures_with(
+                &mut cache,
+                &mut input(text, m.start(), end),
+                &mut caps,
+            );
+            edits.push(filled(text, m, &caps, replacement));
+        }
     }
-    edits
+    Ok(edits)
+}
+
+/// `m` replaced by `replacement` with the groups of `caps` filled in.
+fn filled(text: RopeSlice<'_>, m: Match, caps: &Captures, replacement: &str) -> Edit {
+    let mut value = String::new();
+    interpolate::string(
+        replacement,
+        |group, dst| {
+            if let Some(span) = caps.get_group(group) {
+                dst.extend(text.byte_slice(span.start..span.end).chunks());
+            }
+        },
+        |name| caps.group_info().to_index(PatternID::ZERO, name),
+        &mut value,
+    );
+    Edit::replace(
+        text.byte_to_char(m.start()),
+        text.byte_to_char(m.end()),
+        value,
+    )
 }
 
 #[cfg(test)]
@@ -415,6 +647,41 @@ mod tests {
 
     fn query(pattern: &str) -> Query {
         Query::new(pattern).unwrap_or_else(|err| panic!("{pattern}: {err}"))
+    }
+
+    fn find_next(text: RopeSlice<'_>, query: &Query, from: usize, bound: usize) -> Option<Found> {
+        super::find_next(text, query, from, bound, &mut Skips::limited())
+            .unwrap_or_else(|err| panic!("{}: {err}", query.pattern()))
+    }
+
+    fn find_prev(text: RopeSlice<'_>, query: &Query, from: usize, bound: usize) -> Option<Found> {
+        find_prev_in(text, query, from, bound, BACK_WINDOW)
+    }
+
+    fn find_prev_in(
+        text: RopeSlice<'_>,
+        query: &Query,
+        from: usize,
+        bound: usize,
+        window: usize,
+    ) -> Option<Found> {
+        super::find_prev_in(text, query, from, bound, window, &mut Skips::limited())
+            .unwrap_or_else(|err| panic!("{}: {err}", query.pattern()))
+    }
+
+    fn matches_in(text: RopeSlice<'_>, query: &Query, range: Range) -> Vec<Range> {
+        super::matches_in(text, query, range, &mut Skips::limited())
+            .unwrap_or_else(|err| panic!("{}: {err}", query.pattern()))
+    }
+
+    fn replacements(
+        text: RopeSlice<'_>,
+        query: &Query,
+        range: Range,
+        replacement: &str,
+    ) -> Vec<Edit> {
+        super::replacements(text, query, range, replacement, &mut Skips::limited())
+            .unwrap_or_else(|err| panic!("{}: {err}", query.pattern()))
     }
 
     const fn r(from: usize, to: usize) -> Range {
@@ -553,6 +820,148 @@ mod tests {
         assert_eq!(prev("ab", "x*", 2), None);
     }
 
+    /// `query` as it searched before it had a form: every empty match
+    /// skipped by a new search.
+    fn looping(pattern: &str) -> Query {
+        Query {
+            find: Find::Own,
+            ..query(pattern)
+        }
+    }
+
+    #[test]
+    fn patterns_that_match_empty_have_a_form() {
+        let kind = |pattern: &str| match query(pattern).find {
+            Find::Own => "own",
+            Find::Form(_) => "form",
+            Find::Never => "never",
+        };
+        for pattern in [
+            "", r"\b", "^", "$", "^$", "|foo", "x*?", "x??", "(|foo)", r"(\b|^)", "x{0}", "^x*?",
+        ] {
+            assert_eq!(kind(pattern), "never", "{pattern}");
+        }
+        for pattern in [
+            "foo|",
+            "x*",
+            "x?",
+            "x{0,3}",
+            "(foo|)",
+            "(foo)?",
+            "(x*)?",
+            "foo|x*",
+            "x*|foo",
+            r"foo|\b",
+            "(a)|((b)|)",
+            r"^\s*",
+            r"\s*$",
+            r"^\s*$",
+            r"\b(foo|)$",
+        ] {
+            assert_eq!(kind(pattern), "form", "{pattern}");
+        }
+        for pattern in [
+            "foo",
+            "x+",
+            "[^\\s\\S]",
+            "a*b*",
+            r"\b|foo",
+            r"(x*|foo)$",
+            "x*?$",
+            "(x*)*",
+            "(x?)+",
+        ] {
+            assert_eq!(kind(pattern), "own", "{pattern}");
+        }
+    }
+
+    #[test]
+    fn patterns_that_match_empty_find_their_other_matches() {
+        let text = "foo xx foo";
+        for pattern in [r"\b", "^", "$", "|foo", "x*?"] {
+            assert_eq!(all(text, pattern), [], "{pattern}");
+            assert_eq!(next(text, pattern, 0), None, "{pattern}");
+            assert_eq!(prev(text, pattern, 10), None, "{pattern}");
+        }
+        for pattern in ["foo|", "(foo|)"] {
+            assert_eq!(all(text, pattern), [(0, 3), (7, 10)], "{pattern}");
+            assert_eq!(next(text, pattern, 1), Some((7, 10, false)), "{pattern}");
+            assert_eq!(prev(text, pattern, 9), Some((0, 3, false)), "{pattern}");
+        }
+        assert_eq!(all(text, "x*"), [(4, 6)]);
+        assert_eq!(all(text, "x*o*"), [(1, 3), (4, 6), (8, 10)]);
+        assert_eq!(all(text, r"\b|oo"), [(1, 3), (8, 10)]);
+        assert_eq!(all("a  \n b \n", r"\s*$"), [(1, 3), (6, 8)]);
+    }
+
+    #[test]
+    fn a_form_keeps_the_groups_of_the_pattern() {
+        let rope = Rope::from_str("ab b");
+        let edits = replacements(
+            rope.slice(..),
+            &query("(a)?(?P<last>b)|(c)|"),
+            r(0, 4),
+            "<$1,${last},$3>",
+        );
+        assert_eq!(
+            edits,
+            [Edit::replace(0, 2, "<a,b,>"), Edit::replace(3, 4, "<,b,>")]
+        );
+    }
+
+    #[test]
+    fn a_search_stops_after_too_many_empty_matches() {
+        let far = |empty: usize| Rope::from_str(&format!("{}a", "x".repeat(empty)));
+        let q = query("a*b*");
+        let (near, far) = (far(SKIP_LIMIT), far(SKIP_LIMIT + 1));
+        let end = near.len_chars();
+        let found = Ok(Some(Found {
+            range: r(end - 1, end),
+            wrapped: false,
+        }));
+        let next = |text: &Rope, q: &Query| {
+            super::find_next(text.slice(..), q, 0, ALL, &mut Skips::limited())
+        };
+        assert_eq!(next(&near, &q), found);
+        assert_eq!(next(&far, &q), Err(Stopped));
+        assert!(matches!(next(&far, &query("a|")), Ok(Some(_))));
+        let all = r(0, far.len_chars());
+        let text = far.slice(..);
+        assert_eq!(
+            super::matches_in(text, &q, all, &mut Skips::limited()),
+            Err(Stopped)
+        );
+        assert_eq!(
+            super::replacements(text, &q, all, "", &mut Skips::limited()),
+            Err(Stopped)
+        );
+        assert_eq!(find_all(text, &q, ALL, ALL).ranges.len(), 1);
+    }
+
+    #[test]
+    fn a_backward_search_counts_skips_over_all_windows() {
+        let rope = Rope::from_str(&"x\n".repeat(20));
+        let q = query("a*b*");
+        let find =
+            |skips| super::find_prev_in(rope.slice(..), &q, 40, 40, 1, &mut Skips(Some(skips)));
+        assert_eq!(find(1000), Ok(None));
+        assert_eq!(find(45), Err(Stopped));
+    }
+
+    #[test]
+    fn searches_share_their_skips() {
+        let rope = Rope::from_str("xxx");
+        let q = query("a*b*");
+        let mut skips = Skips(Some(5));
+        let mut find = || super::matches_in(rope.slice(..), &q, r(0, 3), &mut skips);
+        assert_eq!(find(), Ok(Vec::new()));
+        assert_eq!(find(), Err(Stopped));
+        assert_eq!(
+            Stopped.to_string(),
+            "search stopped: the pattern matches empty text"
+        );
+    }
+
     #[test]
     fn matches_widen_to_whole_graphemes() {
         assert_eq!(all("e\u{301}x", "e"), [(0, 2)]);
@@ -679,8 +1088,10 @@ mod tests {
         let slice = rope.slice(..);
         let q = query(pattern);
         let end = byte_of(slice, from);
-        matches(slice, &q, 0, end)
+        matches(slice, &q, 0, end, &mut Skips::unlimited())
             .last()
+            .transpose()
+            .unwrap_or_else(|err| panic!("{pattern}: {err}"))
             .map(|m| (slice.byte_to_char(m.start()), slice.byte_to_char(m.end())))
     }
 
@@ -695,6 +1106,61 @@ mod tests {
             merge(&mut out, widen(slice, m));
         }
         out.iter().map(|range| (range.from(), range.to())).collect()
+    }
+
+    /// Patterns of which most match empty somewhere.
+    fn patterns() -> impl Strategy<Value = String> {
+        let leaf = prop::sample::select(vec![
+            "a", "b", "ab", "é", "[ab]", ".", r"\s", r"\n", r"\b", "^", "$", "",
+        ])
+        .prop_map(str::to_owned);
+        leaf.prop_recursive(4, 24, 3, |inner| {
+            let suffix =
+                prop::sample::select(vec!["*", "?", "+", "*?", "??", "{0,2}", "{0,2}?", "{2}"]);
+            prop_oneof![
+                prop::collection::vec(inner.clone(), 1..4)
+                    .prop_map(|branches| format!("(?:{})", branches.join("|"))),
+                prop::collection::vec(inner.clone(), 1..4).prop_map(|parts| parts.concat()),
+                (inner.clone(), suffix).prop_map(|(sub, suffix)| format!("(?:{sub}){suffix}")),
+                inner.prop_map(|sub| format!("({sub})")),
+            ]
+        })
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(2_000))]
+
+        #[test]
+        fn a_form_finds_what_skipping_finds(
+            pattern in patterns(),
+            text in "[ab \n\r\u{301}é]{0,24}",
+            (from, to) in (0usize..26, 0usize..26),
+            bound in prop_oneof![Just(ALL), 0usize..60],
+            window in 1usize..8,
+        ) {
+            let rope = Rope::from_str(&text);
+            let slice = rope.slice(..);
+            let (q, old) = (query(&pattern), looping(&pattern));
+            let from = from.min(slice.len_chars());
+            let range = r(from, to.min(slice.len_chars()));
+            prop_assert_eq!(
+                find_next(slice, &q, from, bound),
+                find_next(slice, &old, from, bound)
+            );
+            prop_assert_eq!(
+                find_prev_in(slice, &q, from, bound, window),
+                find_prev_in(slice, &old, from, bound, window)
+            );
+            prop_assert_eq!(
+                find_all(slice, &q, bound, ALL),
+                find_all(slice, &old, bound, ALL)
+            );
+            prop_assert_eq!(matches_in(slice, &q, range), matches_in(slice, &old, range));
+            prop_assert_eq!(
+                replacements(slice, &q, range, "<$0,$1,$2>"),
+                replacements(slice, &old, range, "<$0,$1,$2>")
+            );
+        }
     }
 
     proptest! {

@@ -22,7 +22,7 @@ use divan::Bencher;
 use divan::counter::BytesCount;
 use glyph_config::keymap::defaults;
 use glyph_config::{Key, KeyCode, KeymapFile, Modifiers};
-use glyph_core::search::{Query, find_all, find_next, find_prev};
+use glyph_core::search::{Query, Skips, find_all, find_next, find_prev};
 use glyph_core::{Rope, Selection};
 use glyph_editor::{Editor, HIT_CAP, KeyPress, Keymap, WHOLE_FILE_LIMIT};
 use search_scans::{BACK_WINDOW, FIXED_WINDOW, Pattern, Windows, next_once, next_stopping, prev};
@@ -62,7 +62,16 @@ fn next_miss(bencher: Bencher, input: &str) {
     let q = query(MISS);
     bencher
         .counter(BytesCount::new(rope.len_bytes()))
-        .bench(|| find_next(black_box(rope.slice(..)), &q, 0, WHOLE_FILE_LIMIT));
+        .bench(|| {
+            let mut skips = Skips::limited();
+            find_next(
+                black_box(rope.slice(..)),
+                &q,
+                0,
+                WHOLE_FILE_LIMIT,
+                &mut skips,
+            )
+        });
 }
 
 #[divan::bench(args = INPUTS)]
@@ -72,7 +81,16 @@ fn prev_miss(bencher: Bencher, input: &str) {
     let end = rope.len_chars();
     bencher
         .counter(BytesCount::new(rope.len_bytes()))
-        .bench(|| find_prev(black_box(rope.slice(..)), &q, end, WHOLE_FILE_LIMIT));
+        .bench(|| {
+            let mut skips = Skips::limited();
+            find_prev(
+                black_box(rope.slice(..)),
+                &q,
+                end,
+                WHOLE_FILE_LIMIT,
+                &mut skips,
+            )
+        });
 }
 
 #[divan::bench(args = INPUTS)]
@@ -177,6 +195,9 @@ enum Typed {
     /// Either of two words: with the second not there yet, it matches
     /// empty wherever the first one is not.
     Either,
+    /// Valid only once it is all there, then empty at every word boundary
+    /// before the word: its empty matches are skipped one by one.
+    Skipped,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,18 +217,21 @@ struct Prompt {
 
 impl Prompt {
     /// Patterns that match empty while they are typed.
-    fn empty() -> Vec<Self> {
-        [Typed::Boundary, Typed::Either]
-            .into_iter()
-            .flat_map(|typed| {
-                [false, true].map(|backward| Self {
-                    megabytes: 1,
-                    backward,
-                    typed,
-                    target: Target::Miss,
-                })
-            })
-            .collect()
+    fn empty(sizes: &[usize]) -> Vec<Self> {
+        let mut prompts = Vec::new();
+        for &megabytes in sizes {
+            for typed in [Typed::Boundary, Typed::Either, Typed::Skipped] {
+                for backward in [false, true] {
+                    prompts.push(Self {
+                        megabytes,
+                        backward,
+                        typed,
+                        target: Target::Miss,
+                    });
+                }
+            }
+        }
+        prompts
     }
 
     fn all(sizes: &[usize]) -> Vec<Self> {
@@ -240,6 +264,7 @@ impl Prompt {
                     Typed::Words => r"(\bmissing\b)",
                     Typed::Boundary => WORDS_MISS,
                     Typed::Either => "missing|word",
+                    Typed::Skipped => r"(\b|missing)",
                 };
             }
             Target::Near => !self.backward,
@@ -254,7 +279,9 @@ impl Prompt {
             (Typed::Regex, false) => r"dist\w+ star",
             (Typed::Words, true) => r"(\bharvest\b)",
             (Typed::Words, false) => r"(\bdistant\b)",
-            (Typed::Boundary | Typed::Either, _) => unreachable!("only typed to miss"),
+            (Typed::Boundary | Typed::Either | Typed::Skipped, _) => {
+                unreachable!("only typed to miss")
+            }
         }
     }
 }
@@ -392,7 +419,7 @@ fn prompt(bencher: Bencher, prompt: &Prompt) {
     type_prompt(bencher, "prompt", *prompt, WHOLE_FILE_LIMIT);
 }
 
-#[divan::bench(args = Prompt::empty(), sample_count = 1, sample_size = 1)]
+#[divan::bench(args = Prompt::empty(&[1, 100]), sample_count = 1, sample_size = 1)]
 fn prompt_empty(bencher: Bencher, prompt: &Prompt) {
     type_prompt(bencher, "prompt_empty", *prompt, WHOLE_FILE_LIMIT);
 }

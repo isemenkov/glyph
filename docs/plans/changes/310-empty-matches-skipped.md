@@ -72,10 +72,22 @@ The skip count, the third answer "stopped" and its message.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `a*b*` and `\b\|foo` are the only patterns named as keeping the loop | Assertions around one part that has a form keep a form too: `^\s*`, `\s*$`, `\b(foo\|)` | Same matches, checked by the property test. With the loop, `:s/\s*$//` over more than 50 000 lines would have stopped instead of replacing |
+| One limit per search | One limit shared by all searches of a command: ranges, windows, counts | Many selections would each have had 20 ms |
+| Files as listed | Also `glyph-editor/src/edit/label.rs`, `replace_files.rs`, `glyph-bench/tests/search_scans.rs`, tests in `glyph-editor/tests/search.rs` | They call the searches whose signature changed |
+| `prompt_empty` as it is, at 100 MB too | Also a pattern that keeps the loop, `(\b\|missing)` | Measures the limit |
 
 ## Status
 
-Planned.
+Implemented, not closed: the new property test passes in a `glyph-core`
+build but panics in a workspace build, as `CI` makes, on an overflow in
+`regex-cursor` that older patterns hit too. Change
+[314](314-search-past-the-span-end.md) fixes it and lands first or
+together with this one.
+
+Longest key in `prompt_empty` (`/`, `?`): at 1 MB `\b…` 1.1 and 2.3 ms,
+`missing|word` 2.2 and 2.8 ms, the limit 30 and 34 ms; at 100 MB the
+limit 26 and 32 ms.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

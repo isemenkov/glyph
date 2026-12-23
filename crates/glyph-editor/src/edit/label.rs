@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, VecDeque};
 use glyph_config::{Key, KeyCode, Modifiers};
 use glyph_core::grapheme::next_grapheme_boundary;
 use glyph_core::position::line_content_len;
-use glyph_core::search::{self as core_search, Query};
+use glyph_core::search::{self as core_search, Query, Skips};
 use glyph_core::{Range, RopeSlice, Selection};
 
 use crate::command::{Command, Context, Scope};
@@ -675,9 +675,13 @@ impl Editor {
         let Some((start, end)) = span else {
             return;
         };
+        let shown = Range::new(start, end);
+        let Ok(matches) = core_search::matches_in(text, query, shown, &mut Skips::limited()) else {
+            return;
+        };
         let mut after = Vec::new();
         let mut targets = Vec::new();
-        for range in core_search::matches_in(text, query, Range::new(start, end)) {
+        for range in matches {
             let Some((row, column)) = shown_at(&layout, top, rows, columns, range.from()) else {
                 continue;
             };

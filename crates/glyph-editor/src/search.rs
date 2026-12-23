@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use glyph_core::search::{self as core_search, Query};
+use glyph_core::search::{self as core_search, Query, Skips, Stopped};
 use glyph_core::{Assoc, ChangeSet, Operation, Range, RopeSlice, Selection, Transaction};
 
 use crate::command::{Command, Context, Scope};
@@ -321,7 +321,7 @@ pub(crate) enum Outcome {
 /// # Errors
 ///
 /// `SelectionTooLarge` for a regex selection over more than `bound`
-/// selected bytes.
+/// selected bytes, `SearchStopped` when the pattern matched empty too often.
 pub(crate) fn outcome(
     text: RopeSlice<'_>,
     selection: &Selection,
@@ -331,12 +331,13 @@ pub(crate) fn outcome(
     count: usize,
     bound: usize,
 ) -> Result<Outcome, EditorError> {
+    let mut skips = Skips::limited();
     let backward = match kind {
         SearchKind::Forward => false,
         SearchKind::Backward => true,
         SearchKind::Select | SearchKind::Split | SearchKind::Keep | SearchKind::Remove => {
             check_size(text, selection, bound)?;
-            let selected = regex_selection(text, selection, query, kind)
+            let selected = regex_selection(text, selection, query, kind, &mut skips)?
                 .map(|selected| selected.transform(|range| commands::fit(text, range, mode)));
             return Ok(
                 selected.map_or(Outcome::NoMatch, |selection| Outcome::Selected {
@@ -351,9 +352,9 @@ pub(crate) fn outcome(
     for step in 0..count.max(1) {
         let primary = current.primary();
         let found = if backward {
-            core_search::find_prev(text, query, primary.from(), bound)
+            core_search::find_prev(text, query, primary.from(), bound, &mut skips)?
         } else {
-            core_search::find_next(text, query, primary.to(), bound)
+            core_search::find_next(text, query, primary.to(), bound, &mut skips)?
         };
         let Some(found) = found else {
             if step == 0 {
@@ -395,13 +396,14 @@ fn regex_selection(
     selection: &Selection,
     query: &Query,
     kind: SearchKind,
-) -> Option<Selection> {
+    skips: &mut Skips,
+) -> Result<Option<Selection>, Stopped> {
     match kind {
-        SearchKind::Select => select_matches(text, selection, query),
-        SearchKind::Split => split_matches(text, selection, query),
-        SearchKind::Keep => keep_matches(text, selection, query, true),
-        SearchKind::Remove => keep_matches(text, selection, query, false),
-        SearchKind::Forward | SearchKind::Backward => None,
+        SearchKind::Select => select_matches(text, selection, query, skips),
+        SearchKind::Split => split_matches(text, selection, query, skips),
+        SearchKind::Keep => keep_matches(text, selection, query, true, skips),
+        SearchKind::Remove => keep_matches(text, selection, query, false, skips),
+        SearchKind::Forward | SearchKind::Backward => Ok(None),
     }
 }
 
@@ -419,30 +421,32 @@ fn check_size(text: RopeSlice<'_>, selection: &Selection, bound: usize) -> Resul
 /// primary range, or the next range that made one.
 fn rebuild(
     selection: &Selection,
-    mut each: impl FnMut(Range, &mut Vec<Range>),
-) -> Option<Selection> {
+    mut each: impl FnMut(Range, &mut Vec<Range>) -> Result<(), Stopped>,
+) -> Result<Option<Selection>, Stopped> {
     let mut ranges = Vec::new();
     let mut primary = 0;
     for (idx, &range) in selection.iter().enumerate() {
         if idx == selection.primary_index() {
             primary = ranges.len();
         }
-        each(range, &mut ranges);
+        each(range, &mut ranges)?;
     }
     if ranges.is_empty() {
-        return None;
+        return Ok(None);
     }
     let primary = primary.min(ranges.len() - 1);
-    Selection::new(ranges, primary).ok()
+    Ok(Selection::new(ranges, primary).ok())
 }
 
 pub(crate) fn select_matches(
     text: RopeSlice<'_>,
     selection: &Selection,
     query: &Query,
-) -> Option<Selection> {
+    skips: &mut Skips,
+) -> Result<Option<Selection>, Stopped> {
     rebuild(selection, |range, ranges| {
-        ranges.extend(core_search::matches_in(text, query, range));
+        ranges.extend(core_search::matches_in(text, query, range, skips)?);
+        Ok(())
     })
 }
 
@@ -450,10 +454,11 @@ pub(crate) fn split_matches(
     text: RopeSlice<'_>,
     selection: &Selection,
     query: &Query,
-) -> Option<Selection> {
+    skips: &mut Skips,
+) -> Result<Option<Selection>, Stopped> {
     rebuild(selection, |range, ranges| {
         let mut start = range.from();
-        for hit in core_search::matches_in(text, query, range) {
+        for hit in core_search::matches_in(text, query, range, skips)? {
             if hit.from() > start {
                 ranges.push(Range::new(start, hit.from()));
             }
@@ -462,6 +467,7 @@ pub(crate) fn split_matches(
         if start < range.to() {
             ranges.push(Range::new(start, range.to()));
         }
+        Ok(())
     })
 }
 
@@ -470,11 +476,13 @@ pub(crate) fn keep_matches(
     selection: &Selection,
     query: &Query,
     keep: bool,
-) -> Option<Selection> {
+    skips: &mut Skips,
+) -> Result<Option<Selection>, Stopped> {
     rebuild(selection, |range, ranges| {
-        if core_search::matches_in(text, query, range).is_empty() != keep {
+        if core_search::matches_in(text, query, range, skips)?.is_empty() != keep {
             ranges.push(range);
         }
+        Ok(())
     })
 }
 
@@ -691,9 +699,10 @@ fn replace_in_ranges(
     let mut edits = Vec::new();
     let mut ranges = Vec::with_capacity(selection.len());
     let mut shift: isize = 0;
+    let mut skips = Skips::limited();
     for &range in selection {
         let from = range.from().saturating_add_signed(shift);
-        for edit in core_search::replacements(text, query, range, replacement) {
+        for edit in core_search::replacements(text, query, range, replacement, &mut skips)? {
             let inserted = edit.text.as_deref().map_or(0, |text| text.chars().count());
             shift += inserted.cast_signed() - (edit.to - edit.from).cast_signed();
             edits.push(edit);

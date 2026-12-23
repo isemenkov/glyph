@@ -3534,7 +3534,10 @@ cached for the next use.
   on the UI thread and scan at most `Editor::scan_limit()` bytes
   (`WHOLE_FILE_LIMIT` unless set): a search finds nothing past it, a
   regex selection or replace over more selected text is `selection too
-  large to search`.
+  large to search`. A pattern whose empty matches have to be skipped one
+  by one ([core.md](core.md#search)) stops after 50 000 of them with
+  `search stopped: the pattern matches empty text`, the selection and
+  text unchanged; a preview shows the selection the prompt found.
 - **Hits.** Every match of `/` in the focused document, found on a
   worker ([concurrency.md](concurrency.md)) and drawn by the pane
   ([ui.md](ui.md#components)). `Editor::search_hits()` gives `Hits`

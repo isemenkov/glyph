@@ -415,6 +415,37 @@ fn too_much_selected_text_is_refused() {
 }
 
 #[test]
+fn a_pattern_that_matches_empty_too_often_stops() {
+    let filler = "x".repeat(60_000);
+    let whole = format!("#[{filler}ab|]#");
+    for prompt in ["s", "S", "K", "A-K"] {
+        let mut e = editor(&whole);
+        let stopped = try_search(&mut e, prompt, "a*b*");
+        assert_eq!(stopped, Err(EditorError::SearchStopped), "{prompt}");
+        assert_eq!(state(&e), whole, "{prompt}");
+    }
+    let mut e = editor(&whole);
+    let stopped = try_line(&mut e, "s/a*b*/y/");
+    assert_eq!(stopped, Err(EditorError::SearchStopped));
+    assert_eq!(state(&e), whole);
+    let start = format!("#[x|]#{filler}ab");
+    let mut e = editor(&start);
+    for prompt in ["/", "?"] {
+        let stopped = try_search(&mut e, prompt, "a*b*");
+        assert_eq!(stopped, Err(EditorError::SearchStopped), "{prompt}");
+        assert_eq!(state(&e), start, "{prompt}");
+    }
+    for repeat in ["n", "N"] {
+        let stopped = try_keys(&mut e, repeat);
+        assert_eq!(stopped, Err(EditorError::SearchStopped), "{repeat}");
+    }
+    search(&mut e, "/", "ab|");
+    assert_eq!(state(&e), format!("x{filler}#[ab|]#"));
+    search(&mut e, "/", r"\b");
+    assert_eq!(message(&e), Some(r"no match for \b"));
+}
+
+#[test]
 fn replace_in_the_selection() {
     let mut e = editor("#[a-a|]# a");
     line(&mut e, "s/a/b/");

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glyph_core::position::{Encoding, LineCol};
-use glyph_core::search::{self as core_search, Query};
+use glyph_core::search::{self as core_search, Query, Skips};
 use glyph_core::{Range, Rope};
 
 use crate::editor::Editor;
@@ -75,7 +75,8 @@ fn grep_query(pattern: &str, options: GrepOptions) -> Result<Query, String> {
 /// filled in; `None` when the query does not match exactly there.
 fn replaced(query: &Query, line: &Rope, found: &GrepMatch, with: &str) -> Option<String> {
     let range = Range::new(found.range.start, found.range.end);
-    core_search::replacements(line.slice(..), query, range, with)
+    core_search::replacements(line.slice(..), query, range, with, &mut Skips::limited())
+        .ok()?
         .into_iter()
         .find(|edit| edit.from == found.range.start && edit.to == found.range.end)
         .map(|edit| edit.text.unwrap_or_default())

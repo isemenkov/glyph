@@ -190,13 +190,37 @@ carries the parser's one-line message (`unclosed group`). Every match
 is non-empty and widened to grapheme boundaries (`e` in `e` + U+0301
 selects the cluster), offsets in chars. The module iterates matches
 itself: each search runs on a fresh `Input` from the previous match's
-end (one char on after an empty match), since `regex-cursor` 0.1.5's
+end, since `regex-cursor` 0.1.5's
 `find_iter` / `captures_iter` reuse one cursor and lose a match that
 starts right at the previous one's end in some texts (change
 [048](../plans/changes/048-adjacent-search-matches.md)); a cost of
 under 10 % on `find_all` over 100 MB of dense hits.
 
-- `find_next(text, query, from, bound)`: the first match starting at
+A pattern that can match empty (change
+[310](../plans/changes/310-empty-matches-skipped.md)) is searched in one
+of three ways, `Find`, chosen in `Query::new` from the parsed pattern:
+
+- `Form`: a second regex that matches only where the pattern's own match
+  is not empty, and the same there. An alternation loses its empty last
+  branch and all after a branch that always matches (`foo|` is searched
+  as `foo`), greedy `x*` becomes `x+`, `x?` becomes `x`, a group its
+  inside; assertions around one such part stay (`^\s*`, `\s*$`). With an
+  assertion after it, the part may prefer empty only last, as the
+  assertion can refuse the preferred match for a later one.
+  `replacements` runs the original pattern at each match found, so groups
+  keep their numbers and names.
+- `Never`: the pattern matches nothing but empty (`\b`, `^`, `|foo`,
+  `x*?`): no match, without a scan.
+- `Own`: every other pattern (`a*b*`, `\b|foo`), whose empty matches are
+  skipped by a new search one char on. `Skips` counts them:
+  `Skips::limited()` allows 50 000 (about 20 to 35 ms) and then the
+  search returns `Stopped`; the UI thread shares one over all the
+  searches of a command, windows and ranges included. `find_all`, on the
+  worker, has no limit.
+
+A property test compares all searches with skipping one by one.
+
+- `find_next(text, query, from, bound, skips)`: the first match starting at
   or after `from`, else wrapped from the text start; `find_prev` the
   last one ending at or before `from`, else the text's last. `Found {
   range, wrapped }`. Both scan about `bound` bytes at most.
@@ -209,10 +233,10 @@ under 10 % on `find_all` over 100 MB of dense hits.
 - `find_all(text, query, bound, cap)`: every match in order, merged
   where widening made them overlap, at most `cap`, `capped` when more
   exist.
-- `matches_in(text, query, range)`: the matches inside a range, with
+- `matches_in(text, query, range, skips)`: the matches inside a range, with
   the text around it seen by `^`, `$` and `\b` (an `Input` span, not a
   slice).
-- `replacements(text, query, range, replacement)`: an `Edit` per match
+- `replacements(text, query, range, replacement, skips)`: an `Edit` per match
   inside the range, not widened, with `$1`, `${name}`, `$$` filled in
   through `regex-automata`'s `interpolate::string` and the group names
   of the compiled pattern.
@@ -449,10 +473,11 @@ Search (`search` target, change 031, one run, `multi` inputs, pattern
 
 A UI-thread search over a document at the whole-file limit stays under
 the 0.5 s of change 028's scans; a miss with `?` is the slowest case,
-since each doubled window rescans the one before. The exception is a
-pattern that matches empty at most chars, such as `\b` alone or `foo|`:
-each empty match is skipped by a new search, 0.3 to 0.8 s per MB with
-`/` and twice that with `?`.
+since each doubled window rescans the one before. A pattern that matches
+empty costs no more (`prompt_empty`, longest key at 1 MB: `\b…` 1.1 ms
+with `/` and 2.3 ms with `?`, `missing|word` 2.2 and 2.8 ms), and one
+whose empty matches are skipped stops after 30 and 34 ms at 1 MB, 26 and
+32 ms at 100 MB.
 
 Each char typed in a `/` or `?` prompt runs such a search. Its longest
 key (change [305](../plans/changes/305-research-whole-text-keys.md),

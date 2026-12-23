@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use glyph_core::Rope;
 use glyph_core::grapheme::{snap_to_grapheme_next, snap_to_grapheme_prev};
-use glyph_core::search::{self, Query, find_next, find_prev};
+use glyph_core::search::{self, Query, Skips, Stopped, find_next, find_prev};
 use search_scans::{
     BACK_WINDOW, FIXED_WINDOW, Found, Pattern, Windows, next_once, next_stopping, prev,
 };
@@ -87,8 +87,10 @@ fn widened(text: &Rope, found: Option<Found>) -> Option<(usize, usize, bool)> {
     })
 }
 
-fn product(found: Option<search::Found>) -> Option<(usize, usize, bool)> {
-    found.map(|found| (found.range.from(), found.range.to(), found.wrapped))
+fn product(found: Result<Option<search::Found>, Stopped>) -> Option<(usize, usize, bool)> {
+    found
+        .expect("unlimited skips")
+        .map(|found| (found.range.from(), found.range.to(), found.wrapped))
 }
 
 fn small(rng: &mut Rng) -> Rope {
@@ -130,7 +132,13 @@ fn check_next(texts: impl Iterator<Item = Rope>, mut rng: Rng) {
         for (name, (query, pattern)) in &patterns {
             let from = rng.below(text.len_chars() + 1);
             let bound = bound(&mut rng, &text);
-            let now = product(find_next(text.slice(..), query, from, bound));
+            let now = product(find_next(
+                text.slice(..),
+                query,
+                from,
+                bound,
+                &mut Skips::unlimited(),
+            ));
             let context = || format!("{name:?} from {from} bound {bound}");
             let once = next_once(&text, pattern, from, bound);
             assert_eq!(widened(&text, once), now, "once, {}", context());
@@ -187,7 +195,13 @@ fn check_prev_in_big_texts(names: &[&str]) {
         for (name, (query, pattern)) in &patterns {
             let from = rng.below(text.len_chars() + 1);
             let bound = bound(&mut rng, &text);
-            let now = product(find_prev(text.slice(..), query, from, bound));
+            let now = product(find_prev(
+                text.slice(..),
+                query,
+                from,
+                bound,
+                &mut Skips::unlimited(),
+            ));
             let find = |windows| widened(&text, prev(&text, pattern, from, bound, windows));
             let context = || format!("{name:?} from {from} bound {bound}");
             let rescanned = find(Windows::Rescanned(BACK_WINDOW));

@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.63] - 2026-12-23 (untagged)
+
+### Fixed
+
+- Search patterns that match empty text, such as `\b` or `foo|` on the
+  way to a longer one, no longer freeze the window: most are found in one
+  scan, the others stop with `search stopped: the pattern matches empty
+  text`.
+
 ## [0.13.62] - 2026-12-23 (untagged)
 
 ### Changed

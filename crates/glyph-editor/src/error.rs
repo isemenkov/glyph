@@ -2,7 +2,7 @@ use std::error::Error;
 use std::fmt;
 
 use glyph_config::KeyError;
-use glyph_core::search::SearchError;
+use glyph_core::search::{SearchError, Stopped};
 use glyph_core::{ChangeError, HistoryError};
 
 use crate::document::{DocumentId, ReadOnly};
@@ -57,6 +57,8 @@ pub enum EditorError {
     InvalidPattern(SearchError),
     /// More selected text than a regex selection or replace scans.
     SelectionTooLarge,
+    /// The pattern matched empty too often to search on.
+    SearchStopped,
     ReplaceSyntax,
     /// The document has no grammar.
     NoSyntax,
@@ -126,6 +128,7 @@ impl fmt::Display for EditorError {
             }
             Self::InvalidPattern(err) => write!(f, "invalid regex: {err}"),
             Self::SelectionTooLarge => write!(f, "selection too large to search"),
+            Self::SearchStopped => write!(f, "{Stopped}"),
             Self::ReplaceSyntax => write!(
                 f,
                 "replace takes /pattern/replacement/, with any delimiter in place of /"
@@ -170,6 +173,12 @@ impl From<HistoryError> for EditorError {
 impl From<SearchError> for EditorError {
     fn from(err: SearchError) -> Self {
         Self::InvalidPattern(err)
+    }
+}
+
+impl From<Stopped> for EditorError {
+    fn from(Stopped: Stopped) -> Self {
+        Self::SearchStopped
     }
 }
 
@@ -390,6 +399,14 @@ mod tests {
         assert_eq!(
             err.source().map(ToString::to_string),
             Some(inner.to_string())
+        );
+    }
+
+    #[test]
+    fn a_stopped_search_says_why() {
+        assert_eq!(
+            EditorError::from(Stopped).to_string(),
+            "search stopped: the pattern matches empty text"
         );
     }
 
