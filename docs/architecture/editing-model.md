@@ -2925,9 +2925,13 @@ do nothing.
   - **Rows**: the path relative to the root, `<line>:<col>` one-based,
     the line from its first non-blank char, the match as the cell's
     `hits`; a line over 300 chars shows 300 from 100 before the match,
-    after `…`. Targets are spots: in the open document of the path
-    when there is one, else `Where::Closed` with the match selected
-    when its char in the file is known (files read whole, up to 64 MiB).
+    after `…`. `cut_line` walks only the chars shown, from the match's
+    byte range and what `GrepLine` counted once for the line (its chars
+    and leading blanks), so a row costs the same however long its line
+    (change [301](../plans/changes/301-grep-long-lines.md)). Targets
+    are spots: in the open document of the path when there is one, else
+    `Where::Closed` with the match selected when its char in the file is
+    known (files read whole, up to 64 MiB).
   - **Actions and preview**: `ret` goes to the match pushing a jump,
     `C-v` / `C-s` in splits, marks open several, `C-q` sends the marked
     or shown rows to Locations ([panels](#panels)). The preview shows
@@ -2965,7 +2969,9 @@ do nothing.
     grep. `A-d` drops changes (the last dropped closes it: `nothing left
     to replace`); `esc` keeps the review for `space .`; `ret` applies
     every change as one [workspace edit](#navigation-and-workspace-edits)
-    in `Utf32` columns with the line text of each.
+    in `Utf32` columns with the `Arc<GrepLine>` of each. Consecutive
+    matches sharing a line build its rope once and compare it with the
+    document once.
 - **Go to line** (`:` prefix, change 082). `PickerKind::Line {
   document }` on the focused document: the query `<line>`,
   `<line>:<col>` or `<line>,<col>` (one-based, the line clamped to the

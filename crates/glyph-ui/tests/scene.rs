@@ -2531,13 +2531,15 @@ fn grep_picker(case: Case, query: &str, capped: bool) -> Case {
             _ => None,
         })
         .unwrap_or_else(|| panic!("no Grep"));
-    let found = |path: &str, line, text: &str, range| glyph_editor::GrepMatch {
-        path: std::path::PathBuf::from(path),
-        line,
-        text: text.to_owned(),
-        range,
-        start: None,
-    };
+    let found =
+        |path: &str, line, text: &str, range: std::ops::Range<usize>| glyph_editor::GrepMatch {
+            path: std::path::PathBuf::from(path),
+            line,
+            line_text: std::sync::Arc::new(glyph_editor::GrepLine::new(text.to_owned())),
+            bytes: range.clone(),
+            range,
+            start: None,
+        };
     let matches = vec![
         found("/tmp/src/main.rs", 0, "fn main() { rank(1); }", 12..16),
         found(

@@ -1,12 +1,13 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::common::keys;
 use crate::picker::{editor, open, rows, type_text};
 use glyph_core::Rope;
 use glyph_editor::{
-    DocumentId, Editor, FileRequest, FileText, GrepAnswer, GrepMatch, PickerId, PickerKind, Place,
-    PromptKind, Request, SearchRequest,
+    DocumentId, Editor, FileRequest, FileText, GrepAnswer, GrepLine, GrepMatch, PickerId,
+    PickerKind, Place, PromptKind, Request, SearchRequest,
 };
 
 fn search(editor: &mut Editor, text: &str) -> (PickerId, u64) {
@@ -28,7 +29,8 @@ fn found(path: &str, line: usize, text: &str, range: std::ops::Range<usize>) -> 
     GrepMatch {
         path: PathBuf::from(path),
         line,
-        text: text.to_owned(),
+        line_text: Arc::new(GrepLine::new(text.to_owned())),
+        bytes: range.clone(),
         range,
         start: None,
     }
@@ -270,4 +272,37 @@ fn replace_waits_for_the_search_and_esc_cancels_the_review() {
     assert!(editor.picker().is_none());
     assert_eq!(editor.message(), Some("nothing left to replace"));
     assert_eq!(text_of(&editor, a), "rank\n");
+}
+
+#[test]
+fn matches_sharing_a_long_line_are_replaced_and_undone_in_one_step() {
+    let mut editor = editor();
+    let part = format!("rank{}", "é".repeat(400));
+    let line = part.repeat(40);
+    let text = format!("{line}\n");
+    let a = open(&mut editor, A, &text);
+    keys(&mut editor, "space /");
+    let asked = search(&mut editor, "rank");
+    let shared = Arc::new(GrepLine::new(line));
+    let matches = (0..40)
+        .map(|n| GrepMatch {
+            path: PathBuf::from(A),
+            line: 0,
+            line_text: Arc::clone(&shared),
+            range: n * 404..n * 404 + 4,
+            bytes: n * 804..n * 804 + 4,
+            start: Some(n * 404),
+        })
+        .collect();
+    answer(&mut editor, asked, matches, true);
+    replace_with(&mut editor, "score");
+    let shown = rows(&editor);
+    assert_eq!(shown.len(), 40);
+    assert!(shown[1].contains(&format!("…{}score", "é".repeat(100))));
+    keys(&mut editor, "ret");
+    assert_eq!(text_of(&editor, a), text.replace("rank", "score"));
+    assert_eq!(editor.message(), Some("replaced 40 in 1 file, 1 unsaved"));
+    let view = editor.focused();
+    assert_eq!(editor.undo(view), Ok(true));
+    assert_eq!(text_of(&editor, a), text);
 }

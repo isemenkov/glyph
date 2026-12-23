@@ -3,12 +3,14 @@
 
 use std::hint::black_box;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use divan::Bencher;
 use glyph_config::{Key, KeyCode, Modifiers};
 use glyph_editor::{
-    Editor, GREP_CAP, GrepAnswer, GrepMatch, Invocation, KeyPress, PickerId, Request, SearchRequest,
+    Editor, GREP_CAP, GrepAnswer, GrepLine, GrepMatch, Invocation, KeyPress, PickerId, Request,
+    SearchRequest,
 };
 
 fn main() {
@@ -23,10 +25,30 @@ fn matches(count: usize) -> Vec<GrepMatch> {
             GrepMatch {
                 path: PathBuf::from(format!("/w/crate{}/src/file_{file}.rs", file % 97)),
                 line: n % 400,
-                text: format!("    let value_{n} = rank(value, {n}); // a comment on the line"),
+                line_text: Arc::new(GrepLine::new(format!(
+                    "    let value_{n} = rank(value, {n}); // a comment on the line"
+                ))),
                 range: 20..24,
+                bytes: 20..24,
                 start: None,
             }
+        })
+        .collect()
+}
+
+/// 512 matches of `rank` spread over one line of about `len` bytes.
+fn long_line(len: usize) -> Vec<GrepMatch> {
+    let step = len / 512;
+    let text = format!("rank{}", "x".repeat(step - 4)).repeat(512);
+    let line = Arc::new(GrepLine::new(text));
+    (0..512)
+        .map(|n| GrepMatch {
+            path: PathBuf::from("/w/dist/app.min.js"),
+            line: 0,
+            line_text: Arc::clone(&line),
+            range: n * step..n * step + 4,
+            bytes: n * step..n * step + 4,
+            start: Some(n * step),
         })
         .collect()
 }
@@ -68,6 +90,26 @@ fn batch(bencher: Bencher<'_, '_>) {
     let batch = matches(512);
     bencher
         .with_inputs(|| (searching(), batch.clone()))
+        .bench_local_values(|((mut editor, picker, search), matches)| {
+            black_box(editor.grep_result(
+                picker,
+                search,
+                GrepAnswer::Matches {
+                    matches,
+                    done: false,
+                    capped: false,
+                },
+            ));
+            editor
+        });
+}
+
+/// One batch of 512 matches in one line of `len` bytes, as in a
+/// minified file.
+#[divan::bench(args = [100 * 1024, 1024 * 1024], sample_count = 20, sample_size = 1)]
+fn long_line_batch(bencher: Bencher<'_, '_>, len: usize) {
+    bencher
+        .with_inputs(|| (searching(), long_line(len)))
         .bench_local_values(|((mut editor, picker, search), matches)| {
             black_box(editor.grep_result(
                 picker,

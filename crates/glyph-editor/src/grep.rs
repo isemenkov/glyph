@@ -5,6 +5,7 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Instant;
 
 use glyph_core::{Rope, Selection};
@@ -29,16 +30,50 @@ const LINE_CHARS: usize = 300;
 /// Chars shown before the match of a line cut to `LINE_CHARS`.
 const LEAD_CHARS: usize = 100;
 
-/// A match grep found: the file, the zero-based line, its text without
-/// the line break, the matched chars of that text, and the char the
-/// match starts at in the whole file when the file was read whole.
+/// A line grep matched in, without its line break, shared by its matches.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GrepLine {
+    text: String,
+    chars: usize,
+    /// Blank chars the line starts with.
+    blanks: usize,
+}
+
+impl GrepLine {
+    #[must_use]
+    pub fn new(text: String) -> Self {
+        Self {
+            chars: text.chars().count(),
+            blanks: text.chars().take_while(|c| c.is_whitespace()).count(),
+            text,
+        }
+    }
+
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+
+/// A match grep found: the file, the zero-based line, its text, the
+/// matched chars of that text and the same range in bytes, on char
+/// boundaries, and the char the match starts at in the whole file when
+/// the file was read whole.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GrepMatch {
     pub path: PathBuf,
     pub line: usize,
-    pub text: String,
+    pub line_text: Arc<GrepLine>,
     pub range: Range<usize>,
+    pub bytes: Range<usize>,
     pub start: Option<usize>,
+}
+
+impl GrepMatch {
+    /// The text matched.
+    pub(crate) fn matched(&self) -> &str {
+        &self.line_text.text[self.bytes.clone()]
+    }
 }
 
 /// An answer to `SearchRequest::Grep`.
@@ -89,33 +124,48 @@ fn global_search(ctx: &mut Context<'_>) -> Result<(), EditorError> {
     Ok(())
 }
 
-/// `text`'s chars from `from`, at most `LINE_CHARS`, with `…` before when
-/// cut, and `range` moved to match.
-pub(crate) fn cut_line(text: &str, range: &Range<usize>) -> (String, Range<usize>) {
-    let chars: Vec<char> = text.chars().collect();
-    let lead = chars.iter().take_while(|c| c.is_whitespace()).count();
-    let lead = lead.min(range.start);
-    let rest = chars.len() - lead;
-    let (from, cut) = if rest > LINE_CHARS {
-        let from = range
-            .start
+/// The line of `found` from its first non-blank char, at most
+/// `LINE_CHARS` around the match with `…` before when cut, and the
+/// match's chars in it; the match replaced by `with` when given. Walks
+/// only the chars shown.
+pub(crate) fn cut_line(found: &GrepMatch, with: Option<&str>) -> (String, Range<usize>) {
+    let line = &found.line_text;
+    let (before, after) = (
+        &line.text[..found.bytes.start],
+        &line.text[found.bytes.end..],
+    );
+    let start = found.range.start;
+    let matched = found.range.end - start;
+    let (middle, middle_chars) = with.map_or_else(
+        || (found.matched(), matched),
+        |with| (with, with.chars().count()),
+    );
+    let chars = line.chars - matched + middle_chars;
+    let lead = line.blanks.min(start);
+    let from = if chars - lead > LINE_CHARS {
+        start
             .saturating_sub(LEAD_CHARS)
             .max(lead)
-            .min(chars.len() - LINE_CHARS);
-        (from, from > lead)
+            .min(chars - LINE_CHARS)
     } else {
-        (lead, false)
+        lead
     };
-    let to = (from + LINE_CHARS).min(chars.len());
+    let to = (from + LINE_CHARS).min(chars);
+    let cut = from > lead;
     let mut shown = String::new();
     if cut {
         shown.push('…');
     }
-    shown.extend(&chars[from..to]);
+    let shown_from = (start - from)
+        .checked_sub(1)
+        .and_then(|back| before.char_indices().nth_back(back))
+        .map_or(before.len(), |(at, _)| at);
+    shown.push_str(&before[shown_from..]);
+    shown.extend(middle.chars().chain(after.chars()).take(to - start));
     let shift = usize::from(cut);
-    let start = range.start.clamp(from, to) - from + shift;
-    let end = range.end.clamp(from, to) - from + shift;
-    (shown, start..end)
+    let hit = start - from + shift;
+    let hit_end = (start + middle_chars).min(to) - from + shift;
+    (shown, hit..hit_end)
 }
 
 impl Editor {
@@ -308,7 +358,7 @@ impl Editor {
             .unwrap_or(&found.path)
             .to_string_lossy()
             .into_owned();
-        let (text, hit) = cut_line(&found.text, &found.range);
+        let (text, hit) = cut_line(found, None);
         let place = format!("{}:{}", found.line + 1, found.range.start + 1);
         let cells = [
             Cell::file_icon(&label),
@@ -616,17 +666,95 @@ fn sort_key(item: &Item) -> (Box<str>, usize, usize) {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
+
+    /// The match of chars `range` in `text`.
+    fn found(text: &str, range: Range<usize>) -> GrepMatch {
+        let byte = |n: usize| text.char_indices().nth(n).map_or(text.len(), |(at, _)| at);
+        GrepMatch {
+            path: PathBuf::from("/w/a.rs"),
+            line: 0,
+            line_text: Arc::new(GrepLine::new(text.to_owned())),
+            bytes: byte(range.start)..byte(range.end),
+            range,
+            start: None,
+        }
+    }
+
+    /// `cut_line` as it was before change 301, over the whole line.
+    fn cut_whole_line(text: &str, range: &Range<usize>) -> (String, Range<usize>) {
+        let chars: Vec<char> = text.chars().collect();
+        let lead = chars.iter().take_while(|c| c.is_whitespace()).count();
+        let lead = lead.min(range.start);
+        let rest = chars.len() - lead;
+        let (from, cut) = if rest > LINE_CHARS {
+            let from = range
+                .start
+                .saturating_sub(LEAD_CHARS)
+                .max(lead)
+                .min(chars.len() - LINE_CHARS);
+            (from, from > lead)
+        } else {
+            (lead, false)
+        };
+        let to = (from + LINE_CHARS).min(chars.len());
+        let mut shown = String::new();
+        if cut {
+            shown.push('…');
+        }
+        shown.extend(&chars[from..to]);
+        let shift = usize::from(cut);
+        let start = range.start.clamp(from, to) - from + shift;
+        let end = range.end.clamp(from, to) - from + shift;
+        (shown, start..end)
+    }
+
+    /// Blanks, then text of lengths around `LINE_CHARS`.
+    fn line() -> impl Strategy<Value = String> {
+        let chars = prop::sample::select(vec![
+            'a', ' ', '\t', 'é', '漢', '\u{301}', '\u{200d}', '👩', '\u{3000}',
+        ]);
+        let len = prop_oneof![0..12usize, 290..312usize, 380..720usize];
+        let blanks = prop_oneof![Just(0usize), 1..8usize, 95..105usize, 295..305usize];
+        (
+            blanks,
+            len.prop_flat_map(move |n| prop::collection::vec(chars.clone(), n)),
+        )
+            .prop_map(|(blanks, chars)| " ".repeat(blanks) + &chars.into_iter().collect::<String>())
+    }
+
+    proptest! {
+        #[test]
+        fn a_cut_line_is_the_one_cut_from_the_whole_line(
+            text in line(),
+            a in any::<prop::sample::Index>(),
+            len in prop_oneof![0..8usize, 0..900usize],
+            with in prop_oneof![Just(String::new()), "[ aé漢]{1,8}", "[a漢]{280,320}"],
+        ) {
+            let chars = text.chars().count();
+            let start = a.index(chars + 1);
+            let end = (start + len).min(chars);
+            let found = found(&text, start..end);
+            prop_assert_eq!(cut_line(&found, None), cut_whole_line(&text, &(start..end)));
+            let after = format!(
+                "{}{with}{}",
+                &text[..found.bytes.start],
+                &text[found.bytes.end..]
+            );
+            let new = start..start + with.chars().count();
+            prop_assert_eq!(cut_line(&found, Some(&with)), cut_whole_line(&after, &new));
+        }
+    }
 
     #[test]
     fn long_lines_show_the_match_after_a_cut() {
-        assert_eq!(
-            cut_line("    let x = 1;", &(8..9)),
-            ("let x = 1;".to_owned(), 4..5)
-        );
-        assert_eq!(cut_line("  ", &(0..2)), ("  ".to_owned(), 0..2));
+        let cut = |text: &str, range| cut_line(&found(text, range), None);
+        assert_eq!(cut("    let x = 1;", 8..9), ("let x = 1;".to_owned(), 4..5));
+        assert_eq!(cut("  ", 0..2), ("  ".to_owned(), 0..2));
         let long: String = "a".repeat(500) + "match" + &"b".repeat(500);
-        let (shown, hit) = cut_line(&long, &(500..505));
+        let (shown, hit) = cut(&long, 500..505);
         assert_eq!(shown.chars().count(), LINE_CHARS + 1);
         assert!(shown.starts_with('…'));
         assert_eq!(
@@ -634,10 +762,10 @@ mod tests {
             "match"
         );
         let start: String = "match".to_owned() + &"b".repeat(400);
-        let (shown, hit) = cut_line(&start, &(0..5));
+        let (shown, hit) = cut(&start, 0..5);
         assert_eq!((shown.chars().count(), hit), (LINE_CHARS, 0..5));
         let end: String = "a".repeat(400) + "match";
-        let (shown, hit) = cut_line(&end, &(400..405));
+        let (shown, hit) = cut(&end, 400..405);
         assert_eq!(shown.chars().count(), LINE_CHARS + 1);
         assert_eq!(hit, 296..301);
     }

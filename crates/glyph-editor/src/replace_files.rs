@@ -4,6 +4,7 @@
 //! across files, each document one undo step, nothing saved.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use glyph_core::position::{Encoding, LineCol};
 use glyph_core::search::{self as core_search, Query};
@@ -11,7 +12,7 @@ use glyph_core::{Range, Rope};
 
 use crate::edit::jump::Spot;
 use crate::editor::Editor;
-use crate::grep::{GrepMatch, cut_line};
+use crate::grep::{GrepLine, GrepMatch, cut_line};
 use crate::lsp::workspace_edit::{FileEdit, LspEdit, WorkspaceEdit};
 use crate::picker::{
     Cell, CellStyle, GrepOptions, Item, Items, Picker, PickerId, PickerKind, Target,
@@ -72,22 +73,14 @@ fn grep_query(pattern: &str, options: GrepOptions) -> Result<Query, String> {
     Query::new(&regex).map_err(|err| err.to_string())
 }
 
-/// The text replacing the match grep found in its line, groups filled
-/// in; `None` when the query does not match exactly there.
-fn replaced(query: &Query, found: &GrepMatch, with: &str) -> Option<String> {
-    let line = Rope::from_str(&found.text);
+/// The text replacing the match grep found in `line`, its line, groups
+/// filled in; `None` when the query does not match exactly there.
+fn replaced(query: &Query, line: &Rope, found: &GrepMatch, with: &str) -> Option<String> {
     let range = Range::new(found.range.start, found.range.end);
     core_search::replacements(line.slice(..), query, range, with)
         .into_iter()
         .find(|edit| edit.from == found.range.start && edit.to == found.range.end)
         .map(|edit| edit.text.unwrap_or_default())
-}
-
-fn chars_of(text: &str, range: std::ops::Range<usize>) -> String {
-    text.chars()
-        .skip(range.start)
-        .take(range.end - range.start)
-        .collect()
 }
 
 /// `<changes> in <files> files`, then the matches skipped, then the
@@ -127,18 +120,12 @@ fn change_item(root: &Path, change: &Change) -> Item {
         .to_string_lossy()
         .into_owned();
     let place = format!("{}:{}", found.line + 1, found.range.start + 1);
-    let len = found.text.chars().count();
-    let old = chars_of(&found.text, found.range.clone());
-    let mut after = chars_of(&found.text, 0..found.range.start);
-    after.push_str(&change.with);
-    after.push_str(&chars_of(&found.text, found.range.end..len));
-    let new = found.range.start..found.range.start + change.with.chars().count();
-    let (text, hit) = cut_line(&after, &new);
+    let (text, hit) = cut_line(found, Some(&change.with));
     let cells = [
         Cell::file_icon(&label),
         Cell::matched(label),
         Cell::styled(place, CellStyle::Dim),
-        Cell::styled(old, CellStyle::Deleted),
+        Cell::styled(found.matched(), CellStyle::Deleted),
         Cell::matched(text).with_hits([hit]),
     ];
     Item::new(cells, Target::Spot(change.spot.clone()))
@@ -229,9 +216,17 @@ impl Editor {
         };
         let mut changes = Vec::new();
         let mut skipped = 0;
+        let mut last: Option<(Arc<GrepLine>, Rope)> = None;
         for (spot, found) in ask.matches {
-            match replaced(&query, &found, &template) {
-                Some(new) if new == chars_of(&found.text, found.range.clone()) => {}
+            let (_, line) = match last.take() {
+                Some(kept) if Arc::ptr_eq(&kept.0, &found.line_text) => last.insert(kept),
+                _ => last.insert((
+                    Arc::clone(&found.line_text),
+                    Rope::from_str(found.line_text.text()),
+                )),
+            };
+            match replaced(&query, line, &found, &template) {
+                Some(new) if new == found.matched() => {}
                 Some(new) => changes.push(Change {
                     spot,
                     found,
@@ -338,7 +333,7 @@ impl Editor {
         };
         self.close_picker();
         let mut files: Vec<FileEdit> = Vec::new();
-        let mut lines: Vec<Vec<String>> = Vec::new();
+        let mut lines: Vec<Vec<Arc<GrepLine>>> = Vec::new();
         for change in review.changes {
             let found = change.found;
             let at = |col| LineCol {
@@ -352,13 +347,13 @@ impl Editor {
             };
             if let Some(n) = files.iter().position(|file| file.path == found.path) {
                 files[n].edits.push(edit);
-                lines[n].push(found.text);
+                lines[n].push(found.line_text);
             } else {
                 files.push(FileEdit {
                     path: found.path,
                     edits: vec![edit],
                 });
-                lines.push(vec![found.text]);
+                lines.push(vec![found.line_text]);
             }
         }
         let edit = WorkspaceEdit {
@@ -378,7 +373,8 @@ mod tests {
         GrepMatch {
             path: PathBuf::from("/w/a.rs"),
             line: 0,
-            text: text.to_owned(),
+            line_text: Arc::new(GrepLine::new(text.to_owned())),
+            bytes: range.clone(),
             range,
             start: None,
         }
@@ -395,7 +391,7 @@ mod tests {
         with: &str,
     ) -> Option<String> {
         let query = grep_query(pattern, options).unwrap_or_else(|err| panic!("{err}"));
-        replaced(&query, found, with)
+        replaced(&query, &Rope::from_str(found.line_text.text()), found, with)
     }
 
     #[test]

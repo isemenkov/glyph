@@ -6,6 +6,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Instant;
 
 use glyph_core::change::{keep_breaks, map_kept};
@@ -16,6 +17,7 @@ use crate::command::{Command, Context, Scope};
 use crate::document::DocumentId;
 use crate::editor::Editor;
 use crate::error::EditorError;
+use crate::grep::GrepLine;
 use crate::lsp::server_messages::ServerFailure;
 use crate::mouse;
 use crate::navigate::Ask;
@@ -130,7 +132,7 @@ enum Purpose {
     /// A replace across files: per file of the edit, the text each
     /// edit's line had when it was searched. An edit whose line differs
     /// now is skipped.
-    Replace(Vec<Vec<String>>),
+    Replace(Vec<Vec<Arc<GrepLine>>>),
 }
 
 #[allow(clippy::unnecessary_wraps)]
@@ -443,7 +445,7 @@ impl Editor {
 
     /// A replace across files, `lines` the text of each edit's line when
     /// it was searched, per file.
-    pub(crate) fn begin_replace(&mut self, edit: WorkspaceEdit, lines: Vec<Vec<String>>) {
+    pub(crate) fn begin_replace(&mut self, edit: WorkspaceEdit, lines: Vec<Vec<Arc<GrepLine>>>) {
         self.begin_any_edit(edit, None, Purpose::Replace(lines));
     }
 
@@ -652,8 +654,9 @@ impl Editor {
     }
 
     /// Drops the edits whose line differs from the text in `lines` now,
-    /// and the files left with none; the number dropped.
-    fn keep_unchanged(&self, edit: &mut WorkspaceEdit, lines: &[Vec<String>]) -> usize {
+    /// and the files left with none; the number dropped. Edits in a row
+    /// that share their line compare it once.
+    fn keep_unchanged(&self, edit: &mut WorkspaceEdit, lines: &[Vec<Arc<GrepLine>>]) -> usize {
         let mut stale = 0;
         for (file, lines) in edit.files.iter_mut().zip(lines) {
             let text = self
@@ -661,14 +664,21 @@ impl Editor {
                 .and_then(|id| self.documents.get(&id))
                 .map(|doc| doc.text().slice(..));
             let edits = std::mem::take(&mut file.edits);
+            let mut compared: Option<(&Arc<GrepLine>, bool)> = None;
             for (lsp, line) in edits.into_iter().zip(lines) {
-                let now = text.and_then(|text| {
-                    let n = lsp.start.line;
-                    let len = line_content_len(text, n).ok()?;
-                    let start = text.line_to_char(n);
-                    Some(text.slice(start..start + len))
-                });
-                if now.is_some_and(|now| now == line.as_str()) {
+                let same = match compared {
+                    Some((last, same)) if Arc::ptr_eq(last, line) => same,
+                    _ => text
+                        .and_then(|text| {
+                            let n = lsp.start.line;
+                            let len = line_content_len(text, n).ok()?;
+                            let start = text.line_to_char(n);
+                            Some(text.slice(start..start + len))
+                        })
+                        .is_some_and(|now| now == line.text()),
+                };
+                compared = Some((line, same));
+                if same {
                     file.edits.push(lsp);
                 } else {
                     stale += 1;

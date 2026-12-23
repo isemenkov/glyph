@@ -186,7 +186,12 @@ The terminal blueprint's `tokio` is not used.
   one is searched as a stream (binary detection quits on a NUL) and
   gives the line only. The paths of `documents` (the modified open
   ones) are searched in their rope's text instead. Each match is one
-  `GrepMatch { path, line, text, range, start }`. Matches go through
+  `GrepMatch { path, line, line_text, range, bytes, start }`:
+  `line_text` is an `Arc<GrepLine>` made once per line and shared by its
+  matches (change [301](../plans/changes/301-grep-long-lines.md)),
+  `range` and `bytes` the match in it in chars and bytes, found in one
+  walk over the line; invalid UTF-8 is replaced by `U+FFFD` and the
+  ranges are those of the decoded text. Matches go through
   the `Spawner` in batches of 512 or every 50 ms, a file's matches in
   one batch, the rest as the job's result with `capped`; the walk
   stops once `GREP_CAP` (10 000) matches are kept. A pattern that does

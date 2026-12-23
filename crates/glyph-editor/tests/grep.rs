@@ -1,12 +1,13 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::common::keys;
 use crate::picker::{editor, open, rankings, rows, type_text};
 use glyph_core::Rope;
 use glyph_editor::{
-    Editor, FileRequest, GrepAnswer, GrepMatch, GrepOptions, Picker, PickerId, PickerKind, Place,
-    PreviewBody, PreviewFile, Request, SearchRequest, Target, TitlePart, Where,
+    Editor, FileRequest, GrepAnswer, GrepLine, GrepMatch, GrepOptions, Picker, PickerId,
+    PickerKind, Place, PreviewBody, PreviewFile, Request, SearchRequest, Target, TitlePart, Where,
 };
 
 /// A grep search asked for.
@@ -61,7 +62,8 @@ fn found(path: &str, line: usize, text: &str, range: std::ops::Range<usize>) -> 
     GrepMatch {
         path: PathBuf::from(path),
         line,
-        text: text.to_owned(),
+        line_text: Arc::new(GrepLine::new(text.to_owned())),
+        bytes: range.clone(),
         range,
         start: None,
     }

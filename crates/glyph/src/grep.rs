@@ -7,12 +7,12 @@ use std::io;
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use glyph_core::Rope;
-use glyph_editor::{GREP_CAP, GrepAnswer, GrepMatch, GrepOptions, PickerId};
+use glyph_editor::{GREP_CAP, GrepAnswer, GrepLine, GrepMatch, GrepOptions, PickerId};
 use grep_matcher::{LineTerminator, Matcher};
 use grep_regex::{RegexMatcher, RegexMatcherBuilder};
 use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder, Sink, SinkMatch};
@@ -319,6 +319,45 @@ fn chars_in(bytes: &[u8]) -> usize {
     bytes.iter().filter(|&&byte| byte & 0xC0 != 0x80).count()
 }
 
+/// A place in a decoded line.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct TextAt {
+    byte: usize,
+    char: usize,
+}
+
+/// `content` as text, each invalid sequence replaced by `U+FFFD`, and
+/// where each of `offsets`, ascending bytes of `content`, is in it; one
+/// inside a char or an invalid sequence is moved past it.
+fn decode(content: &[u8], offsets: impl IntoIterator<Item = usize>) -> (String, Vec<TextAt>) {
+    let mut offsets = offsets.into_iter().peekable();
+    let mut text = String::with_capacity(content.len());
+    let mut places = Vec::new();
+    let mut at = TextAt::default();
+    let mut read = 0;
+    for chunk in content.utf8_chunks() {
+        let valid = chunk.valid();
+        let base = text.len();
+        text.push_str(valid);
+        while let Some(offset) = offsets.next_if(|&offset| offset <= read + valid.len()) {
+            let byte = base + valid.ceil_char_boundary(offset.saturating_sub(read));
+            at.char += text[at.byte..byte].chars().count();
+            at.byte = byte;
+            places.push(at);
+        }
+        if !chunk.invalid().is_empty() {
+            text.push(char::REPLACEMENT_CHARACTER);
+        }
+        read += valid.len() + chunk.invalid().len();
+    }
+    let end = TextAt {
+        byte: text.len(),
+        char: at.char + text[at.byte..].chars().count(),
+    };
+    places.extend(offsets.map(|_| end));
+    (text, places)
+}
+
 /// One file's matches, a row per match.
 struct Collect<'a> {
     matcher: &'a RegexMatcher,
@@ -386,16 +425,16 @@ impl Sink for Collect<'_> {
         if ranges.len() > 1 {
             ranges.retain(|range| !range.is_empty());
         }
-        let text = String::from_utf8_lossy(content).into_owned();
-        for range in ranges {
-            let start = chars_in(&content[..range.start]);
-            let end = start + chars_in(&content[range.clone()]);
+        let (text, places) = decode(content, ranges.iter().flat_map(|r| [r.start, r.end]));
+        let line_text = Arc::new(GrepLine::new(text));
+        for (range, [from, to]) in ranges.iter().zip(places.as_chunks::<2>().0) {
             let at = self.char_at(offset.saturating_add(range.start));
             self.out.push(GrepMatch {
                 path: self.path.to_path_buf(),
                 line,
-                text: text.clone(),
-                range: start..end,
+                line_text: Arc::clone(&line_text),
+                range: from.char..to.char,
+                bytes: from.byte..to.byte,
                 start: at,
             });
             if self.out.len() >= self.cap {
@@ -559,7 +598,7 @@ mod tests {
         let place = |file: &str, line: usize| {
             all.iter()
                 .find(|m| m.path.ends_with(file) && m.line == line)
-                .map(|m| (m.text.clone(), m.start))
+                .map(|m| (m.line_text.text().to_owned(), m.start))
         };
         assert_eq!(
             place("a.rs", 1),
@@ -570,6 +609,64 @@ mod tests {
             Some(("rank first".to_owned(), Some(0)))
         );
         assert_eq!(place("crlf.txt", 0), Some(("one rank".to_owned(), Some(4))));
+    }
+
+    #[test]
+    fn matches_of_one_line_share_its_text() {
+        let dir = TestDir::new("grep-line");
+        write(
+            dir.path(),
+            "a.txt",
+            "é\n  漢rank👩rank é rank\nrank\n".as_bytes(),
+        );
+        let (_, _, mut all) = found(&job(dir.path(), "rank", GrepOptions::default()));
+        all.sort_by_key(|m| (m.line, m.range.start));
+        let places: Vec<_> = all
+            .iter()
+            .map(|m| (m.line, m.range.clone(), m.bytes.clone(), m.start))
+            .collect();
+        assert_eq!(
+            places,
+            [
+                (1, 3..7, 5..9, Some(5)),
+                (1, 8..12, 13..17, Some(10)),
+                (1, 15..19, 21..25, Some(17)),
+                (2, 0..4, 0..4, Some(22)),
+            ]
+        );
+        assert!(Arc::ptr_eq(&all[0].line_text, &all[1].line_text));
+        assert!(Arc::ptr_eq(&all[0].line_text, &all[2].line_text));
+        assert!(!Arc::ptr_eq(&all[0].line_text, &all[3].line_text));
+    }
+
+    #[test]
+    fn matches_after_invalid_bytes_are_placed_in_the_decoded_text() {
+        let dir = TestDir::new("grep-invalid");
+        let line = b"\xFFrank \xE6\xBC\x80\x80 rank\xC3";
+        write(dir.path(), "a.txt", line);
+        let (_, _, mut all) = found(&job(dir.path(), "rank", GrepOptions::default()));
+        all.sort_by_key(|m| m.range.start);
+        assert_eq!(all.len(), 2);
+        for m in &all {
+            let text = m.line_text.text();
+            assert_eq!(text, String::from_utf8_lossy(line));
+            assert_eq!(&text[m.bytes.clone()], "rank");
+            assert_eq!(text[..m.bytes.start].chars().count(), m.range.start);
+            assert_eq!(m.range.len(), 4);
+        }
+    }
+
+    #[test]
+    fn offsets_inside_a_char_or_an_invalid_sequence_move_past_it() {
+        let content = b"a\xC3\xA9\xE6\xBCb";
+        let (text, places) = decode(content, 0..=content.len());
+        assert_eq!(text, String::from_utf8_lossy(content));
+        let places: Vec<_> = places.iter().map(|at| (at.byte, at.char)).collect();
+        assert_eq!(
+            places,
+            [(0, 0), (1, 1), (3, 2), (3, 2), (6, 3), (6, 3), (7, 4)]
+        );
+        assert_eq!(decode(b"", [0]).1, [TextAt::default()]);
     }
 
     #[test]
