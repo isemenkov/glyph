@@ -26,6 +26,7 @@ toolchain the workspace is built and checked with. Cargo's
 | `glyph-ui` | Compositor and components (pane, status bar, picker, popup) | no |
 | `glyph` | Binary: `winit` event loop, worker pool, wiring | no |
 | `glyph-bench` | Benchmarks of `glyph-core`, rendering, typing, `glyph-syntax` and the commit graph layout on large inputs (`make bench`); bench targets only, no library | no |
+| `glyph-fuzz` | Fuzz targets of everything that parses text from outside (`make fuzz`, [testing.md](testing.md#fuzzing)); binaries for `cargo fuzz` only, no library | no |
 
 Pure crates do no I/O, spawn no threads and never depend on
 `glyph-render`, `glyph-ui` or windowing crates; they are unit-, property-
@@ -45,6 +46,7 @@ glyph-lsp     → (none)
 glyph-git     → (none)
 glyph-remote  → (none)
 glyph-bench   → glyph-core, glyph-editor, glyph-config, glyph-render, glyph-ui, glyph-syntax, glyph-git (dev)
+glyph-fuzz    → glyph-core, glyph-config, glyph-syntax, glyph-git, glyph-lsp, glyph-remote
 glyph-render  → (none)
 ```
 
@@ -144,6 +146,7 @@ registry and reports unknown ones with that file and line.
 | `grep-regex` | 0.1.14 | `glyph` | The matcher `grep-searcher` runs: the `regex` crate's syntax (the one `/` uses), with `case_smart`, `word`, `fixed_strings` and `crlf` as grep's options need; built on the tree's `regex-automata` and `regex-syntax`, so no duplicate. MIT OR Unlicense |
 | `grep-matcher` | 0.1.9 | `glyph` | The `Matcher` trait, named to find every match on a reported line (`find_iter`); already in the tree through the two above. MIT OR Unlicense |
 | `toml` | 1.2.1 (TOML 1.1), no default features, `parse` + `serde` + `std` | `glyph-config` | TOML parser; `de::DeTable` keeps byte spans of keys and values, which give every binding and error its line. Without `display` it pulls no `toml_writer`; `preserve_order` is not needed since lines come from spans. Pulls `toml_parser`, `winnow`, `serde_spanned`, `toml_datetime`, `serde_core`. `serde_derive` brings `syn` 3 next to `divan`'s `syn` 2 (a `cargo deny` duplicate warning, build-time only) |
+| `libfuzzer-sys` | 0.4.13 | `glyph-fuzz` | LLVM's libFuzzer and the `fuzz_target!` macro `cargo fuzz` builds on (change [298](../plans/changes/298-pipeline-tools.md)); its `arbitrary` turns bytes into edits. Compiles libFuzzer's C++ also on stable, for clippy. (MIT or Apache-2.0) and NCSA: NCSA is allowed for this crate alone in `deny.toml`, as the `glyph` binary does not hold it |
 | `toml_edit` | 0.25.19, no default features, `parse` + `display` | `glyph-config` | Adds the experiments to the user's `config.toml` keeping its comments, order and formatting, in header, dotted or inline form ([config.md](config.md#experimental-features), change [088](../plans/changes/088-experiments-listed-in-config.md)); editing around `toml`'s spans by hand would re-implement it. Same parser stack as `toml` (`toml_parser`, `winnow`, `toml_datetime`); adds `toml_writer` and `indexmap` to `glyph-config` (both already in the tree) |
 
 The six grammars of change [120](../plans/changes/120-go-python-lua-php-js-ts.md)
@@ -233,18 +236,50 @@ dependency:
   differential flamegraphs) and `rustfilt` 0.2.1 (demangles Rust's
   legacy and v0 symbols in `perf script` output) through
   `cargo binstall`, pinned like `cargo-nextest`.
+- Static checks of `docker/ci.sh` (change
+  [298](../plans/changes/298-pipeline-tools.md)), in the same stage:
+  - `actionlint` 1.7.12: workflow syntax, expressions, and shellcheck
+    on the `run:` blocks; `.github/actionlint.yaml` names Ubicloud's
+    runner. `hadolint` 2.17.0: the Dockerfiles; `.hadolint.yaml` has the
+    rules left out, with reasons.
+  - `zizmor` 1.33.1, `--offline`: workflow security (template
+    injection, kept credentials, permissions, unpinned actions);
+    `.github/zizmor.yml` lets GitHub's own actions stay on major tags.
+  - `taplo` 0.10.0: formats (`make ci`) or checks (`--check`) every
+    `*.toml`, and lints it; `.taplo.toml` leaves out the frozen bench and
+    test inputs and keeps the order of keys.
+  - `typos` 1.53.0: spelling in code, comments, docs and the text Glyph
+    shows; `_typos.toml` holds the project's words and the frozen files.
+  - `lychee` 0.24.2, `--offline`: relative links and `#anchors` of the
+    Markdown, no network; `lychee.toml`.
+  - `cargo machete` 0.10.1: dependencies no source of a crate names.
+
+  `actionlint`, `hadolint` and `taplo` are release binaries with their
+  checksum checked, pinned by `ARG <NAME>_VERSION` lines that
+  `ci/pins.sh` reads (taplo publishes no checksums, so a bump writes the
+  new ones into the Dockerfile); the others come through
+  `cargo binstall`.
+- `cargo-llvm-cov` 0.9.4 with the `llvm-tools-preview` component:
+  [coverage](testing.md#coverage).
+- `fuzz` stage (image `glyph-fuzz`, compose service `fuzz`): a pinned
+  nightly (`ARG FUZZ_TOOLCHAIN`), which the sanitizer needs, and
+  `cargo-fuzz` 0.13.2; `dev`, `CI` and mutation runs stay on stable.
+  `make deps-check` does not see the nightly; bumping it is config-only.
 - `ci/hetzner.sh`: the official Hetzner `hcloud` CLI (`HCLOUD_VERSION`,
   checksum checked) and the GitHub Actions runner (`RUNNER_VERSION`),
   so no third-party action sees the Hetzner or runner token.
 - Workflows: `actions/checkout`, `actions/cache`,
-  `actions/upload-artifact`, `docker/setup-buildx-action` and
-  `docker/build-push-action` by major tag.
+  `actions/upload-artifact` and `actions/download-artifact` by major
+  tag. `docker/setup-buildx-action` and `docker/build-push-action` by
+  commit with the tag in a comment, as zizmor asks of actions not from
+  GitHub: a moved tag could run anything beside the jobs' tokens.
 
 The CI scripts are Bash (`ci/`, `docker/ci.sh`,
-`docker/bench-profile.sh`), shellchecked and tested by `ci/test.sh`,
-like the existing `docker/mutants.sh` and `docker/test-health.sh`; no
-xtask crate. `make deps-check` reports the script and workflow pins
-against their newest tags (`ci/pins.sh`).
+`docker/bench-profile.sh`, `docker/coverage.sh`, `docker/fuzz.sh`),
+shellchecked and tested by `ci/test.sh`, like the existing
+`docker/mutants.sh` and `docker/test-health.sh`; no xtask crate. `make
+deps-check` reports the script, workflow and Dockerfile pins against
+their newest tags (`ci/pins.sh`).
 
 ## Dependency check
 

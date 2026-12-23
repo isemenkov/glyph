@@ -182,7 +182,7 @@ The terminal blueprint's `tokio` is not used.
   stopped parse, before it the `cannot read the file` message.
   `nucleo`'s own thread pool is not used.
 - **Grep** (change [082](../plans/changes/082-picker-grep-and-prefixes.md),
-  [editing-model.md](editing-model.md#grep)): `SearchRequest::Grep { picker,
+  [editing-model.md](editing-model.md#pickers)): `SearchRequest::Grep { picker,
   search, root, pattern, options, documents }` starts a blocking job
   (`grep::GrepJob`) walking the root with `ignore`'s parallel walker
   (the file picker's filters, on `min(available_parallelism, 8)`

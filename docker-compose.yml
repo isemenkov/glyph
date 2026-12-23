@@ -58,6 +58,13 @@ services:
     mem_limit: ${MUTANTS_MEM:-0}
     memswap_limit: ${MUTANTS_MEM:-0}
 
+  fuzz:
+    extends: dev
+    profiles: [fuzz]
+    build:
+      target: fuzz
+    image: glyph-fuzz
+
   arch:
     profiles: [pkg]
     build:

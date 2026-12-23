@@ -77,6 +77,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "940b3a0ca603d1eade50a4846a2afffd5ef57a9feac2c0e2ec2e14f9ead76000"
 
 [[package]]
+name = "arbitrary"
+version = "1.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
+
+[[package]]
 name = "arrayvec"
 version = "0.7.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -992,7 +998,7 @@ dependencies = [
 
 [[package]]
 name = "glyph"
-version = "0.13.70"
+version = "0.13.71"
 dependencies = [
  "globset",
  "glyph-config",
@@ -1027,7 +1033,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-bench"
-version = "0.13.70"
+version = "0.13.71"
 dependencies = [
  "cosmic-text",
  "divan",
@@ -1045,7 +1051,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-config"
-version = "0.13.70"
+version = "0.13.71"
 dependencies = [
  "jsonc-parser",
  "proptest",
@@ -1059,7 +1065,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-core"
-version = "0.13.70"
+version = "0.13.71"
 dependencies = [
  "imara-diff",
  "postcard",
@@ -1074,7 +1080,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-editor"
-version = "0.13.70"
+version = "0.13.71"
 dependencies = [
  "csscolorparser",
  "glyph-config",
@@ -1093,15 +1099,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "glyph-fuzz"
+version = "0.13.71"
+dependencies = [
+ "glyph-config",
+ "glyph-core",
+ "glyph-git",
+ "glyph-lsp",
+ "glyph-remote",
+ "glyph-syntax",
+ "libfuzzer-sys",
+ "serde_json",
+]
+
+[[package]]
 name = "glyph-git"
-version = "0.13.70"
+version = "0.13.71"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "glyph-laravel"
-version = "0.13.70"
+version = "0.13.71"
 dependencies = [
  "glyph-config",
  "serde",
@@ -1110,7 +1130,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-lsp"
-version = "0.13.70"
+version = "0.13.71"
 dependencies = [
  "globset",
  "proptest",
@@ -1120,14 +1140,14 @@ dependencies = [
 
 [[package]]
 name = "glyph-remote"
-version = "0.13.70"
+version = "0.13.71"
 dependencies = [
  "proptest",
 ]
 
 [[package]]
 name = "glyph-render"
-version = "0.13.70"
+version = "0.13.71"
 dependencies = [
  "cosmic-text",
  "etagere",
@@ -1141,7 +1161,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-syntax"
-version = "0.13.70"
+version = "0.13.71"
 dependencies = [
  "glyph-core",
  "proptest",
@@ -1168,7 +1188,7 @@ dependencies = [
 
 [[package]]
 name = "glyph-ui"
-version = "0.13.70"
+version = "0.13.71"
 dependencies = [
  "glyph-config",
  "glyph-core",
@@ -1472,6 +1492,16 @@ name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+
+[[package]]
+name = "libfuzzer-sys"
+version = "0.4.13"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a9fd2f41a1cba099f79a0b6b6c35656cf7c03351a7bae8ff0f28f25270f929d2"
+dependencies = [
+ "arbitrary",
+ "cc",
+]
 
 [[package]]
 name = "libloading"

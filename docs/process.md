@@ -72,7 +72,7 @@ Which check a change runs depends on what it touches:
 | Change touches | Check |
 |---|---|
 | Markdown alone: `docs/`, `README.md`, `CHANGELOG.md`, `CLAUDE.md` | none |
-| Configuration values alone (config-only) | none; reported as not built |
+| Configuration values alone (config-only), `.taplo.toml`, `_typos.toml` and `lychee.toml` included | none; reported as not built |
 | Package metadata alone (`[workspace.package]` or `[package]` fields such as version, license, description, repository; no dependency, feature or lint table) and `LICENSE` files | `cargo update --workspace --offline` if the version moved, then `make deny` |
 | Rust code, doc comments, dependencies, features, lint tables, toolchain, `.cargo/`, `.config/nextest.toml`, `ci/`, `docker/*.sh`, workflows | the `CI` workflow; narrow commands locally |
 

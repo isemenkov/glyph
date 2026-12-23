@@ -14,7 +14,7 @@ LICENSEDIR ?= $(PREFIX)/share/licenses/glyph
 ICON_SIZES := 16 24 32 48 64 128 256 512
 
 .DEFAULT_GOAL := help
-.PHONY: help build test lint fmt deny ci test-health bench bench-profile bench-check deps-check release install install-system install-files desktop-caches uninstall uninstall-system uninstall-files pkg mutants run profile profile-report shell gui-shell docker-build clean-target clean
+.PHONY: help build test lint fmt deny ci test-health bench bench-profile bench-check coverage fuzz fuzz-list deps-check release install install-system install-files desktop-caches uninstall uninstall-system uninstall-files pkg mutants run profile profile-report shell gui-shell docker-build clean-target clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -34,7 +34,7 @@ fmt: ## Format the code
 deny: ## License, advisory, ban and source checks
 	$(DEV) cargo deny check
 
-ci: ## Format, then every check of the CI workflow: shellcheck, script tests, clippy, tests, doc tests, cargo deny
+ci: ## Format, then every check of the CI workflow: scripts, workflows, Dockerfiles, TOML, spelling, doc links, unused dependencies, clippy, tests, doc tests, cargo deny
 	$(DEV) docker/ci.sh
 
 test-health: ## Time the checks, run the tests RUNS (10) times under load, report flaky and slow tests
@@ -50,7 +50,16 @@ bench-profile: ## glyph-bench benches under perf into profile/: ARGS="<bench> [f
 bench-check: ## Typing latency against its budgets, non-zero exit on a miss
 	$(DEV) env GLYPH_BENCH_BUDGET=1 cargo bench -p glyph-bench --bench typing -- full_
 
-deps-check: ## Report advisories, duplicate dependencies, and the workflow and launcher pins against their newest tags
+coverage: ## Line coverage of the tests: HTML report in coverage/html/, a table per crate
+	$(DEV) docker/coverage.sh
+
+fuzz: ## Fuzz one target until a crash or Ctrl-C: ARGS="<target> [input file] [-- libFuzzer flags]"
+	docker compose run --rm fuzz docker/fuzz.sh run $(ARGS)
+
+fuzz-list: ## List the fuzz targets
+	docker compose run --rm fuzz docker/fuzz.sh list
+
+deps-check: ## Report advisories, duplicate dependencies, and the workflow, launcher and dev image pins against their newest tags
 	$(DEV) sh -c 'cargo deny check advisories && cargo tree --workspace --duplicates && ci/pins.sh'
 
 release: ## Release build copied to target/install/glyph

@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
 # The GitHub Actions the workflows use and the tools ci/hetzner.sh
-# downloads, each pin against the newest release tag of its repository.
-# Run by `make deps-check`; reports, changes nothing.
+# and the dev image download, each pin against the newest release tag of
+# its repository. Run by `make deps-check`; reports, changes nothing.
 set -euo pipefail
 shopt -s inherit_errexit
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 
-# "<name> <repository URL>" per `uses: owner/repo[/path]@tag`.
+# "<name> <tag> <repository URL>" per `uses: owner/repo[/path]@tag`; a pin
+# by commit has its tag in the comment after it.
 workflow_pins() {
-    sed -n 's/^[[:space:]]*\(-[[:space:]]*\)\{0,1\}uses:[[:space:]]*\([^[:space:]#]*\).*/\2/p' "$1" |
+    sed -n -E \
+        -e 's/^[[:space:]]*(-[[:space:]]*)?uses:[[:space:]]*([^[:space:]#@]*)@[0-9a-f]{40}[[:space:]]+#[[:space:]]*(v[0-9][^[:space:]]*).*/\2@\3/p; t' \
+        -e 's/^[[:space:]]*(-[[:space:]]*)?uses:[[:space:]]*([^[:space:]#]*).*/\2/p' "$1" |
         grep -v -e '^\./' -e '^docker://' |
         while IFS=@ read -r name tag; do
             [ -n "$tag" ] || continue
@@ -17,7 +20,8 @@ workflow_pins() {
         done
 }
 
-# "<name> <tag> <repository URL>" per known `<NAME>_VERSION=` line.
+# "<name> <tag> <repository URL>" per known `<NAME>_VERSION=` line
+# of a script or a Dockerfile.
 script_pins() {
     awk '
         BEGIN {
@@ -25,7 +29,14 @@ script_pins() {
             name["HCLOUD_VERSION"] = "hcloud"
             url["RUNNER_VERSION"] = "https://github.com/actions/runner"
             name["RUNNER_VERSION"] = "actions-runner"
+            url["ACTIONLINT_VERSION"] = "https://github.com/rhysd/actionlint"
+            name["ACTIONLINT_VERSION"] = "actionlint"
+            url["HADOLINT_VERSION"] = "https://github.com/hadolint/hadolint"
+            name["HADOLINT_VERSION"] = "hadolint"
+            url["TAPLO_VERSION"] = "https://github.com/tamasfe/taplo"
+            name["TAPLO_VERSION"] = "taplo"
         }
+        { sub(/^ARG +/, "") }
         /^[A-Z_]+_VERSION=/ {
             split($0, kv, "=")
             value = kv[2]
@@ -83,7 +94,8 @@ main() {
         pins+=$(workflow_pins "$file" | sed "s|\$| ${file##*/}|")$'\n'
     done
     pins+=$(script_pins "$root/ci/hetzner.sh" | sed 's|$| ci/hetzner.sh|')$'\n'
-    echo "pinned tools of the workflows and ci/hetzner.sh:"
+    pins+=$(script_pins "$root/docker/dev/Dockerfile" | sed 's|$| docker/dev/Dockerfile|')$'\n'
+    echo "pinned tools of the workflows, ci/hetzner.sh and the dev image:"
     group <<<"$pins" | while read -r name tag url file; do
         if newest=$(remote_tags "$url" | newest_tag); then
             status=$(pin_status "$tag" "$newest")

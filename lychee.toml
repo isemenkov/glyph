@@ -1,0 +1,10 @@
+# Relative links and #anchors; `--offline` leaves out the web.
+include_fragments = "anchor-only"
+exclude_path = ["^docs/research/"]
+# Broken in landed plans, which are records and stay as they are.
+exclude = [
+    "/docs/plans/changes/LICENSE$",
+    "/docs/plans/changes/077-dependency-choice\\.md#choosing-between-options$",
+    "/docs/plans/changes/architecture/workspace\\.md$",
+    "/docs/architecture/database\\.md#in-glyph$",
+]

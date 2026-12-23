@@ -205,17 +205,19 @@ the host.
 make docker-build   # dev images
 make build          # debug build
 make test           # tests (cargo nextest)
-make ci             # fmt, clippy, tests, doc tests, cargo deny
+make ci             # every check of CI: fmt, clippy, tests, doc tests, licenses, workflows, docs
 make run            # open the editor on the host Wayland (Locus) session
 make profile        # record a release editor under perf into profile/perf.data
 make bench-check    # typing latency against its budgets
+make coverage       # line coverage of the tests into coverage/
+make fuzz           # fuzz one parser: ARGS="<target>" (make fuzz-list)
 make help           # all targets
 ```
 
 Tests: property tests for the text core, a scripted fake server for
 the LSP client, offscreen rendering on a software adapter compared
 against stored images, benchmarks for typing latency and large files,
-and mutation testing of the pure crates. See
+mutation testing of the pure crates and fuzzing of the parsers. See
 [docs/architecture/testing.md](docs/architecture/testing.md).
 
 ## Contributing

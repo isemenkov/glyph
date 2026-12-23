@@ -383,6 +383,62 @@ property tests, so mutants missed there went unseen. The run of
 2026-12-10 was cut off and void in the same way (3 451 of 5 896 in
 `glyph-editor`); it is not recorded.
 
+## Coverage
+
+`make coverage` (`docker/coverage.sh`, change
+[298](../plans/changes/298-pipeline-tools.md)) runs the nextest suite
+with `cargo llvm-cov` (nextest profile `coverage`: twice the slow
+timeout) and writes the HTML report to `coverage/html/` and the line
+coverage per crate, least covered first, to `coverage/summary.md`. The
+`Coverage` workflow does it weekly. There is no threshold: one rewards
+tests that only touch lines, and [mutants](#mutation-testing) already
+judge what the tests notice. Only a failing test fails the run.
+
+The first run, 2026-12-23 at 0.13.71:
+
+| Crate | Lines | Covered | Share |
+|---|---|---|---|
+| glyph | 30725 | 23070 | 75.1 % |
+| glyph-render | 4738 | 4496 | 94.9 % |
+| glyph-editor | 49919 | 47903 | 96 % |
+| glyph-ui | 10425 | 10043 | 96.3 % |
+| glyph-syntax | 7235 | 7061 | 97.6 % |
+| glyph-lsp | 2613 | 2568 | 98.3 % |
+| glyph-laravel | 325 | 320 | 98.5 % |
+| glyph-git | 4267 | 4206 | 98.6 % |
+| glyph-remote | 662 | 654 | 98.8 % |
+| glyph-config | 4641 | 4589 | 98.9 % |
+| glyph-core | 5434 | 5402 | 99.4 % |
+| All | 120984 | 110312 | 91.2 % |
+
+## Fuzzing
+
+`crates/glyph-fuzz` (change
+[298](../plans/changes/298-pipeline-tools.md)) has one `cargo fuzz`
+(libFuzzer) target per place where text from outside or a user's file
+reaches a parser. It is a workspace member, so `CI` lints the targets on
+stable; fuzzing itself needs the nightly of the `fuzz` service. The
+AddressSanitizer covers the C of the tree-sitter grammars too.
+
+| Target | Input | Checked beyond "no crash" |
+|---|---|---|
+| `lsp_framer` | Bytes fed to the language server framer in chunks | A framed body comes back whole however it is cut |
+| `lsp_message` | Messages of a server that offers everything: raw, or the answer to one of the requests waiting | |
+| `sftp_packet` | An SFTP payload, and a stream of packets | A decoded request or reply encodes to the same one |
+| `ssh_config` | An `ssh_config` | No host is a pattern |
+| `git_output` | The first byte picks the `glyph-git` parser, the rest is git's output | Log and ids read in chunks equal those read whole |
+| `config` | The first byte picks `config.toml`, keymap, theme, languages, keys or snippets | A key's spelling parses to that key |
+| `syntax_edits` | A bundled language, a text and edits: parse, move the tree, parse again, highlights, blocks, symbols and indentation in between | Highlights lie in the text |
+| `core_edits` | Change sets on a rope | The rope equals a `String` edited the same way, inverse and composition hold |
+
+`make fuzz ARGS="<target> [-- libFuzzer flags]"` fuzzes one target until
+it crashes; with an input file after the target it runs that alone.
+`make fuzz-list` lists the targets. Inputs are kept in
+`crates/glyph-fuzz/corpus/<target>/` and crashing ones in
+`crates/glyph-fuzz/artifacts/<target>/`, neither in git. An input over
+30 s counts as a hang. Each crash is a change of its own, with a unit
+test in the crate that crashed. Long runs are the `Fuzz` workflow's.
+
 ## Test health check
 
 `make test-health` (`docker/test-health.sh`, `RUNS ?= 10`) times each
@@ -406,7 +462,9 @@ Locus's. Workflows in `.github/workflows/`:
 | `CI` (`ci.yml`) | Push to `master`, or manual on any branch; not on pull requests, so a commit pushed to a branch with a pull request and then to `master` runs once. A newer push waits for the running one | `ubicloud-standard-2`, 120 min | Frees the runner's preinstalled toolchains, builds the dev image with buildx (layer cache `type=gha`, scope `glyph-dev`), restores the cargo registry, git and target dir (bound through `ci/compose.yml` to `$CI_CACHE`), runs `docker/ci.sh --check`; on `master` pushes drops `incremental/` and saves the cache. No secrets |
 | `Mutants` (`mutants.yml`) | Manual: scope `changed` (default), `full` or `diff` (`--in-diff` against `base`), server type, `max-price` (0.05 EUR/h net), `max-cost` (1.20 EUR net per run), `min-hours` (12, the fewest hours the server must be able to run within `max-cost`), `resume` (id of a cut-off run) | `ubuntu-slim` for the gate, then a Hetzner server for the run | First `ci/hetzner.sh ci-passed` checks the newest `CI` run of the dispatched commit: it waits while that run is queued or in progress (up to 45 min, every 30 s) and stops the workflow before any server exists when it failed, was cancelled or never ran. With `resume` it also loads that run's artifact and stops when it cannot be resumed (`ci/mutants-due.sh resumable`): start the workflow on the same commit with the same scope. Then `make mutants` with `--changed-since last`, nothing or `--in-diff`, plus `--iterate` when resuming, until done or until `max-cost` is spent; `mutants.out/` as an artifact; the job summary says whether the run holds and is complete, with the mutants per crate and the `Last run:` line when it can be recorded (`ci/mutants-due.sh summary`), the server type and the server's cost |
 | `Mutation run due` (`mutants-due.yml`) | Mondays 06:17 UTC, or manual | `ubuntu-slim` | `ci/mutants-due.sh due`; when due, opens or updates one issue "Mutation run due". Never starts a run |
-| `Profile` (`profile.yml`) | Manual: base (empty: the commit of the last successful `Profile` run on `master`, or head's parent when there is none or it is not an ancestor of head), head (the dispatched commit), one bench or all, server type, `max-price` (0.15 EUR/h net), hours | Hetzner server with dedicated vCPUs | `ci/profile-refs.sh` resolves base and head; when they are one commit or build the same code, head alone is profiled and timed and the summary says why. Otherwise both checked out side by side on one server, each profiled with head's compose file and `docker/bench-profile.sh --hot`; then per bench `timings` four times, base, head, head, base (change [224](../plans/changes/224-profile-same-commit-and-noise.md)), `confirm` for what `candidates` lists, four runs per tree in turns (change [252](../plans/changes/252-profile-fixed-inputs-confirmed-changes.md)), and `compare`; artifact and summary below |
+| `Profile` (`profile.yml`) | Manual: base (empty: the commit of the last successful `Profile` run on `master`, or head's parent when there is none or it is not an ancestor of head), head (the dispatched commit), one bench or all, server type, `max-price` (0.15 EUR/h net), hours | Hetzner server with dedicated vCPUs | `ci/profile-refs.sh` resolves base and head; when they are one commit or build the same code, head alone is profiled and timed and the summary says why. Otherwise both checked out side by side on one server, each profiled with head's compose file and `docker/bench-profile.sh --hot`; then per bench `timings` four times, base, head, head, base (change [224](../plans/changes/224-profile-same-commit-and-noise.md)), `confirm` for what `candidates` lists, four runs per tree in turns (change [252](../plans/changes/252-profile-fixed-inputs-confirmed-changes.md)), and `compare`; artifact and summary below. Between timings and `confirm`, `make bench-check`'s cases run on head, and the summary ends with each against its [latency budget](render.md#profiling): the budgets are the maintainer's machine's, so a miss fails nothing |
+| `Coverage` (`coverage.yml`) | Mondays 05:47 UTC, or manual | `ubicloud-standard-2`, 120 min | [Coverage](#coverage): the report as an artifact, the table per crate in the job summary. Reads `CI`'s image cache, saves none. No secrets |
+| `Fuzz` (`fuzz.yml`) | Manual: targets (all when empty), minutes per target (20), server type, `max-price` (0.05 EUR/h net) | `ubuntu-slim` for the gate, then a Hetzner server of kind `mutants` | [Fuzzing](#fuzzing): `ci/hetzner.sh ci-passed` as for `Mutants`; `docker/fuzz.sh hours` gives the server's hours. Starts from the newest `fuzz-corpus` artifact, fuzzes the targets in turn on every vCPU (`docker/fuzz.sh batch`), minimizes the corpus and uploads it again with the crashing inputs (`fuzz-crashes`); the summary counts both per target. A crash ends its target, not the run, and fails the job |
 | `Hetzner reaper` (`hetzner-reaper.yml`) | Every 3 h, or manual with `dry-run` | `ubuntu-slim` | Deletes `glyph-ci` servers past their `deadline` label |
 
 Hetzner servers (`ci/hetzner.sh`): `install` fetches the pinned

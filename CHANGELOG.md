@@ -4,6 +4,20 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.71] - 2026-12-23 (untagged)
+
+### Changed
+
+- `CI` and `make ci` also check the workflows (actionlint, zizmor), the
+  Dockerfiles (hadolint), the TOML files (taplo), spelling (typos), the
+  links between the docs (lychee) and unused dependencies (cargo
+  machete).
+- `make coverage` and a weekly workflow measure the tests' line
+  coverage; `make fuzz` and a manual workflow fuzz the parsers that read
+  text from language servers, SFTP servers, git and your files.
+- `make bench-check` lists every case with its budget, and the `Profile`
+  workflow shows them.
+
 ## [0.13.70] - 2026-12-23 (untagged)
 
 ### Changed

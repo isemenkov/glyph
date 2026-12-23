@@ -1,0 +1,8 @@
+include = ["*.toml", ".cargo/*.toml", ".config/*.toml", "crates/**/*.toml"]
+# Bench and test inputs stay byte for byte.
+exclude = ["crates/glyph-bench/fixtures/**", "ci/testdata/**", "**/tests/fixtures/**"]
+
+[formatting]
+indent_string = "    "
+column_width = 120
+reorder_keys = false

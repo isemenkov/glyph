@@ -5,9 +5,10 @@
 set -euo pipefail
 
 fmt=(cargo fmt --all)
+toml=(taplo fmt)
 case "${1:-}" in
     '') ;;
-    --check) fmt+=(--check) ;;
+    --check) fmt+=(--check); toml+=(--check) ;;
     *) echo "usage: docker/ci.sh [--check]" >&2; exit 2 ;;
 esac
 
@@ -19,7 +20,15 @@ run() {
 }
 
 run "${fmt[@]}"
+run "${toml[@]}"
+run taplo lint
 run shellcheck -x ci/*.sh docker/*.sh docker/arch/*.sh
+run actionlint
+run zizmor --offline --quiet .github/workflows
+run hadolint docker/dev/Dockerfile docker/arch/Dockerfile
+run typos
+run lychee --config lychee.toml --offline --no-progress README.md CHANGELOG.md CLAUDE.md docs
+run cargo machete
 run ci/test.sh
 run ci/code-map-paths.sh
 run cargo clippy --locked --workspace --all-targets -- -D warnings

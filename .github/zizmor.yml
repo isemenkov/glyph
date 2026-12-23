@@ -1,0 +1,8 @@
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # GitHub's own actions by major tag; everyone else's by commit, as a
+        # moved tag would run beside the Hetzner and runner tokens.
+        "actions/*": ref-pin
+        "*": hash-pin

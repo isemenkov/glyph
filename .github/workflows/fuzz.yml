@@ -1,0 +1,181 @@
+name: Fuzz
+
+on:
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: "Fuzz targets, separated by spaces (docker/fuzz.sh list); empty for all"
+        default: ""
+      minutes:
+        description: Minutes per target
+        default: "20"
+      server-type:
+        description: "Hetzner server type; auto: lowest price per vCPU-hour"
+        default: auto
+      max-price:
+        description: Most the server may cost, EUR per hour net (Hetzner bills started hours)
+        default: "0.05"
+
+concurrency:
+  group: fuzz
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  SERVER: glyph-ci-${{ github.run_id }}-${{ github.run_attempt }}
+
+jobs:
+  ci-passed:
+    runs-on: ubuntu-slim
+    timeout-minutes: 50
+    outputs:
+      hours: ${{ steps.plan.outputs.hours }}
+      corpus: ${{ steps.corpus.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            ci
+            docker
+            crates/glyph-fuzz
+      - name: Hours of the server
+        id: plan
+        env:
+          MINUTES: ${{ inputs.minutes }}
+          TARGETS: ${{ inputs.targets }}
+        run: |
+          read -ra targets <<< "$TARGETS"
+          hours=$(docker/fuzz.sh hours "$MINUTES" "${targets[@]}")
+          echo "hours=$hours" | tee -a "$GITHUB_OUTPUT"
+      - name: Newest corpus
+        id: corpus
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=fuzz-corpus&per_page=20" \
+            --jq '[.artifacts[] | select(.expired | not)] | sort_by(.created_at) | last | .workflow_run.id // ""')
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+      - name: CI passed on the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ci/hetzner.sh ci-passed "$GITHUB_SHA" 45
+
+  up:
+    needs: ci-passed
+    runs-on: ubuntu-slim
+    timeout-minutes: 20
+    outputs:
+      server-type: ${{ steps.up.outputs.server-type }}
+      price-hourly: ${{ steps.up.outputs.price-hourly }}
+      job-minutes: ${{ steps.up.outputs.job-minutes }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: ci
+      - run: ci/hetzner.sh install
+      - id: up
+        env:
+          HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
+          GH_TOKEN: ${{ secrets.RUNNER_TOKEN }}
+          KIND: ${{ inputs.server-type == 'auto' && 'mutants' || inputs.server-type }}
+          HOURS: ${{ needs.ci-passed.outputs.hours }}
+          MAX_PRICE: ${{ inputs.max-price }}
+        run: ci/hetzner.sh up "$SERVER" "$KIND" "$HOURS"
+
+  fuzz:
+    needs: [ci-passed, up]
+    runs-on: [self-hosted, "glyph-ci-${{ github.run_id }}-${{ github.run_attempt }}"]
+    timeout-minutes: ${{ fromJSON(needs.up.outputs.job-minutes) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: |
+          {
+            echo "UID=$(id -u)"
+            echo "GID=$(id -g)"
+          } >> "$GITHUB_ENV"
+          nproc
+          free -h
+          df -h /
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the fuzz image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: docker/dev
+          target: fuzz
+          build-args: |
+            UID=${{ env.UID }}
+            GID=${{ env.GID }}
+          tags: glyph-fuzz
+          load: true
+          cache-from: |
+            type=gha,scope=glyph-fuzz-hetzner
+            type=gha,scope=glyph-dev-hetzner
+          cache-to: type=gha,scope=glyph-fuzz-hetzner,mode=max,ignore-error=true
+      - uses: actions/download-artifact@v8
+        if: needs.ci-passed.outputs.corpus != ''
+        with:
+          name: fuzz-corpus
+          path: crates/glyph-fuzz/corpus
+          run-id: ${{ needs.ci-passed.outputs.corpus }}
+          github-token: ${{ github.token }}
+      - name: Fuzz
+        env:
+          MINUTES: ${{ inputs.minutes }}
+          TARGETS: ${{ inputs.targets }}
+        run: |
+          read -ra targets <<< "$TARGETS"
+          docker compose run --rm -T fuzz docker/fuzz.sh batch "$MINUTES" "${targets[@]}"
+      - name: Summary
+        if: always()
+        env:
+          SERVER_TYPE: ${{ needs.up.outputs.server-type }}
+          TARGETS: ${{ inputs.targets }}
+        run: |
+          read -ra targets <<< "$TARGETS"
+          {
+            docker/fuzz.sh summary "${targets[@]}"
+            echo
+            echo "Server type: $SERVER_TYPE."
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: fuzz-corpus
+          path: crates/glyph-fuzz/corpus/
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: fuzz-crashes
+          path: crates/glyph-fuzz/artifacts/
+          if-no-files-found: ignore
+
+  down:
+    needs: [up, fuzz]
+    if: always() && needs.up.result != 'skipped'
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: ci
+      - run: ci/hetzner.sh install
+      - name: Cost
+        if: needs.up.outputs.price-hourly != ''
+        continue-on-error: true
+        env:
+          HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
+          PRICE: ${{ needs.up.outputs.price-hourly }}
+        run: ci/hetzner.sh cost "$SERVER" "$PRICE" | tee -a "$GITHUB_STEP_SUMMARY"
+      - env:
+          HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
+          GH_TOKEN: ${{ secrets.RUNNER_TOKEN }}
+        run: ci/hetzner.sh down "$SERVER"

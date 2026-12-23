@@ -8,3 +8,6 @@ rustc-ice-*.txt
 /profile
 .idea/workspace.xml
 .idea/amazonq.xml
+/coverage
+/crates/glyph-fuzz/artifacts
+/crates/glyph-fuzz/corpus

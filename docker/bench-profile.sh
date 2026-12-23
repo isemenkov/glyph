@@ -32,6 +32,7 @@ usage: docker/bench-profile.sh [--hot] [--timings] [--keep-data] <bench> [filter
        docker/bench-profile.sh candidates <base-dir> <head-dir>
        docker/bench-profile.sh confirm <bench> <out-dir> <run> <benchmark>...
        docker/bench-profile.sh compare <base-dir> <head-dir> [--out <dir>]
+       docker/bench-profile.sh budgets
        docker/bench-profile.sh list
 
 timings writes divan's table of run 1 to <bench>.divan.txt, of run 2 to
@@ -42,6 +43,9 @@ candidates prints "<bench><TAB><benchmark>" for every change over twice
 the noise and over 5 %, named as in compare's tables. confirm times only
 the named benchmarks, run 1 to 4, into <bench>.confirm.<run>.txt; compare
 calls a change confirmed when those runs separate the trees.
+
+budgets reads the output of make bench-check on stdin and prints each
+case against its latency budget as a table.
 
 Exits 3 when perf cannot open perf events here.
 EOF
@@ -570,12 +574,35 @@ cmd_compare() {
     cat "$report"
 }
 
+cmd_budgets() {
+    awk '
+        match($0, /^budget (met|missed): /) {
+            met = $2 == "met:"
+            rest = substr($0, RLENGTH + 1)
+            at = match(rest, /: [0-9]+ µs of [0-9]+ µs$/)
+            if (!at) next
+            split(substr(rest, at + 2), n, " ")
+            rows = rows sprintf("| %s | %.2f ms | %.2f ms | %s |\n", substr(rest, 1, at - 1),
+                n[1] / 1000, n[4] / 1000, met ? "met" : "**missed**")
+            count++
+            missed += !met
+        }
+        END {
+            print "## Latency budgets, head\n"
+            if (!count) { print "No case was held against a budget."; exit }
+            printf "%d of %d cases within budget. The budgets are for the maintainer'"'"'s machine: here they inform, and a miss fails nothing.\n\n", count - missed, count
+            print "| Case | Median | Budget | |\n|---|---|---|---|"
+            printf "%s", rows
+        }'
+}
+
 main() {
     case "${1:-}" in
         compare) shift; cmd_compare "$@" ;;
         timings) shift; cmd_timings "$@" ;;
         candidates) shift; cmd_candidates "$@" ;;
         confirm) shift; cmd_confirm "$@" ;;
+        budgets) cmd_budgets ;;
         list) benches ;;
         -h | --help | help) usage ;;
         '') usage >&2; exit 2 ;;

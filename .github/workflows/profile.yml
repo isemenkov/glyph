@@ -105,9 +105,9 @@ jobs:
           nproc
           free -h
           sysctl kernel.perf_event_paranoid
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build the dev image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: head/docker/dev
           target: dev
@@ -175,6 +175,16 @@ jobs:
             done
             unset runs
           done
+      # A miss, a failed run or a head from before the table informs, it
+      # does not fail the job.
+      - name: Latency budgets of head
+        continue-on-error: true
+        run: |
+          cd head
+          { docker compose -p glyph-head run --rm -T dev \
+            env GLYPH_BENCH_BUDGET=1 cargo bench -p glyph-bench --bench typing -- full_ 2>&1 || true; } |
+            tee "$GITHUB_WORKSPACE/budgets.txt"
+          docker/bench-profile.sh budgets < "$GITHUB_WORKSPACE/budgets.txt" > "$GITHUB_WORKSPACE/budgets.md"
       - name: Confirm changes
         if: steps.refs.outputs.same == 'false'
         run: |
@@ -212,6 +222,8 @@ jobs:
             echo "$REASON"
             echo
             cat profile/compare/summary.md
+            echo
+            cat "$GITHUB_WORKSPACE/budgets.md" || true
           } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: always()

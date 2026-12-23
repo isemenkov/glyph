@@ -851,10 +851,11 @@ Change [029](../plans/changes/029-profiling.md) (S35).
   cases with `GLYPH_BENCH_BUDGET=1`: each case's median sum (key, frame,
   `prepare`, draw) is checked against twice the slowest change 025
   median for its backend and size, rounded up to 0.5 ms, and the run
-  exits non-zero after all cases if any missed. Run in `make gui-shell`
-  with `GLYPH_BENCH_GPU=hardware` for RADV. The budgets are for the
-  maintainer's machine; other hardware edits the constants in
-  `typing.rs` or leaves the variable unset.
+  prints each case against its budget and exits non-zero after all of
+  them if any missed. The `Profile` workflow shows the same as a table.
+  Run in `make gui-shell` with `GLYPH_BENCH_GPU=hardware` for RADV. The
+  budgets are for the maintainer's machine; other hardware edits the
+  constants in `typing.rs` or leaves the variable unset.
 
 | Backend | 1080p | 4K |
 |---|---|---|

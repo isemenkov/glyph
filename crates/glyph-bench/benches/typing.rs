@@ -86,22 +86,39 @@ const BUDGETS: [(Backend, (u32, u32), Duration); 4] = [
     (Backend::Software, HD, Duration::from_millis(6)),
 ];
 
-static MISSES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// A full-redraw case's sum held against its budget.
+#[derive(Debug, Clone)]
+struct Verdict {
+    case: String,
+    sum: Duration,
+    budget: Duration,
+}
+
+static VERDICTS: Mutex<Vec<Verdict>> = Mutex::new(Vec::new());
 
 fn main() -> ExitCode {
     divan::main();
     if !budgets_on() {
         return ExitCode::SUCCESS;
     }
-    let misses = MISSES.lock().map_or_default(|m| m.clone());
-    if misses.is_empty() {
+    let verdicts = VERDICTS.lock().map_or_default(|v| v.clone());
+    let mut misses = 0;
+    // docker/bench-profile.sh reads these lines.
+    for Verdict { case, sum, budget } in &verdicts {
+        let within = sum <= budget;
+        misses += usize::from(!within);
+        eprintln!(
+            "budget {}: {case}: {} µs of {} µs",
+            if within { "met" } else { "missed" },
+            sum.as_micros(),
+            budget.as_micros()
+        );
+    }
+    if misses == 0 {
         eprintln!("every full-redraw case is within its budget");
         return ExitCode::SUCCESS;
     }
-    eprintln!("{} cases over budget:", misses.len());
-    for miss in &misses {
-        eprintln!("  {miss}");
-    }
+    eprintln!("{misses} cases over budget");
     ExitCode::FAILURE
 }
 
@@ -909,16 +926,13 @@ fn full(bencher: Bencher, case: &str, size: (u32, u32)) {
     };
     if budgets_on()
         && let Some(budget) = budget(backend, size)
-        && sum > budget
-        && let Ok(mut misses) = MISSES.lock()
+        && let Ok(mut verdicts) = VERDICTS.lock()
     {
-        misses.push(format!(
-            "full {case} {} on {}: {} µs, budget {} µs",
-            label(size),
-            info.name,
-            sum.as_micros(),
-            budget.as_micros()
-        ));
+        verdicts.push(Verdict {
+            case: format!("full {case} {} on {}", label(size), info.name),
+            sum,
+            budget,
+        });
     }
     eprintln!(
         "  top line {}, glyphs {}",

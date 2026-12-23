@@ -8,7 +8,8 @@ Paths are relative to `crates/<crate>/src/`; a `../` path is next to
 that `src/`. A path ending in `/` covers every file below it. A file two
 families share is listed in both. Tests are not listed: those of
 `glyph-editor` are in its `../tests/`, one file per feature, the rest
-and `glyph-bench` are in [testing.md](testing.md).
+and `glyph-bench` are in [testing.md](testing.md), the targets of
+`glyph-fuzz` in its [Fuzzing](testing.md#fuzzing) section.
 
 A change that adds, moves or removes a feature's files updates this map
 in the same change ([process.md](../process.md#where-docs-go)).

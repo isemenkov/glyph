@@ -1,0 +1,5 @@
+ignored:
+  # Debian's archive keeps only the newest version, so a pinned one stops the build.
+  - DL3008
+  # The images run on the machine that builds them; the user exists in them.
+  - DL3066

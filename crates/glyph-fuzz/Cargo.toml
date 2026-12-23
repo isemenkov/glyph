@@ -1,0 +1,81 @@
+[package]
+name = "glyph-fuzz"
+description = "Fuzz targets of the parsers that read text from outside"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[package.metadata]
+cargo-fuzz = true
+
+[lints]
+workspace = true
+
+[dependencies]
+glyph-config.workspace = true
+glyph-core.workspace = true
+glyph-git.workspace = true
+glyph-lsp.workspace = true
+glyph-remote.workspace = true
+glyph-syntax.workspace = true
+libfuzzer-sys.workspace = true
+serde_json.workspace = true
+
+[[bin]]
+name = "lsp_framer"
+path = "fuzz_targets/lsp_framer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "lsp_message"
+path = "fuzz_targets/lsp_message.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "sftp_packet"
+path = "fuzz_targets/sftp_packet.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ssh_config"
+path = "fuzz_targets/ssh_config.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "git_output"
+path = "fuzz_targets/git_output.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "config"
+path = "fuzz_targets/config.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "syntax_edits"
+path = "fuzz_targets/syntax_edits.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "core_edits"
+path = "fuzz_targets/core_edits.rs"
+test = false
+doc = false
+bench = false

@@ -197,10 +197,42 @@ The `bench-check` step on head and its summary table.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| zizmor's default policy for action pins | The same policy written out in `.github/zizmor.yml` | At 1.33.1 the default asks for a commit SHA from `actions/*` too |
+| Configs `.taplo.toml`, `_typos.toml`, `lychee.toml` | Also `.github/actionlint.yaml` (Ubicloud's runner label) and `.hadolint.yaml` (two rules left out, with reasons) | Both tools report them otherwise |
+| `taplo-cli` through `cargo binstall` | Release binary, its checksums written into the Dockerfile, version read by `ci/pins.sh` | `binstall` finds no binary and compiles it for minutes at every image build; taplo publishes no checksums |
+| `cargo-fuzz` in the dev image | In the `fuzz` stage alone | Nothing else uses it |
+| `.cargo/mutants.toml` skips `glyph-fuzz` | Unchanged | `docker/mutants.sh` names the crates it mutates |
+| Typos and broken links of landed plans left out per file | Left out per word and per link target | The rest of those files stays checked |
+| Budget table from `make bench-check`'s output | The bench prints a line per case, met or missed; `docker/bench-profile.sh budgets` makes the table | It printed the misses alone |
+| `config` target: five parsers | Also `snippets::parse` | A user's file as well |
+| Fuzz flags not named | `-timeout=30 -rss_limit_mb=4096 -len_control=0` | With libFuzzer's default the slow targets stayed at inputs of 4 to 11 bytes |
 
 ## Status
 
-Planned.
+In progress: implemented in 0.13.71 (untagged), not fully verified.
+
+- The seven static checks pass on the tree, together in 3.5 s on 4 CPUs.
+  Each failed on a planted problem; `cargo machete` found one in
+  `glyph-core` but missed one in `glyph-bench`.
+- The checks found no real typo and no unused dependency; one broken
+  anchor in `concurrency.md`, an unquoted variable in the reaper
+  workflow and Dockerfile findings were fixed.
+- The eight fuzz targets ran five minutes each, all at once on 4 CPUs:
+  no crash.
+
+- `make coverage`: 4281 tests pass, 91.2 % of the lines; the numbers per
+  crate are in [testing.md](../../architecture/testing.md#coverage).
+- On the final images, `make fuzz-list` lists eight targets, `make fuzz`
+  ran `lsp_framer` for a minute, and `docker/fuzz.sh batch 1` ran and
+  minimized all eight: no crash.
+- `make bench-check` prints a line per case and the table is made from
+  them. All six lavapipe cases miss their budgets: 29 ms of 13 ms at 4K
+  and 8 to 10 ms of 6 ms at 1080p, nearly all of it `draw`, with other
+  programs running. Change 167 measured 12.2 ms for the 4K `type_char`
+  draw. This change touches no drawing code; the cause is not known.
+
+Still to do: the `CI`, `Coverage`, `Fuzz` and `Profile` workflows on
+`master`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

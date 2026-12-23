@@ -356,6 +356,20 @@ No confirmed changes.
 | `scroll/100` | 40.000 µs | 50.000 µs | +25.0% | ±12.4% |' \
         "$(cmd_compare "$work/cmp/base" "$work/cmp/head" --out "$work/cmp/out")"
 
+    check "budget table" "## Latency budgets, head
+
+1 of 2 cases within budget. The budgets are for the maintainer's machine: here they inform, and a miss fails nothing.
+
+| Case | Median | Budget | |
+|---|---|---|---|
+| full blink 4k on llvmpipe (LLVM 19: 256 bits) | 5.12 ms | 13.00 ms | met |
+| full wheel 1080p on llvmpipe | 7.00 ms | 6.00 ms | **missed** |" \
+        "$(printf '%s\n' 'full blink 4k' 'budget met: full blink 4k on llvmpipe (LLVM 19: 256 bits): 5120 µs of 13000 µs' \
+            'budget missed: full wheel 1080p on llvmpipe: 7000 µs of 6000 µs' '1 cases over budget' | cmd_budgets)"
+    check "budget table of a failed run" "## Latency budgets, head
+
+No case was held against a budget." "$(echo 'error: could not compile' | cmd_budgets)"
+
     check "hot table" '### typing: hot functions by self time
 
 | Share | Self | Function |
@@ -493,6 +507,13 @@ reason=Base \`${two:0:7}\` (the last profiled commit) and head \`${three:0:7}\` 
 docker/build-push-action v7 https://github.com/docker/build-push-action
 github/codeql-action/init v3 https://github.com/github/codeql-action
 actions/cache/restore v6 https://github.com/actions/cache" "$(workflow_pins "$fixtures/workflow.yml")"
+    sha=0123456789abcdef0123456789abcdef01234567
+    printf '      - uses: docker/build-push-action@%s # v7.4.0\n      - uses: actions/checkout@%s\n' "$sha" "$sha" >"$work/sha.yml"
+    check "pins by commit give the tag of their comment" "docker/build-push-action v7.4.0 https://github.com/docker/build-push-action
+actions/checkout $sha https://github.com/actions/checkout" "$(workflow_pins "$work/sha.yml")"
+    printf 'FROM x\nARG UID=1000\nARG ACTIONLINT_VERSION=v1.7.12\nARG HADOLINT_VERSION=v2.17.0\nARG OTHER_VERSION=v1\n' >"$work/Dockerfile"
+    check "pins of a Dockerfile" "actionlint v1.7.12 https://github.com/rhysd/actionlint
+hadolint v2.17.0 https://github.com/hadolint/hadolint" "$(script_pins "$work/Dockerfile")"
     check "script pins" "hcloud v1.71.0 https://github.com/hetznercloud/cli
 actions-runner v2.338.2 https://github.com/actions/runner" "$(script_pins "$fixtures/launcher.sh")"
     check "pins grouped by file" "a v1 u f1,f2
@@ -613,6 +634,77 @@ CI passed on abc123: https://github.com/o/r/actions/runs/1" "$(passed \
 hetzner: CI on abc123 did not finish within 0 minutes" \
         "$(minutes=0 passed "[{\"status\": \"in_progress\", \"conclusion\": null, $url}]")"
     unset -f gh
+
+) || { echo "FAIL: a block stopped early"; echo fail >>"$results"; }
+
+(
+    # shellcheck source=docker/fuzz.sh
+    source "$top/docker/fuzz.sh"
+    set +e
+
+    check "this repo's fuzz targets" "lsp_framer lsp_message sftp_packet ssh_config git_output config syntax_edits core_edits" \
+        "$(targets | paste -sd ' ')"
+    crate=$work/fuzz
+    mkdir -p "$crate/artifacts/a" "$crate/corpus/a"
+    printf '[package]\nname = "x"\n\n[[bin]]\nname = "a"\npath = "fuzz_targets/a.rs"\n\n[[bin]]\nname = "b_c"\n\n[dependencies]\nname = "y"\n' >"$crate/Cargo.toml"
+    check "targets named" b_c "$(chosen b_c)"
+    refused() { ("$@" 2>&1); }
+    check "unknown target refused" "fuzz: no fuzz target named b; there are: a b_c" "$(refused chosen b)"
+    check "batch without minutes refused" "fuzz: batch needs the minutes per target, not 'a'" "$(refused cmd_batch a)"
+    check "batch of no minutes refused" "fuzz: batch needs the minutes per target, not '0'" "$(refused cmd_batch 0)"
+    (cmd_batch 5 nothing >/dev/null 2>&1)
+    check "batch of an unknown target, exit" 2 $?
+    check "run without a target refused" "fuzz: run needs a target" "$(refused cmd_run)"
+    check "flags before -- refused" "fuzz: libFuzzer's flags go after --" "$(refused cmd_run a -runs=1)"
+    cargo_fuzz() { echo "$*"; }
+    check "run passes libFuzzer's flags" "run a -- -timeout=30 -rss_limit_mb=4096 -len_control=0 -runs=1" "$(cmd_run a -- -runs=1)"
+    check "run takes input files" "run a x/crash-1 -- -timeout=30 -rss_limit_mb=4096 -len_control=0" "$(cmd_run a x/crash-1)"
+    cargo_fuzz() { [ "$1 $2" != "run a" ] && echo "$1 $2"; }
+    check "a batch goes on after a crash" "cmin a
+run b_c
+cmin b_c" "$(cmd_batch 1 | grep -v '^==')"
+    (cmd_batch 1 >/dev/null)
+    check "a batch with a crash fails" 1 $?
+    (cmd_batch 1 b_c >/dev/null)
+    check "a batch without one does not" 0 $?
+    check "hours of two targets" 2 "$(cmd_hours 20)"
+    check "hours of one target" 1 "$(cmd_hours 7 a)"
+    check "too many hours refused" "fuzz: 2 targets at 900 minutes take 31 hours, more than 24" "$(refused cmd_hours 900)"
+
+    printf 'xyz' >"$crate/artifacts/a/crash-1"
+    touch "$crate/corpus/a/1" "$crate/corpus/a/2"
+    check "summary with a crash" '| a | 1 | 2 |
+| b_c | 0 | 0 |
+- `a/crash-1` (3 bytes)' "$(cmd_summary | grep -e '^| [ab]' -e '^- ')"
+    check "summary without one" '## Fuzzing
+
+| Target | Crashes | Corpus |
+|---|---|---|
+| b_c | 0 | 0 |' "$(cmd_summary b_c)"
+
+) || { echo "FAIL: a block stopped early"; echo fail >>"$results"; }
+
+(
+    # shellcheck source=docker/coverage.sh
+    source "$top/docker/coverage.sh"
+    set +e
+
+    printf '%s' '{"data": [{"files": [
+        {"filename": "/workspace/crates/glyph-b/src/a.rs", "summary": {"lines": {"count": 100, "covered": 90}}},
+        {"filename": "/workspace/crates/glyph-a/src/a.rs", "summary": {"lines": {"count": 200, "covered": 199}}},
+        {"filename": "/workspace/crates/glyph-b/src/b.rs", "summary": {"lines": {"count": 200, "covered": 100}}}
+    ]}]}' >"$work/coverage.json"
+    check "coverage per crate, least first" "## Line coverage
+
+| Crate | Lines | Covered | Share |
+|---|---|---|---|
+| glyph-b | 300 | 190 | 63.3 % |
+| glyph-a | 200 | 199 | 99.5 % |
+| All | 500 | 389 | 77.8 % |" "$(main table "$work/coverage.json")"
+    (main --bogus >/dev/null 2>&1)
+    check "unknown coverage argument refused" 2 $?
+    (main table >/dev/null 2>&1)
+    check "coverage table without a file refused" 2 $?
 
 ) || { echo "FAIL: a block stopped early"; echo fail >>"$results"; }
 

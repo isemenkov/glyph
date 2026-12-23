@@ -20,3 +20,8 @@ failure-output = "never"
 
 [profile.health.junit]
 path = "junit.xml"
+
+# Instrumented tests run about twice as long.
+[profile.coverage]
+fail-fast = false
+slow-timeout = { period = "120s", terminate-after = 5 }

@@ -7,26 +7,30 @@ targets = ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"]
 version = 2
 yanked = "deny"
 ignore = [
-  # fontdb 0.23 (under cosmic-text 0.19) reads font metadata with ttf-parser and has no release without it; shaping and outlines use skrifa.
-  { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained, no fontdb release without it" },
+    # fontdb 0.23 (under cosmic-text 0.19) reads font metadata with ttf-parser and has no release without it; shaping and outlines use skrifa.
+    { id = "RUSTSEC-2026-0192", reason = "ttf-parser unmaintained, no fontdb release without it" },
 ]
 
 [licenses]
 version = 2
 allow = [
-  "MIT",
-  "Apache-2.0",
-  "Apache-2.0 WITH LLVM-exception",
-  "BSD-2-Clause",
-  "BSD-3-Clause",
-  "ISC",
-  "Zlib",
-  "Unicode-3.0",
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
 ]
 confidence-threshold = 0.93
 unused-allowed-license = "allow"
 # MPL-2.0 is file-level copyleft; the crate is used unmodified from crates.io and the README says where its source is.
-exceptions = [{ crate = "nucleo-matcher", allow = ["MPL-2.0"] }]
+exceptions = [
+    { crate = "nucleo-matcher", allow = ["MPL-2.0"] },
+    # LLVM's libFuzzer, built into the fuzz targets alone; the glyph binary does not hold it.
+    { crate = "libfuzzer-sys", allow = ["NCSA"] },
+]
 
 [licenses.private]
 ignore = true

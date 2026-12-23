@@ -1,0 +1,67 @@
+[files]
+ignore-hidden = false
+extend-exclude = [
+    ".git/",
+    ".idea/",
+    "docs/research/",
+    "crates/glyph-bench/fixtures/",
+    "**/testdata/",
+    "**/tests/fixtures/",
+    "**/proptest-regressions/",
+    "*.snap",
+    "*.png",
+    "Cargo.lock",
+]
+
+[default]
+extend-ignore-re = [
+    # Latin-1 and escaped text cut before its accent.
+    'caf\\[xu]',
+    # A key's letter set apart, in the keymap's plan.
+    '`d`elete',
+    # A short commit id.
+    '\b5abd101\b',
+]
+
+[default.extend-words]
+# Names.
+brin = "brin"
+darcula = "darcula"
+flate = "flate"
+invokable = "invokable"
+ratatui = "ratatui"
+# "PNGs" and "Nd" (days in `:earlier`) are read as PN and Nd.
+nd = "nd"
+pn = "pn"
+# "mis-parse", "mis-color".
+mis = "mis"
+# The misspelled command of the keymap's error messages.
+wrod = "wrod"
+# A completion kind's short name, and the start of "foo" as typed.
+fo = "fo"
+# Possessives in test names, which hold no apostrophe.
+branchs = "branchs"
+childs = "childs"
+
+[default.extend-identifiers]
+BA = "BA"
+hel1 = "hel1"
+
+[type.wgsl]
+extend-glob = ["*.wgsl"]
+
+[type.wgsl.extend-words]
+ba = "ba"
+
+[type.rust]
+# Words the tests cut at cursors, and a setting they misspell.
+extend-ignore-re = ['two thr\|', '\]#hree', 'tab-widht']
+
+# Texts and words typed in part by the tests; `find_alls` lists FindAlls.
+[type.rust.extend-words]
+abd = "abd"
+alls = "alls"
+alph = "alph"
+ba = "ba"
+gam = "gam"
+sav = "sav"

@@ -26,4 +26,4 @@ jobs:
       - env:
           HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
           DRY_RUN: ${{ inputs.dry-run && '--dry-run' || '' }}
-        run: ci/hetzner.sh reap $DRY_RUN
+        run: ci/hetzner.sh reap ${DRY_RUN:+"$DRY_RUN"}
