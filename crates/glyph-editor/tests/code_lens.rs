@@ -5,8 +5,8 @@ use glyph_config::{Key, KeyCode, KeymapFile, Modifiers, keymap};
 use glyph_core::position::Encoding;
 use glyph_core::{Rope, Selection};
 use glyph_editor::{
-    CodeLens, DocumentId, Editor, Keymap, LspRequest, PickerKind, Request, Role, ServerFeatures,
-    Top, cursor_position,
+    Axis, CodeLens, DocumentId, Editor, Keymap, LspRequest, PickerKind, Request, Role,
+    ServerFeatures, Top, ViewId, cursor_position,
 };
 
 use crate::common::keys;
@@ -92,8 +92,12 @@ fn answered(text: &str, lenses: Vec<CodeLens>) -> (Editor, DocumentId, u64) {
 }
 
 fn rows(editor: &Editor) -> Vec<(usize, String)> {
+    rows_in(editor, editor.focused())
+}
+
+fn rows_in(editor: &Editor, view: ViewId) -> Vec<(usize, String)> {
     editor
-        .blocks(editor.focused())
+        .blocks(view)
         .unwrap_or_else(|err| panic!("{err}"))
         .iter()
         .flat_map(|block| block.rows.iter().map(|row| (block.line, row.text.clone())))
@@ -315,4 +319,38 @@ fn a_view_at_the_start_shows_the_lens_of_the_first_line() {
         .key(&press, Instant::now())
         .unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(cursor_offset(&editor), Some(2));
+}
+
+#[test]
+fn both_views_of_a_document_follow_an_edit() {
+    let (mut editor, _, _) = answered("a\n  b\nc\n", vec![lens(4, Some("one"))]);
+    let first = editor.focused();
+    let second = editor
+        .split_view(Axis::Vertical)
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(sent(&mut editor).1, []);
+    at(&mut editor, 0);
+    for (typed, row) in [
+        ("o esc", (2, "  one")),
+        ("down home i space esc", (2, "   one")),
+    ] {
+        keys(&mut editor, typed);
+        assert_eq!(sent(&mut editor).1, []);
+        for view in [first, second] {
+            assert_eq!(
+                rows_in(&editor, view),
+                [(row.0, row.1.to_owned())],
+                "{typed}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_new_tab_width_indents_the_rows_again() {
+    let (mut editor, _, _) = answered("a\n\tb\n", vec![lens(3, Some("one"))]);
+    assert_eq!(rows(&editor), [(1, "    one".to_owned())]);
+    editor.set_tab_width(2);
+    assert_eq!(sent(&mut editor).1, []);
+    assert_eq!(rows(&editor), [(1, "  one".to_owned())]);
 }

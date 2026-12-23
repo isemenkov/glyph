@@ -8,6 +8,8 @@ use crate::cursor;
 use crate::document::{Document, DocumentId};
 use crate::editor::Editor;
 use crate::error::EditorError;
+use crate::line_blocks::replaced_lines;
+use crate::line_spans::touched_lines;
 use crate::lsp::inlays::{self, Affinity, Anchored};
 use crate::markup::{Role, RoleSpan};
 use crate::navigate::Ask;
@@ -83,15 +85,25 @@ pub(crate) struct LensState {
     /// The version asked last.
     asked: Option<u64>,
     asking: Option<Asking>,
-    /// Raised whenever what shows changes other than by an edit.
+    /// The rows of the lenses; `None` until a view needs them after what
+    /// shows changed other than by an edit.
+    rows: Option<LensRows>,
+    /// Raised whenever the rows change.
     stamp: u64,
 }
 
-/// What a view's lens rows were last built from.
+/// The row above each line with a lens that has a title, for one tab
+/// width.
+#[derive(Debug, Clone)]
+struct LensRows {
+    tab_width: usize,
+    blocks: Vec<Block>,
+}
+
+/// Which lens rows a view was last given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct LensKey {
     document: DocumentId,
-    version: u64,
     stamp: u64,
     tab_width: usize,
 }
@@ -112,7 +124,11 @@ enum Found {
 }
 
 impl LensState {
-    pub(crate) fn edited(&mut self, changes: &ChangeSet) {
+    /// After `changes` turned `before` into `after`: moves the lenses,
+    /// builds the rows of the touched lines again and renumbers those
+    /// after them. Without `before` every row is built again.
+    pub(crate) fn edited(&mut self, changes: &ChangeSet, before: Option<&Rope>, after: &Rope) {
+        let held = !self.lenses.is_empty();
         inlays::move_anchored(&mut self.lenses, changes);
         if let Some(asking) = &mut self.asking {
             match asking.since.compose(changes) {
@@ -120,6 +136,35 @@ impl LensState {
                 Err(_) => self.asking = None,
             }
         }
+        if !held || changes.is_identity() {
+            return;
+        }
+        let Some(before) = before else {
+            self.outdate_rows();
+            return;
+        };
+        if let Some(rows) = &mut self.rows
+            && rows.edited(&self.lenses, changes, before, after)
+        {
+            self.stamp += 1;
+        }
+    }
+
+    /// Has the rows built again when a view needs them.
+    fn outdate_rows(&mut self) {
+        self.rows = None;
+        self.stamp += 1;
+    }
+
+    /// The rows on `rope`, built when they are outdated or of another tab
+    /// width.
+    fn blocks(&mut self, rope: &Rope, tab_width: usize) -> &[Block] {
+        let kept = self.rows.take().filter(|rows| rows.tab_width == tab_width);
+        let rows = kept.unwrap_or_else(|| LensRows {
+            tab_width,
+            blocks: build_blocks(&self.lenses, rope, tab_width),
+        });
+        &self.rows.insert(rows).blocks
     }
 
     /// Asks for the document's lenses again at the next requests, the
@@ -174,7 +219,7 @@ impl LensState {
         }
         self.lenses = lenses;
         self.list = Some((asking.seq, asking.version));
-        self.stamp += 1;
+        self.outdate_rows();
     }
 
     /// Whether the lenses are of the text at `version`.
@@ -193,38 +238,6 @@ impl LensState {
             .map(|lens| {
                 lens.stage = Stage::Resolving;
                 lens.index
-            })
-            .collect()
-    }
-
-    /// The row above each line with a lens that has a title.
-    fn blocks(&self, rope: &Rope, tab_width: usize) -> Vec<Block> {
-        let mut rows: Vec<(usize, String)> = Vec::new();
-        for lens in self.lenses.iter().filter(|lens| !lens.title.is_empty()) {
-            let line = rope.char_to_line(lens.pos);
-            match rows.last_mut() {
-                Some((last, text)) if *last == line => {
-                    text.push_str(SEPARATOR);
-                    text.push_str(&lens.title);
-                }
-                _ => rows.push((line, lens.title.clone())),
-            }
-        }
-        rows.into_iter()
-            .map(|(line, titles)| {
-                let indent = indent_cells(rope, line, tab_width);
-                let text = format!("{}{titles}", " ".repeat(indent));
-                Block {
-                    line,
-                    rows: Arc::new([VirtualRow {
-                        spans: vec![RoleSpan {
-                            bytes: indent..text.len(),
-                            role: Role::Inlay,
-                        }],
-                        text,
-                        ..VirtualRow::default()
-                    }]),
-                }
             })
             .collect()
     }
@@ -282,6 +295,90 @@ impl LensState {
             )
         }
     }
+}
+
+impl LensRows {
+    /// Brings the rows up to date with `lenses`, already moved through
+    /// `changes`. Whether any changed.
+    fn edited(
+        &mut self,
+        lenses: &[Lens],
+        changes: &ChangeSet,
+        before: &Rope,
+        after: &Rope,
+    ) -> bool {
+        let first_lens = |line: usize| {
+            if line < after.len_lines() {
+                let start = after.line_to_char(line);
+                lenses.partition_point(|lens| lens.pos < start)
+            } else {
+                lenses.len()
+            }
+        };
+        let mut differs = false;
+        let mut shift = 0;
+        let mut old = std::mem::take(&mut self.blocks).into_iter().peekable();
+        let mut blocks = Vec::with_capacity(old.len());
+        for run in replaced_lines(&touched_lines(changes, before, after)) {
+            while let Some(block) = old.next_if(|block| block.line < run.old.start) {
+                differs |= shift != 0;
+                blocks.push(moved(block, shift));
+            }
+            let mut touched = Vec::new();
+            while let Some(block) = old.next_if(|block| block.line < run.old.end) {
+                touched.push(block);
+            }
+            let first = run.old.start.saturating_add_signed(shift);
+            let lenses = &lenses[first_lens(first)..first_lens(first + run.new)];
+            let built = build_blocks(lenses, after, self.tab_width);
+            differs |= built != touched;
+            blocks.extend(built);
+            shift += run.new.cast_signed() - run.old.len().cast_signed();
+        }
+        differs |= shift != 0 && old.peek().is_some();
+        blocks.extend(old.map(|block| moved(block, shift)));
+        self.blocks = blocks;
+        differs
+    }
+}
+
+fn moved(block: Block, lines: isize) -> Block {
+    Block {
+        line: block.line.saturating_add_signed(lines),
+        ..block
+    }
+}
+
+/// The row above each line with one of `lenses` that has a title.
+fn build_blocks(lenses: &[Lens], rope: &Rope, tab_width: usize) -> Vec<Block> {
+    let mut rows: Vec<(usize, String)> = Vec::new();
+    for lens in lenses.iter().filter(|lens| !lens.title.is_empty()) {
+        let line = rope.char_to_line(lens.pos);
+        match rows.last_mut() {
+            Some((last, text)) if *last == line => {
+                text.push_str(SEPARATOR);
+                text.push_str(&lens.title);
+            }
+            _ => rows.push((line, lens.title.clone())),
+        }
+    }
+    rows.into_iter()
+        .map(|(line, titles)| {
+            let indent = indent_cells(rope, line, tab_width);
+            let text = format!("{}{titles}", " ".repeat(indent));
+            Block {
+                line,
+                rows: Arc::new([VirtualRow {
+                    spans: vec![RoleSpan {
+                        bytes: indent..text.len(),
+                        role: Role::Inlay,
+                    }],
+                    text,
+                    ..VirtualRow::default()
+                }]),
+            }
+        })
+        .collect()
 }
 
 fn on_one_line(title: &str) -> String {
@@ -357,8 +454,8 @@ impl Editor {
         }
     }
 
-    /// Gives each view the rows of its document's lenses, built again
-    /// when an edit moved them.
+    /// Gives each view the rows of its document's lenses when they
+    /// changed.
     pub(crate) fn sync_lens_blocks(&mut self) {
         let ids: Vec<ViewId> = self.views.keys().copied().collect();
         for view in ids {
@@ -372,13 +469,12 @@ impl Editor {
         let Some(v) = self.views.get(&view) else {
             return;
         };
-        let Some(doc) = self.documents.get(&v.document) else {
+        let Some(doc) = self.documents.get_mut(&v.document) else {
             return;
         };
         let tab_width = self.settings.tab_width();
         let key = (!doc.lenses.lenses.is_empty()).then_some(LensKey {
             document: v.document,
-            version: doc.version,
             stamp: doc.lenses.stamp,
             tab_width,
         });
@@ -387,13 +483,13 @@ impl Editor {
         }
         let blocks = doc.lenses.blocks(&doc.rope, tab_width);
         let hold = hold || v.lens_key.is_none();
-        let same = v.rows.of(BlockSource::Lenses) == blocks.as_slice();
+        let blocks = (v.rows.of(BlockSource::Lenses) != blocks).then(|| blocks.to_vec());
         if let Some(v) = self.views.get_mut(&view) {
             v.lens_key = key;
         }
-        if same {
+        let Some(blocks) = blocks else {
             return;
-        }
+        };
         let _ = if hold {
             self.set_blocks_holding_cursor(view, BlockSource::Lenses, blocks)
         } else {
@@ -520,7 +616,7 @@ impl Editor {
             if let Some(lens) = state.lenses.iter_mut().find(|lens| lens.index == index) {
                 lens.stage = Stage::Ready;
                 lens.title = title;
-                state.stamp += 1;
+                state.outdate_rows();
             }
         });
         self.go_on_with_lens(document);
@@ -631,6 +727,7 @@ fn code_lens(ctx: &mut Context<'_>) -> Result<(), EditorError> {
 #[allow(clippy::single_range_in_vec_init)]
 mod tests {
     use glyph_core::Edit;
+    use proptest::prelude::*;
 
     use super::*;
 
@@ -655,10 +752,10 @@ mod tests {
         state
     }
 
-    fn rows(state: &LensState, rope: &Rope) -> Vec<(usize, String)> {
+    fn rows(state: &mut LensState, rope: &Rope) -> Vec<(usize, String)> {
         state
             .blocks(rope, 4)
-            .into_iter()
+            .iter()
             .map(|block| (block.line, block.rows[0].text.clone()))
             .collect()
     }
@@ -675,7 +772,7 @@ mod tests {
     #[test]
     fn lenses_of_a_line_share_a_row_indented_like_it() {
         let rope = Rope::from_str("a\n \t b\nc");
-        let state = state(
+        let mut state = state(
             &rope,
             vec![
                 lens(7, Some("last")),
@@ -686,7 +783,7 @@ mod tests {
             ],
         );
         assert_eq!(
-            rows(&state, &rope),
+            rows(&mut state, &rope),
             [
                 (1, "     Run test | Debug".to_owned()),
                 (2, "last".to_owned())
@@ -709,19 +806,20 @@ mod tests {
         state.asking = Some(asking(&rope, 2));
         let changes = ChangeSet::from_edits(8, [Edit::insert(3, "x\n")])
             .unwrap_or_else(|err| panic!("{err}"));
-        state.edited(&changes);
         let text = Rope::from_str("ab\nx\ncd\nef");
+        state.edited(&changes, Some(&rope), &text);
         assert_eq!(
-            rows(&state, &text),
+            rows(&mut state, &text),
             [(0, "one".to_owned()), (2, "two".to_owned())]
         );
         let late = state.asking.take().unwrap_or_else(|| panic!("asked"));
         state.replace(&late, vec![lens(6, Some("three"))]);
-        assert_eq!(rows(&state, &text), [(3, "three".to_owned())]);
+        assert_eq!(rows(&mut state, &text), [(3, "three".to_owned())]);
         let changes =
             ChangeSet::from_edits(10, [Edit::delete(7, 10)]).unwrap_or_else(|err| panic!("{err}"));
-        state.edited(&changes);
+        state.edited(&changes, Some(&text), &Rope::from_str("ab\nx\ncd"));
         assert!(state.lenses.is_empty());
+        assert_eq!(state.blocks(&text, 4), []);
     }
 
     #[test]
@@ -740,7 +838,7 @@ mod tests {
             vec![lens(3, None), lens(3, None), lens(6, None)],
         );
         assert_eq!(
-            rows(&state, &rope),
+            rows(&mut state, &rope),
             [(1, "1 reference | 2 implementations".to_owned())]
         );
         assert_eq!(state.resolve_on(&rope, &[0..2]), [0, 1]);
@@ -782,5 +880,96 @@ mod tests {
             ..LensState::default()
         };
         assert_eq!(first.found(&rope, 0, 1), Found::Waiting);
+    }
+
+    fn edit(rope: &Rope, edits: Vec<Edit>) -> (ChangeSet, Rope) {
+        let changes =
+            ChangeSet::from_edits(rope.len_chars(), edits).unwrap_or_else(|err| panic!("{err}"));
+        let mut after = rope.clone();
+        changes
+            .apply(&mut after)
+            .unwrap_or_else(|err| panic!("{err}"));
+        (changes, after)
+    }
+
+    #[test]
+    fn the_stamp_rises_only_when_rows_change() {
+        let rope = Rope::from_str("a\n  b\nc\n");
+        let mut state = state(&rope, vec![lens(4, Some("one"))]);
+        let mut stamp = state.stamp;
+        assert_eq!(rows(&mut state, &rope), [(1, "  one".to_owned())]);
+        assert_eq!(state.stamp, stamp, "building them changes none");
+        let mut text = rope;
+        for (at, typed, raised, shown) in [
+            (0, "x", false, (1, "  one")),
+            (6, "x", false, (1, "  one")),
+            (8, "\n", false, (1, "  one")),
+            (3, " ", true, (1, "   one")),
+            (0, "\n", true, (2, "   one")),
+        ] {
+            let (changes, after) = edit(&text, vec![Edit::insert(at, typed)]);
+            state.edited(&changes, Some(&text), &after);
+            text = after;
+            assert_eq!(state.stamp > stamp, raised, "{typed:?} at {at}");
+            stamp = state.stamp;
+            assert_eq!(rows(&mut state, &text), [(shown.0, shown.1.to_owned())]);
+        }
+        let (changes, after) = edit(&text, vec![Edit::insert(0, "\n")]);
+        state.edited(&changes, None, &after);
+        assert!(state.stamp > stamp, "without the text before");
+        assert_eq!(rows(&mut state, &after), [(3, "   one".to_owned())]);
+    }
+
+    fn piece() -> impl Strategy<Value = String> {
+        prop::sample::select(vec![
+            "a", "bc", " ", "\t", "é", "\n", "\r", "\r\n", "a\n b\n", "",
+        ])
+        .prop_map(str::to_owned)
+    }
+
+    proptest! {
+        #[test]
+        fn rows_after_edits_equal_rows_built_in_full(
+            text in proptest::collection::vec(piece(), 0..40),
+            titles in proptest::collection::vec(0usize..4, 1..8),
+            steps in proptest::collection::vec(
+                proptest::collection::vec((0usize..30, 0usize..6, piece()), 1..5),
+                1..6,
+            ),
+        ) {
+            let mut rope = Rope::from_str(&text.concat());
+            let lenses = (0..=rope.len_chars())
+                .zip(titles.iter().cycle())
+                .filter_map(|(at, title)| match title {
+                    0 => None,
+                    1 => Some(lens(at, Some(""))),
+                    _ => Some(lens(at, Some(&at.to_string()))),
+                })
+                .collect();
+            let mut state = state(&rope, lenses);
+            let mut shown = state.blocks(&rope, 4).to_vec();
+            for step in steps {
+                let len = rope.len_chars();
+                let mut from = 0;
+                let mut edits = Vec::new();
+                for (skip, delete, insert) in step {
+                    let start = from + skip;
+                    if start > len {
+                        break;
+                    }
+                    let end = (start + delete).min(len);
+                    edits.push(Edit::replace(start, end, insert));
+                    from = end + 1;
+                }
+                let (changes, after) = edit(&rope, edits);
+                let stamp = state.stamp;
+                state.edited(&changes, Some(&rope), &after);
+                let full = build_blocks(&state.lenses, &after, 4);
+                prop_assert_eq!(state.blocks(&after, 4), &full, "{:?} to {:?}", rope, after);
+                prop_assert_eq!(state.stamp != stamp, full != shown, "{:?} to {:?}", rope, after);
+                shown = full;
+                rope = after;
+            }
+        }
     }
 }

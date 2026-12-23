@@ -2,7 +2,7 @@
 //! semantic tokens, inlay hints, code lenses, diagnostics and symbols,
 //! each alone, all together and none; and one event with 1 to 200
 //! documents open. Then the candidates of change 304 for keeping the
-//! hints and the lenses' rows through an edit.
+//! hints through an edit.
 
 #![allow(clippy::expect_used)]
 
@@ -29,7 +29,6 @@ use glyph_editor::{
 };
 use glyph_syntax::{Changed, parse};
 use server_data::anchored::{Anchored, map_all, map_near};
-use server_data::lenses::{self, Lens, Lenses};
 
 const SOURCES: [&str; 6] = [
     include_str!("../fixtures/text.rs"),
@@ -44,7 +43,6 @@ const OPEN: [usize; 3] = [1, 20, 200];
 const OPEN_LINES: usize = 1_000;
 const ROWS: usize = 100;
 const COLUMNS: usize = 200;
-const TAB_WIDTH: usize = 4;
 /// Lines per diagnostic.
 const DIAGNOSTIC_EVERY: usize = 100;
 
@@ -571,30 +569,22 @@ fn idle_event(bencher: Bencher, open: usize) {
     bencher.bench_local(|| session.editor.take_requests());
 }
 
-/// One typed char or line break and the edit that takes it back.
+/// A char typed on the first line and the edit that takes it back.
 struct Edited {
     before: Rope,
-    after: Rope,
     typed: ChangeSet,
     back: ChangeSet,
 }
 
 impl Edited {
-    fn new(typed: Typed, at: At, lines: usize) -> Self {
+    fn new(lines: usize) -> Self {
         let before = document(lines);
-        let pos = before.line_to_char(at.line(&before) + 1) - 1;
-        let text = match typed {
-            Typed::Char => "x",
-            Typed::Ret => "\n",
-        };
+        let pos = before.line_to_char(1) - 1;
         let len = before.len_chars();
-        let typed = ChangeSet::from_edits(len, [Edit::insert(pos, text)]).expect("an edit");
+        let typed = ChangeSet::from_edits(len, [Edit::insert(pos, "x")]).expect("an edit");
         let back = ChangeSet::from_edits(len + 1, [Edit::delete(pos, pos + 1)]).expect("an edit");
-        let mut after = before.clone();
-        typed.apply(&mut after).expect("applied");
         Self {
             before,
-            after,
             typed,
             back,
         }
@@ -602,28 +592,23 @@ impl Edited {
 
     /// Times `edited` on `data` for the typed change; the change back is
     /// not timed. The data after both.
-    fn time<T>(
-        &self,
-        bencher: Bencher,
-        data: T,
-        edited: impl Fn(&mut T, &ChangeSet, &Rope, &Rope) + Sync,
-    ) -> T {
+    fn time<T>(&self, bencher: Bencher, data: T, edited: impl Fn(&mut T, &ChangeSet) + Sync) -> T {
         let data = RefCell::new((data, false));
         bencher
             .with_inputs(|| {
                 let (data, typed) = &mut *data.borrow_mut();
                 if std::mem::take(typed) {
-                    edited(data, &self.back, &self.after, &self.before);
+                    edited(data, &self.back);
                 }
             })
             .bench_local_values(|()| {
                 let (data, typed) = &mut *data.borrow_mut();
-                edited(data, &self.typed, &self.before, &self.after);
+                edited(data, &self.typed);
                 *typed = true;
             });
         let (mut data, typed) = data.into_inner();
         if typed {
-            edited(&mut data, &self.back, &self.after, &self.before);
+            edited(&mut data, &self.back);
         }
         data
     }
@@ -646,10 +631,10 @@ impl Anchored for Hint {
 /// the editor moves two, the server's hints and what is drawn of them.
 #[divan::bench(args = LINES, consts = [false, true], sample_count = 100, sample_size = 1)]
 fn hints_edit<const NEAR: bool>(bencher: Bencher, lines: usize) {
-    let edit = Edited::new(Typed::Char, At::First, lines);
+    let edit = Edited::new(lines);
     let hints: Vec<Hint> = hints_of(&edit.before).into_iter().map(Hint).collect();
     let given = hints.clone();
-    let hints = edit.time(bencher, hints, |hints, changes, _, _| {
+    let hints = edit.time(bencher, hints, |hints, changes| {
         if NEAR {
             map_near(hints, changes);
         } else {
@@ -657,27 +642,4 @@ fn hints_edit<const NEAR: bool>(bencher: Bencher, lines: usize) {
         }
     });
     assert_eq!(hints, given, "the same hints");
-}
-
-/// The lenses and their rows alone moved through a line break on the
-/// first line, which renumbers every row.
-#[divan::bench(args = LINES, consts = [false, true], sample_count = 100, sample_size = 1)]
-fn lenses_edit<const TOUCHED: bool>(bencher: Bencher, lines: usize) {
-    let edit = Edited::new(Typed::Ret, At::First, lines);
-    let given = lenses_of(&edit.before)
-        .into_iter()
-        .map(|lens| Lens {
-            pos: lens.pos,
-            title: lens.title.unwrap_or_default(),
-        })
-        .collect();
-    let candidate = if TOUCHED {
-        lenses::Candidate::Touched
-    } else {
-        lenses::Candidate::Now
-    };
-    let kept = Lenses::new(candidate, TAB_WIDTH, &edit.before, given);
-    let blocks = kept.blocks().to_vec();
-    let kept = edit.time(bencher, kept, Lenses::edited);
-    assert_eq!(kept.blocks(), blocks, "the same rows");
 }

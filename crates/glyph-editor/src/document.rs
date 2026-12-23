@@ -437,7 +437,7 @@ impl Document {
         self.symbols.edited(changes);
         self.inlays.edited(changes);
         self.hints.edited(changes);
-        self.lenses.edited(changes);
+        self.lenses.edited(changes, before.as_ref(), &self.rope);
         self.colors
             .edited(changes, before.as_ref(), &self.rope, self.version);
         self.semantic.edited(changes, before.as_ref(), &self.rope);

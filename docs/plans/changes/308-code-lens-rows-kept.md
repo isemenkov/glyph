@@ -72,10 +72,27 @@ prototypes go.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Built on an answer, a resolved title and a new tab width | Those drop the rows; the next view that needs them builds them | A document in no view builds none |
+| — | `server_data/mod.rs` changed too; `Edited` in `server_keys.rs` types only a char | What only the lens prototypes used |
 
 ## Status
 
-Planned.
+Done, 0.13.66 (untagged). The tests of `glyph-editor` and `glyph-bench`
+pass (2221) and `make lint` is clean. The full check is left to `CI`.
+
+`server_keys` `key` at 50 000 lines (2 972 lenses), the key and its
+requests, median of 50 (one run before, two after):
+
+| Key | Lenses before | Lenses after | Nothing after |
+|---|---|---|---|
+| char, first line | 5.77 ms | 0.26, 0.23 ms | 0.16, 0.14 ms |
+| char, middle | 5.16 ms | 0.31, 0.27 ms | 0.21, 0.18 ms |
+| `ret`, first line | 5.26 ms | 0.61, 0.53 ms | 0.19, 0.16 ms |
+| `ret`, middle | 4.30 ms | 0.67, 0.58 ms | 0.34, 0.20 ms |
+
+Of the 0.3 to 0.4 ms `ret` still costs over "nothing", most is giving
+the view all its blocks, the rest moving the lenses (change 309) and
+renumbering the rows.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.66] - 2026-12-23 (untagged)
+
+### Changed
+
+- Typing in a long file with code lenses no longer builds the row of
+  every lens again: at 50 000 lines a key took 4 to 6 ms and now takes
+  about 0.3 ms, a line break 0.6 ms.
+
 ## [0.13.65] - 2026-12-23 (untagged)
 
 ### Changed

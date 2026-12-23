@@ -9,11 +9,9 @@ use glyph_core::change::keep_breaks;
 use glyph_core::position::Encoding;
 use glyph_core::{ChangeSet, Edit, Rope, Transaction};
 use glyph_editor::{
-    Affinity, CodeLens, Editor, InlayHint, LspRequest, Request, SemanticToken, ServerFeatures,
-    TokenKind,
+    Affinity, Editor, InlayHint, LspRequest, Request, SemanticToken, ServerFeatures, TokenKind,
 };
 use server_data::anchored::{Anchored, map_all, map_near};
-use server_data::lenses::{self, Lens, Lenses};
 
 const PASTED: [&str; 9] = ["x", "\n", " ", "ab cd", "\n\n", "a\nbc\n", "\r\n", "\r", ""];
 const SEEDS: u64 = 8;
@@ -70,19 +68,6 @@ fn hints(text: &Rope) -> Vec<InlayHint> {
         .collect()
 }
 
-/// A lens at each word but every third.
-fn lens_list(text: &Rope) -> Vec<Lens> {
-    words(text)
-        .iter()
-        .enumerate()
-        .filter(|(n, _)| n % 3 != 0)
-        .map(|(n, word)| Lens {
-            pos: word.start,
-            title: n.to_string(),
-        })
-        .collect()
-}
-
 /// An editor whose server gave the above for `text`, in a view as tall as
 /// the text, so every hint is asked for.
 fn editor(text: &Rope) -> Editor {
@@ -104,7 +89,6 @@ fn editor(text: &Rope) -> Editor {
             ServerFeatures {
                 semantic_tokens: true,
                 inlay_hints: true,
-                code_lens: true,
                 ..ServerFeatures::default()
             },
         )
@@ -116,16 +100,6 @@ fn editor(text: &Rope) -> Editor {
             }
             Request::Lsp(LspRequest::InlayHints { seq, .. }) => {
                 editor.inlay_hints_result(document, seq, Some(hints(text)));
-            }
-            Request::Lsp(LspRequest::CodeLenses { seq, .. }) => {
-                let lenses = lens_list(text)
-                    .into_iter()
-                    .map(|lens| CodeLens {
-                        pos: lens.pos,
-                        title: Some(lens.title),
-                    })
-                    .collect();
-                editor.code_lenses_result(document, seq, Some(lenses));
             }
             _ => {}
         }
@@ -197,8 +171,6 @@ fn candidates_keep_what_the_editor_keeps() {
         let view = editor.focused();
         let mut all: Vec<Hint> = hints(&text).into_iter().map(Hint).collect();
         let mut near = all.clone();
-        let mut rows = [lenses::Candidate::Now, lenses::Candidate::Touched]
-            .map(|candidate| Lenses::new(candidate, 4, &text, lens_list(&text)));
         assert!(!editor_hints(&editor).is_empty(), "the editor has hints");
         for step in 0..EDITS {
             let at = format!("seed {seed}, edit {step}");
@@ -214,19 +186,12 @@ fn candidates_keep_what_the_editor_keeps() {
                 .apply(view, &Transaction::new(changes.clone()), Instant::now())
                 .unwrap_or_else(|err| panic!("{err}"));
             editor.take_requests();
-            let after = editor.focused_document().text().clone();
 
             map_all(&mut all, &changes);
             map_near(&mut near, &changes);
             let expected = editor_hints(&editor);
             assert_eq!(shown(&all), expected, "every hint mapped, {at}");
             assert_eq!(shown(&near), expected, "hints near the edit mapped, {at}");
-
-            let expected = editor.blocks(view).unwrap_or_else(|err| panic!("{err}"));
-            for rows in &mut rows {
-                rows.edited(&changes, &before, &after);
-                assert_eq!(rows.blocks(), expected, "{at}");
-            }
         }
     }
 }

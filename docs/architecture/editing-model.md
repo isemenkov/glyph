@@ -476,7 +476,11 @@ commands. It builds on `glyph-core` for text and transactions,
   `Role::Inlay` (the theme's `inlay-foreground`). A lens belongs to
   the char it starts at and moves with edits; deleting that char drops
   it until the next answer. One with no title shows nothing; one still
-  to be resolved shows the title the lens at its place had before. On
+  to be resolved shows the title the lens at its place had before. The
+  rows are kept in `LensState`, once for every view of the document
+  (change [308](../plans/changes/308-code-lens-rows-kept.md)): an edit
+  builds those of the lines it touches again and renumbers the ones
+  after them, and a view is given them again only when they changed. On
   with `[lsp] code-lens`; off, every row goes and no server is asked.
   `code_lens` (`space A`) takes the lenses of the cursor's line, else
   of the nearest line above with any: one sends
