@@ -418,6 +418,10 @@ commands. It builds on `glyph-core` for text and transactions,
   the `ChangeSet` with its affinity and drops an inlay whose char was
   deleted (the char at `pos` for `After`, the one before for
   `Before`); undo maps them back, a dropped one waits for its source.
+  Only those from the first edit to the last are mapped, the ones
+  after shift by the change in length (`move_anchored`, also for the
+  server's hints and code lenses, change
+  [309](../plans/changes/309-anchored-items-moved-near-edits.md)).
   `Editor::inlays(view, lines)` gives a view's lines' inlays in that
   order, kept per view until the version, the inlays' generation
   (`inlays_generation(view)`, raised by every `set_inlays`) or the

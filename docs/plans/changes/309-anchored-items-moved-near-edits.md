@@ -66,10 +66,25 @@ The new method, the answer sorted first, the prototype gone.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| With hints within 0.25 ms of "nothing" at 50 000 lines | 0.13 to 0.17 ms in the middle, 0.33 to 0.39 ms on the first line | Each of the two lists is 1.4 MB that is out of the cache by the next key: shifting one takes about 0.15 ms in the editor, against 46 µs in the prototype's bench, which moved one list over and over |
+| The prototype removed | `benches/server_data/` and `tests/server_data.rs` deleted whole, `hints_edit` gone | Nothing else was left in them; the property test in `inlays.rs` checks the method now |
 
 ## Status
 
-Planned.
+Done, 0.13.67 (untagged), short of the bench target on the first line.
+The tests of `glyph-editor` and `glyph-bench` pass (2223) and
+`make lint` is clean. The full check is left to `CI`.
+
+`server_keys` `key` at 50 000 lines (22 798 hints), the key without its
+requests, median of 50 (one run before, two after):
+
+| Key | Hints before | Hints after | Nothing after |
+|---|---|---|---|
+| char, first line | 3.17 ms | 0.45, 0.47 ms | 0.12, 0.11 ms |
+| char, middle | 4.22 ms | 0.29, 0.31 ms | 0.14, 0.18 ms |
+| `ret`, first line | 3.24 ms | 0.52, 0.51 ms | 0.13, 0.17 ms |
+| `ret`, middle | 3.26 ms | 0.34, 0.34 ms | 0.17, 0.18 ms |
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| The rest of the shift on the first line, about 0.3 ms | Needs the hints held once instead of twice, or kept in blocks as semantic tokens are | A change of its own, if wanted |

@@ -1,12 +1,9 @@
 //! One key in a Rust file that holds what a language server answered:
 //! semantic tokens, inlay hints, code lenses, diagnostics and symbols,
 //! each alone, all together and none; and one event with 1 to 200
-//! documents open. Then the candidates of change 304 for keeping the
-//! hints through an edit.
+//! documents open.
 
 #![allow(clippy::expect_used)]
-
-mod server_data;
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -20,7 +17,7 @@ use divan::Bencher;
 use glyph_config::keymap::defaults;
 use glyph_config::{Key, KeyCode, KeymapFile, Languages, Modifiers};
 use glyph_core::position::Encoding;
-use glyph_core::{ChangeSet, Edit, Rope, Selection};
+use glyph_core::{Rope, Selection};
 use glyph_editor::lsp::symbols::SymbolNode;
 use glyph_editor::popup::CompletionSettings;
 use glyph_editor::{
@@ -28,7 +25,6 @@ use glyph_editor::{
     Mode, Request, SemanticToken, ServerFeatures, Severity, SyntaxRequest, TokenKind,
 };
 use glyph_syntax::{Changed, parse};
-use server_data::anchored::{Anchored, map_all, map_near};
 
 const SOURCES: [&str; 6] = [
     include_str!("../fixtures/text.rs"),
@@ -567,79 +563,4 @@ fn key_documents(bencher: Bencher, open: usize) {
 fn idle_event(bencher: Bencher, open: usize) {
     let mut session = Session::new(OPEN_LINES, Held::All, At::Middle, open);
     bencher.bench_local(|| session.editor.take_requests());
-}
-
-/// A char typed on the first line and the edit that takes it back.
-struct Edited {
-    before: Rope,
-    typed: ChangeSet,
-    back: ChangeSet,
-}
-
-impl Edited {
-    fn new(lines: usize) -> Self {
-        let before = document(lines);
-        let pos = before.line_to_char(1) - 1;
-        let len = before.len_chars();
-        let typed = ChangeSet::from_edits(len, [Edit::insert(pos, "x")]).expect("an edit");
-        let back = ChangeSet::from_edits(len + 1, [Edit::delete(pos, pos + 1)]).expect("an edit");
-        Self {
-            before,
-            typed,
-            back,
-        }
-    }
-
-    /// Times `edited` on `data` for the typed change; the change back is
-    /// not timed. The data after both.
-    fn time<T>(&self, bencher: Bencher, data: T, edited: impl Fn(&mut T, &ChangeSet) + Sync) -> T {
-        let data = RefCell::new((data, false));
-        bencher
-            .with_inputs(|| {
-                let (data, typed) = &mut *data.borrow_mut();
-                if std::mem::take(typed) {
-                    edited(data, &self.back);
-                }
-            })
-            .bench_local_values(|()| {
-                let (data, typed) = &mut *data.borrow_mut();
-                edited(data, &self.typed);
-                *typed = true;
-            });
-        let (mut data, typed) = data.into_inner();
-        if typed {
-            edited(&mut data, &self.back);
-        }
-        data
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Hint(InlayHint);
-
-impl Anchored for Hint {
-    fn anchor(&self) -> (usize, Affinity) {
-        (self.0.pos, self.0.affinity)
-    }
-
-    fn move_to(&mut self, pos: usize) {
-        self.0.pos = pos;
-    }
-}
-
-/// One list of hints alone moved through a char typed on the first line;
-/// the editor moves two, the server's hints and what is drawn of them.
-#[divan::bench(args = LINES, consts = [false, true], sample_count = 100, sample_size = 1)]
-fn hints_edit<const NEAR: bool>(bencher: Bencher, lines: usize) {
-    let edit = Edited::new(lines);
-    let hints: Vec<Hint> = hints_of(&edit.before).into_iter().map(Hint).collect();
-    let given = hints.clone();
-    let hints = edit.time(bencher, hints, |hints, changes| {
-        if NEAR {
-            map_near(hints, changes);
-        } else {
-            map_all(hints, changes);
-        }
-    });
-    assert_eq!(hints, given, "the same hints");
 }

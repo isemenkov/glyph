@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.67] - 2026-12-23 (untagged)
+
+### Changed
+
+- Typing in a long file with inlay hints, color swatches or code lenses
+  no longer maps each of them through the edit, only those near it: at 50 000 lines
+  with inlay hints a key took 3 to 4 ms and now takes 0.3 to 0.6 ms.
+
 ## [0.13.66] - 2026-12-23 (untagged)
 
 ### Changed

@@ -134,6 +134,7 @@ impl HintState {
     /// moved through the edits made since.
     fn replace(&mut self, ask: &Ask, mut found: Vec<InlayHint>) {
         found.retain(|hint| ask.chars.contains(&hint.pos) && !hint.text.is_empty());
+        found.sort_by_key(|hint| hint.pos);
         inlays::move_anchored(&mut found, &ask.since);
         let len = ask.since.len_before();
         let mut ends = [
@@ -538,6 +539,27 @@ mod tests {
         let late = state.asking.take().unwrap_or_else(|| panic!("asked"));
         state.replace(&late, vec![hint(5, Affinity::After, "new")]);
         assert_eq!(shown(&state), [(3, "b"), (9, "new"), (11, "f")]);
+    }
+
+    #[test]
+    fn an_unsorted_late_answer_lands_where_a_sorted_one_does() {
+        let rope = Rope::from_str("ab\ncd\nef");
+        let mut asked = ask(&rope, 0..3, 0);
+        asked.since = ChangeSet::from_edits(8, [Edit::replace(3, 4, "xyz")])
+            .unwrap_or_else(|err| panic!("{err}"));
+        let sorted = vec![
+            hint(1, Affinity::After, "b"),
+            hint(3, Affinity::After, "c"),
+            hint(5, Affinity::Before, "d"),
+            hint(7, Affinity::After, "f"),
+            hint(7, Affinity::Before, "e"),
+        ];
+        let unsorted = [3, 0, 2, 4, 1].map(|n: usize| sorted[n].clone()).to_vec();
+        for answer in [sorted, unsorted] {
+            let mut state = HintState::default();
+            state.replace(&asked, answer);
+            assert_eq!(shown(&state), [(1, "b"), (7, "d"), (9, "f"), (9, "e")]);
+        }
     }
 
     #[test]

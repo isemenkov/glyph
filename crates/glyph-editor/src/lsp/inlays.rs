@@ -1,5 +1,5 @@
 use glyph_config::Color;
-use glyph_core::{Assoc, ChangeSet};
+use glyph_core::{Assoc, ChangeSet, Operation};
 
 use crate::markup::Role;
 
@@ -83,13 +83,54 @@ impl Anchored for Inlay {
     }
 }
 
-/// Moves every item through `changes` by its affinity, dropping those
-/// whose char they stick to was deleted: the one at the position for
-/// `After`, the one before it for `Before`. Leaves them sorted by
-/// position.
+/// Moves `items`, sorted by position, through `changes` by their
+/// affinity, dropping those whose char they stick to was deleted: the
+/// one at the position for `After`, the one before it for `Before`.
+/// Leaves them sorted. Only those from the first edit to the last are
+/// mapped; the ones after shift by the change in length.
 pub(crate) fn move_anchored<T: Anchored>(items: &mut Vec<T>, changes: &ChangeSet) {
-    if items.is_empty() || changes.is_identity() {
+    debug_assert!(items.is_sorted_by_key(|item| item.anchor().0));
+    let Some((start, end)) = touched(changes) else {
         return;
+    };
+    // An item sticks to a char next to its position, so one a char away
+    // from an edit may still depend on it.
+    let first = items.partition_point(|item| item.anchor().0 + 1 < start);
+    let last = items.partition_point(|item| item.anchor().0 <= end + 1);
+    let grown = changes.len_after().cast_signed() - changes.len_before().cast_signed();
+    if grown != 0 {
+        for item in &mut items[last..] {
+            item.move_to(item.anchor().0.saturating_add_signed(grown));
+        }
+    }
+    let kept = map_anchored(&mut items[first..last], changes);
+    items.drain(first + kept..last);
+}
+
+/// The first and the last char `changes` edits, in the text before.
+fn touched(changes: &ChangeSet) -> Option<(usize, usize)> {
+    let mut pos = 0;
+    let mut touched: Option<(usize, usize)> = None;
+    for op in changes.ops() {
+        let start = pos;
+        match op {
+            Operation::Retain(n) => {
+                pos += n;
+                continue;
+            }
+            Operation::Delete(n) => pos += n,
+            Operation::Insert(_) => {}
+        }
+        touched = Some((touched.map_or(start, |(first, _)| first), pos));
+    }
+    touched
+}
+
+/// Maps every item through `changes`. Those that stay come first, sorted
+/// by position; how many they are.
+fn map_anchored<T: Anchored>(items: &mut [T], changes: &ChangeSet) -> usize {
+    if items.is_empty() {
+        return 0;
     }
     let len = changes.len_before();
     let mut positions: Vec<(usize, Assoc)> = Vec::with_capacity(items.len() * 2);
@@ -105,30 +146,22 @@ pub(crate) fn move_anchored<T: Anchored>(items: &mut Vec<T>, changes: &ChangeSet
     }
     changes.map_positions(&mut positions);
     let (pairs, _) = positions.as_chunks::<2>();
-    let mut kept = pairs.iter();
-    items.retain_mut(|item| {
-        let Some(&[(a, _), (b, _)]) = kept.next() else {
-            return false;
+    let mut kept = 0;
+    for (at, &[(a, _), (b, _)]) in pairs.iter().enumerate() {
+        let (pos, affinity) = items[at].anchor();
+        let moved = match affinity {
+            Affinity::After if pos < len => (b == a + 1).then_some(a),
+            Affinity::Before if pos > 0 => (b == a + 1).then_some(b),
+            _ => Some(a),
         };
-        let (pos, affinity) = item.anchor();
-        let anchored = match affinity {
-            Affinity::After if pos < len => Some(a),
-            Affinity::Before if pos > 0 => Some(b),
-            _ => None,
-        };
-        match anchored {
-            Some(pos) if b == a + 1 => {
-                item.move_to(pos);
-                true
-            }
-            Some(_) => false,
-            None => {
-                item.move_to(a);
-                true
-            }
+        if let Some(pos) = moved {
+            items[at].move_to(pos);
+            items.swap(kept, at);
+            kept += 1;
         }
-    });
-    items.sort_by_key(|item| item.anchor().0);
+    }
+    items[..kept].sort_by_key(|item| item.anchor().0);
+    kept
 }
 
 /// A document's inlays per source, each sorted by position.
@@ -379,7 +412,69 @@ mod tests {
         assert_eq!(positions(&store), [5]);
     }
 
+    #[test]
+    fn items_next_to_the_edits_move_as_if_all_were_mapped() {
+        let edits = [
+            Edit::insert(0, "ab"),
+            Edit::replace(5, 8, "x"),
+            Edit::delete(12, 14),
+            Edit::insert(20, "cd"),
+        ];
+        for from in 0..edits.len() {
+            for to in from + 1..=edits.len() {
+                let change = changes(20, edits[from..to].iter().cloned());
+                let all: Vec<Inlay> = (0..=20)
+                    .flat_map(|pos| {
+                        [Affinity::After, Affinity::Before]
+                            .map(|affinity| text(pos, affinity, &format!("{pos}{affinity:?}")))
+                    })
+                    .collect();
+                let mut near = all.clone();
+                move_anchored(&mut near, &change);
+                assert_eq!(near, all_mapped(all, &change), "edits {from}..{to}");
+            }
+        }
+    }
+
+    fn all_mapped(mut items: Vec<Inlay>, changes: &ChangeSet) -> Vec<Inlay> {
+        let kept = map_anchored(&mut items, changes);
+        items.truncate(kept);
+        items
+    }
+
     proptest! {
+        #[test]
+        fn moving_near_the_edits_equals_mapping_every_item(
+            at in proptest::collection::vec((0usize..=60, any::<bool>()), 0..40),
+            spans in proptest::collection::vec((0usize..20, 0usize..6, "[a-z]{0,4}"), 0..5),
+        ) {
+            let len = 60;
+            let mut items: Vec<Inlay> = at
+                .iter()
+                .enumerate()
+                .map(|(n, &(pos, before))| {
+                    let affinity = if before { Affinity::Before } else { Affinity::After };
+                    text(pos, affinity, &n.to_string())
+                })
+                .collect();
+            items.sort_by_key(|item| item.pos);
+            let mut from = 0;
+            let mut edits = Vec::new();
+            for (gap, delete, insert) in spans {
+                let start = from + gap;
+                if start > len {
+                    break;
+                }
+                let end = (start + delete).min(len);
+                edits.push(Edit::replace(start, end, insert));
+                from = end + 1;
+            }
+            let change = changes(len, edits);
+            let mut near = items.clone();
+            move_anchored(&mut near, &change);
+            prop_assert_eq!(near, all_mapped(items, &change));
+        }
+
         #[test]
         fn edits_keep_inlays_sorted_and_in_the_text(
             at in proptest::collection::vec((0usize..40, any::<bool>()), 0..12),
