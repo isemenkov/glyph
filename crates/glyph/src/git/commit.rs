@@ -818,6 +818,10 @@ mod tests {
         git(&root, &["checkout", "-q", main]);
         write(&root.join("a.txt"), "main\n");
         git(&root, &["commit", "-q", "-am", "Main"]);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "git from PATH in a test's repository, with fixed arguments"
+        )]
         let merged = std::process::Command::new("git")
             .args(["merge", "-q", "side"])
             .current_dir(&root)

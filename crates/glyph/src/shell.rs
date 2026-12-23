@@ -144,6 +144,10 @@ impl ShellJob {
         let Some((program, args)) = self.program.split_first() else {
             return Err("no shell is set".to_owned());
         };
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the shell set in config.toml, on a line the user typed to be run"
+        )]
         let mut command = std::process::Command::new(program);
         command.args(args).arg(&self.line).process_group(0);
         if !self.dir.as_os_str().is_empty() {

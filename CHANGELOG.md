@@ -4,6 +4,20 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.72] - 2026-12-23 (untagged)
+
+### Changed
+
+- The release build and the Arch package carry their dependency list, so
+  `cargo audit bin`, Trivy or osv-scanner can check an installed `glyph`
+  for vulnerable crates.
+- `CI` and `make ci` also scan the whole history for secrets (gitleaks)
+  and check that every dependency is audited or listed as not audited
+  (cargo-vet). `make hooks` scans staged changes before each commit.
+- Every place in the code that starts a program says what it starts and
+  where the arguments come from; clippy refuses a new one without it.
+- `SECURITY.md` says how to report a vulnerability.
+
 ## [0.13.71] - 2026-12-23 (untagged)
 
 ### Changed

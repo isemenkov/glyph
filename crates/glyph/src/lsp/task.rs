@@ -93,6 +93,10 @@ impl<T: From<LspDone> + Send + 'static> Task<T> {
     }
 
     async fn serve(&self, starting: Option<Part>) -> Ended {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a language server with its arguments from languages.toml; no text from a document or a server"
+        )]
         let mut command = std::process::Command::new(&self.config.command);
         command
             .args(&self.config.args)

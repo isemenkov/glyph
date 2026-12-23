@@ -241,6 +241,10 @@ impl Session {
         groups: Groups,
         on_lost: Box<dyn FnOnce() + Send>,
     ) -> Result<Self, String> {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "ssh from PATH; the host follows `--`, the user and port are values of `-l` and `-p`"
+        )]
         let mut command = Command::new(&spawn.program);
         command
             .args(&spawn.args)

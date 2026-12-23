@@ -3,7 +3,7 @@ FROM archlinux:base-devel-20261108.0.623074
 ARG UID=1000
 ARG GID=1000
 
-RUN pacman -Syu --noconfirm --needed cargo clang git namcap desktop-file-utils \
+RUN pacman -Syu --noconfirm --needed cargo cargo-auditable clang git namcap desktop-file-utils \
  && pacman -Scc --noconfirm
 
 RUN groupadd -g "$GID" builder \

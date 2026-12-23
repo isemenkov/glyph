@@ -192,13 +192,51 @@ rather than fixing it here.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| The repository is private (secret scanning, CodeQL and vulnerability reporting judged by that) | It is public at implementation. `SECURITY.md` names GitHub's private vulnerability reporting right away; gitleaks stays, as it also runs before a commit. CodeQL and GitHub's own secret scanning are free now and left to the maintainer | The plan's premise was out of date |
+| Allowlist for the public `glyph-ci-no-private-key` SSH key and fake tokens | One entry: the progress token of a recorded TypeScript server session, by path and value | The default rules report nothing else |
+| `safe-to-run` for build tools | Build dependencies of `glyph` stay at `safe-to-deploy` | `cargo vet`'s default, and stricter: a build script runs on every builder's machine |
+| Disallowed: `std::process::Command::new` | Also `async_process::Command::new`, which is `smol::process::Command::new` | It starts programs just the same; nothing uses it today |
+| 18 sites | 20 | Sites in tests and a bench counted |
+| The hook scans what is staged | It also hands the commit's own index to the container | `git commit -a` and `git commit <path>` stage into another index file, which the scan would miss |
+| `pkg.sh` gets the section check | Its usage line check also takes today's text | It still expected the line from before `ssh://` targets, so `make pkg` failed before the new check |
+| `make bench-check` numbers with `cargo auditable` | The code sections of a plain and an auditable release build compared | The benches are not built with `cargo auditable` |
+| `make deps-check` runs `cargo vet`, suggests `prune` | Runs `cargo vet prune`, then `cargo vet --locked` | `prune` fetches the imports itself; its result shows in `git diff` |
 
 ## Status
 
-Planned.
+In progress: implemented in 0.13.72 (untagged); the `CI` run and the
+repository settings of Phase E are open.
+
+- History scan: 363 commits in 6 to 20 s, three hits, all one random
+  progress token in a recorded language server session. No real secret.
+- `cargo vet` at the start: 381 crates, 84 fully covered by imports, 3
+  partly, 294 exempt (279 `safe-to-deploy`, 15 `safe-to-run`).
+- Planted problems fail: a key staged or taken by `git commit -a`
+  (`ci/test.sh`), a crate without its exemption, a `Command::new` of
+  `std` and of `smol` without an `#[expect]`.
+- The release binary has a `.dep-v0` section of 3.8 kB. Its code is 64
+  bytes smaller than a plain build's, of 20 MB: not byte for byte the
+  same, and `make bench-check` was not run.
+- `make pkg` on a scratch commit of this change built the package and
+  then failed in `check()`: `glyph-core`'s property test
+  `searches_find_what_whole_scans_find` panicked on a random case. The
+  test's own reference search subtracts `bound - end` below zero when
+  the bound ends inside a character at the text's start; the searches
+  themselves saturate there. Not from this change. With `check()`
+  skipped the package builds, installs, starts and has its dependency
+  list; a full `make pkg` has not passed yet.
+- Clippy on the workspace, the 698 tests of `glyph`, `ci/test.sh`,
+  `cargo deny` and the static checks pass locally.
+
+- Dependabot alerts are on, security update pull requests off.
+
+Still to do: `CI` on `master`; private vulnerability reporting, which
+`SECURITY.md` points to, is still off on GitHub.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
 | Auditing existing exemptions | Large; the bump rules shrink them over time | Follow-up changes, crates that `glyph` links first |
 | SBOM and signed releases | Releases are local and untagged | A release change when releases are published |
-| Code findings of Phase D | Fixes, not tooling | One change per finding |
+| `git push` and `git switch` take branch and remote names without `--end-of-options` or a full ref (`glyph_git::push_args`, `fetch_args`, `switch_args`). A clone can create the local branch `-f` when the remote's `HEAD` names it; pushing from it with a remote given runs `git push --set-upstream origin -f`, a force push. `git switch -f` only fails | A fix, not tooling | A change of its own |
+| `searches_find_what_whole_scans_find` fails on rare random cases (`pattern = "a.*?x"`, `from = 21`, `bound = 25`) | A test bug from the search changes; can also fail `CI` | A change of its own |
+| CodeQL and GitHub secret scanning, free on a public repository | Judged as paid in this plan | The maintainer's decision |

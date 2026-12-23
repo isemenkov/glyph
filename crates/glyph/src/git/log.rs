@@ -750,6 +750,10 @@ mod tests {
     use crate::workers::WakeFn;
 
     fn git(dir: &Path, args: &[&str]) -> String {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "git from PATH in a test's repository, with arguments the tests write"
+        )]
         let out = Command::new("git")
             .args([
                 "-c",

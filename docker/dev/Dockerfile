@@ -36,17 +36,19 @@ RUN curl -fsSL "https://github.com/cargo-bins/cargo-binstall/releases/download/v
       | tar -xz -C /usr/local/cargo/bin \
  && cargo binstall --no-confirm --locked cargo-nextest@0.9.150 cargo-deny@0.20.2 cargo-insta@1.49.0 cargo-mutants@27.1.0 inferno@0.12.8 rustfilt@0.2.1 \
       cargo-llvm-cov@0.9.4 cargo-machete@0.10.1 typos-cli@1.53.0 lychee@0.24.2 zizmor@1.33.1 \
+      cargo-vet@0.10.5 cargo-auditable@0.7.8 \
  && rm -rf /usr/local/cargo/registry /usr/local/cargo/git
 
 ARG TAPLO_VERSION=0.10.0
 ARG ACTIONLINT_VERSION=v1.7.12
 ARG HADOLINT_VERSION=v2.17.0
-# taplo publishes no checksums, so they are written here; the other two's
+ARG GITLEAKS_VERSION=v8.30.1
+# taplo publishes no checksums, so they are written here; the others'
 # checksum files name the downloads without a path.
 # hadolint ignore=DL3003
 RUN case "$(uname -m)" in \
-      x86_64) actionlint=amd64 hadolint=x86_64 taplo=8fe196b894ccf9072f98d4e1013a180306e17d244830b03986ee5e8eabeb6156 ;; \
-      aarch64) actionlint=arm64 hadolint=arm64 taplo=033681d01eec8376c3fd38fa3703c79316f5e14bb013d859943b60a07bccdcc3 ;; \
+      x86_64) actionlint=amd64 hadolint=x86_64 gitleaks=x64 taplo=8fe196b894ccf9072f98d4e1013a180306e17d244830b03986ee5e8eabeb6156 ;; \
+      aarch64) actionlint=arm64 hadolint=arm64 gitleaks=arm64 taplo=033681d01eec8376c3fd38fa3703c79316f5e14bb013d859943b60a07bccdcc3 ;; \
       *) echo "no release of the linters for $(uname -m)" >&2; exit 1 ;; \
     esac \
  && mkdir /tmp/tools && cd /tmp/tools \
@@ -58,6 +60,10 @@ RUN case "$(uname -m)" in \
  && curl -fsSL "https://github.com/hadolint/hadolint/releases/download/$HADOLINT_VERSION/checksums.sha256" \
       | grep "hadolint-linux-$hadolint\$" | sha256sum -c - \
  && install -m 0755 "hadolint-linux-$hadolint" /usr/local/bin/hadolint \
+ && curl -fsSLO "https://github.com/gitleaks/gitleaks/releases/download/$GITLEAKS_VERSION/gitleaks_${GITLEAKS_VERSION#v}_linux_$gitleaks.tar.gz" \
+ && curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/$GITLEAKS_VERSION/gitleaks_${GITLEAKS_VERSION#v}_checksums.txt" \
+      | grep "_linux_$gitleaks.tar.gz\$" | sha256sum -c - \
+ && tar -xzf gitleaks_*.tar.gz -C /usr/local/bin gitleaks \
  && curl -fsSL -o taplo.gz "https://github.com/tamasfe/taplo/releases/download/$TAPLO_VERSION/taplo-linux-$(uname -m).gz" \
  && echo "$taplo  taplo.gz" | sha256sum -c - \
  && gunzip taplo.gz \

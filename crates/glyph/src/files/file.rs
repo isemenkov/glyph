@@ -807,6 +807,10 @@ mod tests {
         let err = read(dir.path(), ReadAs::Text).err().map(|err| err.kind());
         assert_eq!(err, Some(io::ErrorKind::InvalidInput));
         let fifo = dir.path().join("fifo");
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "mkfifo from PATH on a path in the test's own directory"
+        )]
         let made = Command::new("mkfifo").arg(&fifo).status();
         assert!(made.is_ok_and(|status| status.success()));
         let err = read(&fifo, ReadAs::Text).err().map(|err| err.to_string());

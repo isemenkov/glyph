@@ -14,7 +14,7 @@ LICENSEDIR ?= $(PREFIX)/share/licenses/glyph
 ICON_SIZES := 16 24 32 48 64 128 256 512
 
 .DEFAULT_GOAL := help
-.PHONY: help build test lint fmt deny ci test-health bench bench-profile bench-check coverage fuzz fuzz-list deps-check release install install-system install-files desktop-caches uninstall uninstall-system uninstall-files pkg mutants run profile profile-report shell gui-shell docker-build clean-target clean
+.PHONY: help build test lint fmt deny ci test-health bench bench-profile bench-check coverage fuzz fuzz-list deps-check hooks release install install-system install-files desktop-caches uninstall uninstall-system uninstall-files pkg mutants run profile profile-report shell gui-shell docker-build clean-target clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -34,7 +34,7 @@ fmt: ## Format the code
 deny: ## License, advisory, ban and source checks
 	$(DEV) cargo deny check
 
-ci: ## Format, then every check of the CI workflow: scripts, workflows, Dockerfiles, TOML, spelling, doc links, unused dependencies, clippy, tests, doc tests, cargo deny
+ci: ## Format, then every check of the CI workflow: scripts, workflows, Dockerfiles, TOML, spelling, doc links, unused dependencies, secrets in the history, clippy, tests, doc tests, cargo deny, cargo vet
 	$(DEV) docker/ci.sh
 
 test-health: ## Time the checks, run the tests RUNS (10) times under load, report flaky and slow tests
@@ -59,11 +59,14 @@ fuzz: ## Fuzz one target until a crash or Ctrl-C: ARGS="<target> [input file] [-
 fuzz-list: ## List the fuzz targets
 	docker compose run --rm fuzz docker/fuzz.sh list
 
-deps-check: ## Report advisories, duplicate dependencies, and the workflow, launcher and dev image pins against their newest tags
-	$(DEV) sh -c 'cargo deny check advisories && cargo tree --workspace --duplicates && ci/pins.sh'
+deps-check: ## Report advisories, duplicate dependencies, crate audits (new imported ones go to supply-chain/), and the workflow, launcher and dev image pins against their newest tags
+	$(DEV) sh -c 'cargo deny check advisories && cargo tree --workspace --duplicates && cargo vet prune && cargo vet --locked && ci/pins.sh'
+
+hooks: ## Scan staged changes for secrets before every commit in this clone (turn off: git config --unset core.hooksPath)
+	git config core.hooksPath .githooks
 
 release: ## Release build copied to target/install/glyph
-	$(DEV) sh -c 'cargo build --release --locked -p glyph \
+	$(DEV) sh -c 'cargo auditable build --release --locked -p glyph \
 		&& mkdir -p target/install \
 		&& cp "$$CARGO_TARGET_DIR/release/glyph" target/install/'
 

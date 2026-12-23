@@ -720,6 +720,10 @@ mod tests {
         let commit_raw = |message: &[u8]| {
             let file = root.join(".git/raw");
             fs::write(&file, message).unwrap_or_else(|err| panic!("{err}"));
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "git from PATH in a test's repository, with fixed arguments"
+            )]
             let status = Command::new("git")
                 .args(["-c", "i18n.commitEncoding=ISO-8859-1", "commit", "-q"])
                 .args(["--allow-empty", "-F"])
@@ -736,6 +740,10 @@ mod tests {
         assert!(read(&job.file).starts_with("caf\u{e9} one\n"));
         moved(saved(&job, "th\u{e9}\n"));
         let raw = |rev: &str| {
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "git from PATH in a test's repository, with revisions the tests write"
+            )]
             let out = Command::new("git")
                 .args(["cat-file", "commit", rev])
                 .current_dir(&root)

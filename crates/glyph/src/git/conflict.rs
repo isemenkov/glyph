@@ -222,6 +222,10 @@ mod tests {
     }
 
     /// `git <args>` that may fail, as a merge with conflicts does.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "git from PATH in a test's repository, with arguments the tests write"
+    )]
     fn git_failing(root: &Path, args: &[&str]) -> bool {
         Command::new("git")
             .args(args)

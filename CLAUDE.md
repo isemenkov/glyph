@@ -48,6 +48,8 @@ a recommendation. A request for a minimal change wins.
 
 Never commit or push unless explicitly asked to commit the current
 changes. "yes", "go ahead" or plan approval are not enough; ask first.
+`make hooks` turns on a pre-commit secret scan; never bypass it
+(`--no-verify`). A real secret found: report it for rotation at once.
 
 ## Build and test only in the dev container
 
@@ -126,7 +128,10 @@ its ban in that change. License, advisory and source checks stay
 blocking. Record why in `docs/architecture/workspace.md` or the
 topic file using it. Every dependency is declared once in
 `[workspace.dependencies]` with an explicit version; `cargo deny` must
-pass. Adding or bumping one is a change with a plan.
+pass. Adding or bumping one is a change with a plan, which names how
+each new or bumped crate passes `cargo vet --locked`: imported audit,
+the maintainer's audit (you read `cargo vet diff` and report; never
+run `cargo vet certify` yourself), or an exemption the maintainer OKs.
 
 At the start of a session, if `Last checked:` under `## Dependency
 check` in `docs/architecture/workspace.md` is 7 or more days old: run

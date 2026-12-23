@@ -119,6 +119,10 @@ pub(crate) fn is_own(root: &Path, own: &Path) -> bool {
 /// process group of its own so a signal to this one's group spares it,
 /// given `token` to take the focus with.
 pub(crate) fn command(program: &Path, root: &Path, token: Option<&str>) -> Command {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Glyph's own executable, with no arguments; a caller adds a target only after `--`"
+    )]
     let mut command = Command::new(program);
     command
         .current_dir(root)

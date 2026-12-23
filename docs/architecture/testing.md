@@ -12,14 +12,17 @@ Source: both research docs, "Testing" and "Risk" sections.
   scripts against `ci/testdata/`; they run under any POSIX awk, the
   dev image's is `mawk`), `ci/code-map-paths.sh` (every path the
   tables of [code-map.md](code-map.md) name exists), then clippy (`-D warnings`,
-  pedantic), nextest, doc tests, `cargo deny`.
+  pedantic), nextest, doc tests, `cargo deny`, `cargo vet`; before
+  clippy also the [static checks](workspace.md#ci-tools), a scan of the
+  history for secrets among them.
   The cargo steps run with `--locked`: a `Cargo.lock` out of date with
   `Cargo.toml` fails instead of being rewritten. Which changes run it,
   and which run less or nothing:
   [process.md](../process.md#building-and-testing).
 - `make pkg` checks packaging: the Arch package of the committed
   `HEAD` builds and passes its `check()` (the pure crates' tests),
-  namcap runs, and the installed binary starts
+  namcap runs, and the installed binary starts and carries its
+  dependency list
   ([workspace.md](workspace.md#install-and-packaging)).
 - Dependencies build at `opt-level = 1` in the dev profile
   (`.cargo/config.toml`, next to their `debug = false`; change
@@ -459,7 +462,7 @@ Locus's. Workflows in `.github/workflows/`:
 
 | Workflow | When | Where | What |
 |---|---|---|---|
-| `CI` (`ci.yml`) | Push to `master`, or manual on any branch; not on pull requests, so a commit pushed to a branch with a pull request and then to `master` runs once. A newer push waits for the running one | `ubicloud-standard-2`, 120 min | Frees the runner's preinstalled toolchains, builds the dev image with buildx (layer cache `type=gha`, scope `glyph-dev`), restores the cargo registry, git and target dir (bound through `ci/compose.yml` to `$CI_CACHE`), runs `docker/ci.sh --check`; on `master` pushes drops `incremental/` and saves the cache. No secrets |
+| `CI` (`ci.yml`) | Push to `master`, or manual on any branch; not on pull requests, so a commit pushed to a branch with a pull request and then to `master` runs once. A newer push waits for the running one | `ubicloud-standard-2`, 120 min | Checks out the whole history for the secret scan, frees the runner's preinstalled toolchains, builds the dev image with buildx (layer cache `type=gha`, scope `glyph-dev`), restores the cargo registry, git and target dir (bound through `ci/compose.yml` to `$CI_CACHE`), runs `docker/ci.sh --check`; on `master` pushes drops `incremental/` and saves the cache. No secrets |
 | `Mutants` (`mutants.yml`) | Manual: scope `changed` (default), `full` or `diff` (`--in-diff` against `base`), server type, `max-price` (0.05 EUR/h net), `max-cost` (1.20 EUR net per run), `min-hours` (12, the fewest hours the server must be able to run within `max-cost`), `resume` (id of a cut-off run) | `ubuntu-slim` for the gate, then a Hetzner server for the run | First `ci/hetzner.sh ci-passed` checks the newest `CI` run of the dispatched commit: it waits while that run is queued or in progress (up to 45 min, every 30 s) and stops the workflow before any server exists when it failed, was cancelled or never ran. With `resume` it also loads that run's artifact and stops when it cannot be resumed (`ci/mutants-due.sh resumable`): start the workflow on the same commit with the same scope. Then `make mutants` with `--changed-since last`, nothing or `--in-diff`, plus `--iterate` when resuming, until done or until `max-cost` is spent; `mutants.out/` as an artifact; the job summary says whether the run holds and is complete, with the mutants per crate and the `Last run:` line when it can be recorded (`ci/mutants-due.sh summary`), the server type and the server's cost |
 | `Mutation run due` (`mutants-due.yml`) | Mondays 06:17 UTC, or manual | `ubuntu-slim` | `ci/mutants-due.sh due`; when due, opens or updates one issue "Mutation run due". Never starts a run |
 | `Profile` (`profile.yml`) | Manual: base (empty: the commit of the last successful `Profile` run on `master`, or head's parent when there is none or it is not an ancestor of head), head (the dispatched commit), one bench or all, server type, `max-price` (0.15 EUR/h net), hours | Hetzner server with dedicated vCPUs | `ci/profile-refs.sh` resolves base and head; when they are one commit or build the same code, head alone is profiled and timed and the summary says why. Otherwise both checked out side by side on one server, each profiled with head's compose file and `docker/bench-profile.sh --hot`; then per bench `timings` four times, base, head, head, base (change [224](../plans/changes/224-profile-same-commit-and-noise.md)), `confirm` for what `candidates` lists, four runs per tree in turns (change [252](../plans/changes/252-profile-fixed-inputs-confirmed-changes.md)), and `compare`; artifact and summary below. Between timings and `confirm`, `make bench-check`'s cases run on head, and the summary ends with each against its [latency budget](render.md#profiling): the budgets are the maintainer's machine's, so a miss fails nothing |

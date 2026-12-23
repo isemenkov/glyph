@@ -31,10 +31,15 @@ desktop-file-validate /usr/share/applications/glyph.desktop
 
 status=0
 glyph --bogus 2>/tmp/start.err || status=$?
-if [ "$status" -ne 2 ] || ! grep -qx 'usage: glyph \[--\] \[FILE\]' /tmp/start.err; then
+if [ "$status" -ne 2 ] || ! grep -q '^usage: glyph \[--\] \[FILE' /tmp/start.err; then
   echo "the installed glyph did not start: exit $status" >&2
   cat /tmp/start.err >&2
   exit 1
 fi
 echo "== installed glyph starts: exit 2 with the usage line"
+if ! readelf -SW /usr/bin/glyph | grep -q ' \.dep-v0 '; then
+  echo "the installed glyph has no dependency list (.dep-v0 section)" >&2
+  exit 1
+fi
+echo "== installed glyph carries its dependency list"
 echo "== package: target/pkg/$(basename "$pkg")"

@@ -14,6 +14,10 @@ pub(crate) const OPENER: &str = "xdg-open";
 /// setups it runs until the browser exits; a thread of its own reaps it.
 /// `Err` is the message to show.
 pub(crate) fn open(program: &Path, url: &str) -> Result<(), String> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "xdg-open on one argument the editor checked to start with http:// or https://"
+    )]
     let mut child = Command::new(program)
         .arg(url)
         .stdin(Stdio::null())

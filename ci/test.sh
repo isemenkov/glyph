@@ -2,7 +2,7 @@
 # shellcheck disable=SC2016 # expected Markdown holds literal backticks
 # shellcheck disable=SC2031 # the blocks' subshells keep work's top value
 # Tests of the CI scripts against the fixtures in ci/testdata/, run by
-# docker/ci.sh. Needs git, GNU date, awk and jq.
+# docker/ci.sh. Needs git, gitleaks, GNU date, awk and jq.
 set -uo pipefail
 
 top=$(cd "$(dirname "$0")/.." && pwd)
@@ -511,9 +511,10 @@ actions/cache/restore v6 https://github.com/actions/cache" "$(workflow_pins "$fi
     printf '      - uses: docker/build-push-action@%s # v7.4.0\n      - uses: actions/checkout@%s\n' "$sha" "$sha" >"$work/sha.yml"
     check "pins by commit give the tag of their comment" "docker/build-push-action v7.4.0 https://github.com/docker/build-push-action
 actions/checkout $sha https://github.com/actions/checkout" "$(workflow_pins "$work/sha.yml")"
-    printf 'FROM x\nARG UID=1000\nARG ACTIONLINT_VERSION=v1.7.12\nARG HADOLINT_VERSION=v2.17.0\nARG OTHER_VERSION=v1\n' >"$work/Dockerfile"
+    printf 'FROM x\nARG UID=1000\nARG ACTIONLINT_VERSION=v1.7.12\nARG HADOLINT_VERSION=v2.17.0\nARG GITLEAKS_VERSION=v8.30.1\nARG OTHER_VERSION=v1\n' >"$work/Dockerfile"
     check "pins of a Dockerfile" "actionlint v1.7.12 https://github.com/rhysd/actionlint
-hadolint v2.17.0 https://github.com/hadolint/hadolint" "$(script_pins "$work/Dockerfile")"
+hadolint v2.17.0 https://github.com/hadolint/hadolint
+gitleaks v8.30.1 https://github.com/gitleaks/gitleaks" "$(script_pins "$work/Dockerfile")"
     check "script pins" "hcloud v1.71.0 https://github.com/hetznercloud/cli
 actions-runner v2.338.2 https://github.com/actions/runner" "$(script_pins "$fixtures/launcher.sh")"
     check "pins grouped by file" "a v1 u f1,f2
@@ -767,6 +768,40 @@ cmin b_c" "$(cmd_batch 1 | grep -v '^==')"
     sed 's/`glyph-x` |/`glyph-z` |/' "$work/m1.md" >"$work/m4.md"
     check "a missing crate named" "5	glyph-z	crates/glyph-z/src/" "$(missing_paths "$work/m4.md" "$tree" | head -1)"
     check "this repo's code map holds" "" "$(missing_paths "$top/docs/architecture/code-map.md" "$top")"
+
+) || { echo "FAIL: a block stopped early"; echo fail >>"$results"; }
+
+(
+    hook=$top/.githooks/pre-commit
+    repo=$work/hooked
+    git init -q "$repo"
+    cd "$repo" || exit
+    commit() { git -c user.name=t -c user.email=t@t -c core.hooksPath="$top/.githooks" commit -qm x "$@" >/dev/null 2>&1; }
+    echo 'nothing here' >notes
+    git add notes
+    "$hook" >/dev/null 2>&1
+    check "the hook passes a clean change" 0 $?
+    commit
+    check "a clean change is committed" 0 $?
+    # Put together here, so that the scan of this repository does not find it.
+    printf 'aws_key = "AKIA%s"\n' Z7QW3RTY5PLM2KXV >notes
+    "$hook" >/dev/null 2>&1
+    check "the hook leaves out what is not staged" 0 $?
+    commit -a
+    check "commit -a of a key is stopped" 1 $?
+    git add notes
+    "$hook" >/dev/null 2>&1
+    check "the hook stops a staged key" 1 $?
+
+    mkdir "$work/no-gitleaks"
+    for tool in sh git id env realpath; do ln -s "$(command -v "$tool")" "$work/no-gitleaks/$tool"; done
+    printf '#!/bin/sh\necho "$@"\nexit 3\n' >"$work/no-gitleaks/docker"
+    chmod +x "$work/no-gitleaks/docker"
+    check "without gitleaks the dev container scans the commit's index" \
+        "compose run --rm -T -e GIT_INDEX_FILE=/workspace/.git/next.lock dev gitleaks git --pre-commit --staged --redact --verbose --no-banner ." \
+        "$(PATH=$work/no-gitleaks GIT_INDEX_FILE=.git/next.lock "$hook")"
+    (PATH=$work/no-gitleaks "$hook" >/dev/null)
+    check "the container's exit code is the hook's" 3 $?
 
 ) || { echo "FAIL: a block stopped early"; echo fail >>"$results"; }
 

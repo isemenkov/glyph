@@ -145,6 +145,10 @@ impl Runner {
         dir: &Path,
         args: &[A],
     ) -> Command {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "git from PATH; paths follow `--` or `--path=`, commits are checked hashes, but switch, fetch and push take branch and remote names as they are"
+        )]
         let mut command = Command::new(&self.program);
         command.args(args).current_dir(dir).process_group(0);
         for (name, value) in env {
@@ -1733,6 +1737,10 @@ pub(crate) mod tests {
     use crate::workers::WakeFn;
 
     pub(crate) fn git(dir: &Path, args: &[&str]) -> String {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "git from PATH in a test's repository, with arguments the tests write"
+        )]
         let out = Command::new("git")
             .args([
                 "-c",
@@ -2371,6 +2379,10 @@ pub(crate) mod tests {
         git(&root, &["switch", "-q", "main"]);
         write(&root.join("a.txt"), "ours\n");
         git(&root, &["commit", "-qam", "ours"]);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "git from PATH in a test's repository, with fixed arguments"
+        )]
         let merged = Command::new("git")
             .args([
                 "-c",
@@ -2739,6 +2751,10 @@ pub(crate) mod tests {
         git(&root, &["checkout", "-q", "main"]);
         write(&root.join("a.txt"), "main\n");
         git(&root, &["commit", "-qam", "main"]);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "git from PATH in a test's repository, with fixed arguments"
+        )]
         let merge = Command::new("git")
             .args([
                 "-c",

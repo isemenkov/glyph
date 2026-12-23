@@ -198,6 +198,14 @@ this rule.
   explicit version; `cargo deny` (license, advisories, duplicates,
   bans) must pass.
 - Adding, removing or bumping a dependency is a change with a plan.
+- `cargo vet --locked` must pass. The plan names, for each new or bumped
+  crate, how it does: an imported audit, an audit by the maintainer or
+  an exemption with its reason. The agent prepares an audit by reading
+  `cargo vet diff` (`cargo vet inspect` for a new crate) in full and
+  putting its findings in the plan; only the maintainer certifies
+  (`cargo vet certify`, under their name). Without an audit, a new
+  exemption (`cargo vet add-exemption`) needs the maintainer's OK
+  ([supply chain](architecture/workspace.md#supply-chain)).
 - At the start of a session, when the `Last checked:` date in
   [workspace.md](architecture/workspace.md#dependency-check) is 7 or
   more days old: run `make deps-check`, report what it found and set
@@ -209,6 +217,11 @@ this rule.
 Never commit or push unless explicitly asked to commit the current
 changes. "yes", "go ahead" or approving a plan is not a request to
 commit; ask first. The default branch is `master`.
+
+`make hooks` turns on a pre-commit scan for secrets in a clone. When it
+or `CI` finds a real one: replace the secret where it was issued first,
+then fix the commit. A value that only looks like one goes to
+`.gitleaks.toml` by path and value, with a description.
 
 ## Messages the software shows
 

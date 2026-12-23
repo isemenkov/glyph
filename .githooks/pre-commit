@@ -1,0 +1,13 @@
+#!/bin/sh
+# Stops a commit whose staged changes hold a secret. `make hooks` turns it on.
+set -eu
+
+cd "$(git rev-parse --show-toplevel)"
+set -- gitleaks git --pre-commit --staged --redact --verbose --no-banner .
+if command -v gitleaks >/dev/null; then
+    exec "$@"
+fi
+# `git commit -a` and `git commit <path>` stage into an index of their own.
+index=$(realpath --relative-to=. "$(git rev-parse --git-path index)")
+exec env UID="$(id -u)" GID="$(id -g)" \
+    docker compose run --rm -T -e GIT_INDEX_FILE="/workspace/$index" dev "$@"

@@ -71,6 +71,10 @@ fn main() {
 
 fn child(input: Input, with_history: bool) -> Measured {
     let exe = env::current_exe().expect("the bench knows its own path");
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "this bench's own executable, with no arguments"
+    )]
     let output = Command::new(exe)
         .env(CHILD_INPUT, input.name())
         .env(CHILD_HISTORY, if with_history { "1" } else { "0" })

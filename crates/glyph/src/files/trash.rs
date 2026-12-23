@@ -134,6 +134,10 @@ mod tests {
     fn in_own_process(name: &str) {
         let dir = TestDir::new("trash");
         let exe = env::current_exe().unwrap_or_else(|err| panic!("{err}"));
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "this test's own executable, with the name of a test"
+        )]
         let status = Command::new(exe)
             .args(["--exact", name, "--include-ignored", "--test-threads=1"])
             .env("XDG_DATA_HOME", dir.path().join("data"))

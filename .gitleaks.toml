@@ -1,0 +1,10 @@
+title = "Glyph"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Progress tokens in a recorded TypeScript server session: random ids, not credentials"
+condition = "AND"
+paths = ['''^crates/glyph-lsp/tests/fixtures/typescript-progress\.jsonl$''']
+regexes = ['''^f1f5a9d0-7829-4168-8369-0f48b3084b88$''']

@@ -472,6 +472,10 @@ mod tests {
         git(&root, &["checkout", "-q", "main"]);
         write(&root.join("x.txt"), "ours\n");
         git(&root, &["commit", "-qam", "ours"]);
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "git from PATH in a test's repository, with fixed arguments"
+        )]
         let merged = Command::new("git")
             .args([
                 "-c",

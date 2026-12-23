@@ -53,6 +53,10 @@ pub(crate) fn output(
     groups: &Groups,
     timeout: Duration,
 ) -> Result<String, String> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a formatter from languages.toml or the fixed compose command; a document adds only its absolute path"
+    )]
     let mut child = Command::new(command)
         .args(args)
         .current_dir(dir)

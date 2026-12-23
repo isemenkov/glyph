@@ -22,10 +22,11 @@ run() {
 run "${fmt[@]}"
 run "${toml[@]}"
 run taplo lint
-run shellcheck -x ci/*.sh docker/*.sh docker/arch/*.sh
+run shellcheck -x ci/*.sh docker/*.sh docker/arch/*.sh .githooks/*
 run actionlint
 run zizmor --offline --quiet .github/workflows
 run hadolint docker/dev/Dockerfile docker/arch/Dockerfile
+run gitleaks git --redact --verbose --no-banner .
 run typos
 run lychee --config lychee.toml --offline --no-progress README.md CHANGELOG.md CLAUDE.md docs
 run cargo machete
@@ -37,3 +38,4 @@ run cargo nextest run --locked --workspace --profile ci --no-tests=warn
 run ci/slow-tests.sh target/nextest/ci/junit.xml
 run cargo test --locked --workspace --doc
 run cargo deny check
+run cargo vet --locked

@@ -211,6 +211,7 @@ make profile        # record a release editor under perf into profile/perf.data
 make bench-check    # typing latency against its budgets
 make coverage       # line coverage of the tests into coverage/
 make fuzz           # fuzz one parser: ARGS="<target>" (make fuzz-list)
+make hooks          # scan staged changes for secrets before each commit
 make help           # all targets
 ```
 
@@ -226,6 +227,9 @@ Every code change starts with an implementation plan in
 `docs/plans/changes/`, is listed in the roadmap and bumps the workspace
 version. Rules: [docs/process.md](docs/process.md). Docs index:
 [docs/README.md](docs/README.md).
+
+Vulnerabilities: report them privately, see
+[SECURITY.md](.github/SECURITY.md).
 
 ## License
 

@@ -33,6 +33,8 @@ script_pins() {
             name["ACTIONLINT_VERSION"] = "actionlint"
             url["HADOLINT_VERSION"] = "https://github.com/hadolint/hadolint"
             name["HADOLINT_VERSION"] = "hadolint"
+            url["GITLEAKS_VERSION"] = "https://github.com/gitleaks/gitleaks"
+            name["GITLEAKS_VERSION"] = "gitleaks"
             url["TAPLO_VERSION"] = "https://github.com/tamasfe/taplo"
             name["TAPLO_VERSION"] = "taplo"
         }

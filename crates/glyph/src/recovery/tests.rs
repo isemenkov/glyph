@@ -883,6 +883,10 @@ fn keep_without_modified_documents_keeps_nothing() {
 fn child(mode: &str, name: &str) -> (TestDir, ExitStatus) {
     let dir = TestDir::new(name);
     let exe = ok(env::current_exe());
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "this test's own executable, with fixed arguments"
+    )]
     let mut child = ok(Command::new(exe)
         .args(["--exact", "recovery::tests::panic_child", "--nocapture"])
         .env(CHILD, mode)

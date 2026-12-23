@@ -180,7 +180,7 @@ for 16 to 512), `share/doc/glyph/README.md` and the licenses
 (`LICENSE`, the bundled font's `OFL.txt`) in `LICENSEDIR`
 (`share/licenses/glyph`, the package passes its own name).
 
-- `make release` builds `cargo build --release --locked -p glyph` in
+- `make release` builds `cargo auditable build --release --locked -p glyph` in
   the dev container and copies it to `target/install/glyph`. The dev
   image's glibc (Debian trixie, 2.41) is older than Arch's, so the
   binary runs on the host.
@@ -222,7 +222,8 @@ for 16 to 512), `share/doc/glyph/README.md` and the licenses
   builds the committed `HEAD` through `git+file:///workspace`, runs
   namcap, installs the package, validates the installed desktop entry
   and checks that `glyph --bogus` exits 2 with the usage line (no
-  display in the container). Output in `target/pkg/`.
+  display in the container) and that the binary has its
+  [dependency list](#supply-chain). Output in `target/pkg/`.
 
 ## CI tools
 
@@ -253,8 +254,17 @@ dependency:
   - `lychee` 0.24.2, `--offline`: relative links and `#anchors` of the
     Markdown, no network; `lychee.toml`.
   - `cargo machete` 0.10.1: dependencies no source of a crate names.
+  - `gitleaks` 8.30.1 (change
+    [299](../plans/changes/299-security-checks.md)): secrets in every
+    commit of the history, so one added and removed again is found too;
+    `CI` therefore checks out the whole history. `.gitleaks.toml` adds
+    to the default rules the values that only look like secrets, each
+    by path and value. `make hooks` turns on `.githooks/pre-commit` for
+    the clone: it scans the staged changes in the dev container and
+    stops the commit on a find.
+  - `cargo vet` 0.10.5: [supply chain](#supply-chain).
 
-  `actionlint`, `hadolint` and `taplo` are release binaries with their
+  `actionlint`, `hadolint`, `gitleaks` and `taplo` are release binaries with their
   checksum checked, pinned by `ARG <NAME>_VERSION` lines that
   `ci/pins.sh` reads (taplo publishes no checksums, so a bump writes the
   new ones into the Dockerfile); the others come through
@@ -281,9 +291,46 @@ shellchecked and tested by `ci/test.sh`, like the existing
 deps-check` reports the script, workflow and Dockerfile pins against
 their newest tags (`ci/pins.sh`).
 
+## Supply chain
+
+`cargo deny` knows versions already reported bad; `cargo vet` (change
+[299](../plans/changes/299-security-checks.md)) asks whether anyone read
+the code of each locked crate. `supply-chain/`:
+
+- `config.toml`: the organizations whose audits count (Mozilla, Google,
+  Bytecode Alliance, ISRG, Zcash, Embark Studios), the criteria and the
+  exemptions. What `glyph` links and its build scripts need
+  `safe-to-deploy`; dev-dependencies and all of `glyph-bench` and
+  `glyph-fuzz` need `safe-to-run`. Crates of other platforms (Android,
+  Windows) count too: `cargo vet` has no target filter.
+- `imports.lock`: the imported audits in use, so `CI` runs
+  `cargo vet --locked` without fetching any.
+- `audits.toml`: the maintainer's own audits (`cargo vet certify`).
+
+An exemption is a crate version nobody we import from has audited:
+recorded debt, not a statement that it is safe. They shrink as bumps get
+audited and as `make deps-check` finds new imported audits. At the start
+(2026-12-23) 84 of 381 crates were fully covered by imports, 3 partly,
+294 exempt. How a bump passes: [process.md](../process.md#dependencies).
+
+Release and package builds use `cargo auditable` 0.7.8: the binary
+carries its dependency list in a `.dep-v0` section, which `cargo audit
+bin`, Trivy and osv-scanner read, so an installed Glyph can be checked
+against new advisories without its source.
+
+Clippy's `disallowed-methods` (`clippy.toml`) refuses
+`std::process::Command::new` and `smol`'s own: every place that starts a
+program has an `#[expect]` saying what starts and where its arguments
+come from, so a new one stands out in review.
+
+How to report a vulnerability: `.github/SECURITY.md`.
+
 ## Dependency check
 
 `make deps-check`: `cargo deny check advisories`, `cargo tree
---duplicates` and `ci/pins.sh`.
+--duplicates`, `cargo vet prune` (fetches the imported audits and drops
+exemptions they cover, in `supply-chain/`), `cargo vet --locked` (how
+many exemptions are left) and `ci/pins.sh`. A smaller `supply-chain/` is
+a config-only change.
 
 Last checked: 2026-12-23
