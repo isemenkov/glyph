@@ -9,7 +9,7 @@ use regex_cursor::regex_automata::util::captures::Captures;
 use regex_cursor::regex_automata::util::interpolate;
 use regex_cursor::regex_automata::util::syntax;
 use regex_cursor::regex_automata::{Match, PatternID};
-use regex_cursor::{Input, RopeyCursor};
+use regex_cursor::{Cursor, Input, RopeyCursor};
 use regex_syntax::ast::{self, Ast, ClassSetItem};
 use regex_syntax::hir::{Hir, HirKind, Repetition};
 
@@ -320,8 +320,45 @@ pub struct AllMatches {
     pub capped: bool,
 }
 
-fn input(text: RopeSlice<'_>, start: usize, end: usize) -> Input<RopeyCursor<'_>> {
-    let mut input = Input::new(RopeyCursor::at(text, start));
+/// A rope cursor that does not advance to a chunk starting past `end`:
+/// `regex-cursor` 0.1.5 does while it compares literals, and overflows. A
+/// chunk starting at `end` stays readable, for `$` and `\b` there.
+struct Until<'a> {
+    inner: RopeyCursor<'a>,
+    end: usize,
+}
+
+impl Cursor for Until<'_> {
+    fn chunk(&self) -> &[u8] {
+        self.inner.chunk()
+    }
+
+    fn utf8_aware(&self) -> bool {
+        self.inner.utf8_aware()
+    }
+
+    fn advance(&mut self) -> bool {
+        self.inner.offset() + self.inner.chunk().len() <= self.end && self.inner.advance()
+    }
+
+    fn backtrack(&mut self) -> bool {
+        self.inner.backtrack()
+    }
+
+    fn total_bytes(&self) -> Option<usize> {
+        self.inner.total_bytes()
+    }
+
+    fn offset(&self) -> usize {
+        self.inner.offset()
+    }
+}
+
+fn input(text: RopeSlice<'_>, start: usize, end: usize) -> Input<Until<'_>> {
+    let mut input = Input::new(Until {
+        inner: RopeyCursor::at(text, start),
+        end,
+    });
     input.set_span(start..end);
     input
 }
@@ -345,7 +382,7 @@ impl<'a> Scan<'a> {
         }
     }
 
-    fn input(&self) -> Option<Input<RopeyCursor<'a>>> {
+    fn input(&self) -> Option<Input<Until<'a>>> {
         self.at.map(|at| input(self.text, at, self.end))
     }
 
@@ -1065,6 +1102,34 @@ mod tests {
         let rope = Rope::from_str("aéa");
         let all = find_all(rope.slice(..), &query("a?"), 2, ALL);
         assert_eq!(all.ranges, [r(0, 1)]);
+    }
+
+    #[test]
+    fn a_span_end_near_a_chunk_end_changes_no_match() {
+        let text = "ab b\nxb ba  b\r\nabb éb b";
+        let rope = Rope::from_str(text);
+        let slice = rope.slice(..);
+        assert!(slice.chunks().count() > 2);
+        for pattern in [
+            r"b(?:a|\b)",
+            r"b(?:a x|\b)",
+            "b$",
+            r"b\b",
+            r"b\B",
+            "b(?:$|b)",
+        ] {
+            let q = query(pattern);
+            let ends = text.char_indices().map(|(at, _)| at).chain([text.len()]);
+            for end in ends {
+                let found: Vec<_> = matches(slice, &q, 0, end, &mut Skips::unlimited())
+                    .map(|m| m.map(|m| m.range()))
+                    .collect();
+                let mut whole = Input::new(text);
+                whole.set_span(0..end);
+                let expected: Vec<_> = q.regex.find_iter(whole).map(|m| Ok(m.range())).collect();
+                assert_eq!(found, expected, "{pattern} up to {end}");
+            }
+        }
     }
 
     #[test]

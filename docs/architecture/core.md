@@ -194,7 +194,12 @@ end, since `regex-cursor` 0.1.5's
 `find_iter` / `captures_iter` reuse one cursor and lose a match that
 starts right at the previous one's end in some texts (change
 [048](../plans/changes/048-adjacent-search-matches.md)); a cost of
-under 10 % on `find_all` over 100 MB of dense hits.
+under 10 % on `find_all` over 100 MB of dense hits. The input's cursor,
+`Until`, does not advance to a chunk starting past the searched span's
+end (change [314](../plans/changes/314-search-past-the-span-end.md)):
+`regex-cursor` 0.1.5 does when a literal prefilter has a candidate near
+the end of a chunk, and then overflows. A chunk starting right at the
+end stays readable, as `$` and `\b` look one char ahead.
 
 A pattern that can match empty (change
 [310](../plans/changes/310-empty-matches-skipped.md)) is searched in one

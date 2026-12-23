@@ -512,8 +512,8 @@ mod tests {
             },
             |_| 0,
         );
+        wait_for(&wakes, 1);
         assert_eq!(collect(&workers, 1), vec![5]);
-        assert!(wakes.load(Ordering::Acquire) >= 1);
     }
 
     #[test]

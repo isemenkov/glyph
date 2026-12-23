@@ -79,11 +79,10 @@ The skip count, the third answer "stopped" and its message.
 
 ## Status
 
-Implemented, not closed: the new property test passes in a `glyph-core`
-build but panics in a workspace build, as `CI` makes, on an overflow in
-`regex-cursor` that older patterns hit too. Change
-[314](314-search-past-the-span-end.md) fixes it and lands first or
-together with this one.
+Done, 0.13.63 (untagged). The new property test panicked in a workspace
+build, as `CI` makes, on an overflow in `regex-cursor` that older
+patterns hit too; it passes since change
+[314](314-search-past-the-span-end.md).
 
 Longest key in `prompt_empty` (`/`, `?`): at 1 MB `\b…` 1.1 and 2.3 ms,
 `missing|word` 2.2 and 2.8 ms, the limit 30 and 34 ms; at 100 MB the

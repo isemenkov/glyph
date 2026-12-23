@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.64] - 2026-12-23 (untagged)
+
+### Fixed
+
+- A search over a part of a text no longer reads chunks past that part's
+  end, which could panic with an overflow in debug builds.
+
 ## [0.13.63] - 2026-12-23 (untagged)
 
 ### Fixed

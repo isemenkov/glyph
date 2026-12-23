@@ -131,6 +131,39 @@ impl Cursor for Stopping<'_> {
     }
 }
 
+/// A cursor that does not advance to a chunk starting past `end`, as in
+/// `glyph_core::search`.
+struct Until<C> {
+    inner: C,
+    end: usize,
+}
+
+impl<C: Cursor> Cursor for Until<C> {
+    fn chunk(&self) -> &[u8] {
+        self.inner.chunk()
+    }
+
+    fn utf8_aware(&self) -> bool {
+        self.inner.utf8_aware()
+    }
+
+    fn advance(&mut self) -> bool {
+        self.inner.offset() + self.inner.chunk().len() <= self.end && self.inner.advance()
+    }
+
+    fn backtrack(&mut self) -> bool {
+        self.inner.backtrack()
+    }
+
+    fn total_bytes(&self) -> Option<usize> {
+        self.inner.total_bytes()
+    }
+
+    fn offset(&self) -> usize {
+        self.inner.offset()
+    }
+}
+
 /// The first match that is not empty in `start..end`; each search on a
 /// fresh input, as in `glyph_core::search`.
 fn first<C: Cursor>(
@@ -143,7 +176,10 @@ fn first<C: Cursor>(
 ) -> Option<Match> {
     let mut at = start;
     while at <= end {
-        let mut input = Input::new(cursor(at));
+        let mut input = Input::new(Until {
+            inner: cursor(at),
+            end,
+        });
         input.set_span(at..end);
         let found = regex.search_with(cache, &mut input)?;
         if !found.is_empty() {

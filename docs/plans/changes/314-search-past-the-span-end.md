@@ -95,7 +95,19 @@ The wrapper, used by `input`; the bench cursors.
 
 ## Status
 
-Planned.
+Done, 0.13.64 (untagged). The three tests, the property test of 310 with
+its saved seed and the new `a_span_end_near_a_chunk_end_changes_no_match`
+pass in a workspace build, with the other search and worker tests (129);
+`make lint` is clean. The full check is left to `CI`.
+
+Fastest of six alternating runs, before and after:
+
+| Bench | 1 MB | 100 MB |
+|---|---|---|
+| `next_miss` | 0.418 → 0.420 ms | 67.1 → 67.1 ms |
+| `prev_miss` | 0.858 → 0.862 ms | 157.6 → 158.2 ms |
+| `all_common` | 0.488 → 0.483 ms | 73.5 → 72.5 ms |
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| Report to `regex-cursor` | It publishes in the project's name: the maintainer decides | An issue upstream |
