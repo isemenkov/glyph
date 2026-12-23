@@ -107,8 +107,8 @@ server, five minutes of typing, scrolling and searching, then
 
 ## Status
 
-Measured 2026-12-23, 0.13.60 (untagged). Open: the maintainer's choice
-on the recommendations, and K5. The new bench ran twice, its test
+Measured 2026-12-23, 0.13.60 (untagged). The maintainer
+took the recommendations on 2026-12-23. Open: K5. The new bench ran twice, its test
 passes; the full check is left to `CI`.
 
 Dev container (Core i3-6100T), `bench` profile, medians. The document
@@ -199,8 +199,8 @@ Not run: it needs the maintainer (Phase C).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
-| Semantic tokens in blocks of lines (K1) | Research only | A performance change, first by gain |
-| Code lens rows built again on touched lines only (K2) | Research only | A performance change, second by gain |
-| Hints after an edit moved without mapping (K2) | Research only | A performance change, third by gain |
+| Semantic tokens in blocks of lines (K1) | Research only | Change [307](307-semantic-tokens-in-blocks.md) |
+| Code lens rows built again on touched lines only (K2) | Research only | Change [308](308-code-lens-rows-kept.md) |
+| Hints after an edit moved without mapping (K2) | Research only | Change [309](309-anchored-items-moved-near-edits.md) |
 | Frame benches for tokens, breadcrumbs, blame and side-by-side diff (K4) | Research only | A tooling change |
 | `:profile` of a real session (K5) | Needs the maintainer | This plan's status |

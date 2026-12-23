@@ -88,16 +88,24 @@ impl Rng {
 /// every line break replaced by spaces.
 pub(crate) fn generate(input: Input) -> Generated {
     let target = input.target_bytes();
-    let mut text = String::with_capacity(target + 256);
-    let mut line_breaks = 0;
     if input == Input::Cluster10M {
+        let mut text = String::with_capacity(target + 256);
         text.push('a');
         while text.len() < target {
             text.push(COMBINING);
         }
-        return Generated { text, line_breaks };
+        return Generated {
+            text,
+            line_breaks: 0,
+        };
     }
-    let breaks = input.is_multi_line();
+    lines(target, input.is_multi_line())
+}
+
+/// At least `target` bytes of lines, or of one line without `breaks`.
+pub(crate) fn lines(target: usize, breaks: bool) -> Generated {
+    let mut text = String::with_capacity(target + 256);
+    let mut line_breaks = 0;
     let mut rng = Rng(SEED);
     let mut line = 0usize;
     while text.len() < target {

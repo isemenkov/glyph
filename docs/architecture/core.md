@@ -449,7 +449,17 @@ Search (`search` target, change 031, one run, `multi` inputs, pattern
 
 A UI-thread search over a document at the whole-file limit stays under
 the 0.5 s of change 028's scans; a miss with `?` is the slowest case,
-since each doubled window rescans the one before.
+since each doubled window rescans the one before. The exception is a
+pattern that matches empty at most chars, such as `\b` alone or `foo|`:
+each empty match is skipped by a new search, 0.3 to 0.8 s per MB with
+`/` and twice that with `?`.
+
+Each char typed in a `/` or `?` prompt runs such a search. Its longest
+key (change [305](../plans/changes/305-research-whole-text-keys.md),
+Core i3-6100T): up to 9 ms with `/` and 18 ms with `?` at 10 MB, up to
+160 and 321 ms at 100 MB. That change also measured scans that read the
+text once (a miss at 100 MB from 72 to 36 ms with `/`, from 166 to 35 ms
+with `?`).
 
 The one broken budget is grapheme stepping inside a huge cluster:
 `GraphemeCursor` walks the whole cluster, about 37 ns per char forward
@@ -459,9 +469,12 @@ that long; fuzzed or hostile input can. A cap on how far stepping scans
 is a follow-up change; change
 [098](../plans/changes/098-profiling-research.md) measured one: at a
 cap of 1 000 chars a step in the 10 MB cluster takes 36 µs forward and
-14 µs back (10 000: 339 / 117 µs), and recommends 1 000. 10 000 cursors take 43 ms at 1 GB, mostly
-building and mapping one change set over a long rope; recorded, no
-budget.
+14 µs back (10 000: 339 / 117 µs), and recommends 1 000. 10 000 cursors take 43 ms at 1 GB,
+almost all of it applying the change set to the rope; building it and
+moving the selection take under 1 ms (change
+[305](../plans/changes/305-research-whole-text-keys.md)). In the editor
+the same key costs more than twice that, since `keep_breaks` first
+applies the change to a copy; recorded, no budget.
 
 ## Open questions
 
