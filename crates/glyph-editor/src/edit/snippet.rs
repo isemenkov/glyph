@@ -1433,6 +1433,13 @@ mod tests {
     }
 
     #[test]
+    fn unknown_variables_past_the_last_index_mirror_the_first() {
+        let snippet = parse("${4294967294} $A $B", &none);
+        assert_eq!(snippet.text, " A A");
+        assert_eq!(snippet.stops[1].ranges, [(1, 2), (3, 4)]);
+    }
+
+    #[test]
     fn transforms_insert_their_text_untransformed() {
         let snippet = parse("${1:ab} ${1/a/b/}", &none);
         assert_eq!(snippet.text, "ab ab");
@@ -1442,6 +1449,7 @@ mod tests {
             parse("${TM_FILENAME/(.*)/${1:/upcase}/}x", &vars).text,
             "a.rsx"
         );
+        assert_eq!(parse("${TM_FILENAME/a/b/gi}x", &vars).text, "a.rsx");
     }
 
     #[test]
@@ -1507,6 +1515,14 @@ mod tests {
             assert_eq!(get(name), value, "{name}");
         }
         assert_eq!(vars.get("WORKSPACE_NAME"), None);
+        let utc = Variables {
+            now: fixed(0, 0),
+            ..variables()
+        };
+        assert_eq!(
+            utc.get("CURRENT_TIMEZONE_OFFSET").as_deref(),
+            Some("+00:00")
+        );
         let untitled = Variables {
             path: None,
             ..variables()

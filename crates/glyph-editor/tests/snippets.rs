@@ -273,3 +273,87 @@ fn with_the_experiment_off_snippets_stay_plain_text() {
     assert_eq!(text(&editor), "foo(a, )    ;\n");
     assert_eq!(ranges(&editor), [(12, 12)]);
 }
+
+#[test]
+fn the_primary_cursor_stays_in_its_copy() {
+    let now = Instant::now();
+    let (mut editor, doc) = served("fo\nfo\nfo\n", 2, Some(features()));
+    editor.set_experiments(snippets(true));
+    keys(&mut editor, "i", now);
+    let cursors = Selection::new(vec![Range::point(2), Range::point(5), Range::point(8)], 1)
+        .unwrap_or_else(|err| panic!("{err}"));
+    editor
+        .set_selection(editor.focused(), cursors)
+        .unwrap_or_else(|err| panic!("{err}"));
+    let body = "foo(${1:x}, ${2:y})$0";
+    menu_of(&mut editor, doc, vec![snippet("foo", body)], now);
+    keys(&mut editor, "tab", now);
+    assert_eq!(text(&editor), "foo(x, y)\nfoo(x, y)\nfoo(x, y)\n");
+    let primary = |editor: &Editor| editor.focused_view().selection().primary();
+    assert_eq!(primary(&editor), Range::new(15, 14));
+    keys(&mut editor, "tab", now);
+    assert_eq!(primary(&editor), Range::new(18, 17));
+}
+
+#[test]
+fn deletions_from_another_view_end_it_only_on_a_tabstop() {
+    let deleted = |spans: &[(usize, usize)]| {
+        let (mut editor, doc, now) = accepted("0123456789\n\n", 11, "foo(${1:a}, ${2:b})$0");
+        assert_eq!(text(&editor), "0123456789\nfoo(a, b)\n");
+        let main = editor.focused();
+        let other = editor.open_view(doc).unwrap_or_else(|err| panic!("{err}"));
+        editor.focus(main).unwrap_or_else(|err| panic!("{err}"));
+        let len = editor.focused_document().text().len_chars();
+        let edits = spans.iter().map(|&(from, to)| Edit::delete(from, to));
+        let changes =
+            glyph_core::ChangeSet::from_edits(len, edits).unwrap_or_else(|err| panic!("{err}"));
+        editor
+            .apply(other, &Transaction::new(changes), now)
+            .unwrap_or_else(|err| panic!("{err}"));
+        editor.in_snippet()
+    };
+    assert!(deleted(&[(0, 7)]));
+    assert!(deleted(&[(12, 14)]));
+    assert!(!deleted(&[(12, 15)]));
+    assert!(!deleted(&[(0, 7), (15, 16)]));
+    assert!(deleted(&[(0, 7), (12, 14)]));
+}
+
+#[test]
+fn the_current_line_and_word_end_at_the_line_and_the_text() {
+    let (editor, _, _) = accepted("x \ny\n", 2, "[$TM_CURRENT_LINE]");
+    assert_eq!(text(&editor), "x [x ]\ny\n");
+    let (editor, _, _) = accepted("x \r\ny\r\n", 2, "[$TM_CURRENT_LINE]");
+    assert_eq!(text(&editor), "x [x ]\r\ny\r\n");
+    let (editor, _, _) = accepted("fo", 2, "[$TM_CURRENT_WORD]");
+    assert_eq!(text(&editor), "[fo]");
+}
+
+#[test]
+fn a_single_choice_opens_no_menu() {
+    let (editor, _, _) = accepted("\n", 0, "let ${1|one|} = ${2:v};");
+    assert_eq!(text(&editor), "let one = v;\n");
+    assert_eq!(ranges(&editor), [(7, 4)]);
+    assert!(editor.popups().menu().is_none());
+}
+
+#[test]
+fn typing_in_another_view_keeps_the_placeholder() {
+    let (mut editor, doc, now) = accepted("\n", 0, "foo(${1:a}, ${2:b})$0");
+    let selection = editor.focused_view().selection().clone();
+    let other = editor.open_view(doc).unwrap_or_else(|err| panic!("{err}"));
+    editor
+        .set_selection(other, selection)
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(editor.focused(), other);
+    assert_eq!(editor.insert_text("x", now), Ok(true));
+    assert_eq!(text(&editor), "foo(xa, b)\n");
+}
+
+#[test]
+fn backspace_at_an_empty_tabstop_deletes_before_it() {
+    let (mut editor, _, now) = accepted("\n", 0, "foo $1;$0");
+    assert_eq!(ranges(&editor), [(4, 4)]);
+    keys(&mut editor, "backspace", now);
+    assert_eq!(text(&editor), "foo;\n");
+}

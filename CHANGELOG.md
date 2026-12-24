@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.83] - 2026-12-24 (untagged)
+
+### Changed
+
+- 84 mutants the tests of the text editing code (labels, text objects,
+  snippets, moving lines, surround, word completion) missed are now
+  caught, five are gone with redundant code, and 27 that change nothing
+  are excluded from mutation runs.
+
 ## [0.13.82] - 2026-12-24 (untagged)
 
 ### Fixed

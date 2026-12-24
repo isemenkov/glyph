@@ -286,6 +286,7 @@ fn copy_of_a_line_selection_matches_helix() {
     check("#[ab\n|]#cd\nxyz", "C", "#(ab\n|)##[cd\n|]#xyz", N);
     check("#[ab\n|]#xyz", "C", "#(ab\n|)##[xyz|]#", N);
     check("#[ab\n|]#c\nxyz", "C", "#(ab\n|)#c\n#[xyz|]#", N);
+    check("#[ab\n|]#cd", "C", "#[ab\n|]#cd", N);
 }
 
 #[test]

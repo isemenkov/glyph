@@ -360,6 +360,7 @@ mod tests {
     fn overlapping_markers_do_not_count_as_wrapped() {
         assert_eq!(run("/*/\n", &[group(0, 0, CSS)]), "/* /*/ */\n");
         assert_eq!(run("/**/\n", &[group(0, 0, CSS)]), "\n");
+        assert_eq!(run("/* */\n", &[group(0, 0, CSS)]), "\n");
     }
 
     #[test]

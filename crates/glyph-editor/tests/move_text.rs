@@ -230,6 +230,11 @@ fn selected_lines_indent_and_dedent_skipping_blank_ones() {
 }
 
 #[test]
+fn a_selection_up_to_an_indented_line_stays_off_it() {
+    case(N, "#[a\n|]##(b|)#\n", RIGHT, "#[    a\n|]#    #(b|)#\n");
+}
+
+#[test]
 fn a_run_of_moves_undoes_in_one_step() {
     let mut editor = setup(N, "#[a|]#\nb\nc\nd\n");
     let now = Instant::now();

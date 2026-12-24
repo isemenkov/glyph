@@ -271,6 +271,13 @@ fn quote_pairs() {
     plain("x 'a#[b|]#' y", "m a '", "x #['ab'|]# y");
     plain("`#[a|]#`", "m i `", "`#[a|]#`");
     plain("a\r\n\"b#[c|]#\"\r\n", "m i \"", "a\r\n\"#[bc|]#\"\r\n");
+    plain("\"a#[b|]#\"", "m a \"", "#[\"ab\"|]#");
+    for before in ["\"#[ab\"|]#\n\"", "\"#[ab\"\n|]#\"", "\"ab\"#[\n|]#\""] {
+        assert_eq!(
+            error("/a/notes.txt", before, "m i \""),
+            EditorError::NoTextObject("\" pair")
+        );
+    }
 }
 
 #[test]

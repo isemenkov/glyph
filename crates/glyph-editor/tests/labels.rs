@@ -5,7 +5,8 @@ use std::time::Instant;
 use glyph_config::keymap;
 use glyph_core::{Range, Rope};
 use glyph_editor::{
-    Axis, Block, BlockSource, Editor, FileText, JumpMark, Keymap, Mode, Place, VirtualRow,
+    Affinity, Axis, Block, BlockSource, Editor, FileText, FollowX, Inlay, InlayContent,
+    InlaySource, JumpMark, Keymap, Measure, Mode, Place, Role, Top, VirtualRow,
 };
 
 use crate::common::{file_editor, keys, run, state, try_keys};
@@ -684,4 +685,205 @@ fn register(editor: &Editor, name: char) -> Option<String> {
         .registers()
         .get(name)
         .map(|values| values.iter().map(ToString::to_string).collect())
+}
+
+const CELL: f32 = 10.0;
+
+/// `editor` with a view of `rows` rows, `cells` cells of `CELL` pixels
+/// wide.
+fn sized(mode: Mode, marked: &str, rows: usize, cells: u16) -> Editor {
+    let mut editor = editor(mode, marked);
+    let view = editor.focused();
+    assert_eq!(editor.set_view_size(view, rows, usize::from(cells)), Ok(()));
+    assert_eq!(editor.set_view_width(view, f32::from(cells) * CELL), Ok(()));
+    editor.set_measure(Measure::cells(CELL, 4));
+    editor
+}
+
+/// `sized` with soft wrap on; the pixel more is what wrapping keeps free.
+fn wrapped(marked: &str, rows: usize, cells: u16) -> Editor {
+    let mut editor = sized(Mode::Normal, marked, rows, cells);
+    let view = editor.focused();
+    assert_eq!(
+        editor.set_view_width(view, f32::from(cells) * CELL + 1.0),
+        Ok(())
+    );
+    editor.set_soft_wrap(true);
+    editor
+}
+
+/// Inlays before the chars at the places given.
+fn hint(editor: &mut Editor, hints: &[(usize, &str)]) {
+    let doc = editor.focused_view().document();
+    let inlays = hints
+        .iter()
+        .map(|&(pos, text)| Inlay {
+            pos,
+            affinity: Affinity::Before,
+            content: InlayContent::Text {
+                text: text.to_owned(),
+                role: Role::Text,
+            },
+        })
+        .collect();
+    assert_eq!(editor.set_inlays(doc, InlaySource::Test, inlays), Ok(()));
+}
+
+/// Scrolls the focused view so `cells` cells are off its left edge.
+fn scroll_x(editor: &mut Editor, width: u16, cells: u16) {
+    let view = editor.focused();
+    let measured = FollowX {
+        cursor: None,
+        width: f32::from(width) * CELL,
+        widest: 1000.0,
+        cell: CELL,
+    };
+    assert_eq!(editor.follow_x(view, measured), Ok(false));
+    assert_eq!(
+        editor.scroll_view_x_to(view, f32::from(cells) * CELL),
+        Ok(true)
+    );
+}
+
+#[test]
+fn digits_are_safe_labels_only_in_insert_mode() {
+    let mut editor = editor(Mode::Normal, "#[x|]#");
+    editor.set_jump_labels(vec!['1', 'z']);
+    assert_eq!(editor.safe_labels(), ['z']);
+    editor.set_mode(Mode::Select);
+    assert!(!editor.safe_labels().contains(&'1'));
+    editor.set_mode(Mode::Insert);
+    assert!(editor.safe_labels().contains(&'1'));
+}
+
+#[test]
+fn a_two_char_grapheme_is_no_second_character() {
+    let mut editor = editor(Mode::Normal, "#[x|]# ae\u{301} ae");
+    keys(&mut editor, "g w a e");
+    assert_eq!(state(&editor), "x ae\u{301} #[a|]#e");
+    assert_eq!(labels(&editor), []);
+}
+
+#[test]
+fn the_nearest_on_a_line_below_the_first_counts_its_columns() {
+    let mut editor = editor(Mode::Normal, "\nab #[x|]# ab");
+    keys(&mut editor, "g w a b");
+    assert_eq!(state(&editor), "\nab x #[a|]#b");
+    assert_eq!(search_labels(&editor), [(6, None), (1, Some('z'))]);
+}
+
+#[test]
+fn the_nearest_on_a_wrapped_row_counts_its_columns() {
+    let mut editor = wrapped("zzzzzzz\nzzzz zzzz ab #[x|]#   ab eeee", 10, 10);
+    keys(&mut editor, "g w a b");
+    assert_eq!(state(&editor), "zzzzzzz\nzzzz zzzz #[a|]#b x   ab eeee");
+    assert_eq!(search_labels(&editor), [(18, None), (25, Some('z'))]);
+}
+
+#[test]
+fn esc_after_an_auto_jump_stays_in_select_mode() {
+    let mut editor = editor(Mode::Select, "#[x|]# ab ab");
+    keys(&mut editor, "g w a b");
+    assert_eq!(state(&editor), "#[x a|]#b ab");
+    assert_eq!(labels(&editor).len(), 2);
+    keys(&mut editor, "esc");
+    assert_eq!(state(&editor), "#[x a|]#b ab");
+    assert_eq!(labels(&editor), []);
+    assert_eq!(editor.mode(), Mode::Select);
+}
+
+#[test]
+fn the_focused_view_after_another_is_labeled_once() {
+    let mut editor = editor(Mode::Normal, "#[x|]# ab");
+    let first = editor.focused();
+    let second = editor.split_view(Axis::Vertical).unwrap_or(first);
+    assert_ne!(first, second);
+    assert_eq!(editor.focused(), second);
+    keys(&mut editor, "g w a b");
+    assert_eq!(state(&editor), "x #[a|]#b");
+    assert_eq!(search_labels(&editor), [(2, None)]);
+    let other: Vec<Option<char>> = editor
+        .jump_marks(first)
+        .into_iter()
+        .map(|mark| mark.label)
+        .collect();
+    assert_eq!(other, [Some('z')]);
+}
+
+#[test]
+fn inlays_before_a_pair_move_it_to_the_right_edge() {
+    let mut editor = sized(Mode::Normal, "#[x|]# ab ab", 10, 8);
+    hint(&mut editor, &[(2, "abc")]);
+    keys(&mut editor, "g w a b");
+    assert_eq!(state(&editor), "x #[a|]#b ab");
+    assert_eq!(labels(&editor), []);
+
+    let mut editor = sized(Mode::Normal, "#[x|]# ab ab", 10, 4);
+    hint(&mut editor, &[(5, "ab")]);
+    keys(&mut editor, "g w a b");
+    assert_eq!(state(&editor), "x #[a|]#b ab");
+    assert_eq!(labels(&editor), []);
+}
+
+#[test]
+fn only_pairs_in_the_columns_shown_are_labeled() {
+    let mut editor = sized(Mode::Normal, "#[a|]#b ab ab ab", 10, 5);
+    scroll_x(&mut editor, 5, 3);
+    keys(&mut editor, "g w a b");
+    assert_eq!(state(&editor), "ab #[a|]#b ab ab");
+    assert_eq!(search_labels(&editor), [(3, None), (6, Some('z'))]);
+}
+
+#[test]
+fn a_view_without_a_width_labels_every_column() {
+    let mut editor = editor(Mode::Normal, "#[x|]# ab ab");
+    editor.set_measure(Measure::cells(CELL, 4));
+    keys(&mut editor, "g w a b");
+    assert_eq!(search_labels(&editor), [(2, None), (5, Some('z'))]);
+}
+
+#[test]
+fn inlays_before_a_match_move_it_to_the_right_edge() {
+    let mut editor = sized(Mode::Normal, "#[x|]# a1 a2 a3", 10, 11);
+    editor.set_search_labels(true);
+    hint(&mut editor, &[(1, "a"), (2, "bc")]);
+    keys(&mut editor, "/ a");
+    assert_eq!(state(&editor), "x #[a|]#1 a2 a3");
+    assert_eq!(search_labels(&editor), [(5, Some('s'))]);
+}
+
+#[test]
+fn search_labels_go_by_the_columns_of_a_line_below_the_first() {
+    let mut editor = search_editor(Mode::Normal, "\na1 a2 #[x|]# a3 a4");
+    keys(&mut editor, "/ a");
+    assert_eq!(state(&editor), "\na1 a2 x #[a|]#3 a4");
+    assert_eq!(
+        search_labels(&editor),
+        [(4, Some('s')), (12, Some('f')), (1, Some('n'))]
+    );
+}
+
+#[test]
+fn search_labels_cover_the_wrapped_rows_shown_alone() {
+    let marked = "zzzz\na1zz zzzz a2zz #[x|]#zzz a3zz zzzz a4zz zzzz";
+    let mut editor = wrapped(marked, 10, 10);
+    editor.set_search_labels(true);
+    keys(&mut editor, "/ a");
+    assert_eq!(
+        state(&editor),
+        "zzzz\na1zz zzzz a2zz xzzz #[a|]#3zz zzzz a4zz zzzz"
+    );
+    assert_eq!(
+        search_labels(&editor),
+        [(15, Some('s')), (5, Some('f')), (35, Some('n'))]
+    );
+    keys(&mut editor, "esc");
+
+    let view = editor.focused();
+    assert_eq!(editor.set_view_size(view, 2, 10), Ok(()));
+    assert_eq!(editor.scroll_view(view, -10), Ok(true));
+    assert_eq!(editor.scroll_view(view, 2), Ok(true));
+    assert_eq!(editor.focused_view().anchor(), Top { line: 1, skip: 1 });
+    keys(&mut editor, "/ a");
+    assert_eq!(search_labels(&editor), [(15, Some('s'))]);
 }

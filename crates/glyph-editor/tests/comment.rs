@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use crate::common::{EditorBuilder, file_editor, keys, state, try_keys};
+use crate::common::{EditorBuilder, file_editor, keys, run, state, try_keys};
 use glyph_core::Rope;
 use glyph_editor::{Editor, EditorError, FileText, Invocation, Mode, Place, ReadOnly};
 
@@ -143,4 +143,11 @@ fn read_only_documents_refuse_it() {
     editor.open_file(PathBuf::from("/a/b.rs"), file, Place::Focused);
     let out = editor.run("toggle_comments", Invocation::new(Instant::now()));
     assert!(matches!(out, Err(EditorError::ReadOnly(_))));
+}
+
+#[test]
+fn a_gap_where_a_block_comment_opens_stays_on_its_text() {
+    let mut editor = file_editor(Mode::Insert, "#[|]#a {}\n", "/a/style.css");
+    run(&mut editor, "toggle_comments", 1, Instant::now());
+    assert_eq!(state(&editor), "/* #[|]#a {} */\n");
 }

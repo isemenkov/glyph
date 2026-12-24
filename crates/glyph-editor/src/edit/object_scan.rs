@@ -458,6 +458,16 @@ mod tests {
         assert_eq!(indent(&format!("^{source}^"), false), format!("[{source}]"));
     }
 
+    #[test]
+    fn a_selection_ending_its_line_stays_in_its_block() {
+        assert_eq!(indent("a\n    ^bb^\nc\n", false), "a\n[    bb\n]c\n");
+    }
+
+    #[test]
+    fn a_block_starts_at_its_first_line_with_text() {
+        assert_eq!(indent("\n\n    ^a\nb\n", false), "\n\n[    a\n]b\n");
+    }
+
     fn sub(marked: &str, around: bool) -> String {
         at(marked, |t, r| subword(t, r, around))
     }
@@ -483,6 +493,14 @@ mod tests {
         assert_eq!(sub("a ^ b", false), "a  b");
     }
 
+    #[test]
+    fn around_a_subword_takes_a_separator_only_between_parts() {
+        assert_eq!(sub("^foo__bar", true), "[foo]__bar");
+        assert_eq!(sub("foo__^bar", true), "foo__[bar]");
+        assert_eq!(sub("^foo_", true), "[foo]_");
+        assert_eq!(sub("a_^b", true), "a[_b]");
+    }
+
     fn num(marked: &str, around: bool) -> String {
         at(marked, |t, r| number(t, r, around))
     }
@@ -506,6 +524,16 @@ mod tests {
         assert_eq!(num("a ^b", false), "a b");
     }
 
+    #[test]
+    fn a_number_holds_the_whole_range() {
+        assert_eq!(num("12^ a", false), "12 a");
+        assert_eq!(num("x 1^23^4 y", false), "x [1234] y");
+        assert_eq!(num("x^ 12^34 y", false), "x 1234 y");
+        assert_eq!(num("x 12^34 ^y", false), "x 1234 y");
+        assert_eq!(num("x^ 1234 ^y", false), "x 1234 y");
+        assert_eq!(num("0o^17", false), "[0o17]");
+    }
+
     fn link(marked: &str) -> String {
         at(marked, url)
     }
@@ -523,5 +551,25 @@ mod tests {
         assert_eq!(link("x ^:// y"), "x :// y");
         assert_eq!(link("http://a ^b"), "http://a b");
         assert_eq!(link("a http://b c ^http://d"), "a http://b c [http://d]");
+    }
+
+    #[test]
+    fn urls_need_a_scheme_and_both_slashes() {
+        for text in ["^a:bcde", "^a:/bcde", "^a///bcde", "^://a.b"] {
+            assert_eq!(link(text), text.replace('^', ""), "{text}");
+        }
+        assert_eq!(link("3^http://a.b"), "3[http://a.b]");
+    }
+
+    #[test]
+    fn a_url_keeps_only_the_square_brackets_it_opened() {
+        for (source, span) in [("[https://a.b/c]", (1, 14)), ("https://a.b/[c]", (0, 15))] {
+            let rope = Rope::from_str(source);
+            assert_eq!(
+                url(rope.slice(..), Range::new(3, 4)),
+                Some(span),
+                "{source}"
+            );
+        }
     }
 }

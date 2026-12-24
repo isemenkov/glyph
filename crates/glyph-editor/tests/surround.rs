@@ -87,6 +87,13 @@ fn add_on_whole_lines_makes_a_block() {
 }
 
 #[test]
+fn add_goes_around_selections_that_are_not_whole_lines() {
+    check("#[ab|]#\ncd\n", "m s {", "#[{ab}|]#\ncd\n");
+    check("#[ab\nc|]#d\n", "m s {", "#[{ab\nc}|]#d\n");
+    check("a#[b\n|]#cd\n", "m s {", "a#[{b\n}|]#cd\n");
+}
+
+#[test]
 fn delete_and_replace() {
     check("f(#[a|]#, b)", "m d (", "f#[a|]#, b");
     check("\"x #[y|]#\"", "m d \"", "x #[y|]#");
@@ -106,6 +113,13 @@ fn delete_on_a_block_leaves_no_blank_lines() {
         "m d {",
         "fn f() {\n        #[a|]#();\n}\n",
     );
+}
+
+#[test]
+fn a_deleted_tag_takes_its_line_only_when_alone_on_it() {
+    check("<p> \n#[x|]#\n</p>\n", "m d t", "#[x|]#\n");
+    check("<p>#[x|]#\n</p>\n", "m d t", "#[x|]#\n");
+    check("<p>\n#[x|]#</p> y\n", "m d t", "#[x|]# y\n");
 }
 
 #[test]

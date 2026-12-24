@@ -374,3 +374,21 @@ fn words_picked_again_leave_out_the_server_items() {
     keys(&mut editor, "backspace", now);
     assert_eq!(labels(&editor), ["format", "formula"]);
 }
+
+#[test]
+fn documents_over_eight_mebibytes_are_not_indexed() {
+    let (mut editor, _) = worded("a\n", 0, no_server(), true);
+    let mut asked_at = |len: usize| {
+        let line = "a".repeat(63) + "\n";
+        let mut text = line.repeat(len / 64);
+        text.push_str(&"a".repeat(len % 64));
+        let doc = editor.open_document(Rope::from_str(&text), None);
+        assert_eq!(editor.show_document(doc), Ok(()));
+        editor
+            .take_requests()
+            .iter()
+            .any(|request| matches!(request, Request::Search(SearchRequest::IndexWords { .. })))
+    };
+    assert!(asked_at(8_388_608));
+    assert!(!asked_at(8_388_609));
+}

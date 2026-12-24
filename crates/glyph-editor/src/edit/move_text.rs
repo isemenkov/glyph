@@ -81,16 +81,12 @@ pub(crate) fn line_span(text: RopeSlice<'_>, range: Range, lines: usize) -> Opti
     } else {
         end_line
     };
-    (first < lines).then(|| (first, last.min(lines - 1)))
+    (first < lines).then_some((first, last))
 }
 
 /// The start of the line after `line`, or the text end.
 fn line_end(text: RopeSlice<'_>, line: usize) -> usize {
-    if line + 1 < text.len_lines() {
-        cursor::line_start(text, line + 1)
-    } else {
-        text.len_chars()
-    }
+    cursor::line_start(text, line + 1)
 }
 
 pub(crate) fn is_blank(text: RopeSlice<'_>, line: usize) -> bool {
@@ -676,4 +672,57 @@ fn move_inside_lines(
         kept(text, new.slice(..), range, mapped, mode)
     });
     ctx.apply_joined(&Transaction::new(changes).with_selection(after))
+}
+
+#[cfg(test)]
+mod tests {
+    use glyph_core::Rope;
+
+    use super::*;
+
+    #[test]
+    fn an_empty_text_has_one_line() {
+        for (text, lines) in [("", 1), ("\n", 1), ("a", 1), ("a\n", 1), ("a\nb", 2)] {
+            let rope = Rope::from_str(text);
+            assert_eq!(real_lines(rope.slice(..)), lines, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn a_tab_reaches_the_next_tab_stop() {
+        for (whitespace, tab, columns) in [
+            ("  ", 4, 2),
+            ("\t", 4, 4),
+            (" \t", 4, 4),
+            ("\t\t", 4, 8),
+            ("   \t", 4, 4),
+            (" \t", 3, 3),
+            ("\t\t", 3, 6),
+            ("   \t", 3, 6),
+        ] {
+            assert_eq!(
+                width(whitespace.chars(), tab),
+                columns,
+                "{whitespace:?} at {tab}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_block_cursor_stays_one_grapheme_wide() {
+        let old = Rope::from_str("abc");
+        let new = Rope::from_str("abcd");
+        let kept = |old_range, mapped| {
+            kept(
+                old.slice(..),
+                new.slice(..),
+                old_range,
+                mapped,
+                Mode::Normal,
+            )
+        };
+        assert_eq!(kept(Range::new(0, 1), Range::new(0, 3)), Range::new(0, 1));
+        assert_eq!(kept(Range::new(1, 0), Range::new(3, 0)), Range::new(1, 0));
+        assert_eq!(kept(Range::new(0, 2), Range::new(0, 3)), Range::new(0, 3));
+    }
 }

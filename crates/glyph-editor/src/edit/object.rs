@@ -541,9 +541,6 @@ pub(crate) fn quote_ends(
     let line = cursor::line_of(text, range.from());
     let start = cursor::line_start(text, line);
     let end = cursor::line_content_end(text, line);
-    if range.to() > end && !range.is_empty() {
-        return None;
-    }
     let quotes: Vec<usize> = (start..end)
         .filter(|&at| one_char(text, at, quote))
         .collect();

@@ -1087,6 +1087,14 @@ mod tests {
     }
 
     #[test]
+    fn a_previous_paragraph_ending_before_the_limit_is_taken() {
+        with("aaaa\n\nb\nc", |t| {
+            assert_eq!(prev_paragraph(t, r(8, 9), 1, 2), r(9, 6));
+            assert_eq!(prev_paragraph(t, r(8, 9), 2, 2), r(8, 9));
+        });
+    }
+
+    #[test]
     fn prev_paragraphs() {
         with("a\nb\n\nc\nd\n", |t| {
             assert_eq!(prev_paragraph(t, r(7, 8), 1, ALL), r(8, 5));

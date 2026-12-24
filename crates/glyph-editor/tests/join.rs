@@ -124,3 +124,8 @@ fn a_read_only_document_refuses() {
 fn repeat_joins_again() {
     check("#[a|]#\nb\nc", "J .", "#[a|]# b c");
 }
+
+#[test]
+fn an_empty_line_before_an_indented_one_leaves_its_text_first() {
+    check("x\n#[\n    b\nc|]#", "J", "x\n#[b c|]#");
+}

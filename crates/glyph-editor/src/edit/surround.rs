@@ -517,6 +517,12 @@ mod tests {
             .map(|ends| (ends.open.0, ends.close.0))
     }
 
+    #[test]
+    fn an_end_alone_in_the_text_takes_its_only_line() {
+        let rope = Rope::from_str(" <p> ");
+        assert_eq!(removed(rope.slice(..), (1, 4)), (0, 5));
+    }
+
     fn deleted(text: &str, ranges: &[(usize, usize)], c: char) -> Result<String, EditorError> {
         let rope = Rope::from_str(text);
         let t = rope.slice(..);

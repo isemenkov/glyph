@@ -197,4 +197,46 @@ exclude_re = [
     'semantic\.rs:\d+:46: replace < with <= in content_end$',
     # At the first row shown both branches keep the scroll.
     'popup/menu\.rs:\d+:\d+: replace < with <= in Menu::step$',
+    # The close marker comes after an open one, so it never starts at 0.
+    'edit/comment\.rs:\d+:36: replace > with >= in toggle$',
+    # A step that ends where it began is told as no change before this text is made.
+    'replace < with <= in steps_text$',
+    # Outside insert mode an empty range is placed as the block at its char, and a joined space always has text after it.
+    'edit/join\.rs:\d+:64: replace \+ with \* in join$',
+    # The next boundary is past any position before the text's end, so max never picks the other side.
+    'edit/label\.rs:\d+:63: replace \+ with \* in Columns<._>::shows$',
+    'edit/label\.rs:\d+:47: replace \+ with \* in grapheme_end$',
+    # Chars are read by their position from where the window starts, so those not dropped only stay in memory longer.
+    'replace Ahead<I>::skip_to with \(\)$',
+    'replace < with (==|>) in Ahead<I>::skip_to$',
+    # The ASCII path is a shortcut: the boundary search gives the same end, and a line's content holds no CR LF.
+    'replace != with == in grapheme_end$',
+    # Whatever closes or replaces a search prompt drops its labels first.
+    'replace Editor::search_prompt_open -> bool with true$',
+    # At the top row both branches give row 0.
+    'replace < with <= in origin_of$',
+    # An empty range returned before, so the head is never at the anchor.
+    'edit/move_text\.rs:\d+:21: replace < with <= in kept$',
+    # Blank lines are left out, so the char after the leading whitespace exists and is no space.
+    'edit/move_text\.rs:\d+:38: replace < with <= in shift_changes$',
+    # With the end at the selection's own both edits are empty.
+    'edit/move_text\.rs:\d+:20: replace > with >= in move_inside_lines$',
+    # The lines from `first` to `last` are all blank here, so starting at `last` adds none.
+    'edit/object_scan\.rs:\d+:31: replace \+ with \* in Block::around$',
+    # The line past the text reads as blank and is dropped from the block's end again.
+    'edit/object_scan\.rs:\d+:19: replace \+ with \* in Block::around$',
+    # At the text's end the next boundary is the end itself, never one past it.
+    'edit/pairs\.rs:\d+:10: replace < with <= in next_char$',
+    # The two halves share no bits, and the bits set were cleared just before.
+    'replace \| with \^ in uuid$',
+    # The mask only skips words that cannot match; any mapping of bytes to bits, used for word and query alike, lets every match through.
+    'replace mask -> u64 with [01]$',
+    'delete match arm b @b.[a0].\.\.= b.[z9]. in mask$',
+    'edit/words\.rs:\d+:40: replace - with / in mask$',
+    'edit/words\.rs:\d+:23: replace << with >> in mask$',
+    # Any hash finds the same words. `&` over the last bytes puts so many in one place that tests run out of time.
+    'replace \^ with \| in <impl Hasher for WordHasher>::write$',
+    'edit/words\.rs:204:45: replace \^ with & in <impl Hasher for WordHasher>::write$',
+    # Selecting one place later leaves the same candidates before it.
+    'edit/words\.rs:\d+:42: replace - with / in candidates$',
 ]

@@ -276,7 +276,34 @@ shows their neighbours. Then the version and the changelog.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `line_span` `:84` (2) T | R: `.min(lines - 1)` is gone | A range ending on the empty line after a final break ends at its start, so it already counts to the line before |
+| `line_end` `:89` T, else E | R: the branch is gone | The rope gives the text's end as the start of the line past the last one |
+| `quote_ends` `:544` (2) T | R: the check is gone; tests of ranges at and past a line's end added | A range past the line's end has no quote of the line after it, which already gives `None` |
+| `kept_selection` `:239`, `scan` `:335` T, else E | T | A gap in insert mode where the comment opens moves with its text; on a last line without a break, in a view that cuts by column, the mutant reads past the text |
+| `steps_text` `:140` T, else E | E | A step that ends where it began never gets there: it is told as no change |
+| `join` `:45` T, else E | E | Outside insert mode an empty range is placed as the block at its char; the same result in normal and select mode, with combining marks, after undo and redo |
+| `Editor::search_prompt_open` `:610` T | E | Every way a search prompt closes or is replaced drops its labels first, so none are left to ask about |
+| `Block::around` `:69`, `kept` `:156`, `shift_changes` `:585` T, else E | E | The line past the text reads as blank and is dropped again; an empty range returned before; the char after the leading whitespace always exists, as blank lines are left out |
+| `url` `:352` E | T | It underflows for `://` at the text's start |
+| `folded_subsequence` `:347` E | T | A unit test of the function shows it |
+| `resolve` `:519`: two unknown variables become two placeholders | Two unknown variables after the last possible index mirror each other | With their own indices the ids are never compared |
+| `Columns::shows` `:243`: the inlays' width | The count of inlays passed: the mutant loops forever, which the test's time limit ends | Column 22 is `next += 1` |
+| `kept` `:162`, `removed` `:296` through the API | In their modules | No command found that shows the difference |
+| An entry per **E** | The entries also cover two more mutants of `uuid` and one of `WordHasher::write` that the run did not report; `^` → `&` there is named by its line | The same operator in the same function, equivalent for the same reason. `&` over the last bytes of a word is not excluded: it finds the same words, but so slowly that a mutation run counts it as caught |
+| Each mutant applied by its text, then reverted | All mutants behind a runtime switch in a scratch copy, one build, the new and changed tests once per mutant | The working tree never held a mutant |
+| The crate's tests once per **E** | Once with one **E** of each function on together, once more for the second ones; the third and later ones of a function against the tests of words, labels, completion, popups and snippets | The full tests take two minutes a run; no mutants of different functions depend on each other |
 
 ## Status
 
-Planned.
+Implemented in 0.13.83 (untagged), `CI` pending. All 116 mutants are
+handled: 84 T, 5 R, 27 E. With each of the 84 switched on, at least one
+of the new or changed tests fails, or runs out of time for the one that
+loops forever (`Columns::shows` `:243`); with none on they pass. With
+the 27 and the 3 more the exclusions cover switched on, no test fails.
+`cargo mutants --list` leaves out those 30 and no others under `edit/`.
+No test showed a bug. The tests of `glyph-editor` pass and `make lint`
+is clean; the full check is left to `CI`.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| A rerun over the touched files to confirm the kills | Mutation runs start only on approval | The next run |

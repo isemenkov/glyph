@@ -569,6 +569,35 @@ mod tests {
         assert_eq!(candidates(&sources, "qqq", &|_| false, 10), []);
     }
 
+    fn matching(text: &str, query: &str, limit: usize) -> Vec<String> {
+        let words = scan(Rope::from_str(text).slice(..));
+        let source = WordSource {
+            words: &words,
+            detail: None,
+        };
+        candidates(&[source], query, &|_| false, limit)
+            .into_iter()
+            .map(|candidate| candidate.word)
+            .collect()
+    }
+
+    #[test]
+    fn a_plain_letter_finds_an_accented_one_but_not_back() {
+        assert_eq!(matching("caf\u{e9}", "cafe", 10), ["caf\u{e9}"]);
+        assert_eq!(matching("cafe", "caf\u{e9}", 10), Vec::<String>::new());
+    }
+
+    #[test]
+    fn one_candidate_over_the_limit_drops_the_last() {
+        assert_eq!(matching("aaa bbb ccc", "", 2), ["aaa", "bbb"]);
+    }
+
+    #[test]
+    fn subsequences_ignore_the_words_case() {
+        assert!(folded_subsequence(b"FooBar", b"fb"));
+        assert!(!folded_subsequence(b"FooBar", b"bf"));
+    }
+
     proptest! {
         #[test]
         fn every_long_run_is_found_and_nothing_else(text in "[a-c1 ._é\n]{0,60}") {

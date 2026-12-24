@@ -1220,6 +1220,9 @@ mod tests {
         assert_eq!(assigned.label(2, 0), Some('y'));
         assert_eq!(assigned.groups(), 1);
         assert_eq!(assigned.find(0, 'y'), Some(&targets[2]));
+        let assigned = assign(targets.clone(), ORIGIN, &LABELS, &['x', 'y', 'z']);
+        assert_eq!(assigned.label(2, 0), Some('y'));
+        assert_eq!(assigned.label(3, 0), None);
 
         let assigned = assign(targets.clone(), ORIGIN, &LABELS, &['x']);
         assert!(!assigned.auto_jump());
