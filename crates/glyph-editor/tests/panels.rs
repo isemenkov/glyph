@@ -807,3 +807,115 @@ fn locations_are_grouped_by_open_and_closed_file() {
     assert!(shown.contains(&"a.txt | 1".to_owned()), "{shown:?}");
     assert!(shown.contains(&"b.txt | 1".to_owned()), "{shown:?}");
 }
+
+#[test]
+fn a_restored_dock_shows_the_panel_that_was_in_front() {
+    let (mut editor, _) = editor();
+    keys(&mut editor, "space l");
+    let mut workspace = editor.session().unwrap_or_else(|| panic!("no session"));
+    workspace.windows[0].focus_panel = None;
+    let mut restored = Editor::with_builtin_commands();
+    restored.restore_session(workspace);
+    let locations = restored
+        .panel_of(PanelKind::Locations)
+        .map(glyph_editor::Panel::id);
+    assert!(locations.is_some());
+    assert_eq!(restored.docks().get(DockSide::Bottom).active(), locations);
+}
+
+#[test]
+fn locations_open_from_the_command_line() {
+    let (mut editor, _) = editor();
+    assert_eq!(editor.run_typed("locations", Instant::now()), Ok(()));
+    assert!(panel_focused(&editor, PanelKind::Locations));
+}
+
+/// `/t/a.txt` shown and `/t/b.txt` and `/t/c.txt` closed with a mark in
+/// each.
+fn located() -> (Editor, DocumentId) {
+    let (mut editor, a) = editor();
+    for (path, name) in [("/t/b.txt", "b"), ("/t/c.txt", "c")] {
+        let doc = open(&mut editor, path, "one\ntwo\n");
+        keys(&mut editor, &format!("M {name}"));
+        editor.show_document(a).ok();
+        editor.close_document(doc).ok();
+    }
+    (editor, a)
+}
+
+/// Previews the location in `/t/b.txt` from the panel and opens the file.
+fn preview_b(editor: &mut Editor) -> DocumentId {
+    keys(editor, "space ' C-q space l k j");
+    let b = open(editor, "/t/b.txt", "one\ntwo\n");
+    assert_eq!(editor.preview_document(), Some(b));
+    b
+}
+
+#[test]
+fn a_preview_document_shown_elsewhere_too_stays_open() {
+    let (mut editor, _) = located();
+    let b = preview_b(&mut editor);
+    editor.new_window();
+    keys(&mut editor, "j j");
+    let c = open(&mut editor, "/t/c.txt", "one\ntwo\n");
+    assert_eq!(editor.preview_document(), Some(c));
+    assert!(editor.document(b).is_ok());
+}
+
+#[test]
+fn a_preview_document_stays_one_until_it_is_shown_again() {
+    let (mut editor, a) = located();
+    let b = preview_b(&mut editor);
+    assert_eq!(editor.show_document(a), Ok(()));
+    assert_eq!(editor.preview_document(), Some(b));
+    assert_eq!(editor.show_document(b), Ok(()));
+    assert_eq!(editor.preview_document(), None);
+}
+
+#[test]
+fn closing_a_window_closes_its_preview_document_unless_shown_elsewhere() {
+    for elsewhere in [false, true] {
+        let (mut editor, _) = located();
+        let window = editor.new_window();
+        assert_eq!(editor.activate(window), Ok(()));
+        let b = preview_b(&mut editor);
+        if elsewhere {
+            editor.new_window();
+        }
+        assert_eq!(editor.close_window(window), Ok(()));
+        assert_eq!(editor.document(b).is_ok(), elsewhere);
+    }
+}
+
+#[test]
+fn closing_a_document_without_a_location_keeps_the_current_one() {
+    let step = |editor: &mut Editor| {
+        keys(editor, "] l");
+        editor.message().map(str::to_owned)
+    };
+    let (mut editor, _) = marked();
+    keys(&mut editor, "space ' C-q");
+    assert_eq!(step(&mut editor).as_deref(), Some("location 1 of 3"));
+    let other = editor.open_document(Rope::from_str("x\n"), Some(PathBuf::from("/t/x.txt")));
+    assert_eq!(editor.close_document(other), Ok(()));
+    assert_eq!(step(&mut editor).as_deref(), Some("location 2 of 3"));
+
+    let (mut editor, a) = editor_with_open_location();
+    assert_eq!(step(&mut editor).as_deref(), Some("location 1 of 2"));
+    let b = editor.document_at(Path::new("/t/b.txt"));
+    let b = b.unwrap_or_else(|| panic!("b.txt is not open"));
+    assert_eq!(editor.focused_view().document(), a);
+    assert_eq!(editor.close_document(b), Ok(()));
+    assert_eq!(step(&mut editor).as_deref(), Some("location 1 of 2"));
+}
+
+/// A location in the document shown, then one in another open document.
+fn editor_with_open_location() -> (Editor, DocumentId) {
+    let (mut editor, a) = editor();
+    keys(&mut editor, "M a");
+    open(&mut editor, "/t/b.txt", "one\n");
+    keys(&mut editor, "M b");
+    editor.show_document(a).ok();
+    keys(&mut editor, "space ' C-q");
+    (editor, a)
+}

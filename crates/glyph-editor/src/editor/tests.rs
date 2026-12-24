@@ -5,13 +5,14 @@ use glyph_config::Languages;
 use glyph_core::{ChangeSet, Edit, HistoryError, Range, Revision, Rope, Selection, Transaction};
 use glyph_syntax::{Grammar, HIGHLIGHT_LINE_LIMIT, Syntax, Tree};
 
+use super::serials::Serials;
 use super::views::{Scroll, scrolled_top};
 use super::*;
 use crate::command::{Context, Invocation, Scope};
 use crate::document::FileText;
 use crate::layout::{Axis, Direction};
 use crate::request::{FileRequest, Place, SyntaxRequest, UiRequest};
-use crate::rows::{Block, BlockSource, RowMap, ViewRows};
+use crate::rows::{Block, BlockSource, RowMap, ViewRows, VirtualRow};
 
 const STEP: Duration = Duration::from_millis(10);
 
@@ -1390,4 +1391,83 @@ fn project_name_of_a_remote_glyph_leaves_out_the_hosts_home() {
     assert_eq!(editor.project_name(), None);
     editor.set_directories(PathBuf::from("/home/local"), PathBuf::from("/home/local"));
     assert_eq!(editor.project_name(), Some("local".to_owned()));
+}
+
+#[test]
+fn serials_rise_by_one_and_views_get_no_number_twice() {
+    let mut serials = Serials::default();
+    assert_eq!([0; 3].map(|_| serials.next_hits()), [1, 2, 3]);
+    assert_eq!([0; 3].map(|_| serials.next_hints()), [1, 2, 3]);
+    assert_eq!(serials.peek_view(), 1);
+    assert_eq!(serials.next_view(), ViewId(1));
+    assert_eq!(serials.peek_view(), 2);
+    serials.skip_views_to(7);
+    assert_eq!(serials.next_view(), ViewId(7));
+    serials.skip_views_to(3);
+    assert_eq!(serials.next_view(), ViewId(8));
+}
+
+#[test]
+fn a_cleared_message_is_gone() {
+    let mut editor = Editor::new();
+    editor.set_message("saved");
+    editor.clear_message();
+    assert_eq!(editor.message(), None);
+}
+
+#[test]
+fn a_selection_is_offered_again_once_the_caches_are_forgotten() {
+    let (mut editor, doc, _, _) = two_views("ab");
+    let offered = (doc, 0, Range::new(0, 2));
+    assert!(editor.histories.offer(offered));
+    assert!(!editor.histories.offer(offered));
+    editor.forget_view_caches();
+    assert!(editor.histories.offer(offered));
+}
+
+#[test]
+fn a_short_line_far_into_a_text_is_highlighted() {
+    let (mut editor, doc, _) = rust_view(&"// a\n".repeat(2000));
+    assert!(parse_now(&mut editor));
+    let document = &editor.documents[&doc];
+    let syntax = document
+        .syntax
+        .as_ref()
+        .unwrap_or_else(|| panic!("no syntax"));
+    let spans = highlight_lines(syntax, &document.rope, 1900..1901);
+    assert_eq!(spans.len(), 1);
+}
+
+/// 100 lines in a view of 10 rows from `top`, the cursor on `cursor`.
+fn placed(top: usize, cursor: usize) -> (Editor, ViewId) {
+    let (mut editor, doc, view, _) = two_views(&lines(100).to_string());
+    assert_eq!(editor.set_view_size(view, 10, 80), Ok(()));
+    let at = editor.documents[&doc].rope.line_to_char(cursor);
+    let v = editor
+        .views
+        .get_mut(&view)
+        .unwrap_or_else(|| panic!("no view"));
+    v.selection = Selection::point(at);
+    v.top = Top::line(top);
+    (editor, view)
+}
+
+#[test]
+fn blocks_holding_the_cursor_scroll_only_from_the_start_to_a_cursor_shown() {
+    for (top, cursor) in [(0, 50), (20, 20)] {
+        let (mut editor, view) = placed(top, cursor);
+        let blocks = vec![Block {
+            line: 90,
+            rows: [VirtualRow::default()].into(),
+        }];
+        assert_eq!(
+            editor.set_blocks_holding_cursor(view, BlockSource::Test, blocks),
+            Ok(())
+        );
+        assert_eq!(
+            editor.view(view).map(View::anchor),
+            Ok(Top::line(top)),
+            "{top} {cursor}"
+        );
+    }
 }

@@ -401,3 +401,51 @@ fn a_paste_timeout_reaches_the_window_that_waits() {
     activate(&mut editor, window);
     assert_eq!(editor.waiting_paste(), None);
 }
+
+#[test]
+fn a_new_window_takes_the_size_and_the_jumps_along() {
+    let mut editor = editor();
+    let view = editor.focused();
+    assert_eq!(editor.set_view_size(view, 20, 90), Ok(()));
+    keys(&mut editor, "g e g g");
+    let jumps = editor.focused_view().jumps().clone();
+    assert_ne!(jumps.entries().len(), 0);
+    second(&mut editor);
+    let view = editor.focused_view();
+    assert_eq!((view.height(), view.width()), (20, 90));
+    assert_eq!(view.jumps(), &jumps);
+}
+
+#[test]
+fn going_to_a_window_on_another_document_ends_the_undo_step_too() {
+    let mut editor = editor();
+    let (first, window) = second(&mut editor);
+    open(&mut editor, "c.rs", "sea\n");
+    activate(&mut editor, first);
+    keys(&mut editor, "i x");
+    activate(&mut editor, window);
+    assert_eq!(editor.show_window(first), Ok(()));
+    keys(&mut editor, "y esc u");
+    assert_eq!(text(&editor), "bxeta\ngamma\n");
+}
+
+#[test]
+fn the_listings_of_every_window_are_wanted() {
+    let mut editor = editor();
+    assert_eq!(editor.listing_ids(), []);
+    let here = file_picker(&mut editor);
+    let window = editor.new_window();
+    activate(&mut editor, window);
+    taken(&mut editor);
+    let there = file_picker(&mut editor);
+    let mut ids = editor.listing_ids();
+    ids.sort_unstable();
+    assert_eq!(ids, [here, there]);
+}
+
+#[test]
+fn the_command_line_opens_a_window() {
+    let mut editor = editor();
+    assert_eq!(editor.run_typed("new-window", Instant::now()), Ok(()));
+    assert_eq!(editor.windows().len(), 2);
+}

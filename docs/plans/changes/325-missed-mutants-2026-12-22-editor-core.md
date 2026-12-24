@@ -374,7 +374,25 @@ shows their neighbours. Then the version and the changelog.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `Builder::event` `:628`, `:629` T, else E | E | A row and a cell are taken when they end, and no text comes between them, so nothing is left to clear |
+| `Editor::replace_file` `:254` T | R: the check is gone, the undo state is always noted as kept | Without undo steps nothing is ever kept, so the note changes nothing and no test can see the check |
+| `back` `:241` T | R: the branch is gone | An insertion always stands before a deletion at one place, so what follows a deletion maps to its end either way |
+| `Editor::preview_search` `:69` | Its condition as it stands now, in `Editor::previewed` (`&&` → `\|\|`) | Change 313 rewrote it after the tested commit |
+| Files of the tests | Also `tests/` `code_lens.rs`, `git_log.rs`, `hex.rs`, `keys.rs`, `macros.rs`, `panels.rs`, `recovery.rs`, `registers.rs`, `rows.rs`, `splits.rs` and `wrap.rs`, and the modules of `code_block`, `editor`, `editor/spots.rs`, `navigate.rs`, `prompt.rs`, `repeat.rs` and `session.rs`; `tests/` `commands.rs` and `repeat.rs` not | The difference shows there, or the helpers are there |
+| Each mutant applied by its text, then reverted | All behind a runtime switch in a scratch copy, the new tests once per mutant; the six in constants in two builds of the copy | The working tree never held a mutant |
+| Every **E** mutant alone leaves the crate's tests passing | The 13 on together, in three sets where one function has several | They sit in independent code, and one run of the crate's tests takes minutes |
 
 ## Status
 
-Planned.
+Implemented in 0.13.87 (untagged), `CI` pending. All 118 mutants are
+handled: 103 T, 2 R, 13 E. Where the table's line and operator fit more
+than one mutant, each of them was checked, 125 in all. With each of the
+110 left that are not **E** on, at least one new test fails; with none
+on they pass. With the 13 on, all tests of `glyph-editor` pass. `cargo
+mutants --list` leaves out those 13 and no others, and shows
+`Edges::reader` again. The tests of `glyph-editor` pass and `make lint`
+is clean; the full check is left to `CI`.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| A rerun over the touched files to confirm the kills | Mutation runs start only on approval | The next run |

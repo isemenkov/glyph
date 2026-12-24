@@ -1037,3 +1037,28 @@ fn the_keymap_doc_lists_the_dashboard_row_keys() {
         "docs/keymap.md, the dashboard's \"Run that row\" keys"
     );
 }
+
+#[test]
+fn a_default_select_binding_never_gives_way_to_a_default_normal_one() {
+    let editor = Editor::with_builtin_commands();
+    let defaults = user("[normal]\n\"v x\" = \"undo\"\n[select]\nv = \"normal_mode\"\n");
+    let resolved = Keymap::resolve(&defaults, &user(""), editor.registry());
+    let errors: Vec<String> = resolved
+        .err()
+        .unwrap_or_default()
+        .iter()
+        .map(ToString::to_string)
+        .collect();
+    assert_eq!(
+        errors,
+        [format!(
+            "{USER}:4: v and v x on line 2 overlap in select: a key cannot both run a command and start a longer sequence"
+        )]
+    );
+}
+
+#[test]
+fn a_keymap_without_bindings_is_empty() {
+    assert!(Keymap::default().is_empty());
+    assert!(!builtin().is_empty());
+}

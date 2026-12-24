@@ -1,3 +1,5 @@
+use std::time::Instant;
+
 use glyph_editor::{Editor, EditorError, Mode};
 
 use crate::common::{keys, setup_keys, state, try_keys};
@@ -162,4 +164,13 @@ fn a_register_holding_no_keys_is_refused() {
         try_keys(&mut editor, "\" b q"),
         Err(EditorError::EmptyRegister('b'))
     );
+}
+
+#[test]
+fn text_refused_while_recording_is_not_recorded() {
+    let mut editor = setup_keys(N, TEXT);
+    keys(&mut editor, "Q");
+    assert_eq!(editor.insert_text("x", Instant::now()), Ok(false));
+    keys(&mut editor, "w Q");
+    assert_eq!(register(&editor, '@').as_deref(), Some("w"));
 }

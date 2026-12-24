@@ -251,9 +251,7 @@ impl Editor {
         let mut fresh = Document::from_file(file, doc.path.clone());
         fresh.version = doc.version + 1;
         fresh.shown = doc.shown;
-        if fresh.history.revision_count() > 1 {
-            fresh.note_undo_kept();
-        }
+        fresh.note_undo_kept();
         let old = std::mem::replace(doc, fresh);
         self.close_spots(document, old.path(), old.rope.slice(..));
         self.keep_undo_of(&old);

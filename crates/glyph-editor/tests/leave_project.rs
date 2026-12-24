@@ -228,3 +228,34 @@ fn leaving_forgets_the_closed_picker_and_keeps_the_grep_options() {
     };
     assert!(options.regex);
 }
+
+#[test]
+fn restarted_asks_go_on_numbering_after_leaving() {
+    let asked = |editor: &mut Editor| {
+        let doc = open(editor, "/p/a.rs");
+        editor
+            .sync(doc, glyph_core::position::Encoding::Utf16)
+            .unwrap_or_else(|err| panic!("{err}"));
+        let features = glyph_editor::ServerFeatures {
+            definition: true,
+            ..glyph_editor::ServerFeatures::default()
+        };
+        editor
+            .set_server_features(doc, features)
+            .unwrap_or_else(|err| panic!("{err}"));
+        keys(editor, "g d");
+        editor
+            .take_requests()
+            .into_iter()
+            .find_map(|request| match request {
+                Request::Lsp(glyph_editor::LspRequest::Goto { seq, .. }) => Some(seq),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("nothing asked"))
+    };
+    let mut editor = editor();
+    let before = asked(&mut editor);
+    editor.leave_project();
+    assert!(asked(&mut editor) > before);
+    assert!(!editor.goto_result(before, Ok(Vec::new()), Instant::now()));
+}

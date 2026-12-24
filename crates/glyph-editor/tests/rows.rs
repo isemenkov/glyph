@@ -158,3 +158,12 @@ fn splits_keep_the_blocks() {
     assert!(split.is_ok());
     assert_eq!(editor.focused_view().rows().total(10), 11);
 }
+
+#[test]
+fn a_block_added_above_the_top_line_stays_out_of_sight() {
+    let mut editor = editor_lines(100, 10);
+    let view = editor.focused();
+    assert_eq!(editor.scroll_view_to(view, 50), Ok(true));
+    set(&mut editor, vec![block(50, 3)]);
+    assert_eq!(editor.focused_view().anchor(), Top { line: 50, skip: 3 });
+}

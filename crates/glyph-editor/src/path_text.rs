@@ -152,4 +152,13 @@ mod tests {
             prop_assert_eq!(back.path, original);
         }
     }
+
+    #[test]
+    fn errors_say_what_is_wrong() {
+        assert_eq!(
+            PathTextError::BadEscape.to_string(),
+            "bad escape in the path"
+        );
+        assert_eq!(PathTextError::Empty.to_string(), "empty path");
+    }
 }

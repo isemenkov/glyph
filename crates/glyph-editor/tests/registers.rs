@@ -996,3 +996,22 @@ fn yes_no_questions_ignore_the_paste_keys() {
     assert_eq!(editor.waiting_paste(), None);
     assert_eq!(editor.take_requests(), []);
 }
+
+#[test]
+fn a_system_paste_waited_for_is_repeated() {
+    let mut editor = system(N, "#[a|]#b");
+    keys(&mut editor, "space p");
+    let seq = paste_seq(&mut editor);
+    paste(&mut editor, seq, "Z");
+    assert_eq!(paste_requests(&mut editor), 0);
+    keys(&mut editor, ".");
+    assert_eq!(paste_requests(&mut editor), 1);
+}
+
+fn paste_requests(editor: &mut Editor) -> usize {
+    editor
+        .take_requests()
+        .iter()
+        .filter(|request| matches!(request, Request::Ui(UiRequest::Paste { .. })))
+        .count()
+}

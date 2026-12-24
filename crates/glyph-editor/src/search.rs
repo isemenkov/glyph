@@ -237,12 +237,7 @@ fn back(changes: &ChangeSet, pos: usize, start: bool) -> usize {
                 old += deleted;
                 new += chars;
             }
-            Operation::Delete(n) => {
-                if pos == new && !start {
-                    return old + n;
-                }
-                old += n;
-            }
+            Operation::Delete(n) => old += n,
         }
     }
     old.saturating_add(pos.saturating_sub(new))
@@ -1015,5 +1010,38 @@ mod tests {
         assert_eq!(pattern("(x) y", &[r(0, 3), r(4, 5)], true), r"\(x\)|\by\b");
         assert_eq!(pattern(" x", &[r(0, 1)], true), " ");
         assert_eq!(pattern("x", &[r(1, 1)], true), "");
+    }
+
+    #[test]
+    fn hits_tell_the_version_they_were_found_at() {
+        let found = Hits {
+            version: 7,
+            ..hits(&[])
+        };
+        assert_eq!(found.version(), 7);
+    }
+
+    #[test]
+    fn an_empty_hit_at_the_end_of_the_range_read_does_not_overlap_it() {
+        let mut h = hits(&[r(5, 5)]);
+        let changes = ChangeSet::from_edits(12, vec![Edit::delete(5, 7)]);
+        h.push(&changes.unwrap_or_else(|err| panic!("{err}")));
+        assert_eq!(*h.overlapping(0, 5), []);
+        assert_eq!(*h.overlapping(0, 6), [r(5, 5)]);
+    }
+
+    #[test]
+    fn a_position_next_to_an_edit_goes_back_to_the_side_asked_for() {
+        let changes = |edit: Edit| {
+            ChangeSet::from_edits(12, vec![edit]).unwrap_or_else(|err| panic!("{err}"))
+        };
+        let replaced = changes(Edit::replace(4, 6, "abc"));
+        for (pos, start, old) in [(3, true, 3), (4, true, 4), (4, false, 6), (7, true, 4)] {
+            assert_eq!(back(&replaced, pos, start), old, "{pos} {start}");
+        }
+        let deleted = changes(Edit::delete(4, 6));
+        for (pos, old) in [(3, 3), (4, 6), (5, 7)] {
+            assert_eq!(back(&deleted, pos, false), old, "{pos}");
+        }
     }
 }

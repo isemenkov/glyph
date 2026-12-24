@@ -1478,3 +1478,54 @@ fn a_dropped_edit_keeps_the_file_it_opened_once_shown() {
     assert_eq!(text_of(&editor, opened), "bee\n");
     assert_eq!(editor.focused_view().document(), opened);
 }
+
+#[test]
+fn every_kind_has_the_title_of_its_picker() {
+    let titles = [
+        (GotoKind::Definition, "definitions"),
+        (GotoKind::Declaration, "declarations"),
+        (GotoKind::TypeDefinition, "type definitions"),
+        (GotoKind::Implementation, "implementations"),
+        (GotoKind::References, "references"),
+    ];
+    for (kind, title) in titles {
+        assert_eq!(kind.title(), title);
+    }
+}
+
+#[test]
+fn a_definition_goes_to_the_window_that_asked() {
+    let (mut editor, _) = served(TEXT, 26);
+    let first = editor.active_window();
+    let second = editor.new_window();
+    assert_eq!(editor.activate(second), Ok(()));
+    keys(&mut editor, "g d");
+    let (seq, _, _) = goto_asked(&mut editor);
+    assert_eq!(editor.activate(first), Ok(()));
+    let location = located(&editor, A, 3, 8);
+    assert!(editor.goto_result(seq, Ok(vec![location]), Instant::now()));
+    assert_eq!(primary(&editor).0, 26);
+    assert_eq!(editor.activate(second), Ok(()));
+    assert_eq!(primary(&editor).0, 3);
+}
+
+#[test]
+fn a_location_in_a_renamed_document_is_found_by_its_path() {
+    let (mut editor, doc) = served(TEXT, 0);
+    let location = located(&editor, A, 3, 8);
+    assert_eq!(location.document, Some(doc));
+    assert_eq!(editor.set_path(doc, PathBuf::from("/w/new.rs")), Ok(()));
+    let cells = vec![Cell::new("a", CellStyle::Normal, true)];
+    editor.open_locations("places", vec![(cells, location)]);
+    let target = editor
+        .picker()
+        .and_then(|picker| picker.row(0))
+        .map(|(item, _)| item.target.clone());
+    let Some(glyph_editor::Target::Spot(spot)) = target else {
+        panic!("{target:?}");
+    };
+    assert!(
+        matches!(spot.at(), Where::Closed { path, .. } if path == Path::new(A)),
+        "{spot:?}"
+    );
+}

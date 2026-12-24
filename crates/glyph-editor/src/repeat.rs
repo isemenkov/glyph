@@ -301,4 +301,14 @@ mod tests {
         let change = changed.finish(text.slice(..));
         assert_eq!(change.and_then(|c| c.insert), Some(String::new()));
     }
+
+    #[test]
+    fn a_cursor_at_the_start_of_the_text_follows_on_and_before_it_starts_over() {
+        let text = Rope::from_str("abcdef");
+        let mut ins = inserting(1, 3);
+        ins.follow(text.slice(..), 1);
+        assert_eq!((ins.from, ins.to, ins.earlier.as_str()), (1, 3, ""));
+        ins.follow(text.slice(..), 0);
+        assert_eq!((ins.from, ins.to, ins.earlier.as_str()), (0, 0, "bc"));
+    }
 }

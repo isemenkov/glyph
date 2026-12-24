@@ -272,3 +272,15 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn the_theme_names_and_the_undo_history_setting_are_kept() {
+    let mut editor = Editor::with_builtin_commands();
+    let names = ["Dark".to_owned(), "Light".to_owned()];
+    editor.set_theme_names(names.to_vec());
+    assert_eq!(editor.theme_names(), names);
+    for on in [false, true] {
+        editor.set_undo_history(on);
+        assert_eq!(editor.undo_history(), on);
+    }
+}

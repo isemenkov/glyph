@@ -1,7 +1,7 @@
 use std::time::Instant;
 
 use crate::common::EditorBuilder;
-use glyph_core::Selection;
+use glyph_core::{Range, Selection};
 use glyph_editor::{
     Affinity, Block, BlockSource, Editor, Inlay, InlayContent, InlaySource, Invocation, Measure,
     Role, Top, ViewRow, VirtualRow, cursor_position,
@@ -308,4 +308,43 @@ fn scrolling_past_the_last_line_shows_its_first_row() {
     let view = editor.focused();
     assert_eq!(editor.scroll_view_to(view, 1000), Ok(true));
     assert_eq!(editor.focused_view().anchor(), Top::line(5));
+}
+
+#[test]
+fn every_new_measure_wraps_again() {
+    let mut editor = editor_with(LONG, 10, 10);
+    for (cell, rows) in [(20.0, 5), (10.0, 3), (20.0, 5), (10.0, 3)] {
+        editor.set_measure(Measure::cells(cell, 4));
+        let first = shown(&editor)
+            .iter()
+            .filter(|row| matches!(row, ViewRow::Line { line: 0, .. }))
+            .count();
+        assert_eq!(first, rows, "{cell}");
+    }
+}
+
+#[test]
+fn a_view_wraps_only_with_wrapping_on_and_a_width() {
+    let mut editor = editor_with(LONG, 10, 10);
+    let view = editor.focused();
+    assert!(editor.wraps(view));
+    editor.set_soft_wrap(false);
+    assert!(!editor.wraps(view));
+    editor.set_soft_wrap(true);
+    assert_eq!(editor.set_view_width(view, 0.0), Ok(()));
+    assert!(!editor.wraps(view));
+}
+
+#[test]
+fn cursors_that_met_forget_the_x_they_wanted() {
+    let mut editor = editor_with("ab\nab\nabcdef\nabcdef\n", 10, 10);
+    let view = editor.focused();
+    let two = Selection::new(vec![Range::new(11, 12), Range::new(18, 19)], 0)
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(editor.set_selection(view, two), Ok(()));
+    run(&mut editor, "move_line_up", 3);
+    assert_eq!(editor.focused_view().selection().len(), 1);
+    assert_eq!(cursor(&editor), 1);
+    run(&mut editor, "move_line_down", 2);
+    assert_eq!(cursor(&editor), 7);
 }

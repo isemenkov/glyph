@@ -151,8 +151,7 @@ exclude_re = [
     'code_block\.rs:\d+:34: replace \|\| with && in Edges::edited$',
     # The line signatures are spliced with every edit, so they always have the text's lines; the mutant only drops them to be measured again.
     'code_block\.rs:\d+:44: replace != with == in Edges::edit_by_indent$',
-    # Kept signatures are dropped or not read, and measured again from the same text; a splice never fails, as the signatures have the text's lines.
-    'replace != with == in Edges::reader$',
+    # Kept signatures are not read, and measured again from the same text; a splice never fails, as the signatures have the text's lines.
     'code_block\.rs:\d+:16: delete ! in Edges::edit_by_indent$',
     'replace match guard packed != UNKNOWN with false in (Edges::map_by_indent|Reader<.a>::sig)$',
     # Blank then reads as not measured, so blank lines are measured again.
@@ -285,4 +284,21 @@ exclude_re = [
     'wrap\.rs:\d+:\d+: replace < with <= in inlay_on_row$',
     # The mutant is the code itself.
     'replace <impl Clone for WrapCache>::clone -> Self with Default::default\(\)$',
+    # The window only has to reach the next letter, 31, 32 or more chars away.
+    'commands\.rs:\d+:2[04]: replace \+ with \* in lower_sigma$',
+    # Spans that touch, or are empty, delete the same text apart or as one.
+    'commands\.rs:\d+:(32|23): replace < with <= in delete_back_to$',
+    'replace match guard from < pos with true in delete_back_to$',
+    # They wipe memory being freed; no safe test reads it.
+    'line\.rs:\d+:39: replace \+ with \* in LineInput::insert$',
+    'line\.rs:\d+:34: replace > with >= in LineInput::insert$',
+    'replace wipe with \(\)$',
+    'replace <impl Drop for Prompt>::drop with \(\)$',
+    # The two options share no bits.
+    'replace \| with \^ in Builder<.a>::run$',
+    # A row and a cell are taken when they end, and no text comes between them, so nothing is left to clear.
+    'delete match arm Tag::TableHead \| Tag::TableRow in Builder<.a>::event$',
+    'delete match arm Tag::TableCell in Builder<.a>::event$',
+    # At the limit both ways give the same position.
+    'navigate\.rs:\d+:56: replace > with >= in Location::from_units$',
 ]

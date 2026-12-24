@@ -1007,3 +1007,17 @@ proptest::proptest! {
         }
     }
 }
+
+#[test]
+fn a_scan_starts_at_the_nearest_kept_state() {
+    let text = Rope::from_str(&"    f:\n        g\n".repeat(600));
+    let mut sigs = Sigs::new(text.len_lines());
+    let mut reader = Reader {
+        text: text.slice(..),
+        tab_width: 4,
+        sigs: Some(&mut sigs),
+    };
+    assert_eq!(resume(&mut reader, 1100).0, 0);
+    indent_blocks(&mut reader, 1100..1110);
+    assert_eq!(resume(&mut reader, 1100).0, 1024);
+}

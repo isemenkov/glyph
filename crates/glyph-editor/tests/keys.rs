@@ -2,7 +2,7 @@ use std::time::Instant;
 
 use crate::common::{EditorBuilder, bind, state};
 use glyph_config::{Key, KeyCode, KeySequence, Modifiers};
-use glyph_editor::{Editor, KeyPress, Lookup, MAX_COUNT, Mode};
+use glyph_editor::{Editor, Invocation, KeyPress, Lookup, MAX_COUNT, Mode};
 use proptest::prelude::*;
 
 const N: Mode = Mode::Normal;
@@ -346,4 +346,21 @@ proptest! {
             prop_assert!(pending.count().is_none() || editor.mode() == N);
         }
     }
+}
+
+#[test]
+fn shift_tab_is_no_character_to_look_for() {
+    let editor = after(N, "#[a|]#b\tc", "f S-tab");
+    assert_eq!(state(&editor), "#[a|]#b\tc");
+    assert_eq!(pending(&editor), "");
+}
+
+#[test]
+fn the_keys_of_a_finished_command_are_forgotten() {
+    let mut editor = after(N, "#[a|]#bc", "l");
+    assert_eq!(
+        editor.run("find_next_char", Invocation::new(Instant::now())),
+        Ok(())
+    );
+    assert_eq!(editor.pending().keys(), []);
 }

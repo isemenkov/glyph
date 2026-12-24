@@ -599,4 +599,11 @@ mod tests {
         assert_eq!(history.len(), HISTORY_LEN);
         assert_eq!(history.front().map(String::as_str), Some("0"));
     }
+
+    #[test]
+    fn only_the_secret_prompt_is_secret() {
+        assert!(PromptKind::Secret.is_secret());
+        assert!(!PromptKind::Command.is_secret());
+        assert!(!PromptKind::Answer.is_secret());
+    }
 }

@@ -321,3 +321,8 @@ fn repeat_keeps_the_change_before_the_command() {
     keys(&mut e, ".");
     assert_eq!(e.focused_document().text().to_string(), "cdef");
 }
+
+#[test]
+fn an_empty_range_after_a_line_break_takes_no_break() {
+    check("a\n#[|]#", "|", &["hi\n"], "a\n#[hi|]#");
+}

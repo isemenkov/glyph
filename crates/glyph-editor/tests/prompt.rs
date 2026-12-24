@@ -917,3 +917,41 @@ fn write_quit_with_two_views_saves_and_closes_the_view() {
     );
     assert_eq!(editor.layout().leaves(), [first]);
 }
+
+#[test]
+fn editing_keys_with_a_modifier_do_nothing_in_the_prompt() {
+    let mut editor = scratch("#[a|]#");
+    colon(&mut editor);
+    type_text(&mut editor, "write");
+    key(&mut editor, "left");
+    key(&mut editor, "left");
+    let before = ("write".to_owned(), 3);
+    for name in ["backspace", "del", "left", "right", "home", "end", "tab"] {
+        for modifier in ["C", "A"] {
+            let press = format!("{modifier}-{name}");
+            key(&mut editor, &press);
+            assert_eq!(input(&editor), before, "{press}");
+        }
+    }
+    key(&mut editor, "tab");
+    assert_ne!(input(&editor), before);
+}
+
+#[test]
+fn the_quit_question_takes_letters_without_a_modifier_only() {
+    let (mut editor, _) = opened("/tmp/a.txt", "a");
+    edit(&mut editor, "x");
+    ask_quit(&mut editor);
+    for press in ["A-n", "C-n", "A-y", "C-y"] {
+        key(&mut editor, press);
+        assert!(editor.prompt().is_some(), "{press}");
+        assert_eq!(taken(&mut editor), [], "{press}");
+    }
+}
+
+#[test]
+fn picker_resume_runs_from_the_line() {
+    let mut editor = scratch("#[a|]#");
+    typed(&mut editor, "picker-resume");
+    assert_eq!(editor.message(), Some("nothing to resume"));
+}

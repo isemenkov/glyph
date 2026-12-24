@@ -1014,3 +1014,29 @@ fn a_prompt_leaves_many_empty_matches_to_a_worker() {
     keys(&mut e, "ret");
     assert_eq!(shown(&e).0, "ab");
 }
+
+#[test]
+fn an_edit_or_a_mode_change_ends_the_preview() {
+    let mut e = editor("#[a|]#bc abc");
+    keys(&mut e, "/");
+    typing(&mut e, "b");
+    reload(&mut e, "z");
+    let before = state(&e);
+    typing(&mut e, "c");
+    assert_eq!(state(&e), before);
+
+    let mut e = editor("#[a|]#bc abc");
+    keys(&mut e, "/");
+    typing(&mut e, "b");
+    e.set_mode(Mode::Select);
+    let before = state(&e);
+    typing(&mut e, "c");
+    assert_eq!(state(&e), before);
+}
+
+#[test]
+fn the_last_range_left_is_primary_when_the_primary_goes() {
+    let mut e = editor("#(ab|)# #(ac|)# #[cd|]#");
+    search(&mut e, "K", "a");
+    assert_eq!(state(&e), "#(ab|)# #[ac|]# cd");
+}

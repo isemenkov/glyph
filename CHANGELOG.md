@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.87] - 2026-12-24 (untagged)
+
+### Changed
+
+- 103 mutants the tests of the editor core, sessions, windows, prompts,
+  search and Markdown missed are now caught, 2 are gone with redundant
+  code, and 13 that change nothing are excluded from mutation runs. One
+  exclusion that hid a real gap is removed.
+
 ## [0.13.86] - 2026-12-24 (untagged)
 
 ### Changed

@@ -330,3 +330,34 @@ fn a_message_lasts_until_the_next_key() {
     assert_eq!(editor.key(&press, Instant::now()), Ok(()));
     assert_eq!(editor.message(), None);
 }
+
+#[test]
+fn reload_as_hex_and_back_drops_and_finds_the_language() {
+    let mut editor = Editor::with_builtin_commands();
+    let source = "fn a() {}\n";
+    let doc = editor.open_file(PathBuf::from("/tmp/a.rs"), file(source), Place::Focused);
+    let dump = glyph_editor::hex::dump(source.as_bytes()).to_string();
+    let (short, long) = (source.chars().count(), dump.chars().count());
+    let language = |editor: &Editor| editor.focused_document().language().map(str::to_owned);
+    assert_eq!(language(&editor).as_deref(), Some("rust"));
+    let changes = replace(short, 0, short, &dump);
+    let hex = read_only(&dump, ReadOnly::Hex);
+    assert_eq!(editor.reload(doc, 0, &changes, &hex), Ok(true));
+    assert_eq!(language(&editor), None);
+    let changes = replace(long, 0, long, source);
+    assert_eq!(editor.reload(doc, 1, &changes, &file(source)), Ok(true));
+    assert_eq!(language(&editor).as_deref(), Some("rust"));
+}
+
+#[test]
+fn reload_of_a_shorter_text_puts_other_views_on_its_last_line() {
+    let long = "x\n".repeat(100);
+    let (mut editor, doc) = opened(&format!("#[x|]#{}", &long[1..]), file(&long), N);
+    let view = editor.focused();
+    assert_eq!(editor.set_view_size(view, 10, 80), Ok(()));
+    assert_eq!(editor.scroll_view_to(view, 50), Ok(true));
+    editor.open_view(doc).unwrap_or_else(|err| panic!("{err}"));
+    let changes = replace(200, 4, 200, "");
+    assert_eq!(editor.reload(doc, 0, &changes, &file("x\nx\n")), Ok(true));
+    assert_eq!(editor.view(view).map(glyph_editor::View::top), Ok(2));
+}

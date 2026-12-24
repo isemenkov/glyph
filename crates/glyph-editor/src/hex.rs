@@ -155,4 +155,9 @@ mod tests {
             prop_assert_eq!(back, bytes);
         }
     }
+
+    #[test]
+    fn the_largest_file_dumped_has_32_mib() {
+        assert_eq!(HEX_LIMIT, 33_554_432);
+    }
 }

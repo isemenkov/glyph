@@ -1374,3 +1374,14 @@ fn switch_lists_the_known_refs_by_kind_and_name_with_none_current() {
         ]
     );
 }
+
+#[test]
+fn the_log_is_never_wrapped() {
+    let mut editor = on();
+    loaded(&mut editor, 3);
+    let view = editor.focused();
+    assert_eq!(editor.set_view_width(view, 101.0), Ok(()));
+    editor.set_measure(glyph_editor::Measure::cells(10.0, 4));
+    editor.set_soft_wrap(true);
+    assert!(!editor.wraps(view));
+}

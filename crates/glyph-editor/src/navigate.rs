@@ -607,4 +607,16 @@ mod tests {
         both(&long, (0, 500), (0, 502), PositionEncoding::Utf8);
         both(&long, (0, 10), (0, 900), PositionEncoding::Utf16);
     }
+
+    #[test]
+    fn the_window_of_an_ask_is_known_for_the_newest_256() {
+        let mut asks = Asks::default();
+        for seq in 1..=257 {
+            let window = WindowId(if seq % 2 == 0 { 2 } else { 1 });
+            assert_eq!(asks.next_seq(window), seq);
+        }
+        assert_eq!(asks.window_of(1), None);
+        assert_eq!(asks.window_of(2), Some(WindowId(2)));
+        assert_eq!(asks.window_of(257), Some(WindowId(1)));
+    }
 }

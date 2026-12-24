@@ -201,3 +201,11 @@ fn a_mark_on_the_text_stays_on_the_dump_clamped() {
     assert_eq!(editor.run("goto_mark", invocation), Ok(()));
     assert_eq!(editor.focused_view().selection().primary().from(), 0);
 }
+
+#[test]
+fn replace_file_settles_the_cursors_of_its_views() {
+    let mut editor = editor();
+    let doc = editor.open_file(PathBuf::from("/w/a.txt"), text("one\n"), Place::Focused);
+    assert_eq!(editor.replace_file(doc, 0, text("two\n")), Ok(true));
+    assert_eq!(editor.focused_view().selection(), &Selection::single(0, 1));
+}

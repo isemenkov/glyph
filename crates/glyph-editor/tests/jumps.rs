@@ -558,3 +558,35 @@ fn the_command_line_waits_for_the_letter() {
     keys(&mut editor, "q");
     assert_eq!(line(&editor), 5);
 }
+
+#[test]
+fn closing_another_view_keeps_a_jump_waiting_for_its_file() {
+    let (mut editor, _) = editor_on_b();
+    keys(&mut editor, "C-w v C-o");
+    editor.close_other_views();
+    open(&mut editor, "/t/a.txt", TEXT);
+    assert_eq!(line(&editor), 5);
+}
+
+#[test]
+fn closing_a_document_drops_the_jump_waiting_in_its_view_only() {
+    let close = |editor: &mut Editor| {
+        editor
+            .run_typed("buffer-close", Instant::now())
+            .unwrap_or_else(|err| panic!("{err}"));
+    };
+    let (mut editor, _) = editor_on_b();
+    keys(&mut editor, "C-o");
+    close(&mut editor);
+    open(&mut editor, "/t/a.txt", TEXT);
+    assert_eq!(line(&editor), 0);
+
+    let (mut editor, _) = editor_on_b();
+    let first = editor.focused();
+    keys(&mut editor, "C-o C-w v");
+    open(&mut editor, "/t/c.txt", "c\n");
+    close(&mut editor);
+    editor.focus(first).unwrap_or_else(|err| panic!("{err}"));
+    open(&mut editor, "/t/a.txt", TEXT);
+    assert_eq!(line(&editor), 5);
+}

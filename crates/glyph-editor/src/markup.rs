@@ -1026,4 +1026,81 @@ mod tests {
         assert_eq!(grammar_for(&languages(), "RS"), Some(Grammar::Rust));
         assert_eq!(grammar_for(&languages(), "cobol"), None);
     }
+
+    fn piece(text: &str, role: Role) -> (String, Role) {
+        (text.to_owned(), role)
+    }
+
+    #[test]
+    fn code_over_64_kib_is_not_colored() {
+        assert_eq!(HIGHLIGHT_LIMIT, 65_536);
+        let line = "fn a() {}\n";
+        let markup = md(&format!("```rust\n{}```", line.repeat(6_600)));
+        let rows = markup.rows(40);
+        assert_eq!(roles(&rows[0]), [("fn a() {}", Role::Code)]);
+    }
+
+    #[test]
+    fn the_marker_stands_on_the_first_line_of_a_block_only() {
+        let markup = md("- ```\n  a\n  b\n  ```\n");
+        assert_eq!(texts(&markup, 20), ["• a", "  b"]);
+        let markup = md("- one\n\n  two\n");
+        assert_eq!(texts(&markup, 20), ["• one", "  two"]);
+    }
+
+    #[test]
+    fn neighbouring_pieces_of_one_role_are_one_span() {
+        let mut row = MarkupRow::default();
+        for (text, role) in [
+            ("a", Role::Code),
+            ("b", Role::Code),
+            ("c", Role::Link),
+            (" ", Role::Text),
+            ("d", Role::Link),
+        ] {
+            row.push(text, role);
+        }
+        assert_eq!(
+            roles(&row),
+            [("ab", Role::Code), ("c", Role::Link), ("d", Role::Link)]
+        );
+    }
+
+    #[test]
+    fn spaces_of_one_role_are_one_piece() {
+        let tokens = tokens(&[piece("a  ", Role::Text), piece(" b", Role::Code)]);
+        let [Token::Word(_), Token::Space(run, 3), Token::Word(_)] = tokens.as_slice() else {
+            panic!("{tokens:?}");
+        };
+        assert_eq!(run, &[piece("  ", Role::Text), piece(" ", Role::Code)]);
+    }
+
+    #[test]
+    fn a_line_and_a_word_of_several_pieces_are_cut_at_the_width() {
+        let mut row = MarkupRow::default();
+        let line = [piece("a", Role::Code), piece("bcdefgh", Role::Text)];
+        push_cut(&mut row, &line, 5);
+        assert_eq!(row.text, "abcd…");
+        let mut markup = Markup::default();
+        markup.push_paragraph(vec![piece("ab", Role::Code), piece("cdefg", Role::Text)]);
+        assert_eq!(texts(&markup, 5), ["abcde", "fg"]);
+    }
+
+    #[test]
+    fn a_paragraph_after_loose_html_stands_apart() {
+        assert_eq!(texts(&md("<div>\n\npara\n"), 20), ["<div>", "", "para"]);
+    }
+
+    #[test]
+    fn a_fence_names_its_language_before_a_comma_or_a_space() {
+        for info in ["rust,ignore", "rust ignore"] {
+            let markup = md(&format!("```{info}\nfn a() {{}}\n```"));
+            assert!(
+                roles(&markup.rows(40)[0])
+                    .iter()
+                    .any(|(_, role)| matches!(role, Role::Syntax(_))),
+                "{info}"
+            );
+        }
+    }
 }

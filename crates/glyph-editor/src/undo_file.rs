@@ -183,4 +183,10 @@ mod tests {
         assert!(kept(later - Duration::from_mins(1)));
         assert!(!kept(later + Duration::from_mins(1)));
     }
+
+    #[test]
+    fn revisions_are_kept_90_days_and_the_header_has_37_bytes() {
+        assert_eq!(UNDO_AGE.as_secs(), 7_776_000);
+        assert_eq!(UNDO_HEADER, 37);
+    }
 }

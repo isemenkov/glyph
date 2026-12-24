@@ -481,3 +481,29 @@ fn same_place(documents: &BTreeMap<DocumentId, Document>, a: &Spot, b: &Spot) ->
     };
     same_document && line(a) == line(b)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    fn closed(path: &str, line: usize, column: usize) -> Spot {
+        Spot {
+            at: Where::Closed {
+                path: PathBuf::from(path),
+                line,
+                column,
+            },
+            selection: Selection::point(column),
+        }
+    }
+
+    #[test]
+    fn spots_in_one_closed_file_are_one_place_on_one_line() {
+        let same = |b: &Spot| same_place(&BTreeMap::new(), &closed("/a", 2, 0), b);
+        assert!(same(&closed("/a", 2, 5)));
+        assert!(!same(&closed("/a", 3, 0)));
+        assert!(!same(&closed("/b", 2, 0)));
+    }
+}

@@ -380,3 +380,22 @@ fn a_late_or_stale_answer_is_dropped() {
     key(&mut editor, "tab");
     assert_eq!(input(&editor), Some("ssh://"));
 }
+
+#[test]
+fn what_needs_the_local_project_is_refused_over_ssh_only() {
+    let mut editor = editor();
+    let refused = [
+        ("git_status", "git is not available over ssh"),
+        ("global_search", "project search is not available over ssh"),
+        ("format", "formatting is not available over ssh"),
+    ];
+    for (name, why) in refused {
+        assert_eq!(run(&mut editor, name), Ok(()));
+        assert_ne!(editor.message(), Some(why), "{name}");
+    }
+    editor.set_remote(Some(&box_target()));
+    for (name, why) in refused {
+        assert_eq!(run(&mut editor, name), Ok(()));
+        assert_eq!(editor.message(), Some(why), "{name}");
+    }
+}

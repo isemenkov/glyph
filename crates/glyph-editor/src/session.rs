@@ -1174,4 +1174,33 @@ mod tests {
             prop_assert_eq!(merge_list(&merged, &here, cap), merged);
         }
     }
+
+    #[test]
+    fn picker_queries_merge_per_kind_with_this_runs_last() {
+        let picker = |kinds: &[(&str, &[&str])]| {
+            kinds
+                .iter()
+                .map(|&(kind, queries)| (kind.to_owned(), lines(queries)))
+                .collect::<BTreeMap<_, _>>()
+        };
+        let file = History {
+            picker: picker(&[("files", &["a", "b"]), ("grep", &["x"]), ("marks", &[])]),
+            ..file(&[])
+        };
+        let mut run = run(&[], &[]);
+        run.history.picker = picker(&[("files", &["b", "c"]), ("symbols", &["s"])]);
+        assert_eq!(
+            run.merge(Some(&file)).picker,
+            picker(&[
+                ("files", &["a", "b", "c"]),
+                ("grep", &["x"]),
+                ("symbols", &["s"])
+            ])
+        );
+    }
+
+    #[test]
+    fn a_register_is_kept_up_to_64_kib() {
+        assert_eq!(REGISTER_CAP, 65_536);
+    }
 }

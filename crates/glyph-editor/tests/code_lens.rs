@@ -354,3 +354,35 @@ fn a_new_tab_width_indents_the_rows_again() {
     assert_eq!(sent(&mut editor).1, []);
     assert_eq!(rows(&editor), [(1, "  one".to_owned())]);
 }
+
+#[test]
+fn a_new_window_has_the_lenses_and_keeps_its_first_row_when_some_go() {
+    let text = "x\n".repeat(100);
+    let lenses = vec![lens(74, Some("one")), lens(76, Some("two"))];
+    let (mut editor, doc, _) = answered(&text, lenses);
+    let first = editor.focused();
+    at(&mut editor, 80);
+    assert_eq!(editor.scroll_view_to(first, 35), Ok(true));
+    let shown = editor.focused_view().anchor();
+    editor.new_window();
+    let second = editor
+        .views()
+        .map(|(id, _)| id)
+        .find(|&id| id != first && editor.window_of_view(id) != editor.window_of_view(first))
+        .unwrap_or_else(|| panic!("no second view"));
+    assert_eq!(rows_in(&editor, second), rows_in(&editor, first));
+    let changes = glyph_core::ChangeSet::from_edits(200, [glyph_core::Edit::delete(74, 76)])
+        .unwrap_or_else(|err| panic!("{err}"));
+    let tx = glyph_core::Transaction::new(changes);
+    assert_eq!(editor.apply(first, &tx, Instant::now()), Ok(()));
+    sent(&mut editor);
+    assert_eq!(
+        editor.document(doc).map(glyph_editor::Document::version),
+        Ok(1)
+    );
+    assert_eq!(rows_in(&editor, second).len(), 1);
+    assert_eq!(
+        editor.view(second).map(glyph_editor::View::anchor),
+        Ok(shown)
+    );
+}

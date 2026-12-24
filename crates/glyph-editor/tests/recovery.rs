@@ -343,3 +343,44 @@ fn a_read_only_open_document_is_not_restored_over() {
     assert_eq!(result, Err(EditorError::ReadOnly(ReadOnly::Binary)));
     assert_eq!(text(&editor), "a\0");
 }
+
+#[test]
+fn a_restore_onto_an_open_document_without_changes_keeps_its_version() {
+    let mut editor = editor();
+    let path = PathBuf::from("/tmp/a.txt");
+    let file = || FileText::new(Rope::from_str("ab"));
+    let id = editor.open_file(path.clone(), file(), Place::Focused);
+    let restored = editor.restore(Some(path), file(), &ChangeSet::identity(2), Encoding::Utf8);
+    assert_eq!(restored, Ok(id));
+    assert_eq!(editor.focused_document().version(), 0);
+}
+
+#[test]
+fn a_restore_of_a_shorter_text_puts_other_views_on_its_last_line() {
+    let mut editor = editor();
+    let path = PathBuf::from("/tmp/a.txt");
+    let long = "x\n".repeat(100);
+    let file = || FileText::new(Rope::from_str(&long));
+    let id = editor.open_file(path.clone(), file(), Place::Focused);
+    let view = editor.focused();
+    assert_eq!(editor.set_view_size(view, 10, 80), Ok(()));
+    assert_eq!(editor.scroll_view_to(view, 50), Ok(true));
+    editor.open_view(id).unwrap_or_else(|err| panic!("{err}"));
+    let changes =
+        ChangeSet::from_edits(200, [Edit::delete(4, 200)]).unwrap_or_else(|err| panic!("{err}"));
+    let restored = editor.restore(Some(path), file(), &changes, Encoding::Utf8);
+    assert_eq!(restored, Ok(id));
+    assert_eq!(editor.view(view).map(glyph_editor::View::top), Ok(2));
+}
+
+#[test]
+fn the_question_takes_esc_without_a_modifier_only() {
+    let mut editor = editor();
+    editor.offer_recovery(&names(&["a.txt"]));
+    for press in ["A-esc", "S-esc", "C-esc"] {
+        key(&mut editor, press);
+        assert_eq!(kind(&editor), Some(PromptKind::Recover), "{press}");
+    }
+    key(&mut editor, "esc");
+    assert_eq!(kind(&editor), None);
+}

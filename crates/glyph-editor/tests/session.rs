@@ -700,3 +700,95 @@ fn a_workspace_of_the_old_shape_is_not_read() {
     let old = r#"{"version":1,"root":"/p","layout":{"view":{"path":"/p/a.txt","selection":{"ranges":[[0,0]],"primary":0},"top":0,"jumps":[],"jump-position":0}},"focused":0,"marks":{}}"#;
     assert!(serde_json::from_str::<Workspace>(old).is_err());
 }
+
+#[test]
+fn the_history_carries_the_current_version() {
+    assert_eq!(editor().history_state().history.version, 1);
+}
+
+#[test]
+fn a_place_gone_back_to_in_the_jump_list_is_saved() {
+    let mut editor = editor();
+    open(&mut editor, A, &text(60));
+    keys(&mut editor, "g e g g g e C-o C-o");
+    let jumps = editor.focused_view().jumps();
+    let (position, len) = (jumps.position(), jumps.entries().len());
+    assert!(position + 1 < len, "{position} of {len}");
+    let ws = session(&editor);
+    let SavedLayout::View(saved) = &ws.windows[0].layout else {
+        panic!("not one view");
+    };
+    assert_eq!((saved.jump_position, saved.jumps.len()), (position, len));
+}
+
+const C: &str = "/p/c.txt";
+
+/// A focused with a jump to B in its list, then B and C, A open and the
+/// other two still to come.
+fn waiting_for_b_and_c() -> Editor {
+    let ws = workspace(
+        split(
+            glyph_editor::SavedAxis::Vertical,
+            vec![
+                SavedLayout::View(SavedView {
+                    jumps: vec![spot(B, 7, 1)],
+                    jump_position: 1,
+                    ..view(A, &Selection::single(0, 1))
+                }),
+                SavedLayout::View(view(B, &Selection::point(0))),
+                SavedLayout::View(view(C, &Selection::point(0))),
+            ],
+        ),
+        0,
+    );
+    let (mut editor, _) = restore(ws);
+    answer(&mut editor, A, "a\n");
+    editor.take_requests();
+    editor
+}
+
+fn focused_path(editor: &Editor) -> Option<PathBuf> {
+    path_of(editor, editor.focused_view().document())
+}
+
+#[test]
+fn a_jump_waits_for_its_own_file_in_its_own_view() {
+    let mut editor = waiting_for_b_and_c();
+    keys(&mut editor, "C-o");
+    answer(&mut editor, C, "c\n");
+    assert_eq!(focused_path(&editor), Some(PathBuf::from(A)));
+    answer(&mut editor, B, &text(5));
+    assert_eq!(focused_path(&editor), Some(PathBuf::from(B)));
+
+    let mut editor = waiting_for_b_and_c();
+    keys(&mut editor, "C-o");
+    answer(&mut editor, C, "c\n");
+    let last = editor.layout().leaves()[2];
+    editor.focus(last).unwrap_or_else(|err| panic!("{err}"));
+    answer(&mut editor, B, &text(5));
+    assert_eq!(focused_path(&editor), Some(PathBuf::from(C)));
+}
+
+#[test]
+fn opening_a_file_still_being_restored_waits_and_a_split_asks_for_it() {
+    let run = |editor: &mut Editor, line: &str| {
+        editor
+            .run_typed(line, std::time::Instant::now())
+            .unwrap_or_else(|err| panic!("{line}: {err}"));
+        opens(editor)
+    };
+    let mut editor = waiting_for_b_and_c();
+    assert_eq!(run(&mut editor, "open /p/b.txt"), []);
+    answer(&mut editor, B, "b\n");
+    assert_eq!(focused_path(&editor), Some(PathBuf::from(B)));
+
+    let mut editor = waiting_for_b_and_c();
+    let place = Place::Split {
+        from: editor.focused(),
+        axis: Axis::Vertical,
+    };
+    assert_eq!(
+        run(&mut editor, "vsplit /p/b.txt"),
+        [(PathBuf::from(B), place)]
+    );
+}

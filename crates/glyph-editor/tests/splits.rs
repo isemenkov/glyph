@@ -378,3 +378,25 @@ fn a_view_moves_to_an_edge_with_its_focus() {
     assert_eq!(sizes(&editor)[2].1, 100);
     assert_eq!(editor.focused(), c);
 }
+
+#[test]
+fn a_split_starts_at_the_same_top() {
+    let (mut editor, _, view) = editor();
+    assert_eq!(editor.scroll_view_to(view, 3), Ok(true));
+    keys(&mut editor, "C-w v");
+    assert_ne!(editor.focused(), view);
+    assert_eq!(top(&editor, editor.focused()), 3);
+}
+
+#[test]
+fn dragging_an_edge_says_whether_it_moved() {
+    let (mut editor, ..) = three();
+    with_room(&mut editor);
+    let edges = editor
+        .layout()
+        .edges(Area::new(0, 0, 100, 100), Gaps::default());
+    let edge = edges[0].0;
+    assert!(editor.drag_edge(edge, 30));
+    assert_eq!(sizes(&editor)[0], (30, 100));
+    assert!(!editor.drag_edge(edge, 30));
+}
