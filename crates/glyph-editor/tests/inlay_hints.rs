@@ -332,3 +332,28 @@ fn hover_shows_the_tooltips_of_the_lines_hints_after_the_documentation() {
     assert_eq!(place("docs"), Some(0), "{rows:?}");
     assert!(place("the size") > place("docs"), "{rows:?}");
 }
+
+#[test]
+fn a_new_setting_ends_the_toggle_and_the_same_one_keeps_it() {
+    let (mut editor, _) = hinting("a\n");
+    assert_eq!(editor.inlay_hints_toggled(), None);
+    keys(&mut editor, "space t i");
+    assert_eq!(editor.inlay_hints_toggled(), Some(false));
+    editor.set_inlay_hints(true);
+    assert_eq!(editor.inlay_hints_toggled(), Some(false));
+    assert!(!editor.inlay_hints());
+    editor.set_inlay_hints(false);
+    assert_eq!(editor.inlay_hints_toggled(), None);
+}
+
+#[test]
+fn the_deadline_is_when_the_edited_text_is_asked_for() {
+    let (mut editor, _) = hinting("a\n");
+    assert_eq!(asked(&mut editor).len(), 1);
+    assert_eq!(editor.deadline(), None);
+    keys(&mut editor, "i x");
+    assert_eq!(asked(&mut editor), []);
+    let due = editor.deadline().unwrap_or_else(|| panic!("no deadline"));
+    editor.tick(due);
+    assert_eq!(asked(&mut editor).len(), 1);
+}

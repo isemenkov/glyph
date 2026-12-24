@@ -319,3 +319,30 @@ fn a_scratch_lists_from_the_project_root() {
         .unwrap_or_else(|err| panic!("{err}"));
     asked_dir(&mut editor, "/p/root/..");
 }
+
+#[test]
+fn a_path_at_the_end_of_the_text_is_completed() {
+    let now = Instant::now();
+    let (mut editor, doc) = pathed("./", 2, Some(features()), false, true);
+    keys(&mut editor, "i C-x", now);
+    let (dirs, completions) = requests(&mut editor);
+    assert_eq!((dirs.len(), completions.len()), (1, 1));
+    assert!(editor.path_dir_result(dirs[0].0, tree(), now));
+    assert!(editor.completion_result(doc, completions[0], false, vec![item("own")], now));
+    assert_eq!(
+        labels(&editor),
+        ["docs/", "src/", "main.rs", "notes.md", "own"]
+    );
+}
+
+#[test]
+fn a_path_menu_closes_at_another_path_of_its_directory() {
+    let now = Instant::now();
+    let (mut editor, _) = pathed("./ ./\n", 2, None, false, true);
+    keys(&mut editor, "i C-x", now);
+    let seq = asked_dir(&mut editor, "/w");
+    assert!(editor.path_dir_result(seq, tree(), now));
+    assert!(editor.popups().menu().is_some());
+    keys(&mut editor, "end", now);
+    assert!(editor.popups().menu().is_none());
+}

@@ -136,3 +136,21 @@ fn an_inlay_whose_char_is_deleted_is_gone() {
     );
     assert_eq!(shown(&editor, 0..1), []);
 }
+
+#[test]
+fn an_inlay_at_the_text_end_stays_when_text_is_added_there() {
+    let mut editor = file_editor(Mode::Insert, "ab#[|]#", "/t/a.txt");
+    let at_end = |affinity: Affinity, text: &str| Inlay {
+        affinity,
+        ..hint(2, text)
+    };
+    set(
+        &mut editor,
+        vec![at_end(Affinity::Before, "b"), at_end(Affinity::After, "a")],
+    );
+    keys(&mut editor, "c");
+    assert_eq!(
+        shown(&editor, 0..1),
+        [(2, "b".to_owned()), (3, "a".to_owned())]
+    );
+}

@@ -311,3 +311,45 @@ fn no_symbol_at_the_cursor_or_a_moved_cursor_opens_nothing() {
         .unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(sent(&mut editor), []);
 }
+
+#[test]
+fn every_view_has_its_title() {
+    let titles = [
+        HierarchyView::Incoming,
+        HierarchyView::Outgoing,
+        HierarchyView::Supertypes,
+        HierarchyView::Subtypes,
+    ]
+    .map(HierarchyView::title);
+    assert_eq!(
+        titles,
+        ["Incoming calls", "Outgoing calls", "Supertypes", "Subtypes"]
+    );
+}
+
+#[test]
+fn every_root_is_loaded_and_the_spinner_stops_with_the_last() {
+    let (mut editor, _) = served(both());
+    keys(&mut editor, "space C");
+    let seq = sent(&mut editor)[0].0;
+    answer(&mut editor, seq, vec![row("a", 0, 3, 0), row("b", 1, 3, 0)]);
+    let asked = sent(&mut editor);
+    let [(first, Asked::Level(_, a)), (second, Asked::Level(_, b))] = asked.as_slice() else {
+        panic!("{asked:?}");
+    };
+    assert_eq!((a.as_str(), b.as_str()), ("a", "b"));
+    let walking = |editor: &Editor| editor.picker().map(glyph_editor::Picker::walking);
+    let selected = |editor: &Editor| editor.picker().and_then(glyph_editor::Picker::selected);
+    assert_eq!(walking(&editor), Some(true));
+    keys(&mut editor, "down");
+    assert_eq!(selected(&editor), Some(1));
+    let calls = vec![row("b", 1, 9, 1), row("c", 2, 9, 1)];
+    answer(&mut editor, *first, calls);
+    assert_eq!(selected(&editor), Some(3), "the row selected moved down");
+    assert_eq!(walking(&editor), Some(true));
+    answer(&mut editor, *second, vec![row("c", 2, 9, 1)]);
+    assert_eq!(walking(&editor), Some(false));
+    let count = editor.picker().and_then(|picker| picker.row(1));
+    let count = count.map(|(item, _)| item.cells[6].text.to_string());
+    assert_eq!(count.as_deref(), Some(""), "one call is not counted");
+}

@@ -1443,3 +1443,38 @@ fn places_from_the_binary_open_as_locations_with_their_cells() {
     };
     assert_eq!(spot.at(), &Where::Open(doc));
 }
+
+#[test]
+fn rename_answers_with_another_number_or_of_the_other_step_are_refused() {
+    let (mut editor, _) = served(TEXT, 3);
+    let seq = prepared(&mut editor);
+    let default = || Ok(Some(Prepared::Default));
+    assert!(!editor.prepare_rename_result(seq + 100, default()));
+    assert!(!editor.rename_result(seq, Ok(None)));
+    assert!(editor.prepare_rename_result(seq, default()));
+    typed(&mut editor, "x");
+    keys(&mut editor, "ret");
+    assert!(!editor.rename_result(seq + 100, Ok(None)));
+    assert!(!editor.prepare_rename_result(seq, default()));
+    assert!(editor.rename_result(seq, Ok(None)));
+    assert_eq!(message(&editor), Some("nothing to rename"));
+}
+
+#[test]
+fn a_dropped_edit_keeps_the_file_it_opened_once_shown() {
+    let (mut editor, _) = served(TEXT, 0);
+    let word = || vec![lsp_edit((0, 0), (0, 1), "x")];
+    editor.apply_edit(workspace(
+        7,
+        vec![file_edit("/w/b.rs", word()), file_edit("/w/c.rs", word())],
+    ));
+    let opened = editor.open_file(
+        PathBuf::from("/w/b.rs"),
+        FileText::new(Rope::from_str("bee\n")),
+        Place::Hidden,
+    );
+    assert_eq!(editor.show_document(opened), Ok(()));
+    assert!(editor.hidden_open_failed(Path::new("/w/c.rs"), "gone"));
+    assert_eq!(text_of(&editor, opened), "bee\n");
+    assert_eq!(editor.focused_view().document(), opened);
+}

@@ -1335,6 +1335,26 @@ mod tests {
     }
 
     #[test]
+    fn unfolding_all_forgets_the_folds_of_names_gone_too() {
+        let gone = BTreeSet::from([vec!["gone".to_owned()]]);
+        let mut picker = picker(sample(), gone.clone());
+        let folds = |picker: &Picker| picker.outline().map(|outline| outline.folds().clone());
+        assert_eq!(folds(&picker), Some(gone));
+        picker.key(key("A-L"));
+        assert_eq!(folds(&picker), Some(BTreeSet::new()));
+    }
+
+    #[test]
+    fn an_outline_is_empty_only_without_symbols() {
+        let empty = |nodes: Vec<SymbolNode>| {
+            let picker = picker(nodes, BTreeSet::new());
+            picker.outline().map(Outline::is_empty)
+        };
+        assert_eq!(empty(Vec::new()), Some(true));
+        assert_eq!(empty(sample()), Some(false));
+    }
+
+    #[test]
     fn the_cursor_picks_the_innermost_symbol() {
         let picker = picker(sample(), BTreeSet::new());
         let outline = picker.outline().unwrap_or_else(|| panic!("no outline"));
@@ -1499,9 +1519,23 @@ mod tests {
         }
         assert_eq!(kind_tag(0), "??");
         assert_eq!(kind_tag(27), "??");
-        assert_eq!(kind_capture(12), Some("function"));
-        assert_eq!(kind_capture(8), Some("variable.member"));
-        assert_eq!(kind_capture(24), None);
+        let captures: [(&[u32], Option<&str>); 10] = [
+            (&[6, 9, 12], Some("function")),
+            (&[5, 10, 11, 23, 26], Some("type")),
+            (&[22], Some("constructor")),
+            (&[7, 8], Some("variable.member")),
+            (&[14, 16, 17, 21], Some("constant")),
+            (&[13, 20], Some("variable")),
+            (&[15], Some("string")),
+            (&[1, 2, 3, 4, 19], Some("module")),
+            (&[25], Some("operator")),
+            (&[0, 18, 24, 27], None),
+        ];
+        for (kinds, capture) in captures {
+            for &kind in kinds {
+                assert_eq!(kind_capture(kind), capture, "{kind}");
+            }
+        }
         assert_eq!(group("fn"), Some(&[6, 9, 12][..]));
         assert_eq!(group("nope"), None);
     }

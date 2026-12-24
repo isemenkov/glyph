@@ -354,11 +354,6 @@ impl Editor {
     pub(crate) fn write_all(&mut self, force: bool, now: Instant) {
         let mut skipped = Vec::new();
         for document in self.modified_documents() {
-            let doc = &self.documents[&document];
-            if doc.path().is_none() || doc.read_only().is_some() {
-                skipped.push(self.document_label(document));
-                continue;
-            }
             if self.save_document(document, None, force, now).is_err() {
                 skipped.push(self.document_label(document));
             }
@@ -368,5 +363,35 @@ impl Editor {
             1 => self.set_message(format!("1 document not saved: {}", skipped[0])),
             n => self.set_message(format!("{n} documents not saved: {}", skipped.join(" "))),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use glyph_core::{ChangeSet, Edit, Rope};
+
+    use super::*;
+    use crate::document::ReadOnly;
+    use crate::request::FileRequest;
+
+    #[test]
+    fn write_all_names_a_read_only_document_it_cannot_save() {
+        let now = Instant::now();
+        let mut editor = Editor::with_builtin_commands();
+        let doc = editor.open_document(Rope::from_str("a"), Some(PathBuf::from("/w/a.rs")));
+        let insert = ChangeSet::from_edits(1, [Edit::insert(0, "x")]);
+        let insert = insert.unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(editor.apply_to_document(doc, &insert, now), Ok(()));
+        let read_only = editor.documents.get_mut(&doc).map(|doc| {
+            doc.read_only = Some(ReadOnly::Binary);
+            doc.is_modified()
+        });
+        assert_eq!(read_only, Some(true));
+        editor.take_requests();
+        editor.write_all(false, now);
+        let said = editor.message().unwrap_or_default();
+        assert!(said.starts_with("1 document not saved: "), "{said}");
+        let saves = |request: &Request| matches!(request, Request::File(FileRequest::Save { .. }));
+        assert!(!editor.take_requests().iter().any(saves));
     }
 }

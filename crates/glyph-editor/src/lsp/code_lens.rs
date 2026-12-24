@@ -882,6 +882,36 @@ mod tests {
         assert_eq!(first.found(&rope, 0, 1), Found::Waiting);
     }
 
+    #[test]
+    fn a_list_or_an_ask_alone_is_held() {
+        assert!(!LensState::default().holds());
+        let listed = LensState {
+            list: Some((1, 0)),
+            ..LensState::default()
+        };
+        assert!(listed.holds());
+        let asked = LensState {
+            asked: Some(0),
+            ..LensState::default()
+        };
+        assert!(asked.holds());
+    }
+
+    #[test]
+    fn clearing_and_replacing_lenses_raise_the_stamp_each_time() {
+        let rope = Rope::from_str("a\n");
+        let mut state = LensState::default();
+        for stamp in 1..=2 {
+            state.clear();
+            assert_eq!(state.stamp, stamp);
+        }
+        let mut state = LensState::default();
+        for stamp in 1..=2 {
+            state.replace(&asking(&rope, 1), vec![lens(0, Some("one"))]);
+            assert_eq!(state.stamp, stamp);
+        }
+    }
+
     fn edit(rope: &Rope, edits: Vec<Edit>) -> (ChangeSet, Rope) {
         let changes =
             ChangeSet::from_edits(rope.len_chars(), edits).unwrap_or_else(|err| panic!("{err}"));

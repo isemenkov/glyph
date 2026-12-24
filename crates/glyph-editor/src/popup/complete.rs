@@ -831,3 +831,57 @@ fn taken_texts(server: &[CompletionItem]) -> HashSet<&str> {
         .flat_map(|item| [item.label.as_str(), item.new_text()])
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use glyph_core::Rope;
+
+    use super::*;
+    use crate::popup::tests::{file, inserting, move_to, path_seq};
+
+    fn labels(editor: &Editor) -> Vec<&str> {
+        editor.popups().menu().map_or_else(Vec::new, |menu| {
+            (0..menu.len())
+                .filter_map(|n| menu.item(n).map(|item| item.label.as_str()))
+                .collect()
+        })
+    }
+
+    #[test]
+    fn a_listing_is_for_its_view_document_and_directory() {
+        let now = Instant::now();
+        let (mut editor, doc) = inserting("./\n", 2);
+        editor.ask_completion(CompletionTrigger::Invoked);
+        let seq = path_seq(&editor);
+        assert!(editor.path_dir_result(seq, vec![file("b.rs")], now));
+        let listed =
+            |editor: &Editor, dir: &str| editor.listed_items(Path::new(dir), false).is_some();
+        assert!(listed(&editor, "/w"));
+        assert!(!listed(&editor, "/w/src"));
+        let first = editor.focused();
+        let second = editor.open_view(doc);
+        assert!(second.is_ok(), "{second:?}");
+        assert!(!listed(&editor, "/w"), "another view");
+        assert_eq!(editor.focus(first), Ok(()));
+        assert!(listed(&editor, "/w"));
+        let other = editor.open_document(Rope::from_str("./\n"), None);
+        assert_eq!(editor.show_document(other), Ok(()));
+        assert_eq!(editor.focused(), first);
+        assert!(!listed(&editor, "/w"), "another document");
+    }
+
+    #[test]
+    fn a_listing_opens_a_new_menu_at_another_path_of_its_directory() {
+        let now = Instant::now();
+        let (mut editor, _) = inserting("./ ./\n", 2);
+        editor.ask_completion(CompletionTrigger::Invoked);
+        let seq = path_seq(&editor);
+        assert!(editor.path_dir_result(seq, vec![file("b.rs")], now));
+        let anchor = |editor: &Editor| editor.popups().menu().map(Menu::anchor);
+        assert_eq!(anchor(&editor), Some(2));
+        move_to(&mut editor, 5);
+        editor.show_path_items();
+        assert_eq!(anchor(&editor), Some(5));
+        assert_eq!(labels(&editor), ["b.rs"]);
+    }
+}

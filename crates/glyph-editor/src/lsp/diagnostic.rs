@@ -158,7 +158,7 @@ fn step(items: &[Diagnostic], pos: usize, count: usize, forward: bool) -> Option
     }
     let len = items.len();
     let first = if forward {
-        items.partition_point(|item| item.start <= pos) % len
+        items.partition_point(|item| item.start <= pos)
     } else {
         items
             .partition_point(|item| item.start < pos)
@@ -472,5 +472,8 @@ mod tests {
         let empty = [linked(7, 7, Severity::Info, Some("https://empty"))];
         assert_eq!(docs_at(text, &empty, 9), Ok("https://empty"));
         assert_eq!(docs_at(text, &empty, 2), Err("no diagnostic here"));
+        let last = [linked(11, 11, Severity::Info, Some("https://last"))];
+        assert_eq!(docs_at(text, &last, 11), Ok("https://last"));
+        assert_eq!(docs_at(text, &last, 20), Ok("https://last"));
     }
 }

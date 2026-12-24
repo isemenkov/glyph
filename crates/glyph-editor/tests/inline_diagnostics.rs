@@ -2,8 +2,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use glyph_editor::{
-    Block, BlockSource, Diagnostic, Editor, EndOfLine, InlineDiagnostics, Mode, Severity,
-    VirtualRow,
+    Affinity, Block, BlockSource, Diagnostic, Editor, EndOfLine, Inlay, InlayContent, InlaySource,
+    InlineDiagnostics, Measure, Mode, Role, Severity, VirtualRow,
 };
 
 use crate::common::{file_editor, keys, run, taken};
@@ -275,4 +275,63 @@ fn end_of_line_text_skips_the_cursor_line_while_typing() {
     keys(&mut editor, "esc");
     taken(&mut editor);
     assert_eq!(end_of_line(&editor).len(), 1);
+}
+
+/// Rows of `text` in 10 cells wide lines with an error at `at` and
+/// `inlays`.
+fn wrapped(text: &str, at: usize, inlays: Vec<Inlay>) -> Vec<(usize, Vec<String>)> {
+    let mut editor = shown(text, Vec::new());
+    let view = editor.focused();
+    editor.set_measure(Measure::cells(10.0, 4));
+    editor.set_soft_wrap(true);
+    assert_eq!(editor.set_view_width(view, 101.0), Ok(()));
+    let doc = editor.focused_view().document();
+    assert_eq!(editor.set_inlays(doc, InlaySource::Test, inlays), Ok(()));
+    set(&mut editor, vec![item(at, Severity::Error, "bad")]);
+    blocks(&editor)
+}
+
+#[test]
+fn an_inlay_at_a_row_start_moves_the_rows_it_is_on() {
+    const TEXT: &str = "#[a|]#aaa bbbbbb";
+    let inlay = |pos: usize, affinity: Affinity| Inlay {
+        pos,
+        affinity,
+        content: InlayContent::Text {
+            text: "<>".to_owned(),
+            role: Role::Text,
+        },
+    };
+    let plain = [(1, texts(&[" └─ bad"]))];
+    let moved = [(1, texts(&["   └─ bad"]))];
+    assert_eq!(wrapped(TEXT, 6, Vec::new()), plain);
+    assert_eq!(wrapped(TEXT, 6, vec![inlay(5, Affinity::After)]), moved);
+    assert_eq!(
+        wrapped(TEXT, 6, vec![inlay(5, Affinity::Before)]),
+        plain,
+        "it ends the row above"
+    );
+    for affinity in [Affinity::Before, Affinity::After] {
+        assert_eq!(wrapped(TEXT, 1, vec![inlay(0, affinity)]), moved);
+    }
+}
+
+#[test]
+fn the_first_of_two_as_severe_shows_after_the_line() {
+    let editor = shown(
+        TEXT,
+        vec![
+            item(15, Severity::Error, "first"),
+            item(17, Severity::Error, "second"),
+        ],
+    );
+    assert_eq!(
+        end_of_line(&editor),
+        [EndOfLine {
+            line: 1,
+            severity: Severity::Error,
+            message: "first",
+            more: 1,
+        }]
+    );
 }

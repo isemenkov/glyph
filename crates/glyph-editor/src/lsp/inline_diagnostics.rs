@@ -735,6 +735,119 @@ mod tests {
         assert_eq!(guides(&out[3]), [(0, Guide::Last, Severity::Warning)]);
     }
 
+    const ERROR: Role = Role::Severity(Severity::Error);
+
+    #[test]
+    fn only_touching_texts_of_one_role_share_a_span() {
+        let spans = |pieces: &[(&str, Role)]| {
+            let mut row = Row::default();
+            for &(text, role) in pieces {
+                row.push(text, role);
+            }
+            row.spans
+                .into_iter()
+                .map(|span| (span.bytes, span.role))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(spans(&[("a", ERROR), ("b", ERROR)]), [(0..2, ERROR)]);
+        assert_eq!(
+            spans(&[("a", ERROR), (" ", Role::Text), ("b", ERROR)]),
+            [(0..1, ERROR), (2..3, ERROR)]
+        );
+        assert_eq!(
+            spans(&[("a", ERROR), ("b", Role::Dim)]),
+            [(0..1, ERROR), (1..2, Role::Dim)]
+        );
+    }
+
+    #[test]
+    fn words_split_into_parts_that_fit_and_none_is_empty() {
+        assert_eq!(split_word("abcd", 2), ["ab", "cd"]);
+        assert_eq!(split_word("abc", 2), ["ab", "c"]);
+        assert_eq!(split_word("", 2), Vec::<&str>::new());
+    }
+
+    #[test]
+    fn rows_break_when_a_word_no_longer_fits() {
+        let wrapped = |text: &str, room: usize| -> Vec<String> {
+            wrap(&[(text, Role::Text)], room)
+                .iter()
+                .map(|row| row.iter().map(|&(text, _)| text).collect())
+                .collect()
+        };
+        assert_eq!(wrapped("  a", 8), ["a"]);
+        assert_eq!(wrapped("aaa bbb", 7), ["aaa bbb"]);
+        assert_eq!(wrapped("aaa bbb", 6), ["aaa", "bbb"]);
+        assert_eq!(wrapped("aaa  bbb", 8), ["aaa bbb"]);
+        assert_eq!(wrapped("aaa  bbb", 6), ["aaa", "bbb"]);
+        assert_eq!(wrapped("aaa bbb ccc", 11), ["aaa bbb ccc"]);
+        assert_eq!(wrapped("aaa bbb ccc", 10), ["aaa bbb", "ccc"]);
+    }
+
+    #[test]
+    fn the_source_and_code_follow_the_message_after_one_space_each() {
+        let coded = Diagnostic {
+            source: Some("rustc".to_owned()),
+            code: Some("E1".to_owned()),
+            ..item(0, Severity::Error, "bad")
+        };
+        assert_eq!(
+            pieces(&coded),
+            [
+                ("bad", ERROR),
+                (" ", Role::Text),
+                ("rustc", Role::Dim),
+                (" ", Role::Dim),
+                ("E1", Role::Dim),
+            ]
+        );
+    }
+
+    #[test]
+    fn every_column_still_to_come_has_its_bar() {
+        let a = item(0, Severity::Error, "a");
+        let b = item(1, Severity::Error, "b");
+        let c = item(2, Severity::Error, "c");
+        let out = rows(&[(0, &a), (4, &b), (8, &c)], 80);
+        assert_eq!(texts(&out), ["│   │   └─ c", "│   └─ b", "└─ a"]);
+    }
+
+    #[test]
+    fn a_message_of_the_most_rows_is_whole() {
+        let lines = |n: usize| {
+            let text = vec!["x"; n].join("\n");
+            let long = item(0, Severity::Error, &text);
+            texts(&rows(&[(0, &long)], 80))
+        };
+        assert_eq!(lines(8).len(), 8);
+        assert_eq!(lines(8)[7], "   x");
+        assert_eq!(lines(9).len(), 8);
+        assert_eq!(lines(9)[7], "   x…");
+    }
+
+    #[test]
+    fn a_cut_row_drops_a_text_without_width_past_its_end() {
+        let mut row = vec![("aaaa", Role::Text), ("\u{200b}", ERROR)];
+        ellipsize(&mut row, 4);
+        assert_eq!(row, [("aaa", Role::Text), ("…", ERROR)]);
+    }
+
+    #[test]
+    fn turning_them_off_forgets_what_the_rows_were_built_from() {
+        let mut editor = Editor::with_builtin_commands();
+        let doc = editor.open_document(Rope::from_str("a\n"), None);
+        assert_eq!(editor.show_document(doc), Ok(()));
+        let view = editor.focused();
+        let hidden = item(0, Severity::Hint, "hint");
+        assert_eq!(editor.set_diagnostics(doc, vec![hidden]), Ok(()));
+        editor.sync_view_diagnostics(view);
+        let key = |editor: &Editor| editor.views[&view].diagnostics_key;
+        assert!(key(&editor).is_some());
+        assert_eq!(editor.views[&view].diagnostic_lines, Vec::<usize>::new());
+        editor.set_inline_diagnostics_shown(false);
+        assert!(key(&editor).is_none());
+    }
+
     #[test]
     fn same_column_stacks_with_a_tee() {
         let a = item(0, Severity::Error, "first");

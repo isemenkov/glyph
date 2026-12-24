@@ -242,4 +242,27 @@ mod tests {
                 .is_empty()
         );
     }
+
+    #[test]
+    fn an_empty_parameter_label_marks_nothing() {
+        let empty = ParameterLabel::Text(String::new());
+        assert_eq!(parameter_bytes("f(a)", &empty, Encoding::Utf16), None);
+    }
+
+    #[test]
+    fn only_several_signatures_are_counted() {
+        let text = |help: &SignatureHelp| {
+            help.markup(0, Encoding::Utf16, &Languages::default())
+                .rows(40)[0]
+                .text
+                .clone()
+        };
+        let mut one = help();
+        one.signatures.truncate(1);
+        let label = one.signatures[0].label.clone();
+        assert_eq!(text(&one), label);
+        let mut two = one.clone();
+        two.signatures.push(two.signatures[0].clone());
+        assert_eq!(text(&two), format!("{label}  1/2"));
+    }
 }

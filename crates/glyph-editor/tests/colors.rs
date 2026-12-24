@@ -335,3 +335,16 @@ fn every_edit_restarts_the_wait_for_the_server() {
     asked(&mut editor);
     assert!(editor.deadline().is_some_and(|due| due > first));
 }
+
+#[test]
+fn colors_turned_off_while_asked_are_asked_again_once_on() {
+    let (mut editor, doc) = served("a", true);
+    assert_eq!(asked(&mut editor).len(), 1);
+    editor.set_color_preview(false);
+    assert_eq!(asked(&mut editor), Vec::<u64>::new());
+    editor.set_color_preview(true);
+    let again = asked(&mut editor);
+    assert_eq!(again.len(), 1);
+    editor.document_colors_result(doc, again[0], Vec::new());
+    assert_eq!(asked(&mut editor), Vec::<u64>::new());
+}

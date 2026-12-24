@@ -317,7 +317,28 @@ shows their neighbours. Then the version and the changelog.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `move_anchored` `:91` E | Gone | The function was rewritten since: it returns early when no edit touches the text |
+| `move_anchored` `:100` T, else E | E, now the first of two such guards in `map_anchored`; the second is tested | At the text's end the second position of the pair is never read. The guard that reads it drops a hint there, which the test shows |
+| `content_end` `:281` `-` → `/` E | T | On a blank `\r\n` line it leaves the `\r` in, so a token there would show |
+| `step` `:161` T | R: the `%` is gone | The sum it goes into is taken by the length again, so no input tells it apart |
+| `Editor::write_all` `:358` T | R: the check is gone; a test of a read-only document added | `save_document` refuses both kinds of document already, and the refusal names them in the message |
+| `ellipsize` `:392` and `split_word` `:221` T, else E | T | A text without width loops forever with the mutant; an empty word gets an empty part |
+| `docs_at` `:225` at a line's end | A position past the text's end, with an empty diagnostic on the blank last line | Within the text an empty diagnostic there is under the cursor and found first |
+| `rust_analyzer` `:342`: a variant with and without fields | The labels `true` and `true(…)` | The grammar colors every other name alike in both patterns |
+| `Editor::sync_view_diagnostics` `:488`: only the key, and only rows left | Only the key | Rows are never set without the key |
+| Tests of private functions in their modules | `hierarchy.rs` and `completion_style.rs` need none; `popup/complete.rs`, `lsp/format.rs` and `lsp/workspace_edit.rs` get their first; two more files, `tests/git_log.rs` and `tests/navigation.rs` | The public API shows the difference there, or the helpers are in those files |
+| Each mutant applied by its text, then reverted | All mutants behind a runtime switch in a scratch copy, one build, the new tests once per mutant | The working tree never held a mutant |
 
 ## Status
 
-Planned.
+Implemented in 0.13.81 (untagged), `CI` pending. All 118 mutants are
+handled: 111 T, 2 R, 4 E, 1 gone before. With each of the 111 switched
+on, at least one of the new tests fails or, for the one that loops
+forever (`ellipsize` `:392`), runs out of time; with none on they pass.
+With each of the 4 on, all tests of `glyph-editor` pass. No test showed
+a bug. The tests of `glyph-editor` pass and `make lint` is clean; the
+full check is left to `CI`.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| A rerun over the touched files to confirm the kills | Mutation runs start only on approval | The next run |

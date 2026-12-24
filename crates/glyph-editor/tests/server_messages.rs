@@ -538,3 +538,21 @@ fn the_list_shows_servers_then_messages_and_copies_one() {
         Some(PickerKind::ServerMessages)
     );
 }
+
+#[test]
+fn sixteen_kibibytes_of_a_message_are_kept() {
+    let mut messages = ServerMessages::default();
+    pushed(&mut messages, "vls", &"x".repeat(20_000));
+    let kept = texts(&messages)[0].0.len() - "vls: ".len();
+    assert!((16_380..=16_390).contains(&kept), "{kept}");
+}
+
+#[test]
+fn a_marked_message_marks_its_server_until_seen() {
+    let mut editor = Editor::with_builtin_commands();
+    let root = Path::new(ROOT);
+    let id = editor.note_server_message("vls", root, MessageLevel::Error, "broke");
+    assert!(!editor.server_messages().unseen("vls", root));
+    editor.mark_server_message(id);
+    assert!(editor.server_messages().unseen("vls", root));
+}

@@ -5,11 +5,12 @@ use glyph_config::keymap;
 use glyph_config::{Key, KeyCode, KeySequence};
 use glyph_core::{Range, Rope, Selection};
 use glyph_editor::{
-    BranchOutcome, Commit, DocumentId, Editor, EditorError, FileText, GitRequest, Invocation,
-    KeyPress, Keymap, LOG_NAME, LogBatch, LogRow, LogStart, ObjectId, PickerKind, Place,
-    PromptKind, Ref, RefKind, RefsFor, RefsMode, RefsState, Repo, Request, SharedGraph, SwitchRef,
+    BranchOutcome, ChangedFile, Commit, DocumentId, Editor, EditorError, FileChange, FileSide,
+    FileText, GitRequest, Invocation, KeyPress, Keymap, LOG_NAME, LogBatch, LogRow, LogStart,
+    ObjectId, PickerKind, Place, PromptKind, Ref, RefKind, RefsFor, RefsMode, RefsState, Repo,
+    Request, SharedGraph, SwitchRef,
 };
-use glyph_git::{Order, RefEntry};
+use glyph_git::{Details, Order, RefEntry};
 
 fn on() -> Editor {
     let mut editor = Editor::with_builtin_commands();
@@ -888,6 +889,66 @@ fn a_file_history_filters_by_ref_from_head() {
     let (_, _, scope, asked) = file_load(&mut editor).unwrap_or_else(|| panic!());
     assert_eq!(scope.as_deref(), Some("side"));
     assert_eq!(asked, Some(PathBuf::from("/r/a.txt")));
+}
+
+#[test]
+fn ret_in_the_details_of_a_file_history_opens_the_file() {
+    let mut editor = keyed("");
+    focus_repo_file(&mut editor);
+    type_keys(&mut editor, "space g L");
+    let (load, graph, ..) = file_load(&mut editor).unwrap_or_else(|| panic!());
+    let commit = chain(1).remove(0);
+    let laid = {
+        let mut graph = graph.lock();
+        let mut laid = graph.push(std::slice::from_ref(&commit));
+        laid.extend(graph.finish());
+        laid.remove(0)
+    };
+    let changed = ChangedFile {
+        change: FileChange::Added,
+        path: PathBuf::from("a.txt"),
+        old: None,
+        new: Some(FileSide { blob: Some(id(9)) }),
+        before: None,
+        added: Some(1),
+        deleted: Some(0),
+    };
+    let at = commit.id.clone();
+    assert!(editor.git_log_batch(
+        load,
+        LogBatch {
+            repo: Some(repo()),
+            refs: Some(RefsState::default()),
+            rows: vec![LogRow {
+                commit,
+                file: Some(Box::new(changed.clone())),
+                graph: laid,
+            }],
+            done: true,
+        },
+    ));
+    let details = Details {
+        id: at.clone(),
+        parents: Vec::new(),
+        author: "Ann".into(),
+        mail: "ann@example.com".into(),
+        date: "2026-10-02 14:03".into(),
+        message: "Add it".into(),
+        files: Vec::new(),
+        more: 0,
+    };
+    assert!(editor.git_log_details(load, &at, Ok((details, None))));
+    assert!(editor.popups().hover().is_some());
+    editor.take_requests();
+    type_keys(&mut editor, "ret");
+    let opened = editor
+        .take_requests()
+        .into_iter()
+        .find_map(|request| match request {
+            Request::Git(GitRequest::CommitFile { file, .. }) => Some((file.id, file.file)),
+            _ => None,
+        });
+    assert_eq!(opened, Some((at, changed)));
 }
 
 #[test]

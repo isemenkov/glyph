@@ -1,5 +1,5 @@
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use glyph_config::{KeymapFile, keymap};
 use glyph_core::Rope;
@@ -9,7 +9,7 @@ use glyph_editor::{CompletionItem, CompletionSettings, Editor, Keymap, ServerFea
 use glyph_syntax::Grammar;
 use serde_json::Value;
 
-use crate::popups::{features, item, keys, menu_of, served, typed};
+use crate::popups::{asked, features, item, keys, menu_of, served, typed};
 
 fn fixture(server: &str) -> Vec<CompletionItem> {
     let path = format!(
@@ -523,4 +523,130 @@ fn the_menu_shows_plain_rows_with_the_setting_off_or_no_grammar() {
     let row = menu.shown(0).unwrap_or_else(|| panic!("no row"));
     assert_eq!(row.text, "m00(&self, usize) -> bool");
     assert_eq!(row.colors(), [(0..3, "function.method")]);
+}
+
+#[test]
+fn the_name_of_every_kind_with_a_color() {
+    let named = [
+        (2, "function.method"),
+        (3, "function"),
+        (4, "constructor"),
+        (5, "property"),
+        (6, "variable"),
+        (7, "type"),
+        (8, "type"),
+        (9, "namespace"),
+        (10, "property"),
+        (13, "type"),
+        (14, "keyword"),
+        (20, "constant"),
+        (21, "constant"),
+        (22, "type"),
+        (24, "operator"),
+        (25, "type"),
+    ];
+    for kind in 0..=26 {
+        let name = named.iter().find(|&&(n, _)| n == kind);
+        assert_eq!(
+            completion_style::kind_name(kind),
+            name.map(|&(_, name)| name),
+            "{kind}"
+        );
+    }
+}
+
+/// An item of `kind` with `detail`, shown by `rules`.
+fn ruled(rules: Rules, kind: u32, label: &str, detail: &str) -> Shown {
+    let item = CompletionItem {
+        kind: Some(kind),
+        detail: Some(detail.to_owned()),
+        ..item(label)
+    };
+    Shown::new(&item, on(rules))
+}
+
+#[test]
+fn rust_analyzer_rules_take_names_and_fitting_details_only() {
+    let text =
+        |kind: u32, label: &str, detail: &str| ruled(Rules::RustAnalyzer, kind, label, detail).text;
+    for name in ["x", "_x", "$x"] {
+        assert_eq!(text(6, name, "i32"), format!("{name}: i32"));
+    }
+    assert_eq!(text(6, "1x", "i32"), "1x");
+    assert_eq!(text(3, "f(…)", "unsafe extern \"C\" fn(i32)"), "f(i32)");
+    assert_eq!(text(3, "f(…)", "<T> fn(i32)"), "f(…)");
+    for kind in [12, 21] {
+        assert_eq!(text(kind, "MAX", "u8"), "MAX: u8");
+        assert_eq!(text(kind, "MAX - 1", "u8"), "MAX - 1");
+    }
+    assert_eq!(text(20, "Some(…)", "Some(T)"), "Some(T)");
+    assert_eq!(text(20, "Some(…)", "Option<T>"), "Some(…)");
+    assert_eq!(text(20, "a b", "a b c"), "a b");
+}
+
+#[test]
+fn rust_analyzer_variants_are_colored_as_the_pattern_they_make() {
+    let colored = |label: &str| {
+        let mut shown = ruled(Rules::RustAnalyzer, 6, label, "$0");
+        shown.highlight(Some(Grammar::Rust));
+        shown.colors()
+    };
+    assert_eq!(colored("Wrap"), [(0..4, "constructor")]);
+    assert_eq!(colored("Wrap(…)"), [(0..4, "constructor")]);
+    assert_eq!(colored("true"), [(0..4, "constant.builtin")]);
+    assert_eq!(colored("true(…)"), [(0.."true(…)".len(), "variable")]);
+}
+
+#[test]
+fn highlights_beside_the_text_give_no_empty_range() {
+    let mut shown = ruled(Rules::RustAnalyzer, 6, "count", "i32");
+    shown.highlight(Some(Grammar::Rust));
+    let ranges: Vec<_> = shown.colors().into_iter().map(|(bytes, _)| bytes).collect();
+    assert_ne!(ranges.len(), 0);
+    assert!(ranges.iter().all(|bytes| !bytes.is_empty()), "{ranges:?}");
+}
+
+#[test]
+fn gopls_fields_and_variables_show_their_type() {
+    assert_eq!(ruled(Rules::Gopls, 5, "X", "int").text, "X int");
+    assert_eq!(ruled(Rules::Gopls, 6, "n", "int").text, "n int");
+}
+
+#[test]
+fn intelephense_rules_take_named_functions_only() {
+    let text = |kind: u32, label: &str| {
+        let item = CompletionItem {
+            kind: Some(kind),
+            label_detail: Some("($a)".to_owned()),
+            ..item(label)
+        };
+        Shown::new(&item, on(Rules::Intelephense)).text
+    };
+    assert_eq!(text(3, "moved"), "moved($a)");
+    assert_eq!(text(6, "moved"), "moved");
+    assert_eq!(text(3, "a b"), "a b");
+}
+
+#[test]
+fn a_resolved_item_with_the_detail_it_had_is_not_styled_again() {
+    let now = Instant::now();
+    let (mut editor, doc) = served("\n", 0, Some(rust_features()));
+    editor.set_completion_settings(CompletionSettings {
+        syntax: true,
+        ..CompletionSettings::default()
+    });
+    keys(&mut editor, "i", now);
+    menu_of(&mut editor, doc, rust_items(1), now);
+    let resolved = |editor: &mut Editor, detail: Option<&str>| {
+        keys(editor, "down", now);
+        editor.tick(now + Duration::from_millis(100));
+        let seq = asked(editor)[0].1;
+        let before = completion_style::parses();
+        assert!(editor.resolve_result(doc, seq, detail.map(str::to_owned), None));
+        completion_style::parses() - before
+    };
+    let item = &rust_items(1)[0];
+    assert_eq!(resolved(&mut editor, item.detail.as_deref()), 0);
+    assert_eq!(resolved(&mut editor, None), 0);
+    assert_eq!(resolved(&mut editor, Some("fn(&self)")), 1);
 }

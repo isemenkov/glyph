@@ -149,3 +149,22 @@ fn a_refresh_asks_again_and_keeps_the_tokens_until_the_answer() {
     assert_eq!(asked(&mut editor).len(), 1);
     assert_eq!(shown(&editor), pairs(&[("f", "semantic.function")]));
 }
+
+#[test]
+fn an_edit_restarts_the_wait_and_waiting_does_not() {
+    let (mut editor, _) = served("a", true);
+    assert_eq!(asked(&mut editor).len(), 1);
+    editor.set_mode(Mode::Insert);
+    keys(&mut editor, "x");
+    asked(&mut editor);
+    let first = editor.deadline().unwrap_or_else(|| panic!("no deadline"));
+    let edited = Instant::now();
+    while Instant::now() == edited {
+        std::hint::spin_loop();
+    }
+    asked(&mut editor);
+    assert_eq!(editor.deadline(), Some(first));
+    keys(&mut editor, "y");
+    asked(&mut editor);
+    assert!(editor.deadline().is_some_and(|due| due > first));
+}

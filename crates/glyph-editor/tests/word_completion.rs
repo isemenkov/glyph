@@ -324,3 +324,53 @@ fn a_repeated_insert_gives_the_completed_word_without_asking() {
     assert!(editor.popups().menu().is_none());
     assert_eq!(asked(&mut editor), []);
 }
+
+fn open_words(editor: &mut Editor, name: &str, text: &str) {
+    editor.open_document(Rope::from_str(text), Some(PathBuf::from(name)));
+    assert_eq!(index(editor).len(), 1);
+}
+
+#[test]
+fn words_of_the_cursor_line_show_before_the_index_comes() {
+    let now = Instant::now();
+    let (mut editor, _) = served("alpha al\n", 8, no_server());
+    editor.set_completion_settings(settings(false, true));
+    keys(&mut editor, "i C-x", now);
+    assert_eq!(labels(&editor), ["alpha"]);
+}
+
+#[test]
+fn the_word_around_the_cursor_is_offered_only_when_it_is_elsewhere() {
+    let now = Instant::now();
+    let opened = |text: &str, other: Option<&str>| {
+        let (mut editor, _) = worded(text, 3, no_server(), false);
+        if let Some(other) = other {
+            open_words(&mut editor, "/w/b.rs", other);
+        }
+        keys(&mut editor, "i C-x", now);
+        labels(&editor)
+    };
+    assert_eq!(opened("garden garage\n", None), ["garage"]);
+    assert_eq!(opened("garden garage\n", Some("\n")), ["garage"]);
+    assert_eq!(opened("garden garage garden\n", None), ["garage", "garden"]);
+    assert_eq!(
+        opened("garden garage\n", Some("garden\n")),
+        ["garage", "garden"]
+    );
+}
+
+#[test]
+fn words_picked_again_leave_out_the_server_items() {
+    let now = Instant::now();
+    let (mut editor, doc) = worded("format formula\n\n", 15, Some(features()), true);
+    keys(&mut editor, "i", now);
+    typed(&mut editor, "for", now);
+    keys(&mut editor, "C-x", now);
+    let Some(&(_, seq, _)) = asked(&mut editor).last() else {
+        panic!("not asked");
+    };
+    assert!(editor.completion_result(doc, seq, false, vec![item("format")], now));
+    assert_eq!(labels(&editor), ["format", "formula"]);
+    keys(&mut editor, "backspace", now);
+    assert_eq!(labels(&editor), ["format", "formula"]);
+}

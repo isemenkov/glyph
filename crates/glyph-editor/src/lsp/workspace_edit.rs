@@ -815,3 +815,17 @@ fn replace_message(replaced: usize, files: usize, unsaved: usize, stale: usize) 
     }
     parts.join(", ")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_replacement_names_only_what_was_left_or_skipped() {
+        assert_eq!(replace_message(2, 1, 0, 0), "replaced 2 in 1 file");
+        assert_eq!(
+            replace_message(3, 2, 1, 4),
+            "replaced 3 in 2 files, 1 unsaved, 4 skipped: changed since the search"
+        );
+    }
+}

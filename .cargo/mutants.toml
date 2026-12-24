@@ -189,4 +189,12 @@ exclude_re = [
     'git/tree\.rs:425:25: replace \+ with \* in ChangeTree::flatten$',
     # Every row found has a node, so the end taken without one is never used.
     'git/tree\.rs:\d+:46: replace \+ with \* in ChangeTree::files_of$',
+    # An identity change moves no inlay, and without sources there is nothing to move.
+    'inlays\.rs:\d+:\d+: replace \|\| with && in Inlays::edited$',
+    # At the text's end the second position of the pair is never read, and mapping one past the end gives the new end.
+    'inlays\.rs:141:32: replace match guard pos < len with true in map_anchored$',
+    # A line has one break of at most two chars, so there is no third to strip.
+    'semantic\.rs:\d+:46: replace < with <= in content_end$',
+    # At the first row shown both branches keep the scroll.
+    'popup/menu\.rs:\d+:\d+: replace < with <= in Menu::step$',
 ]

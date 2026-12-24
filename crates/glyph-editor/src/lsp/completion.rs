@@ -657,6 +657,17 @@ mod tests {
     }
 
     #[test]
+    fn a_word_at_the_text_start_is_replaced_too() {
+        let rope = Rope::from_str("ab ab");
+        let (edits, mains) = accept_edits(rope.slice(..), 3, 5, &[2, 5], "abc", &[]);
+        assert_eq!(
+            edits,
+            [Edit::replace(0, 2, "abc"), Edit::replace(3, 5, "abc")]
+        );
+        assert_eq!(mains, [0, 1]);
+    }
+
+    #[test]
     fn additional_edits_go_where_they_do_not_overlap() {
         let rope = Rope::from_str("use a;\nfo");
         let text = rope.slice(..);

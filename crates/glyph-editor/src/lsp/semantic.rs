@@ -542,6 +542,51 @@ mod tests {
     }
 
     #[test]
+    fn tokens_may_end_where_the_text_or_their_line_does() {
+        let rope = Rope::from_str("a\nbc");
+        let mut tokens = state(&rope, vec![token(0, 1, "macro"), token(2, 4, "variable")]);
+        assert_eq!(
+            shown(&tokens, &rope),
+            pairs(&[("a", "macro"), ("bc", "variable")])
+        );
+        let (changes, after) = edit(&rope, vec![Edit::insert(0, "x"), Edit::insert(2, "y")]);
+        tokens.edited(&changes, Some(&rope), &after);
+        assert_eq!(
+            shown(&tokens, &after),
+            pairs(&[("a", "macro"), ("bc", "variable")])
+        );
+    }
+
+    #[test]
+    fn a_token_on_a_line_break_is_left_out() {
+        for text in ["\r\n", "\n", "\r"] {
+            let rope = Rope::from_str(text);
+            let tokens = state(&rope, vec![token(0, 1, "macro")]);
+            assert_eq!(shown(&tokens, &rope), [], "{text:?}");
+        }
+    }
+
+    #[test]
+    fn the_char_after_a_token_is_not_on_it() {
+        let rope = Rope::from_str("ab cd");
+        let tokens = state(&rope, vec![token(0, 2, "macro")]);
+        assert!(tokens.at(&rope, 1).is_some());
+        assert!(tokens.at(&rope, 2).is_none());
+    }
+
+    #[test]
+    fn tokens_or_an_ask_alone_are_held() {
+        assert!(!SemanticState::default().holds());
+        let asked = SemanticState {
+            asked: Some(0),
+            ..SemanticState::default()
+        };
+        assert!(asked.holds());
+        let rope = Rope::from_str("ab");
+        assert!(state(&rope, vec![token(0, 2, "macro")]).holds());
+    }
+
+    #[test]
     fn edits_move_tokens_on_their_line_and_renumber_the_rest() {
         let rope = Rope::from_str("let a = b;\nfoo(a);\nbar(a);\n");
         let mut tokens = state(

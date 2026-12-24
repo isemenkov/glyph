@@ -2,14 +2,14 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use glyph_config::{Key, KeyCode, KeymapFile, keymap};
-use glyph_core::Rope;
-use glyph_core::Selection;
 use glyph_core::position::{Encoding, LineCol};
+use glyph_core::{ChangeSet, Edit, Rope, Selection, Transaction};
 use glyph_editor::lsp::completion::TextEdit;
 use glyph_editor::lsp::signature::{Parameter, ParameterLabel, Signature, SignatureHelp};
 use glyph_editor::{
     CompletionItem, CompletionSettings, CompletionTrigger, Diagnostic, Doc, DocumentId, Editor,
-    KeyPress, Keymap, LspRequest, Mode, Request, ServerFeatures, Severity, SignatureTrigger,
+    Invocation, KeyPress, Keymap, LspRequest, Mode, Request, ServerFailure, ServerFeatures,
+    Severity, SignatureTrigger, ViewId,
 };
 
 pub(crate) fn features() -> ServerFeatures {
@@ -799,4 +799,260 @@ fn a_click_closes_every_popup() {
     editor.close_popups();
     assert!(!editor.popups().is_open());
     let _ = CompletionTrigger::Invoked;
+}
+
+fn other_document(editor: &mut Editor) -> DocumentId {
+    editor.open_document(Rope::from_str("x\n"), Some(PathBuf::from("/w/b.rs")))
+}
+
+fn helped(label: &str) -> SignatureHelp {
+    SignatureHelp {
+        signatures: vec![Signature {
+            label: label.to_owned(),
+            documentation: None,
+            parameters: Vec::new(),
+            active_parameter: None,
+        }],
+        active_signature: None,
+        active_parameter: None,
+    }
+}
+
+/// Runs the command `name`; the number of its request.
+fn commanded(editor: &mut Editor, name: &str, now: Instant) -> u64 {
+    editor
+        .run(name, Invocation::new(now))
+        .unwrap_or_else(|err| panic!("{err}"));
+    asked(editor)
+        .last()
+        .map_or_else(|| panic!("{name} asked nothing"), |&(_, seq, _)| seq)
+}
+
+/// Inserts `text` at the start of the document of `view`.
+fn insert_at_start(editor: &mut Editor, view: ViewId, text: &str, now: Instant) {
+    let document = editor
+        .view(view)
+        .unwrap_or_else(|err| panic!("{err}"))
+        .document();
+    let len = editor
+        .document(document)
+        .unwrap_or_else(|err| panic!("{err}"))
+        .text()
+        .len_chars();
+    let changes =
+        ChangeSet::from_edits(len, [Edit::insert(0, text)]).unwrap_or_else(|err| panic!("{err}"));
+    editor
+        .apply(view, &Transaction::new(changes), now)
+        .unwrap_or_else(|err| panic!("{err}"));
+}
+
+#[test]
+fn each_popup_alone_counts_as_open() {
+    let now = Instant::now();
+    let (mut editor, doc) = served("abc\n", 1, Some(features()));
+    assert!(!editor.popups().is_open());
+    let seq = commanded(&mut editor, "hover", now);
+    assert!(editor.hover_result(doc, seq, docs("docs")));
+    assert!(editor.popups().is_open());
+    editor.close_popups();
+    assert!(!editor.popups().is_open());
+    keys(&mut editor, "i", now);
+    menu_of(&mut editor, doc, vec![item("abc")], now);
+    assert!(editor.popups().is_open());
+    editor.close_popups();
+    let seq = commanded(&mut editor, "signature_help", now);
+    assert!(editor.signature_result(doc, seq, Some(helped("f()"))));
+    assert!(editor.popups().is_open());
+}
+
+#[test]
+fn the_wheel_scrolls_hover_to_its_last_row() {
+    let now = Instant::now();
+    let (mut editor, doc) = served("abc\n", 0, Some(features()));
+    let seq = commanded(&mut editor, "hover", now);
+    let text = ["line"; 10].join("\n\n");
+    assert!(editor.hover_result(doc, seq, docs(&text)));
+    assert!(editor.scroll_popup(100));
+    let hover = editor.popups().hover();
+    assert_eq!(hover.map(glyph_editor::HoverPopup::scroll), Some(13));
+    assert!(!editor.scroll_popup(1));
+}
+
+#[test]
+fn a_pause_that_ends_in_another_view_asks_nothing() {
+    let now = Instant::now();
+    let due = now + Duration::from_millis(250);
+    let (mut editor, doc) = served("\n", 0, Some(features()));
+    let first = editor.focused();
+    let second = editor.open_view(doc).unwrap_or_else(|err| panic!("{err}"));
+    keys(&mut editor, "i", now);
+    typed(&mut editor, "ab", now);
+    assert_eq!(editor.deadline(), Some(due));
+    assert_eq!(editor.focus(first), Ok(()));
+    assert_eq!(editor.mode(), Mode::Insert);
+    editor.tick(due);
+    assert_eq!(asked(&mut editor), []);
+    assert_eq!(editor.focus(second), Ok(()));
+    editor.tick(due);
+    assert_eq!(asked(&mut editor), []);
+}
+
+#[test]
+fn an_edit_closes_the_hover_of_its_document_only() {
+    let now = Instant::now();
+    let (mut editor, doc) = served("abc\n", 1, Some(features()));
+    let view = editor.focused();
+    let other = other_document(&mut editor);
+    let beside = editor
+        .open_view(other)
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(editor.focus(view), Ok(()));
+    let seq = commanded(&mut editor, "hover", now);
+    insert_at_start(&mut editor, beside, "y", now);
+    assert!(
+        editor.hover_result(doc, seq, docs("docs")),
+        "the ask outlives an edit elsewhere"
+    );
+    insert_at_start(&mut editor, beside, "y", now);
+    assert!(editor.popups().hover().is_some());
+    insert_at_start(&mut editor, view, "y", now);
+    assert!(editor.popups().hover().is_none());
+    let seq = commanded(&mut editor, "hover", now);
+    insert_at_start(&mut editor, view, "y", now);
+    assert!(!editor.hover_result(doc, seq, docs("docs")));
+    let (_, asked_again) = (editor.take_requests(), commanded(&mut editor, "hover", now));
+    assert!(editor.hover_result(doc, asked_again, docs("docs")));
+}
+
+#[test]
+fn an_edit_from_another_view_closes_the_signature_of_its_document_only() {
+    let now = Instant::now();
+    let (mut editor, doc) = served("f()\n", 2, Some(features()));
+    let view = editor.focused();
+    let other = other_document(&mut editor);
+    let elsewhere = editor
+        .open_view(other)
+        .unwrap_or_else(|err| panic!("{err}"));
+    let beside = editor.open_view(doc).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(editor.focus(view), Ok(()));
+    keys(&mut editor, "i", now);
+    let seq = commanded(&mut editor, "signature_help", now);
+    assert!(editor.signature_result(doc, seq, Some(helped("f()"))));
+    insert_at_start(&mut editor, elsewhere, "y", now);
+    assert!(editor.popups().signature().is_some());
+    insert_at_start(&mut editor, beside, "y", now);
+    assert!(editor.popups().signature().is_none());
+}
+
+#[test]
+fn answers_for_another_document_are_refused() {
+    let now = Instant::now();
+    let (mut editor, doc) = served("abc\n", 1, Some(features()));
+    let other = other_document(&mut editor);
+    let failure = || ServerFailure::from("broke".to_owned());
+    let seq = commanded(&mut editor, "hover", now);
+    assert!(!editor.hover_failed(other, seq, failure()));
+    assert!(editor.hover_failed(doc, seq, failure()));
+    keys(&mut editor, "i", now);
+    let seq = commanded(&mut editor, "signature_help", now);
+    assert!(!editor.signature_result(other, seq, Some(helped("f()"))));
+    assert!(editor.signature_result(doc, seq, Some(helped("f()"))));
+    let seq = commanded(&mut editor, "completion", now);
+    assert!(!editor.completion_result(other, seq, false, vec![item("abc")], now));
+    assert!(editor.completion_result(doc, seq, false, vec![item("abc")], now));
+}
+
+#[test]
+fn answers_with_the_number_of_another_request_are_refused() {
+    let now = Instant::now();
+    let (mut editor, doc) = served("abc\n", 1, Some(features()));
+    keys(&mut editor, "i", now);
+    menu_of(&mut editor, doc, vec![item("abc")], now);
+    editor.tick(now + Duration::from_millis(100));
+    let resolve = asked(&mut editor)[0].1;
+    let hover = commanded(&mut editor, "hover", now);
+    let signature = commanded(&mut editor, "signature_help", now);
+    assert!(!editor.resolve_result(doc, hover, None, docs("docs")));
+    let failure = ServerFailure::from("broke".to_owned());
+    assert!(!editor.hover_failed(doc, signature, failure));
+    assert!(!editor.signature_result(doc, hover, Some(helped("f()"))));
+    assert!(editor.resolve_result(doc, resolve, None, docs("docs")));
+}
+
+#[test]
+fn a_signature_that_comes_after_the_insert_or_its_view_was_left_is_not_shown() {
+    let now = Instant::now();
+    let (mut editor, doc) = served("f()\n", 2, Some(features()));
+    let second = editor.open_view(doc).unwrap_or_else(|err| panic!("{err}"));
+    let first = editor.focused();
+    keys(&mut editor, "i", now);
+    let seq = commanded(&mut editor, "signature_help", now);
+    editor.set_mode(Mode::Normal);
+    assert!(editor.signature_result(doc, seq, Some(helped("f()"))));
+    assert!(editor.popups().signature().is_none());
+    editor.set_mode(Mode::Insert);
+    let seq = commanded(&mut editor, "signature_help", now);
+    let beside = editor
+        .layout()
+        .leaves()
+        .into_iter()
+        .find(|&view| view != first)
+        .unwrap_or(second);
+    assert_eq!(editor.focus(beside), Ok(()));
+    assert!(editor.signature_result(doc, seq, Some(helped("f()"))));
+    assert!(editor.popups().signature().is_none());
+}
+
+#[test]
+fn the_third_signature_can_be_the_active_one() {
+    let now = Instant::now();
+    let (mut editor, doc) = served("f()\n", 2, Some(features()));
+    keys(&mut editor, "i", now);
+    let seq = commanded(&mut editor, "signature_help", now);
+    let help = SignatureHelp {
+        signatures: ["f()", "f(a)", "f(a, b)"]
+            .into_iter()
+            .flat_map(|label| helped(label).signatures)
+            .collect(),
+        active_signature: Some(2),
+        active_parameter: None,
+    };
+    assert!(editor.signature_result(doc, seq, Some(help)));
+    let active = editor
+        .popups()
+        .signature()
+        .map(glyph_editor::SignaturePopup::active);
+    assert_eq!(active, Some(2));
+}
+
+#[test]
+fn a_menu_tells_its_scroll_and_query() {
+    let now = Instant::now();
+    let (mut editor, doc) = served("it\n", 2, Some(features()));
+    keys(&mut editor, "i", now);
+    let items = (0..9).map(|n| item(&format!("item{n}"))).collect();
+    menu_of(&mut editor, doc, items, now);
+    let menu = |editor: &Editor| {
+        editor
+            .popups()
+            .menu()
+            .map(|menu| (menu.scroll(), menu.query().to_owned()))
+    };
+    assert_eq!(menu(&editor), Some((0, "it".to_owned())));
+    assert!(editor.scroll_popup(2));
+    assert_eq!(menu(&editor), Some((2, "it".to_owned())));
+}
+
+#[test]
+fn plain_items_keep_what_looks_like_snippet_syntax() {
+    let now = Instant::now();
+    let (mut editor, doc) = served("pr\n", 2, Some(features()));
+    keys(&mut editor, "i", now);
+    let price = CompletionItem {
+        insert_text: Some("price$0 ${1:x}".to_owned()),
+        ..item("price")
+    };
+    menu_of(&mut editor, doc, vec![price], now);
+    keys(&mut editor, "tab", now);
+    assert_eq!(text(&editor), "price$0 ${1:x}\n");
 }

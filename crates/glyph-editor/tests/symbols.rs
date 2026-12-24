@@ -4,11 +4,11 @@ use std::time::{Duration, Instant};
 
 use glyph_config::{KeyCode, KeySequence, Modifiers};
 use glyph_core::position::Encoding;
-use glyph_core::{ChangeSet, Edit, Selection, Transaction};
+use glyph_core::{ChangeSet, Edit, Rope, Selection, Transaction};
 use glyph_editor::lsp::symbols::{SymbolNode, SymbolSource, WORKSPACE_PAUSE, WorkspaceSymbolRow};
 use glyph_editor::{
-    DocumentId, Editor, EditorError, FileRequest, KeyPress, Location, LspRequest, Mode, PickerKind,
-    PreviewBody, Request, ServerFeatures, SyntaxRequest, Where,
+    DocumentId, Editor, EditorError, FileRequest, FileText, KeyPress, Location, LspRequest, Mode,
+    PickerKind, PreviewBody, Request, ServerFeatures, SyntaxRequest, Where,
 };
 
 use crate::common::{EditorBuilder, parse_trees};
@@ -676,4 +676,118 @@ proptest::proptest! {
         proptest::prop_assert_eq!(primary(&editor), before);
         proptest::prop_assert_eq!(editor.focused_view().top(), top);
     }
+}
+
+#[test]
+fn a_file_read_again_forgets_its_outline_folds() {
+    let (mut editor, doc) = editor(0);
+    let open = |editor: &mut Editor| {
+        keys(editor, "space s");
+        if let Some(request) = symbol_request(editor) {
+            assert!(answer_syntax(editor, Some(request)));
+        }
+        names(editor).len()
+    };
+    assert_eq!(open(&mut editor), 7);
+    keys(&mut editor, "A-H");
+    assert_eq!(names(&editor).len(), 2);
+    editor.close_picker();
+    assert_eq!(open(&mut editor), 2, "the folds are kept");
+    editor.close_picker();
+    let version = editor
+        .document(doc)
+        .map_or(0, glyph_editor::Document::version);
+    let file = FileText::new(Rope::from_str(&source()));
+    assert_eq!(editor.replace_file(doc, version, file), Ok(true));
+    parse_trees(&mut editor);
+    assert_eq!(open(&mut editor), 7);
+}
+
+#[test]
+fn symbols_with_another_number_or_from_the_other_source_are_refused() {
+    let (mut editor, doc) = editor(0);
+    served(&mut editor, doc, symbol_features());
+    keys(&mut editor, "space s");
+    let request = symbol_request(&mut editor);
+    let Some(&Request::Lsp(LspRequest::DocumentSymbols { seq, .. })) = request.as_ref() else {
+        panic!("{request:?}");
+    };
+    assert!(!editor.document_symbols_result(seq + 100, Ok(Vec::new())));
+    assert!(editor.document_symbols_result(seq, Err("broke".into())));
+    let request = symbol_request(&mut editor);
+    let Some(&Request::Syntax(SyntaxRequest::SyntaxSymbols { seq, .. })) = request.as_ref() else {
+        panic!("{request:?}");
+    };
+    assert!(!editor.document_symbols_result(seq, Ok(Vec::new())));
+    assert!(answer_syntax(&mut editor, request));
+    assert_eq!(names(&editor).len(), 7);
+}
+
+#[test]
+fn an_empty_list_from_the_server_is_not_kept_over_the_tree() {
+    let (mut editor, doc) = editor(0);
+    served(&mut editor, doc, symbol_features());
+    for _ in 0..2 {
+        keys(&mut editor, "space s");
+        let request = symbol_request(&mut editor);
+        let Some(&Request::Lsp(LspRequest::DocumentSymbols { seq, .. })) = request.as_ref() else {
+            panic!("{request:?}");
+        };
+        assert!(editor.document_symbols_result(seq, Ok(Vec::new())));
+        assert_eq!(names(&editor), Vec::<String>::new());
+        editor.close_picker();
+    }
+}
+
+/// The number of the workspace symbols request just made.
+fn workspace_asked(editor: &mut Editor) -> Option<u64> {
+    match symbol_request(editor) {
+        Some(Request::Lsp(LspRequest::WorkspaceSymbols { seq, .. })) => Some(seq),
+        _ => None,
+    }
+}
+
+/// Types `key` in the workspace picker and waits for its query's time.
+fn workspace_typed(editor: &mut Editor, key: &str) -> u64 {
+    keys(editor, key);
+    let due = editor.deadline().unwrap_or_else(|| panic!("no deadline"));
+    editor.tick(due);
+    workspace_asked(editor).unwrap_or_else(|| panic!("not asked"))
+}
+
+#[test]
+fn a_workspace_query_is_asked_at_its_time_or_later() {
+    let (mut editor, doc) = editor(0);
+    served(&mut editor, doc, symbol_features());
+    keys(&mut editor, "space S");
+    assert!(workspace_asked(&mut editor).is_some());
+    let before = Instant::now();
+    keys(&mut editor, "r");
+    let due = editor.deadline().unwrap_or_else(|| panic!("no deadline"));
+    assert!(due > before);
+    editor.tick(due.checked_sub(Duration::from_millis(1)).unwrap_or(due));
+    assert_eq!(workspace_asked(&mut editor), None);
+    editor.tick(due + Duration::from_millis(1));
+    assert!(workspace_asked(&mut editor).is_some());
+}
+
+#[test]
+fn workspace_answers_are_taken_from_the_last_shown_to_the_last_asked() {
+    let (mut editor, doc) = editor(0);
+    served(&mut editor, doc, symbol_features());
+    keys(&mut editor, "space S");
+    let first = workspace_asked(&mut editor).unwrap_or_else(|| panic!("not asked"));
+    let second = workspace_typed(&mut editor, "r");
+    let third = workspace_typed(&mut editor, "u");
+    assert!(!editor.workspace_symbols_result(third + 100, Ok(Vec::new())));
+    assert!(editor.workspace_symbols_result(second, Ok(Vec::new())));
+    assert!(!editor.workspace_symbols_result(first, Ok(Vec::new())));
+    let fourth = workspace_typed(&mut editor, "n");
+    assert!(!editor.workspace_symbols_result(first, Ok(Vec::new())));
+    assert!(!editor.workspace_symbols_result(second, Ok(Vec::new())));
+    let waiting = |editor: &Editor| editor.picker().map(glyph_editor::Picker::walking);
+    assert!(editor.workspace_symbols_result(third, Err("broke".into())));
+    assert_eq!(waiting(&editor), Some(true), "the last is still out");
+    assert!(editor.workspace_symbols_result(fourth, Err("broke".into())));
+    assert_eq!(waiting(&editor), Some(false));
 }
