@@ -297,3 +297,5 @@ by hand on Locus 2026-11-04. Diff mutation run pending.
 | Persistent prompt history | Sessions | S29 |
 | Rebindable prompt keys | No user yet | Later change |
 | `:e!` revert, `:set`, config reload | Not in S14 | S34 / later |
+
+The mutation run came with the full run of 2026-11-30 (`9c41789`).

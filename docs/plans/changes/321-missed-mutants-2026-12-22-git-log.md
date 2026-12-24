@@ -158,10 +158,10 @@ shows their neighbours. Then the version and the changelog.
 
 ## Status
 
-Implemented in 0.13.85 (untagged), `CI` pending. All 56 mutants are
+Implemented in 0.13.85 (untagged), `CI` green on `d475e00`. All 56 mutants are
 handled: 56 T, 0 R, 0 E. With each of them on, at least one test fails;
 with none on they pass. The tests of `glyph-editor` pass and `make lint`
-is clean; the full check is left to `CI`. No test showed a bug.
+is clean. No test showed a bug.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

@@ -204,8 +204,7 @@ rather than fixing it here.
 
 ## Status
 
-In progress: implemented in 0.13.72 (untagged); the `CI` run and the
-repository settings of Phase E are open.
+Done, 0.13.72 (untagged); `CI` green on `d475e00`.
 
 - History scan: 363 commits in 6 to 20 s, three hits, all one random
   progress token in a recorded language server session. No real secret.
@@ -230,13 +229,13 @@ repository settings of Phase E are open.
 
 - Dependabot alerts are on, security update pull requests off.
 
-Still to do: `CI` on `master`; private vulnerability reporting, which
-`SECURITY.md` points to, is still off on GitHub.
+Private vulnerability reporting, which `SECURITY.md` points to, is on
+since 2026-12-24.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
 | Auditing existing exemptions | Large; the bump rules shrink them over time | Follow-up changes, crates that `glyph` links first |
 | SBOM and signed releases | Releases are local and untagged | A release change when releases are published |
-| `git push` and `git switch` take branch and remote names without `--end-of-options` or a full ref (`glyph_git::push_args`, `fetch_args`, `switch_args`). A clone can create the local branch `-f` when the remote's `HEAD` names it; pushing from it with a remote given runs `git push --set-upstream origin -f`, a force push. `git switch -f` only fails | A fix, not tooling | A change of its own |
-| `searches_find_what_whole_scans_find` fails on rare random cases (`pattern = "a.*?x"`, `from = 21`, `bound = 25`) | A test bug from the search changes; can also fail `CI` | A change of its own |
+| `git push` and `git switch` take branch and remote names without `--end-of-options` or a full ref (`glyph_git::push_args`, `fetch_args`, `switch_args`). A clone can create the local branch `-f` when the remote's `HEAD` names it; pushing from it with a remote given runs `git push --set-upstream origin -f`, a force push. `git switch -f` only fails | A fix, not tooling | Change [333](333-full-ref-names-in-push-and-switch.md) |
+| `searches_find_what_whole_scans_find` fails on rare random cases (`pattern = "a.*?x"`, `from = 21`, `bound = 25`) | A test bug from the search changes; can also fail `CI` | Change [315](315-reference-search-bound-in-a-char.md) |
 | CodeQL and GitHub secret scanning, free on a public repository | Judged as paid in this plan | The maintainer's decision |

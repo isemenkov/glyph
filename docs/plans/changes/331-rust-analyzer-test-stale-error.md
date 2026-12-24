@@ -106,10 +106,8 @@ None.
 
 ## Status
 
-Implemented, 0.13.77 (untagged); `CI` pending. The three rust-analyzer
+Implemented, 0.13.77 (untagged); `CI` green on `d475e00`. The three rust-analyzer
 tests passed in each of three runs, three at once (the type error test
 in 10 to 11 s), and `make lint` is clean.
 
-| Deferred | To |
-|---|---|
-| Green `CI` | The next push to `master` |
+Nothing deferred.

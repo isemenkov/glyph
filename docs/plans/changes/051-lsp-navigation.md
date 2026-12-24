@@ -486,3 +486,5 @@ diff of a 10 000-line file with 100 changed lines 5.1 ms median;
 | Semantic tokens, inlay hints, code lens | Not navigation | Later steps |
 | Picker preview pane | A picker feature for every kind | Its own change |
 | `:write-quit-all`, format on paste | Not asked | When asked |
+
+The mutation run came with the full run of 2026-11-30 (`9c41789`).

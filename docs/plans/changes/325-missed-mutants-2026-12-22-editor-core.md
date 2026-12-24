@@ -384,14 +384,14 @@ shows their neighbours. Then the version and the changelog.
 
 ## Status
 
-Implemented in 0.13.87 (untagged), `CI` pending. All 118 mutants are
+Implemented in 0.13.87 (untagged), `CI` green on `d475e00`. All 118 mutants are
 handled: 103 T, 2 R, 13 E. Where the table's line and operator fit more
 than one mutant, each of them was checked, 125 in all. With each of the
 110 left that are not **E** on, at least one new test fails; with none
 on they pass. With the 13 on, all tests of `glyph-editor` pass. `cargo
 mutants --list` leaves out those 13 and no others, and shows
 `Edges::reader` again. The tests of `glyph-editor` pass and `make lint`
-is clean; the full check is left to `CI`.
+is clean.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

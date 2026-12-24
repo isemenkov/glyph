@@ -116,7 +116,7 @@ missed ones, the other half will give about as many.
 
 ## Status
 
-Implemented, 0.13.75 (untagged); `CI` pending.
+Implemented, 0.13.75 (untagged); `CI` green on `d475e00`.
 
 - `ci/test.sh` passes with the new cases (206 checks); `shellcheck`,
   `actionlint`, `zizmor`, `typos`, `lychee`, `cargo deny` and `make
@@ -127,5 +127,4 @@ Implemented, 0.13.75 (untagged); `CI` pending.
 
 | Deferred | To |
 |---|---|
-| Green `CI` | The next push to `master` |
 | The workflow on a real server | The next approved resumed run |

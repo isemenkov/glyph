@@ -512,3 +512,5 @@ not per key; real hovers have one or two fences.
 | Bold and italic in markup | Renderer draws one font face | A renderer change for font variants |
 | Diagnostics picker, inline diagnostic text, inlay hints, semantic tokens | Not popups | Later steps |
 | Navigation requests | S33 | S33 |
+
+The mutation run came with the full run of 2026-11-30 (`9c41789`).

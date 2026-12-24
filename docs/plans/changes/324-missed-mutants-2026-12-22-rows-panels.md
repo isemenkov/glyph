@@ -255,13 +255,13 @@ shows their neighbours. Then the version and the changelog.
 
 ## Status
 
-Implemented in 0.13.86 (untagged), `CI` pending. All 100 mutants are
+Implemented in 0.13.86 (untagged), `CI` green on `d475e00`. All 100 mutants are
 handled: 82 T, 18 E, no R. Where the table's line and operator fit more
 than one mutant, each of them was checked, 107 in all. With each of the
 89 that are not **E** on, at least one new test fails; with none on they
 pass. With the 18 on, all tests of `glyph-editor` pass. `cargo mutants
 --list` leaves out those 18 and no others. The tests of `glyph-editor`
-pass and `make lint` is clean; the full check is left to `CI`.
+pass and `make lint` is clean.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

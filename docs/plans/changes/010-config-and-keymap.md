@@ -286,3 +286,5 @@ mutation testing in this session.
 | Theme, font, tab width keys | Nothing reads them yet | S20, K3 / S09, S10 |
 | Insert-mode arrows | Left to input handling by change 008 | S11 |
 | Diff mutation run | Skipped this session at the maintainer's request | Next mutation run |
+
+The mutation run came with the full run of 2026-11-30 (`9c41789`).

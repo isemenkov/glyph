@@ -337,3 +337,5 @@ switch and click).
 | Real diff (Myers) for reload | Prefix / suffix covers one changed region; several regions map coarser | If reloads after formatters move cursors noticeably |
 | Diff mutation run over `glyph-editor` | Skipped this session at the maintainer's request | Next mutation run |
 | Manual check on Locus | Needs the maintainer at the session | Before the row reads landed |
+
+The mutation run came with the full run of 2026-11-30 (`9c41789`).

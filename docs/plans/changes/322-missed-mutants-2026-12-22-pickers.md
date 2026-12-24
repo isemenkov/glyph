@@ -228,12 +228,12 @@ shows their neighbours. Then the version and the changelog.
 
 ## Status
 
-Implemented in 0.13.84 (untagged), `CI` pending. All 84 mutants are
+Implemented in 0.13.84 (untagged), `CI` green on `d475e00`. All 84 mutants are
 handled: 71 T, 3 R, 10 E. With each of the 71 on, at least one test
 fails; with none on they pass. With the 10 and the 3 more the exclusions
 cover on, all tests of `glyph-editor` pass. `cargo mutants --list`
 leaves out those 13 and no others. The tests of `glyph-editor` pass and
-`make lint` is clean; the full check is left to `CI`.
+`make lint` is clean.
 
 A bug found, not fixed here: a ranking asked for before a picker's rows
 were replaced is still taken when it arrives after. It names rows by

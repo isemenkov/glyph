@@ -276,3 +276,5 @@ diff mutation run was skipped by the maintainer.
 | Deferred | Why | Where it would go |
 |---|---|---|
 | Diff mutation run over this change | Skipped by the maintainer this session | This change, before the row is marked `landed`; a full run (due, `Last run: never`) covers it and 003 |
+
+The mutation run came with the full run of 2026-11-30 (`9c41789`).

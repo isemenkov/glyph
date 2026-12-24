@@ -109,7 +109,7 @@ larger or dearer server types, starting a run.
 
 ## Status
 
-Implemented, 0.13.89 (untagged); `CI` pending.
+Implemented, 0.13.89 (untagged); `CI` green on `3294bac`.
 
 - `ci/test.sh` passes with the new cases (276 checks); `shellcheck`,
   `actionlint`, `zizmor`, `typos`, `lychee`, `cargo deny` and `make
@@ -127,6 +127,5 @@ Implemented, 0.13.89 (untagged); `CI` pending.
 
 | Deferred | To |
 |---|---|
-| Green `CI` | The next push to `master` |
 | The workflow on real servers, with cancelling and a failed part | The next approved full run |
 | The project's limits in the Hetzner console | The maintainer, before a run on several servers |

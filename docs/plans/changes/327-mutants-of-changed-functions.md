@@ -112,7 +112,7 @@ The script and its tests.
 
 ## Status
 
-Implemented, 0.13.88 (untagged); `CI` pending.
+Implemented, 0.13.88 (untagged); `CI` green on `d475e00`.
 
 - `ci/test.sh` passes with the new cases (243 checks); `shellcheck`,
   `actionlint`, `zizmor`, `typos`, `lychee` and `make lint` are clean.
@@ -128,5 +128,4 @@ Implemented, 0.13.88 (untagged); `CI` pending.
 
 | Deferred | To |
 |---|---|
-| Green `CI` | The next push to `master` |
 | A real run of the scope | After a complete run is recorded, on approval |

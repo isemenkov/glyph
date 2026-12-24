@@ -101,10 +101,18 @@ The clean step before the save, the new prefix in `key` and
 
 ## Status
 
-Implemented, 0.13.74 (untagged); two `CI` runs pending. The failed job
-was started again on 2026-12-24, as the process asks for runner
-failures, and ended the same way after three minutes: `CI` stays red
-until this change lands.
+Done, 0.13.74 (untagged). Before it landed, the failed job was started
+again on 2026-12-24, as the process asks for runner failures, and ended
+the same way after three minutes.
+
+Two green `CI` runs in a row on 2026-12-24:
+
+| Run | Commit | Cache restored | Cache saved | Free at the end |
+|---|---|---|---|---|
+| 51581504370 | `d475e00` | none | 394 MB | 46 GB |
+| 51583783286 | `3294bac` | 394 MB, from `d475e00` | 394 MB | 46 GB |
+
+The first took 12 min 45 s.
 
 - `cargo clean --workspace --dry-run` in the dev container names the 13
   workspace crates and nothing else.
@@ -113,6 +121,4 @@ until this change lands.
 - `actionlint`, `zizmor`, `typos`, `lychee`, `taplo`, `cargo deny`,
   `cargo vet` and `make lint` are clean.
 
-| Deferred | To |
-|---|---|
-| Two green `CI` runs in a row, the second from the new cache with 20 GB or more free at its end; sizes and times recorded here | The first two pushes to `master` after this change |
+Nothing deferred.

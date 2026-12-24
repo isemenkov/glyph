@@ -338,3 +338,5 @@ the maintainer asks.
 | Tab reorder, close buttons, context menu | Need a design of their own | When asked |
 | `ctrl` + click go-to-definition | LSP navigation is S33 | S33 |
 | Smooth pixel scrolling | `top` is a whole line | With soft wrap or a render change |
+
+The mutation run came with the full run of 2026-11-30 (`9c41789`).

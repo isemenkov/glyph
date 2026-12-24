@@ -231,8 +231,8 @@ In progress: implemented in 0.13.71 (untagged), not fully verified.
   programs running. Change 167 measured 12.2 ms for the 4K `type_char`
   draw. This change touches no drawing code; the cause is not known.
 
-Still to do: the `CI`, `Coverage`, `Fuzz` and `Profile` workflows on
-`master`.
+`CI` is green on `d475e00`. Still to do: the `Coverage`, `Fuzz` and
+`Profile` workflows on `master`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

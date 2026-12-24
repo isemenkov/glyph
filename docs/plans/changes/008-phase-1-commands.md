@@ -272,3 +272,5 @@ Diff mutation run pending.
 | Sticky / display-width column | Needs view state and render widths | S18, S10 |
 | Document line ending on newline | Needs file loading | S13 |
 | Diff mutation run | Skipped this session by the maintainer | Next session with mutation testing |
+
+The mutation run came with the full run of 2026-11-30 (`9c41789`).

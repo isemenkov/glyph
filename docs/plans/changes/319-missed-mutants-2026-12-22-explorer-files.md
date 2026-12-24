@@ -199,11 +199,10 @@ shows their neighbours. Then the version and the changelog.
 
 ## Status
 
-Implemented in 0.13.79 (untagged), `CI` pending. All 100 mutants are
+Implemented in 0.13.79 (untagged), `CI` green on `d475e00`. All 100 mutants are
 handled: 95 T, 5 R, 0 E. With each of the 95 switched on, at least one
 of the new tests fails; with none on they pass. The tests of
-`glyph-editor` pass and `make lint` is clean; the full check is left to
-`CI`.
+`glyph-editor` pass and `make lint` is clean.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

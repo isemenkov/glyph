@@ -272,3 +272,5 @@ mutation run.
 | IME preedit | Needs drawing inline text and Locus `input.input_method` on | Later step |
 | Config problems in the status bar | Needs a message area | S14 |
 | xkb group 0 fallback | `winit` does not expose the keymap | If the US table proves wrong for a layout |
+
+The mutation run came with the full run of 2026-11-30 (`9c41789`).

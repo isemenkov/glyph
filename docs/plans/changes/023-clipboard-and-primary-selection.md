@@ -371,3 +371,5 @@ mutation run over `glyph-editor`.
 | `:registers`, macros | Not in S15 | Later change |
 | `C-r` in the minibuffer | Prompt keys fixed in 022 | Later change |
 | Persistent registers | Sessions | S29 |
+
+The mutation run came with the full run of 2026-11-30 (`9c41789`).

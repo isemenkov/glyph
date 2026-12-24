@@ -241,3 +241,5 @@ postponed by the maintainer.
 |---|---|---|
 | Diff mutation run over this change | Postponed by the maintainer | This change, before the row is marked `landed` |
 | Report the `unicode-segmentation` cursor bug upstream | Outside the repository | unicode-rs/unicode-segmentation issue; drop the workaround once fixed |
+
+The mutation run came with the full run of 2026-11-30 (`9c41789`).

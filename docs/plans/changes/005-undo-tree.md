@@ -265,3 +265,5 @@ Planned 2026-11-02. Implemented 2026-11-02: `History`, `Revision`,
 | History size / memory limit | Not needed for phase 1 | Own change after K1 or when a large-file benchmark asks for it |
 | Persistent undo across sessions | Not in scope tiers | The phase 3 sessions step, if asked for |
 | `:earlier 10m` command, undo-tree view | Commands and UI; `revision_at` lands here | Phase 3 polish, if asked for |
+
+The mutation run came with the full run of 2026-11-30 (`9c41789`).

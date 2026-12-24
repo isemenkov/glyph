@@ -301,3 +301,5 @@ pending`.
 | Saved revision, modified flag | Needs saving | S13 |
 | Carrying out requests | I/O, binary | S13, S14 |
 | Built-in commands and bindings | Next step | S07 |
+
+The mutation run came with the full run of 2026-11-30 (`9c41789`).

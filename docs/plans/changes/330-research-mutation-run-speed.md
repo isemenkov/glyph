@@ -95,7 +95,7 @@ local container.
 ## Status
 
 Phase A done: scripts, sample and compiled wrapper ready. Phase B waits
-for its approval.
+for its approval; on 2026-12-24 the maintainer chose not to run it now.
 
 The compiled wrapper sets the same limits as `docker/test-limit.sh` and
 takes 2.7 ms a call instead of 11 ms on the maintainer's machine, under

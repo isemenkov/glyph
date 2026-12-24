@@ -186,14 +186,14 @@ shows their neighbours. Then the version and the changelog.
 
 ## Status
 
-Implemented in 0.13.78 (untagged), `CI` pending. All 30 mutants are
+Implemented in 0.13.78 (untagged), `CI` green on `d475e00`. All 30 mutants are
 handled: 21 T, 1 R, 8 E. With each switched on the crates' tests ran
 once: the 21 T mutants fail, the 8 E ones pass. About 50 000 random
 edits of PHP, HTML, Markdown and Vue texts also gave the same layers
 with and without the E mutants of `sort`, `search` and `touches`.
 `cargo mutants --list` for the two crates shows exactly the 8 excluded
 and the removed one fewer (2 362 → 2 353). The tests of both crates
-pass and `make lint` is clean; the full check is left to `CI`.
+pass and `make lint` is clean.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

@@ -331,13 +331,12 @@ shows their neighbours. Then the version and the changelog.
 
 ## Status
 
-Implemented in 0.13.81 (untagged), `CI` pending. All 118 mutants are
+Implemented in 0.13.81 (untagged), `CI` green on `d475e00`. All 118 mutants are
 handled: 111 T, 2 R, 4 E, 1 gone before. With each of the 111 switched
 on, at least one of the new tests fails or, for the one that loops
 forever (`ellipsize` `:392`), runs out of time; with none on they pass.
 With each of the 4 on, all tests of `glyph-editor` pass. No test showed
-a bug. The tests of `glyph-editor` pass and `make lint` is clean; the
-full check is left to `CI`.
+a bug. The tests of `glyph-editor` pass and `make lint` is clean.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

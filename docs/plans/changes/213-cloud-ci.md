@@ -236,9 +236,8 @@ out base and head into two trees on one server with
 
 ## Status
 
-Implemented (`5a383fa`, trigger fixed after it). Pending: `CI` green on `master`, the
-Hetzner secrets (`HCLOUD_TOKEN`, `RUNNER_TOKEN`), the Ubicloud app for
-`glyph`, one dispatch of each Hetzner workflow and a reaper dry run.
+Implemented (`5a383fa`, trigger fixed after it). `CI`, `Mutants`,
+`Profile` and the reaper have all run on `master` since.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

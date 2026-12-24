@@ -255,13 +255,12 @@ shows their neighbours. Then the version and the changelog.
 
 ## Status
 
-Implemented in 0.13.80 (untagged), `CI` pending. All 86 mutants are
+Implemented in 0.13.80 (untagged), `CI` green on `d475e00`. All 86 mutants are
 handled: 81 T, 0 R, 5 E. With each of the 81 switched on, at least one
 of the new tests fails or, for the one that loops forever
 (`old_rows` `:1327` `*=`), runs out of time; with none on they pass.
 With each of the 5 on, all tests of `glyph-editor` pass. No test showed
-a bug. The tests of `glyph-editor` pass and `make lint` is clean; the
-full check is left to `CI`.
+a bug. The tests of `glyph-editor` pass and `make lint` is clean.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

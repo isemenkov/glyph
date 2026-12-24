@@ -118,7 +118,7 @@ The tests, all in `glyph-editor`:
 
 ## Status
 
-Implemented, 0.13.76 (untagged); `CI` pending.
+Implemented, 0.13.76 (untagged); `CI` green on `d475e00`.
 
 - `ci/test.sh` passes in the dev container with the new cases (214
   checks); `make lint`'s checks, `shellcheck` and `taplo` are clean.
@@ -128,6 +128,5 @@ Implemented, 0.13.76 (untagged); `CI` pending.
 
 | Deferred | To |
 |---|---|
-| Green `CI` | The next push to `master` |
 | The semantic token test that is slow on the maintainer's machine, where it fails the baseline of a local `make mutants`; in `CI` run 51517490566 it took 1.7 s | A change of its own, before the next local mutation run |
 | Mean test time of caught mutants | The next approved mutation run that tests this order |
