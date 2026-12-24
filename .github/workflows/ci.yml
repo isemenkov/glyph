@@ -52,20 +52,29 @@ jobs:
           load: true
           cache-from: type=gha,scope=glyph-dev
           cache-to: ${{ github.event_name == 'push' && 'type=gha,scope=glyph-dev,mode=max,ignore-error=true' || '' }}
+      - name: Free disk before the restore
+        run: df -h /
       - name: Restore the cargo cache
         uses: actions/cache/restore@v6
         with:
           path: ~/glyph-ci
-          key: cargo-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-${{ github.sha }}
+          key: cargo-deps-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
-            cargo-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-
-            cargo-
-      - run: mkdir -p "$CI_CACHE/registry" "$CI_CACHE/git" "$CI_CACHE/target"
+            cargo-deps-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-
+            cargo-deps-
+      - name: Cache dirs, free disk after the restore
+        run: |
+          mkdir -p "$CI_CACHE/registry" "$CI_CACHE/git" "$CI_CACHE/target"
+          df -h /
       - name: Check
         run: docker compose run --rm -T dev docker/ci.sh --check
-      - name: Drop the incremental cache
+      # Every version bump builds the workspace into new files, so saved
+      # builds of it would pile up and never be used again.
+      - name: Drop the workspace's builds
         if: github.event_name == 'push'
         run: |
+          df -h /
+          docker compose run --rm -T dev cargo clean --locked --workspace
           rm -rf "$CI_CACHE"/target/*/incremental
           du -sh "$CI_CACHE"/* || true
           df -h /
@@ -74,4 +83,4 @@ jobs:
         uses: actions/cache/save@v6
         with:
           path: ~/glyph-ci
-          key: cargo-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-${{ github.sha }}
+          key: cargo-deps-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}-${{ github.sha }}
