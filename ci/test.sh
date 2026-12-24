@@ -158,6 +158,62 @@ Record this run in docs/architecture/testing.md:
     check "no run record" "mutants-due: cannot resume: the run left no record of its commit, seed and controls" \
         "$(refused "$fixtures/mutants" "$commit")"
 
+    repo=$work/history
+    git init -q "$repo"
+    save() { git -C "$repo" -c user.name=t -c user.email=t@t -c core.hooksPath=/dev/null commit -q --allow-empty -m "$1"; }
+    save old
+    old=$(git -C "$repo" rev-parse HEAD)
+    save new
+    new=$(git -C "$repo" rev-parse HEAD)
+    git -C "$repo" checkout -q --orphan other
+    save other
+    other=$(git -C "$repo" rev-parse HEAD)
+    # cut_off <commit> <scope>: the cut-off run, recorded on that commit.
+    cut_off() {
+        printf '{\n  "commit": "%s",\n  "seed": "%s",\n  "scope": "%s",\n  "date": "2026-12-11"\n}\n' \
+            "$1" "$((16#${old:0:8}))" "$2" >"$r/run.json"
+    }
+    point() { (resume_point "$@" 2>&1); }
+    cut_off "$old" full
+    check "a run resumed after new commits" "commit=$old
+scope=full" "$(point "$r" "$new" full)"
+    check "a run resumed on its own commit" "commit=$old
+scope=full" "$(point "$r" "$old" full)"
+    check "another scope than the run's" "mutants-due: cannot resume: the run's scope is full, not changed" \
+        "$(point "$r" "$new" changed)"
+    (resume_point "$r" "$new" changed >/dev/null 2>&1)
+    check "a refusal fails" 1 $?
+    check "another seed than the run's" \
+        "mutants-due: cannot resume: the run's property tests used seed $((16#${old:0:8})), not 7" \
+        "$(MUTANTS_SEED=7 point "$r" "$new" full)"
+    cut_off "$old" changed
+    check "a run of the changed crates" "commit=$old
+scope=changed" "$(point "$r" "$new" changed)"
+    cut_off "$old" partial
+    check "a partial run is a diff" "commit=$old
+scope=diff" "$(point "$r" "$new" diff)"
+    check "a partial run is not a full one" "mutants-due: cannot resume: the run's scope is diff, not full" \
+        "$(point "$r" "$new" full)"
+    cut_off "$old" "full; id"
+    check "an unknown scope" "mutants-due: cannot resume: the run's record has no known scope" \
+        "$(point "$r" "$new" full)"
+    for bad in master "${old:0:7}" "--help" "$old$old" ""; do
+        cut_off "$bad" full
+        check "no commit hash: '$bad'" "mutants-due: cannot resume: the run's record has no full commit hash" \
+            "$(point "$r" "$new" full)"
+    done
+    for bad in "$other" "$commit"; do
+        cut_off "$bad" full
+        check "a commit outside the history" \
+            "mutants-due: cannot resume: the run's commit ${bad:0:7} is not in the history of ${new:0:7}" \
+            "$(point "$r" "$new" full)"
+    done
+    check "no record to resume from" \
+        "mutants-due: cannot resume: the run left no record of its commit, seed and controls" \
+        "$(point "$fixtures/mutants" "$new" full)"
+    cut_off "$commit" full
+    sed -i 's/"seed": ".*"/"seed": "2882400001"/' "$r/run.json"
+
     run "$work/rest" full 20 5 0
     sed -i 1,9d "$work/rest/caught.txt"
     mv "$r" "$work/rest/earlier"

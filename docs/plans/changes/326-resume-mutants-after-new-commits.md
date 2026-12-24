@@ -111,7 +111,21 @@ missed ones, the other half will give about as many.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Not named | The summary step on the server passes the tested commit as `GITHUB_SHA` | The summary names that variable's commit; after a resumed run is cut off again it would name the dispatched one. Set in the workflow, it also corrects the older commit's script |
+| Scope read for `full` and `changed` | A `partial` run is taken as `diff` | The only scope of the workflow that is recorded as `partial`; its `base` is not recorded, so the server still compares the list of mutants |
 
 ## Status
 
-Planned.
+Implemented, 0.13.75 (untagged); `CI` pending.
+
+- `ci/test.sh` passes with the new cases (206 checks); `shellcheck`,
+  `actionlint`, `zizmor`, `typos`, `lychee`, `cargo deny` and `make
+  lint` are clean.
+- On the artifact of run 51114372209, `resume-point` prints
+  `e90d1fe9cf3af20c4909d57af670e3d822bf28c7` and `full`, and refuses the
+  scope `changed`; `ci/hetzner.sh ci-passed` accepts that commit.
+
+| Deferred | To |
+|---|---|
+| Green `CI` | The next push to `master` |
+| The workflow on a real server | The next approved resumed run |

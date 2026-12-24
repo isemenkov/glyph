@@ -363,7 +363,7 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [323](plans/changes/323-missed-mutants-2026-12-22-lsp-popups.md) | Missed mutants of the cut-off 2026-12-22 run in `lsp/` and the popups of `glyph-editor` (118) | planned | next patch (untagged) |
 | [324](plans/changes/324-missed-mutants-2026-12-22-rows-panels.md) | Missed mutants of the cut-off 2026-12-22 run in the rows, wrapping, layout, panels, mouse and tags of `glyph-editor` (100) | planned | next patch (untagged) |
 | [325](plans/changes/325-missed-mutants-2026-12-22-editor-core.md) | Missed mutants of the cut-off 2026-12-22 run in the editor core and the remaining files of `glyph-editor` (118) | planned | next patch (untagged) |
-| [326](plans/changes/326-resume-mutants-after-new-commits.md) | A cut-off mutation run can be resumed after `master` moved on: the workflow tests the commit of the run it resumes | planned | next patch (untagged) |
+| [326](plans/changes/326-resume-mutants-after-new-commits.md) | A cut-off mutation run can be resumed after `master` moved on: the workflow tests the commit of the run it resumes | implemented, `CI` pending | 0.13.75 (untagged) |
 | [327](plans/changes/327-mutants-of-changed-functions.md) | Mutation runs of the scope `changed` test the functions changed since the last run, not whole crates; full runs due every 90 days | planned | next patch (untagged) |
 | [328](plans/changes/328-slow-tests-last-in-mutation-runs.md) | Mutation runs start the 17 slowest tests last, so caught mutants fail sooner | planned | next patch (untagged) |
 | [329](plans/changes/329-full-mutation-runs-on-several-servers.md) | Full mutation runs split over several servers, with one summary | planned | next patch (untagged) |

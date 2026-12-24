@@ -38,6 +38,11 @@ usage: ci/mutants-due.sh <command>
   resumable <dir> <commit> [list]
                        fail unless the run in dir can be resumed on commit,
                        with the mutants in the file list
+  resume-point <dir> <head> <changed|full|diff>
+                       the commit and scope the run in dir goes on with, as
+                       commit=<hash> and scope=<scope>; fail unless it can be
+                       resumed, its commit is head or an ancestor of it, and
+                       its scope is the given one
 EOF
 }
 
@@ -412,14 +417,18 @@ summary() {
     fi
 }
 
+need_record() {
+    if [ ! -f "$1/run.json" ] || [ ! -f "$1/all.txt" ]; then
+        die "cannot resume: the run left no record of its commit, seed and controls"
+    fi
+}
+
 # Fails unless the run in dir can be resumed on commit; list is the file
 # of the mutants to test, when known.
 resumable() {
     [ $# -ge 2 ] || die "resumable needs a directory and a commit"
     local dir=$1 commit=$2 list=${3:-} ran seed broken
-    if [ ! -f "$dir/run.json" ] || [ ! -f "$dir/all.txt" ]; then
-        die "cannot resume: the run left no record of its commit, seed and controls"
-    fi
+    need_record "$dir"
     ran=$(run_field "$dir" commit)
     [ "$ran" = "$commit" ] ||
         die "cannot resume: the run tested commit ${ran:0:7}, not ${commit:0:7}"
@@ -432,6 +441,29 @@ resumable() {
         die "cannot resume: the run's verdicts do not hold, tests caught mutants known to change nothing"
     [ -z "$list" ] || cmp -s "$dir/all.txt" "$list" ||
         die "cannot resume: the run had other mutants to test; use its scope ($(run_field "$dir" scope)) and arguments"
+}
+
+# The commit comes from a downloaded file and a server runs its code, so
+# only a commit of head's own history is taken.
+resume_point() {
+    [ $# -eq 3 ] || die "resume-point needs a directory, a commit and a scope"
+    local dir=$1 head=$2 wanted=$3 commit scope
+    need_record "$dir"
+    commit=$(run_field "$dir" commit)
+    [[ $commit =~ ^[0-9a-f]{40}$ ]] ||
+        die "cannot resume: the run's record has no full commit hash"
+    git -C "$repo" merge-base --is-ancestor "$commit" "$head" 2>/dev/null ||
+        die "cannot resume: the run's commit ${commit:0:7} is not in the history of ${head:0:7}"
+    scope=$(run_field "$dir" scope)
+    case $scope in
+        full | changed) ;;
+        partial) scope="diff" ;;
+        *) die "cannot resume: the run's record has no known scope" ;;
+    esac
+    [ "$scope" = "$wanted" ] ||
+        die "cannot resume: the run's scope is $scope, not $wanted"
+    resumable "$dir" "$commit"
+    printf 'commit=%s\nscope=%s\n' "$commit" "$scope"
 }
 
 main() {
@@ -448,6 +480,7 @@ main() {
         run-config) run_config "$@" ;;
         seed) seed_of "$@" ;;
         resumable) resumable "$@" ;;
+        resume-point) resume_point "$@" ;;
         -h | --help | help) usage ;;
         *)
             usage >&2

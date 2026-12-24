@@ -24,7 +24,7 @@ on:
         description: Fewest hours the server must be able to run within max-cost, 1 to 24; dearer types are not taken
         default: "12"
       resume:
-        description: Id of a cut-off run to go on with, on the same commit and with the same scope
+        description: Id of a cut-off run to go on with, on the commit it tested; scope must be the run's
         default: ""
 
 concurrency:
@@ -42,17 +42,17 @@ jobs:
   ci-passed:
     runs-on: ubuntu-slim
     timeout-minutes: 50
+    outputs:
+      commit: ${{ steps.target.outputs.commit }}
+      scope: ${{ steps.target.outputs.scope }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
           sparse-checkout: |
             ci
             docker
-      - name: CI passed on the commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: ci/hetzner.sh ci-passed "$GITHUB_SHA" 45
       - uses: actions/download-artifact@v8
         if: inputs.resume != ''
         with:
@@ -60,9 +60,23 @@ jobs:
           path: mutants.out
           run-id: ${{ inputs.resume }}
           github-token: ${{ github.token }}
-      - name: The run can be resumed
-        if: inputs.resume != ''
-        run: ci/mutants-due.sh resumable mutants.out "$GITHUB_SHA"
+      - name: Commit and scope to test
+        id: target
+        env:
+          SCOPE: ${{ inputs.scope }}
+          RESUME: ${{ inputs.resume }}
+        run: |
+          if [ -n "$RESUME" ]; then
+            ci/mutants-due.sh resume-point mutants.out "$GITHUB_SHA" "$SCOPE" > target.txt
+          else
+            printf 'commit=%s\nscope=%s\n' "$GITHUB_SHA" "$SCOPE" > target.txt
+          fi
+          tee -a "$GITHUB_OUTPUT" < target.txt
+      - name: CI passed on the commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.target.outputs.commit }}
+        run: ci/hetzner.sh ci-passed "$COMMIT" 45
 
   up:
     needs: ci-passed
@@ -89,7 +103,7 @@ jobs:
         run: ci/hetzner.sh up "$SERVER" "$KIND"
 
   mutants:
-    needs: up
+    needs: [ci-passed, up]
     runs-on: [self-hosted, "glyph-ci-${{ github.run_id }}-${{ github.run_attempt }}"]
     # The hours max-cost buys minus 10 minutes: a guard against a hung
     # run, not a limit on a normal one.
@@ -99,6 +113,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+          ref: ${{ needs.ci-passed.outputs.commit }}
       - run: |
           {
             echo "UID=$(id -u)"
@@ -129,7 +144,7 @@ jobs:
           github-token: ${{ github.token }}
       - name: Mutation run
         env:
-          SCOPE: ${{ inputs.scope }}
+          SCOPE: ${{ needs.ci-passed.outputs.scope }}
           BASE: ${{ inputs.base }}
           RESUME: ${{ inputs.resume }}
         run: |
@@ -151,7 +166,8 @@ jobs:
           SERVER_TYPE: ${{ needs.up.outputs.server-type }}
         run: |
           if [ -d mutants.out ]; then
-            ci/mutants-due.sh summary mutants.out >> "$GITHUB_STEP_SUMMARY"
+            # The summary names GITHUB_SHA as the commit to resume on.
+            GITHUB_SHA=$(git rev-parse HEAD) ci/mutants-due.sh summary mutants.out >> "$GITHUB_STEP_SUMMARY"
           fi
           {
             echo
