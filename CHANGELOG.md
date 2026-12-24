@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.82] - 2026-12-24 (untagged)
+
+### Fixed
+
+- The test of a far search before and after its answer is two faster
+  tests, so it stays under the time limit that failed `CI`.
+
 ## [0.13.81] - 2026-12-24 (untagged)
 
 ### Changed

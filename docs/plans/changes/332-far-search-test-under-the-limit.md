@@ -72,4 +72,10 @@ None.
 
 ## Status
 
-Planned.
+Implemented, 0.13.82 (untagged); `CI` pending. Both tests passed in each
+of three runs on the maintainer's machine: 1.7 to 2.0 s forward, 1.4 to
+1.8 s backward. `make lint` is clean.
+
+| Deferred | To |
+|---|---|
+| Green `CI` | The next push to `master` |

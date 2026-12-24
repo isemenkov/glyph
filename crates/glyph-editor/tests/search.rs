@@ -919,30 +919,39 @@ fn only_the_last_pattern_typed_ahead_is_asked_for() {
     assert_eq!(e.prompt_searches(), [] as [u64; 0]);
 }
 
-#[test]
-fn ret_selects_the_same_before_and_after_the_answer() {
-    for prompt in ["/", "?"] {
-        for pattern in ["far", "fa?r", "none", r"(?s)near.*far"] {
-            let run = |answer: bool| {
-                let mut e = far_editor("begin near", &format!("far\n......\nfar\n{}", filler()));
-                keys(&mut e, prompt);
-                typing(&mut e, pattern);
-                if answer {
-                    let (generation, found) = prompt_job(&mut e);
-                    assert!(e.prompt_result(generation, found));
-                }
-                keys(&mut e, "ret");
-                assert_eq!(e.prompt_searches(), [] as [u64; 0]);
-                assert_eq!(prompt_jobs(&mut e), []);
-                let view = e.focused_view();
-                let place = (view.selection().clone(), view.top());
-                keys(&mut e, "C-o");
-                let back = e.focused_view().selection().clone();
-                (place, message(&e).map(str::to_owned), back)
-            };
-            assert_eq!(run(false), run(true), "{prompt}{pattern}");
-        }
+fn assert_ret_selects_the_same_before_and_after_the_answer(prompt: &str) {
+    // The group keeps the last pattern invalid until its last char, so typing
+    // it searches the whole text once.
+    for pattern in ["far", "fa?r", "none", r"((?s)near.*far)"] {
+        let run = |answer: bool| {
+            let mut e = far_editor("begin near", &format!("far\n......\nfar\n{}", filler()));
+            keys(&mut e, prompt);
+            typing(&mut e, pattern);
+            if answer {
+                let (generation, found) = prompt_job(&mut e);
+                assert!(e.prompt_result(generation, found));
+            }
+            keys(&mut e, "ret");
+            assert_eq!(e.prompt_searches(), [] as [u64; 0]);
+            assert_eq!(prompt_jobs(&mut e), []);
+            let view = e.focused_view();
+            let place = (view.selection().clone(), view.top());
+            keys(&mut e, "C-o");
+            let back = e.focused_view().selection().clone();
+            (place, message(&e).map(str::to_owned), back)
+        };
+        assert_eq!(run(false), run(true), "{prompt}{pattern}");
     }
+}
+
+#[test]
+fn ret_selects_the_same_before_and_after_the_answer_forward() {
+    assert_ret_selects_the_same_before_and_after_the_answer("/");
+}
+
+#[test]
+fn ret_selects_the_same_before_and_after_the_answer_backward() {
+    assert_ret_selects_the_same_before_and_after_the_answer("?");
 }
 
 #[test]
