@@ -189,7 +189,23 @@ shows their neighbours. Then the version and the changelog.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `Explorer::scroll_by` `:716` second `-` → `+` (column 79) T | R: `.min(self.len() - 1)` is gone | The selected row is always below the row count, so the clamp to the rows shown never needs it. No input tells the mutant apart |
+| `Explorer::clear_filter` `:896` (2) T | R: the generation is no longer raised there | Without a filter nothing is ranked, and typing the next one raises it. Only the number changed |
+| `Editor::file_ops_done_here` `:576` T | R: `stage` and `updated` of the batch asked about are gone | The answer to the question takes only the operations, the notes and the row to select. A batch of deletes asks no server either, so it has no files updated to count |
+| `Editor::typed_path` `:846` T, else E | R: the arm for `~` alone is gone | `normalize` rebuilds the path, so the slash after the home never shows. A test compares the text of the path |
+| A ranking asked before the rows were replaced, added to or unfiltered is refused | The tests check that a new ranking is asked for and that the rows are stale until then | `take_ranking` refuses only a ranking newer than the newest one asked for or not newer than the one shown. An older one is taken, and after the rows were replaced it marks the wrong ones until the next ranking comes: with the filter `b` over `alpha`, `beta`, a refresh to `beta`, `bold` shows `bold` alone. Reported, its own change |
+| A script applies each mutant by its text and reverts it | All mutants behind a runtime switch in a scratch copy, one build, the new tests once per mutant | The working tree never held a mutant |
+| Phase D: `cargo mutants --list` | Not run | No **E**, so nothing is excluded |
 
 ## Status
 
-Planned.
+Implemented in 0.13.79 (untagged), `CI` pending. All 100 mutants are
+handled: 95 T, 5 R, 0 E. With each of the 95 switched on, at least one
+of the new tests fails; with none on they pass. The tests of
+`glyph-editor` pass and `make lint` is clean; the full check is left to
+`CI`.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| Refusing a ranking asked before the explorer's rows were replaced | New behaviour, out of scope | A change of its own |
+| A rerun over the touched files to confirm the kills | Mutation runs start only on approval | The next run |

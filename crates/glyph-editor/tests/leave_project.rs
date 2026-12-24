@@ -1,11 +1,13 @@
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::time::Instant;
 
 use crate::common::{EditorBuilder, keys};
 use glyph_core::Rope;
 use glyph_editor::{
-    Axis, Editor, FileRequest, FileText, History, Place, ProjectAt, RecentProjects, Request,
-    SESSION_VERSION, SavedLayout, SavedSelection, SavedView, SavedWindow, UiRequest, Workspace,
+    Axis, Editor, FileOpsOutcome, FileRequest, FileText, History, Place, ProjectAt, RecentProjects,
+    Request, SESSION_VERSION, SavedLayout, SavedSelection, SavedView, SavedWindow, UiRequest,
+    Workspace,
 };
 
 fn editor() -> Editor {
@@ -179,4 +181,35 @@ fn the_active_window_comes_first() {
         ..workspace.clone()
     };
     assert_eq!(odd.clone().active_first(), odd);
+}
+
+/// Starts `explorer-new <name>` and gives the batch's id.
+fn new_file(editor: &mut Editor, name: &str) -> u64 {
+    editor.take_requests();
+    editor
+        .run_typed(&format!("explorer-new {name}"), Instant::now())
+        .unwrap_or_else(|err| panic!("{err}"));
+    let requests = editor.take_requests();
+    requests
+        .iter()
+        .find_map(|request| match request {
+            Request::File(FileRequest::FileOp { op, .. }) => Some(*op),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{requests:?}"))
+}
+
+#[test]
+fn a_batch_running_when_leaving_does_not_answer_for_a_later_one() {
+    let mut editor = editor();
+    let old = new_file(&mut editor, "a.txt");
+    assert!(editor.file_ops_running());
+    editor.leave_project();
+    assert!(!editor.file_ops_running());
+    let new = new_file(&mut editor, "b.txt");
+    assert!(new > old);
+    editor.file_ops_done(old, FileOpsOutcome::default());
+    assert!(editor.file_ops_running());
+    editor.file_ops_done(new, FileOpsOutcome::default());
+    assert!(!editor.file_ops_running());
 }

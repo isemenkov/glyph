@@ -620,3 +620,118 @@ fn delete_asks_in_the_minibuffer_and_a_scratch_has_no_file() {
         }]
     );
 }
+
+#[test]
+fn a_new_file_in_a_new_directory_selects_the_directory() {
+    let mut editor = on();
+    open_at(&mut editor, &["a.rs"]);
+    keys(&mut editor, "a x / y . r s ret");
+    let (op, ops) = batch(&mut editor);
+    all_done(&mut editor, op, ops);
+    answer(&mut editor, &["a.rs", "x/"]);
+    assert_eq!(selected_name(&editor).as_deref(), Some("x"));
+}
+
+#[test]
+fn the_label_and_the_question_are_those_of_the_batch() {
+    let mut editor = on();
+    open_at(&mut editor, &["a.rs"]);
+    assert_eq!(editor.file_question(), None);
+    assert_eq!(editor.file_ops_label(), None);
+    keys(&mut editor, "d");
+    assert_eq!(editor.file_question(), Some("trash a.rs?  y / n"));
+    keys(&mut editor, "y");
+    assert_eq!(editor.file_question(), None);
+    let (op, _) = batch(&mut editor);
+    assert_eq!(
+        editor.file_ops_label(),
+        Some((op, "trashing a.rs".to_owned()))
+    );
+}
+
+#[test]
+fn only_the_batch_being_resolved_takes_its_paths() {
+    let mut editor = editor();
+    open(&mut editor, "/w/a.rs", "a");
+    editor
+        .run_typed("explorer-copy b.rs", Instant::now())
+        .unwrap_or_else(|err| panic!("{err}"));
+    let requests = asked(&mut editor);
+    let [Request::File(FileRequest::ResolveFileOps { op, ops })] = requests.as_slice() else {
+        panic!("{requests:?}");
+    };
+    editor.file_ops_resolved(op + 1, ops.clone());
+    assert_eq!(asked(&mut editor), []);
+    editor.file_ops_resolved(*op, ops.clone());
+    assert_eq!(batch(&mut editor), (*op, ops.clone()));
+    editor.file_ops_resolved(*op, ops.clone());
+    assert_eq!(asked(&mut editor), []);
+}
+
+#[test]
+fn a_trash_that_fails_for_another_reason_asks_nothing() {
+    let mut editor = on();
+    open_at(&mut editor, &["a.rs"]);
+    keys(&mut editor, "d y");
+    let (op, _) = batch(&mut editor);
+    editor.file_ops_done(
+        op,
+        FileOpsOutcome {
+            failed: Some(FileOpFailure::new("permission denied")),
+            ..FileOpsOutcome::default()
+        },
+    );
+    assert_eq!(editor.file_question(), None);
+    assert_eq!(
+        message(&editor),
+        Some("cannot trash a.rs: permission denied")
+    );
+}
+
+#[test]
+fn special_files_a_copy_left_out_are_counted() {
+    for (skipped, said) in [
+        (vec!["s"], "skipped 1 special file: s"),
+        (vec!["s", "t"], "skipped 2 special files: s, t"),
+    ] {
+        let mut editor = on();
+        open_at(&mut editor, &["sub/", "dir/"]);
+        keys(&mut editor, "j y g g l");
+        answer(&mut editor, &[]);
+        keys(&mut editor, "p");
+        let (op, ops) = batch(&mut editor);
+        editor.file_ops_done(
+            op,
+            FileOpsOutcome {
+                done: ops,
+                skipped: skipped
+                    .iter()
+                    .map(|name| path("/w/dir").join(name))
+                    .collect(),
+                failed: None,
+            },
+        );
+        assert_eq!(
+            message(&editor),
+            Some(format!("copied dir to sub/dir; {said}").as_str())
+        );
+    }
+}
+
+#[test]
+fn a_tilde_alone_is_the_home_directory() {
+    let mut editor = on();
+    open(&mut editor, "/w/a.rs", "a");
+    for (typed, to) in [("~", "/home/u"), ("~/b.rs", "/home/u/b.rs")] {
+        editor
+            .run_typed(&format!("explorer-copy {typed}"), Instant::now())
+            .unwrap_or_else(|err| panic!("{err}"));
+        let requests = asked(&mut editor);
+        let [Request::File(FileRequest::ResolveFileOps { op, ops })] = requests.as_slice() else {
+            panic!("{requests:?}");
+        };
+        let target = ops.first().map(|op| op.target().as_os_str().to_owned());
+        assert_eq!(target.as_deref(), Some(to.as_ref()));
+        editor.file_ops_done(*op, FileOpsOutcome::default());
+    }
+}

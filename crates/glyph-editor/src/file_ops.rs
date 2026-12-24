@@ -569,15 +569,7 @@ impl Editor {
                     name_of(path),
                     failure.message
                 );
-                self.ask_file_question(
-                    Batch {
-                        ops,
-                        stage: Stage::Resolving,
-                        updated: 0,
-                        ..batch
-                    },
-                    question,
-                );
+                self.ask_file_question(Batch { ops, ..batch }, question);
             }
             _ => {
                 self.set_message(message);
@@ -843,7 +835,6 @@ impl Editor {
     pub(crate) fn typed_path(&self, typed: &str) -> PathBuf {
         let path = Path::new(typed);
         let expanded = match (path.strip_prefix("~"), self.project.home()) {
-            (Ok(rest), Some(home)) if rest.as_os_str().is_empty() => home.to_path_buf(),
             (Ok(rest), Some(home)) => home.join(rest),
             _ => path.to_path_buf(),
         };
@@ -1022,5 +1013,40 @@ mod tests {
             Some("src is already there".to_owned())
         );
         assert_eq!(refusal(&[copy("/w/src", "/w/srcs")]), None);
+    }
+
+    #[test]
+    fn progress_names_a_single_operation_and_counts_several() {
+        let at = PathBuf::from("/w/a");
+        let pair = || (at.clone(), PathBuf::from("/w/b"));
+        let ops = [
+            FileOp::Create {
+                path: at.clone(),
+                dir: false,
+            },
+            {
+                let (from, to) = pair();
+                FileOp::Rename { from, to }
+            },
+            {
+                let (from, to) = pair();
+                FileOp::Copy { from, to }
+            },
+            {
+                let (from, to) = pair();
+                FileOp::Move { from, to }
+            },
+            FileOp::Trash { path: at.clone() },
+            FileOp::Remove { path: at.clone() },
+        ];
+        let doing = [
+            "creating", "renaming", "copying", "moving", "trashing", "deleting",
+        ];
+        for (n, (op, doing)) in ops.iter().zip(doing).enumerate() {
+            assert_eq!(progress(std::slice::from_ref(op), 0), format!("{doing} a"));
+            assert_eq!(progress(&ops, n), format!("{doing} {}/6", n + 1));
+        }
+        assert_eq!(progress(&ops, 6), "deleting 6/6");
+        assert_eq!(progress(&[], 0), "");
     }
 }

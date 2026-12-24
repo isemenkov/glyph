@@ -713,9 +713,7 @@ impl Explorer {
         self.scroll = self.scroll.saturating_add_signed(lines).min(last_top);
         if !self.is_empty() {
             self.keep = None;
-            self.selected = self
-                .selected
-                .clamp(self.scroll, (self.scroll + height - 1).min(self.len() - 1));
+            self.selected = self.selected.clamp(self.scroll, self.scroll + height - 1);
         }
     }
 
@@ -891,12 +889,8 @@ impl Explorer {
     }
 
     fn clear_filter(&mut self) {
-        let had = !self.query().is_empty();
         self.keeping_selection(|explorer| explorer.filter = None);
         self.mode = ExplorerMode::Rows;
-        if had {
-            self.generation += 1;
-        }
         self.show_selected();
     }
 

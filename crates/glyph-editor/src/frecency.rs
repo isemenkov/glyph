@@ -213,6 +213,31 @@ mod tests {
     }
 
     #[test]
+    fn the_buckets_end_after_an_hour_a_day_and_a_week() {
+        assert_eq!((weight(3_599), weight(3_600)), (4.0, 2.0));
+        assert_eq!((weight(86_399), weight(86_400)), (2.0, 1.0));
+        assert_eq!((weight(604_799), weight(604_800)), (1.0, 0.25));
+    }
+
+    #[test]
+    fn three_visits_score_three_times_one() {
+        assert_eq!(score(&visit("/a", 1.0, 5), 5), 4.0);
+        assert_eq!(score(&visit("/a", 3.0, 5), 5), 12.0);
+    }
+
+    #[test]
+    fn counts_that_are_no_visits_are_not_read() {
+        let mut frecency = Frecency::default();
+        frecency.seed(vec![
+            visit("/zero", 0.0, 1),
+            visit("/below", -1.0, 1),
+            visit("/nan", f64::NAN, 1),
+            visit("/endless", f64::INFINITY, 1),
+        ]);
+        assert_eq!(frecency, Frecency::default());
+    }
+
+    #[test]
     fn the_bonus_grows_slowly_and_stops_at_one_char() {
         assert_eq!(bonus(0.0), 0);
         assert_eq!(bonus(-3.0), 0);

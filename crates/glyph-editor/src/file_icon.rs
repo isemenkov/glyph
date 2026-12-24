@@ -333,4 +333,41 @@ mod tests {
         assert_eq!(FileIcon::React.color(), Some(FileColor::TypeScript));
         assert_eq!(FileIcon::Svg.color(), Some(FileColor::Image));
     }
+
+    #[test]
+    fn every_known_extension_has_its_icon() {
+        for (expected, extensions) in [
+            (FileIcon::Rust, "rs"),
+            (FileIcon::Config, "toml ini conf cfg env"),
+            (FileIcon::Yaml, "yaml yml"),
+            (FileIcon::Json, "json jsonc json5"),
+            (FileIcon::Markdown, "md markdown"),
+            (FileIcon::Shell, "sh bash zsh fish"),
+            (FileIcon::Python, "py"),
+            (FileIcon::JavaScript, "js mjs cjs"),
+            (FileIcon::TypeScript, "ts mts cts"),
+            (FileIcon::React, "jsx tsx"),
+            (FileIcon::Vue, "vue"),
+            (FileIcon::Html, "html htm"),
+            (FileIcon::Css, "css"),
+            (FileIcon::Sass, "scss sass"),
+            (FileIcon::C, "c h"),
+            (FileIcon::Cpp, "cpp hpp cc cxx hh"),
+            (FileIcon::Go, "go"),
+            (FileIcon::Lua, "lua"),
+            (FileIcon::Php, "php"),
+            (FileIcon::Pascal, "pas pp p lpr dpr dpk inc"),
+            (FileIcon::Sql, "sql psql mysql pgsql ddl dml"),
+            (FileIcon::Docker, "dockerfile"),
+            (FileIcon::Make, "mk"),
+            (FileIcon::Image, "png jpg jpeg gif webp ico bmp"),
+            (FileIcon::Svg, "svg"),
+            (FileIcon::Archive, "zip tar gz xz zst 7z bz2 tgz"),
+            (FileIcon::Lock, "lock"),
+        ] {
+            for extension in extensions.split(' ') {
+                assert_eq!(icon(&format!("x.{extension}")), expected, "{extension}");
+            }
+        }
+    }
 }

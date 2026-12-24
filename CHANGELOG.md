@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.79] - 2026-12-24 (untagged)
+
+### Changed
+
+- 95 mutants the tests of the explorer, file operations, file icons and
+  visit ranking missed are now caught, and five are gone with redundant
+  code.
+
 ## [0.13.78] - 2026-12-24 (untagged)
 
 ### Changed

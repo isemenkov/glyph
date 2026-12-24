@@ -53,3 +53,58 @@ fn first_names_are_under_the_directory() {
     assert_eq!(first_name(dir, Path::new("/x/a.rs")), None);
     assert_eq!(first_name(dir, Path::new("/w")), None);
 }
+
+fn listed(names: &[&str]) -> Editor {
+    let mut editor = Editor::with_builtin_commands();
+    editor.open_explorer(PathBuf::from("/w"), None);
+    let id = opened(&mut editor).id;
+    let entries = names
+        .iter()
+        .map(|name| entry(name, EntryKind::File))
+        .collect();
+    assert!(editor.explorer_listed_here(id, 1, entries, true));
+    editor
+}
+
+fn opened(editor: &mut Editor) -> &mut Explorer {
+    editor
+        .window
+        .explorer
+        .as_mut()
+        .unwrap_or_else(|| panic!("no explorer"))
+}
+
+#[test]
+fn one_past_the_last_row_is_no_row() {
+    let mut editor = listed(&["a", "b"]);
+    let explorer = opened(&mut editor);
+    assert_eq!(explorer.row_of(1), Some(1));
+    assert_eq!(explorer.row_of(2), None);
+    explorer.select(1);
+    assert_eq!(explorer.selected(), Some(1));
+    explorer.select(2);
+    assert_eq!(explorer.selected(), Some(1));
+}
+
+#[test]
+fn answers_for_another_explorer_are_dropped() {
+    let mut editor = listed(&["a"]);
+    let id = opened(&mut editor).id;
+    let other = PickerId(id.0 + 1);
+    let ranked = || Ranked {
+        total: 7,
+        ..Ranked::default()
+    };
+    opened(&mut editor).generation = 1;
+    assert!(!editor.explorer_ranked(other, 1, ranked()));
+    assert!(editor.explorer_ranked(id, 1, ranked()));
+    assert!(!editor.explorer_list_failed_here(other, 1, "gone"));
+    assert_eq!(opened(&mut editor).error(), None);
+    assert!(editor.explorer_list_failed_here(id, 1, "gone"));
+}
+
+#[test]
+fn text_goes_nowhere_without_an_explorer() {
+    let mut editor = Editor::with_builtin_commands();
+    assert!(!editor.explorer_text("a"));
+}

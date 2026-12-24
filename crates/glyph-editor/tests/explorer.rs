@@ -10,7 +10,7 @@ use glyph_editor::{
 use glyph_git::{EntryKind as GitKind, Status, StatusEntry};
 
 use crate::common::{keys, try_keys};
-use crate::picker::{ROOT, editor, file_picker, open};
+use crate::picker::{ROOT, editor, file_picker, open, rankings};
 
 pub(crate) fn on() -> Editor {
     let mut editor = editor();
@@ -829,4 +829,509 @@ fn a_save_in_the_repository_reads_the_git_state_again() {
         .mark_saved(doc, glyph_core::Revision::ROOT)
         .unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(reads(&mut editor).0.len(), 1);
+}
+
+/// Answers every ranking asked for and says how many there were.
+fn rank(editor: &mut Editor) -> usize {
+    let asked = rankings(editor);
+    for (id, generation, _, ranked) in asked.iter().cloned() {
+        editor.picker_ranked(id, generation, ranked);
+    }
+    asked.len()
+}
+
+/// The scroll and the selected row.
+fn window(editor: &Editor) -> (usize, Option<usize>) {
+    (explorer(editor).scroll(), explorer(editor).selected())
+}
+
+/// Ten rows, three of them shown.
+fn ten_rows() -> Editor {
+    let mut editor = on();
+    editor.set_picker_room(3, None);
+    open_at(
+        &mut editor,
+        &["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"],
+    );
+    editor
+}
+
+#[test]
+fn hidden_says_whether_hidden_entries_are_listed() {
+    let mut editor = on();
+    open_at(&mut editor, &["a"]);
+    assert!(!explorer(&editor).hidden());
+    keys(&mut editor, ".");
+    assert!(explorer(&editor).hidden());
+    keys(&mut editor, ".");
+    assert!(!explorer(&editor).hidden());
+}
+
+#[test]
+fn rows_are_stale_until_listed_and_ranked_for_the_filter() {
+    let mut editor = on();
+    run(&mut editor, "file_explorer");
+    assert!(explorer(&editor).is_stale());
+    answer(&mut editor, &["alpha", "beta", "xyz"]);
+    assert!(!explorer(&editor).is_stale());
+    assert_eq!(explorer(&editor).matched(), 3);
+    keys(&mut editor, "/ a");
+    assert!(explorer(&editor).is_stale());
+    assert_eq!(rank(&mut editor), 1);
+    assert!(!explorer(&editor).is_stale());
+    assert_eq!(explorer(&editor).matched(), 2);
+    keys(&mut editor, "esc");
+    assert!(!explorer(&editor).is_stale());
+    assert_eq!(explorer(&editor).matched(), 3);
+}
+
+#[test]
+fn an_empty_directory_is_not_an_unread_one_or_a_filter_without_matches() {
+    let empty = |editor: &Editor| (explorer(editor).is_empty(), explorer(editor).is_empty_dir());
+    let mut editor = on();
+    run(&mut editor, "file_explorer");
+    assert_eq!(empty(&editor), (true, false));
+    answer(&mut editor, &[]);
+    assert_eq!(empty(&editor), (true, true));
+    assert_eq!(explorer(&editor).selected(), None);
+    editor.refresh_explorer();
+    answer(&mut editor, &["a"]);
+    assert_eq!(empty(&editor), (false, false));
+    assert_eq!(explorer(&editor).item_of(0), Some(0));
+    assert_eq!(explorer(&editor).item_of(1), None);
+    keys(&mut editor, "/ z");
+    rank(&mut editor);
+    assert_eq!(empty(&editor), (true, false));
+    keys(&mut editor, "esc _");
+    let (id, generation, _) = listing(&mut editor);
+    assert!(editor.explorer_list_failed(id, generation, "gone"));
+    assert_eq!(empty(&editor), (true, false));
+}
+
+#[test]
+fn a_ranking_keeps_the_selection_on_its_item() {
+    let mut editor = on();
+    open_at(&mut editor, &["alpha", "beta", "gamma"]);
+    keys(&mut editor, "/ a down");
+    assert_eq!(selected_name(&editor).as_deref(), Some("beta"));
+    let asked = rankings(&mut editor);
+    let [(id, generation, ..)] = asked.as_slice() else {
+        panic!("{asked:?}");
+    };
+    let row = |item| Row {
+        item,
+        indices: Vec::new(),
+    };
+    let ranked = Ranked {
+        rows: vec![row(2), row(1), row(0)].into(),
+        total: 3,
+        ..Ranked::default()
+    };
+    assert!(editor.picker_ranked(*id, *generation, ranked));
+    assert_eq!(names(&editor), ["gamma", "beta", "alpha"]);
+    assert_eq!(selected_name(&editor).as_deref(), Some("beta"));
+}
+
+#[test]
+fn a_ranking_for_a_closed_explorer_is_refused() {
+    let mut editor = on();
+    open_at(&mut editor, &["a"]);
+    keys(&mut editor, "/ a");
+    let asked = rankings(&mut editor);
+    let [(id, generation, _, ranked)] = asked.as_slice() else {
+        panic!("{asked:?}");
+    };
+    run(&mut editor, "file_explorer");
+    answer(&mut editor, &["b", "a"]);
+    keys(&mut editor, "/ a");
+    assert!(!editor.picker_ranked(*id, *generation, ranked.clone()));
+    assert!(explorer(&editor).is_stale());
+}
+
+#[test]
+fn rows_added_to_a_filtered_listing_are_ranked_again() {
+    let mut editor = on();
+    run(&mut editor, "file_explorer");
+    let (id, generation, _) = listing(&mut editor);
+    assert!(editor.explorer_listed(id, generation, vec![entry("alpha")], false));
+    keys(&mut editor, "/ a");
+    assert_eq!(rank(&mut editor), 1);
+    assert!(editor.explorer_listed(id, generation, vec![entry("gamma")], false));
+    assert_eq!(rank(&mut editor), 1);
+    let mut shown = names(&editor);
+    shown.sort_unstable();
+    assert_eq!(shown, ["alpha", "gamma"]);
+    assert!(editor.explorer_listed(id, generation, Vec::new(), true));
+    assert_eq!(rank(&mut editor), 0);
+    assert!(!explorer(&editor).is_stale());
+}
+
+#[test]
+fn a_filter_kept_over_new_rows_is_ranked_again_when_none_come() {
+    let mut editor = on();
+    open_at(&mut editor, &["alpha"]);
+    keys(&mut editor, "/ a");
+    assert_eq!(rank(&mut editor), 1);
+    editor.refresh_explorer();
+    let (id, generation, _) = listing(&mut editor);
+    assert!(editor.explorer_listed(id, generation, Vec::new(), true));
+    assert_eq!(rank(&mut editor), 1);
+    assert!(!explorer(&editor).is_stale());
+
+    let mut editor = on();
+    open_at(&mut editor, &["alpha"]);
+    keys(&mut editor, "/ a");
+    assert_eq!(rank(&mut editor), 1);
+    keys(&mut editor, "tab");
+    let id = editor.listing_id().unwrap_or_else(|| panic!("no listing"));
+    assert_eq!(rank(&mut editor), 1);
+    assert!(editor.picker_items(id, Vec::new(), true));
+    assert!(!explorer(&editor).is_stale());
+}
+
+#[test]
+fn a_filter_typed_after_one_was_cleared_is_ranked() {
+    let mut editor = on();
+    open_at(&mut editor, &["alpha", "beta"]);
+    keys(&mut editor, "/ l");
+    assert_eq!(rank(&mut editor), 1);
+    keys(&mut editor, "esc / b");
+    assert_eq!(rank(&mut editor), 1);
+    assert_eq!(names(&editor), ["beta"]);
+    assert!(!explorer(&editor).is_stale());
+}
+
+#[test]
+fn stepping_past_the_rows_shown_scrolls_by_one() {
+    let mut editor = ten_rows();
+    let mut seen = Vec::new();
+    for key in ["j", "j", "j", "j", "k", "k", "k", "k"] {
+        keys(&mut editor, key);
+        seen.push(window(&editor));
+    }
+    let rows = [
+        (0, 1),
+        (0, 2),
+        (1, 3),
+        (2, 4),
+        (2, 3),
+        (2, 2),
+        (1, 1),
+        (0, 0),
+    ];
+    assert_eq!(seen, rows.map(|(scroll, row)| (scroll, Some(row))));
+}
+
+#[test]
+fn less_room_keeps_the_selection_in_view() {
+    let mut editor = ten_rows();
+    editor.set_picker_room(10, None);
+    keys(&mut editor, "end k");
+    assert_eq!(window(&editor), (0, Some(8)));
+    editor.set_picker_room(3, None);
+    assert_eq!(window(&editor), (6, Some(8)));
+}
+
+#[test]
+fn scrolling_moves_the_selection_no_further_than_the_rows_shown() {
+    let mut editor = ten_rows();
+    assert!(editor.scroll_picker(2));
+    assert_eq!(window(&editor), (2, Some(2)));
+    keys(&mut editor, "end");
+    assert_eq!(window(&editor), (7, Some(9)));
+    assert!(editor.scroll_picker(-3));
+    assert_eq!(window(&editor), (4, Some(6)));
+    assert!(editor.scroll_picker(-1));
+    assert_eq!(window(&editor), (3, Some(5)));
+    assert!(editor.scroll_picker(100));
+    assert_eq!(window(&editor), (7, Some(7)));
+
+    let mut editor = on();
+    open_at(&mut editor, &["a", "b"]);
+    keys(&mut editor, "j");
+    assert!(!editor.scroll_picker(3));
+    assert!(!editor.scroll_picker(-3));
+    assert_eq!(window(&editor), (0, Some(1)));
+}
+
+#[test]
+fn the_row_to_select_is_waited_for_until_the_listing_ends() {
+    let mut editor = on();
+    open(&mut editor, "/w/src/c.rs", "");
+    run(&mut editor, "file_explorer_in_current_buffer_directory");
+    let (id, generation, _) = listing(&mut editor);
+    assert!(editor.explorer_listed(id, generation, vec![entry("a.rs"), entry("b.rs")], false));
+    assert_eq!(selected_name(&editor).as_deref(), Some("a.rs"));
+    assert!(editor.explorer_listed(id, generation, vec![entry("c.rs")], true));
+    assert_eq!(selected_name(&editor).as_deref(), Some("c.rs"));
+}
+
+#[test]
+fn a_directory_does_not_open_in_a_split() {
+    let mut editor = on();
+    open_at(&mut editor, &["src/"]);
+    keys(&mut editor, "C-v C-s");
+    assert_eq!(listings(&mut editor), []);
+    assert_eq!(explorer(&editor).dir(), Path::new(ROOT));
+}
+
+#[test]
+fn shift_scrolls_the_preview_of_the_selected_row_only() {
+    let top = |editor: &Editor| match editor.picker_preview().map(|pane| pane.body) {
+        Some(PreviewBody::Text { top, .. }) => top,
+        body => panic!("{body:?}"),
+    };
+    let mut editor = on();
+    editor.set_picker_room(10, Some(5));
+    let text = "line\n".repeat(50);
+    open(&mut editor, "/w/a.rs", &text);
+    open(&mut editor, "/w/b.rs", &text);
+    open_at(&mut editor, &["a.rs", "b.rs"]);
+    assert_eq!(top(&editor), 0);
+    for (key, expected) in [
+        ("S-down", 1),
+        ("S-pagedown", 6),
+        ("S-down", 7),
+        ("S-up", 6),
+        ("S-pageup", 1),
+    ] {
+        keys(&mut editor, key);
+        assert_eq!(top(&editor), expected, "{key}");
+        assert_eq!(selected_name(&editor).as_deref(), Some("a.rs"), "{key}");
+    }
+    keys(&mut editor, "down");
+    assert_eq!(selected_name(&editor).as_deref(), Some("b.rs"));
+    assert_eq!(top(&editor), 0);
+    keys(&mut editor, "up");
+    assert_eq!(selected_name(&editor).as_deref(), Some("a.rs"));
+    assert_eq!(top(&editor), 1);
+}
+
+#[test]
+fn moving_keys_take_their_modifier_only() {
+    let mut editor = on();
+    editor.set_picker_room(4, None);
+    open_at(&mut editor, &["0", "1", "2", "3", "4", "5", "6", "7", "8"]);
+    for (key, row) in [
+        ("down", 5),
+        ("C-n", 5),
+        ("j", 5),
+        ("up", 3),
+        ("C-p", 3),
+        ("k", 3),
+        ("C-d", 6),
+        ("C-u", 2),
+        ("pagedown", 8),
+        ("pageup", 0),
+        ("home", 0),
+        ("end", 8),
+        ("G", 8),
+        ("g", 4),
+        ("n", 4),
+        ("u", 4),
+        ("C-down", 4),
+        ("A-down", 4),
+        ("S-down", 4),
+        ("C-up", 4),
+        ("A-up", 4),
+        ("S-up", 4),
+        ("C-pagedown", 4),
+        ("C-pageup", 4),
+        ("S-pagedown", 4),
+        ("S-pageup", 4),
+        ("A-n", 4),
+        ("A-d", 4),
+        ("A-u", 4),
+        ("C-home", 4),
+        ("C-end", 4),
+    ] {
+        keys(&mut editor, "home j j j j");
+        keys(&mut editor, key);
+        assert_eq!(explorer(&editor).selected(), Some(row), "{key}");
+    }
+    keys(&mut editor, "end g j g");
+    assert_eq!(explorer(&editor).selected(), Some(8));
+    keys(&mut editor, "g");
+    assert_eq!(explorer(&editor).selected(), Some(0));
+}
+
+/// The mode, the text typed and the cursor in it.
+type Line = (ExplorerMode, Option<String>, usize);
+
+fn filter_line(editor: &Editor) -> Line {
+    let explorer = explorer(editor);
+    (
+        explorer.mode(),
+        explorer.filter().map(str::to_owned),
+        explorer.filter_cursor(),
+    )
+}
+
+fn edit_line(editor: &Editor) -> Line {
+    let explorer = explorer(editor);
+    let edit = explorer.edit_row();
+    (
+        explorer.mode(),
+        edit.map(|edit| edit.text.to_owned()),
+        edit.map_or(0, |edit| edit.cursor),
+    )
+}
+
+/// What the keys of a typed line do to `ab cde` with the cursor before
+/// the `e`; a key with a modifier it does not take does nothing.
+const LINE_KEYS: &[(&str, &str, usize)] = &[
+    ("backspace", "ab ce", 4),
+    ("del", "ab cd", 5),
+    ("left", "ab cde", 4),
+    ("right", "ab cde", 6),
+    ("home", "ab cde", 0),
+    ("end", "ab cde", 6),
+    ("C-a", "ab cde", 0),
+    ("C-e", "ab cde", 6),
+    ("C-u", "e", 0),
+    ("C-w", "ab e", 3),
+    ("a", "ab cdae", 6),
+    ("e", "ab cdee", 6),
+    ("u", "ab cdue", 6),
+    ("w", "ab cdwe", 6),
+    ("c", "ab cdce", 6),
+    ("C-esc", "ab cde", 5),
+    ("A-esc", "ab cde", 5),
+    ("S-esc", "ab cde", 5),
+    ("C-ret", "ab cde", 5),
+    ("A-ret", "ab cde", 5),
+    ("S-ret", "ab cde", 5),
+    ("C-backspace", "ab cde", 5),
+    ("A-backspace", "ab cde", 5),
+    ("S-backspace", "ab cde", 5),
+    ("C-del", "ab cde", 5),
+    ("A-del", "ab cde", 5),
+    ("S-del", "ab cde", 5),
+    ("C-left", "ab cde", 5),
+    ("A-left", "ab cde", 5),
+    ("S-left", "ab cde", 5),
+    ("C-right", "ab cde", 5),
+    ("A-right", "ab cde", 5),
+    ("S-right", "ab cde", 5),
+    ("C-home", "ab cde", 5),
+    ("A-home", "ab cde", 5),
+    ("S-home", "ab cde", 5),
+    ("C-end", "ab cde", 5),
+    ("A-end", "ab cde", 5),
+    ("S-end", "ab cde", 5),
+    ("A-a", "ab cde", 5),
+    ("A-e", "ab cde", 5),
+    ("A-u", "ab cde", 5),
+    ("A-w", "ab cde", 5),
+    ("A-c", "ab cde", 5),
+];
+
+#[test]
+fn filter_keys_take_their_modifier_only() {
+    let mut editor = on();
+    open_at(&mut editor, &["a", "b"]);
+    let start = |editor: &mut Editor| {
+        keys(editor, "/ C-u a b space c d e left");
+        assert_eq!(
+            filter_line(editor),
+            (ExplorerMode::Filter, Some("ab cde".to_owned()), 5)
+        );
+    };
+    for &(key, text, cursor) in LINE_KEYS {
+        start(&mut editor);
+        keys(&mut editor, key);
+        assert_eq!(
+            filter_line(&editor),
+            (ExplorerMode::Filter, Some(text.to_owned()), cursor),
+            "{key}"
+        );
+        keys(&mut editor, "esc");
+    }
+    start(&mut editor);
+    keys(&mut editor, "ret");
+    assert_eq!(
+        filter_line(&editor),
+        (ExplorerMode::Rows, Some("ab cde".to_owned()), 5)
+    );
+    start(&mut editor);
+    keys(&mut editor, "esc");
+    assert_eq!(filter_line(&editor), (ExplorerMode::Rows, None, 0));
+    keys(&mut editor, "/ C-backspace");
+    assert_eq!(
+        filter_line(&editor),
+        (ExplorerMode::Filter, Some(String::new()), 0)
+    );
+    keys(&mut editor, "backspace");
+    assert_eq!(filter_line(&editor), (ExplorerMode::Rows, None, 0));
+}
+
+#[test]
+fn name_keys_take_their_modifier_only() {
+    let mut editor = on();
+    open_at(&mut editor, &["ab cde"]);
+    let start = |editor: &mut Editor| {
+        keys(editor, "R left");
+        assert_eq!(
+            edit_line(editor),
+            (ExplorerMode::Edit, Some("ab cde".to_owned()), 5)
+        );
+    };
+    for &(key, text, cursor) in LINE_KEYS {
+        start(&mut editor);
+        keys(&mut editor, key);
+        assert_eq!(
+            edit_line(&editor),
+            (ExplorerMode::Edit, Some(text.to_owned()), cursor),
+            "{key}"
+        );
+        keys(&mut editor, "esc");
+    }
+    for key in ["ret", "esc", "C-c"] {
+        start(&mut editor);
+        keys(&mut editor, key);
+        assert_eq!(edit_line(&editor), (ExplorerMode::Rows, None, 0), "{key}");
+    }
+}
+
+#[test]
+fn esc_clears_marks_or_what_was_taken_before_it_closes() {
+    let mut editor = on();
+    open_at(&mut editor, &["a", "b"]);
+    keys(&mut editor, "space esc");
+    assert_eq!(explorer(&editor).marked_count(), 0);
+    keys(&mut editor, "y esc");
+    assert_eq!(editor.explorer_taken(), None);
+    assert!(editor.explorer().is_some());
+    keys(&mut editor, "esc");
+    assert!(editor.explorer().is_none());
+}
+
+#[test]
+fn an_older_failed_listing_or_one_a_deep_search_replaced_is_dropped() {
+    let mut editor = on();
+    run(&mut editor, "file_explorer");
+    let (id, old, _) = listing(&mut editor);
+    editor.refresh_explorer();
+    let (_, new, _) = listing(&mut editor);
+    assert!(!editor.explorer_list_failed(id, old, "gone"));
+    assert_eq!(explorer(&editor).error(), None);
+    keys(&mut editor, "tab");
+    assert!(!editor.explorer_list_failed(id, new, "gone"));
+    assert_eq!(explorer(&editor).error(), None);
+}
+
+#[test]
+fn a_failed_deep_listing_ends_it_and_says_so() {
+    let mut editor = on();
+    open_at(&mut editor, &["a"]);
+    keys(&mut editor, "tab");
+    let old = editor.listing_id().unwrap_or_else(|| panic!("no listing"));
+    keys(&mut editor, "h tab");
+    let id = editor.listing_id().unwrap_or_else(|| panic!("no listing"));
+    assert!(!editor.picker_error(old, "gone"));
+    assert!(explorer(&editor).is_stale());
+    assert_eq!(editor.message(), None);
+    assert!(editor.picker_error(id, "gone"));
+    assert!(!explorer(&editor).is_stale());
+    assert_eq!(editor.message(), Some("cannot list files: gone"));
 }
