@@ -48,9 +48,11 @@ MAX_COST caps the net EUR of one run: each type may live
 floor(MAX_COST / its hourly price) started hours, at most 24, and a type
 that cannot afford MIN_HOURS (1 to 24, default 1) is skipped; <hours> is
 then not needed. When no type is left, up fails without creating
-anything and names the MAX_COST that would do. Without MAX_COST the
-server lives <hours> started hours and MIN_HOURS is refused. up outputs
-the hours and job-minutes (hours * 60 - 10) for the job timeout.
+anything and names the MAX_COST that would do. SERVERS (default 1) is how
+many servers, each with its own up, share MAX_COST evenly. Without
+MAX_COST the server lives <hours> started hours and MIN_HOURS is refused.
+up outputs the hours and job-minutes (hours * 60 - 10) for the job
+timeout.
 
 ci-passed reads GH_TOKEN (Actions: read) and GITHUB_REPOSITORY; up and
 down read HCLOUD_TOKEN, GH_TOKEN (Administration: write on the
@@ -203,23 +205,23 @@ delete_server() {
 }
 
 # Appends the started hours each candidate may live: <hours> as given,
-# or what MAX_COST affords at its price (at most 24), dropping the ones
-# that cannot afford MIN_HOURS.
+# or what its share of MAX_COST affords at its price (at most 24),
+# dropping the ones that cannot afford MIN_HOURS.
 with_hours() {
-    awk -v fixed="$1" -v budget="${MAX_COST:-}" -v min="${MIN_HOURS:-1}" '{
+    awk -v fixed="$1" -v budget="${MAX_COST:-}" -v min="${MIN_HOURS:-1}" -v servers="${SERVERS:-1}" '{
         if (budget == "") h = fixed
-        else { h = int(budget / $3 + 1e-9); if (h > 24) h = 24 }
+        else { h = int(budget / servers / $3 + 1e-9); if (h > 24) h = 24 }
         if (h >= min + 0) print $0, h
     }'
 }
 
 # Prints the least MAX_COST, in whole cents, that buys the cheapest
-# candidate for MIN_HOURS.
+# candidate for MIN_HOURS, SERVERS times.
 cost_needed() {
-    awk -v min="${MIN_HOURS:-1}" '
+    awk -v min="${MIN_HOURS:-1}" -v servers="${SERVERS:-1}" '
         NR == 1 || $3 < hourly { hourly = $3 }
         END {
-            cents = hourly * min * 100
+            cents = hourly * min * servers * 100
             whole = int(cents + 1e-6)
             if (cents - whole > 1e-6) whole++
             printf "%.2f\n", whole / 100
@@ -236,6 +238,7 @@ cmd_up() {
         *) hours=$arg ;;
         esac
     done
+    [[ ${SERVERS:-1} =~ ^[1-9]$ ]] || die "SERVERS must be a whole number from 1 to 9, not $SERVERS"
     if [ -n "${MAX_COST:-}" ]; then
         [[ $MAX_COST =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "MAX_COST must be a number of EUR, not $MAX_COST"
         [[ ${MIN_HOURS:-1} =~ ^([1-9]|1[0-9]|2[0-4])$ ]] ||
@@ -247,7 +250,8 @@ cmd_up() {
     need_env HCLOUD_TOKEN GH_TOKEN GITHUB_REPOSITORY
     need hcloud gh jq
 
-    local max list over needed
+    local max list over needed shared=""
+    [ "${SERVERS:-1}" -eq 1 ] || shared=" shared by $SERVERS servers"
     max=${MAX_PRICE:-$(default_max_price "$kind")}
     [[ $max =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "MAX_PRICE must be a number of EUR per hour, not $max"
     list=$(candidates "$kind" "$max")
@@ -255,7 +259,7 @@ cmd_up() {
     [ -n "$list" ] || die "no x86 server type of $kind orders at $max EUR/h net or less; over it:$over"
     needed=$(cost_needed <<<"$list")
     list=$(with_hours "$hours" <<<"$list")
-    [ -n "$list" ] || die "no x86 server type of $kind at $max EUR/h net or less runs ${MIN_HOURS:-1} h for $MAX_COST EUR; the cheapest needs MAX_COST $needed"
+    [ -n "$list" ] || die "no x86 server type of $kind at $max EUR/h net or less runs ${MIN_HOURS:-1} h for $MAX_COST EUR$shared; the cheapest needs MAX_COST $needed"
     echo "at most $max EUR/h net, best first, with the hours each may run:"
     echo "$list"
     ensure_resources

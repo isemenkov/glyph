@@ -382,6 +382,31 @@ When no function with mutants changed, as after a change of tests only,
 nothing runs and `--changed-since last` prints the `Last run:` line to
 record.
 
+### Parts
+
+`--shard k/n` in `ARGS`, k from 0, runs one of n parts of the mutants the
+other arguments choose (change
+[329](../plans/changes/329-full-mutation-runs-on-several-servers.md)),
+for a run on several servers. Every nth mutant goes to a part (`--sharding
+round-robin`), so the parts take about as long as each other;
+cargo-mutants' own default would give one part all the cheap crates.
+
+- `run.json` names the part, `whole.txt` holds the mutants of all parts
+  and `controls.txt` all their controls; `all.txt` has the part's own.
+- `ci/mutants-due.sh join` puts the parts in `part-<k>-of-<n>/`
+  directories of one `mutants.out/`, with those of the earlier run when
+  resuming. `summary` of it is the one a single run would give. It
+  refuses parts whose commit, seed, scope or `whole.txt` differ, and a
+  run is complete only when every mutant in `whole.txt` has a verdict, so
+  a missing part shows.
+- Controls are judged over all parts together. The summary of one part
+  gives its count and no verdict, and never a line to record.
+- A resumed part runs without `--shard`: cargo-mutants 27.1.0 removes the
+  caught mutants before it takes the shard, which would then be other
+  mutants. The script adds the other parts' mutants to
+  `previously_caught.txt` instead. `ci/test.sh` checks both on a small
+  workspace.
+
 ### Results
 
 `ci/mutants-due.sh summary` starts with the verdict on the run:
@@ -389,16 +414,17 @@ record.
 | Line | Meaning |
 |---|---|
 | `Holds and complete.` | Every mutant has a verdict. For the scopes full and `--changed-since last` the summary ends with the `Last run:` line to record, for full also `Last full run:` |
-| `Holds, incomplete: N of M tested, …` | Cut off; resume it |
+| `Holds, incomplete: N of M tested, …` | Cut off, or parts without a result, which it names; resume it |
 | `Does not hold: …` | Tests caught controls: find the reason and run again |
-| `Unknown: …` | A run from before change 253: no record of commit, seed and controls |
+| `Unknown: …` | A run from before change 253: no record of commit, seed and controls; or parts that are not of one run |
+| `Part k/n: N of M tested. …` | One part alone; join it with the others |
 
 Then come the counts per crate with the untested mutants, the caught
 controls, the missed mutants and the tests to check: those that alone
 caught 5 % or more of a crate's mutants in 4 or more files, as a test
 that fails by itself does.
 
-The script saves `run.json` (commit, seed, scope, start date), `all.txt`
+The script saves `run.json` (commit, seed, scope, part, start date), `all.txt`
 and `controls.txt` in `mutants.out/` as soon as the run starts.
 `--iterate` in `ARGS` (the workflow's `resume`) goes on with the run in
 `mutants.out/`: caught and unviable mutants are skipped, missed ones
@@ -517,7 +543,7 @@ Locus's. Workflows in `.github/workflows/`:
 | Workflow | When | Where | What |
 |---|---|---|---|
 | `CI` (`ci.yml`) | Push to `master`, or manual on any branch; not on pull requests, so a commit pushed to a branch with a pull request and then to `master` runs once. A newer push waits for the running one | `ubicloud-standard-2`, 120 min | Checks out the whole history for the secret scan, frees the runner's preinstalled toolchains, builds the dev image with buildx (layer cache `type=gha`, scope `glyph-dev`), restores the cargo registry, git and target dir (bound through `ci/compose.yml` to `$CI_CACHE`), runs `docker/ci.sh --check`; on `master` pushes drops the workspace's own builds (`cargo clean --workspace`) and `incremental/`, so only the dependencies' builds are saved (keys `cargo-deps-…`), and prints the sizes. Old builds of bumped dependencies stay until the key prefix changes. No secrets |
-| `Mutants` (`mutants.yml`) | Manual: scope `changed` (default), `full` or `diff` (`--in-diff` against `base`), server type, `max-price` (0.05 EUR/h net), `max-cost` (1.20 EUR net per run), `min-hours` (12, the fewest hours the server must be able to run within `max-cost`), `resume` (id of a cut-off run) | `ubuntu-slim` for the gate, then a Hetzner server for the run | First `ci/hetzner.sh ci-passed` checks the newest `CI` run of the commit to test, the dispatched one or, with `resume`, the one the cut-off run tested: it waits while that run is queued or in progress (up to 45 min, every 30 s) and stops the workflow before any server exists when it failed, was cancelled or never ran. With `resume` it first loads that run's artifact and reads the commit from it, so `master` may have moved on; it stops when the run cannot be resumed, its commit is not in the dispatched commit's history or its scope is not the chosen one (`ci/mutants-due.sh resume-point`). The server checks out the resumed commit and uses that commit's own scripts. Then `make mutants` with `--changed-since last` ([changed functions](#changed-functions)), nothing or `--in-diff` (mutants on changed lines only), plus `--iterate` when resuming, until done or until `max-cost` is spent; `mutants.out/` as an artifact; the job summary says whether the run holds and is complete, with the mutants per crate and the lines to record when it can be recorded (`ci/mutants-due.sh summary`), the server type and the server's cost |
+| `Mutants` (`mutants.yml`) | Manual: scope `changed` (default), `full` or `diff` (`--in-diff` against `base`), server type, `max-price` (0.05 EUR/h net), `servers` (1 to 4, default 1), `max-cost` (1.20 EUR net per run, shared evenly by its servers), `min-hours` (12, the fewest hours each server must be able to run within its share), `resume` (id of a cut-off run) | `ubuntu-slim` for the gate and the summary, a Hetzner server per part for the run | First `ci/hetzner.sh ci-passed` checks the newest `CI` run of the commit to test, the dispatched one or, with `resume`, the one the cut-off run tested: it waits while that run is queued or in progress (up to 45 min, every 30 s) and stops the workflow before any server exists when it failed, was cancelled or never ran. With `resume` it first loads that run's artifact and reads the commit from it, so `master` may have moved on; it stops when the run cannot be resumed, its commit is not in the dispatched commit's history or its scope is not the chosen one (`ci/mutants-due.sh resume-point`), and only the [parts](#parts) without a verdict on every mutant get a server; `servers` is not read then. Each part runs through `mutants-part.yml`, with its own jobs to create the server, run and delete it, so a part that fails or finds no server leaves the others running. The server checks out the resumed commit and uses that commit's own scripts. Then `make mutants` with `--changed-since last` ([changed functions](#changed-functions)), nothing or `--in-diff` (mutants on changed lines only), plus `--iterate` when resuming, until done or until its share of `max-cost` is spent. The last job joins the parts, kept 3 days as `mutants-part-<i>`, into the artifact `mutants.out`, which `resume` reads; when that job failed, run it again within those days. It fails when the run does not hold; its summary says whether the run holds and is complete, with the mutants per crate and the lines to record when it can be recorded (`ci/mutants-due.sh summary`). Each part's summary gives its server type and cost |
 | `Mutation run due` (`mutants-due.yml`) | Mondays 06:17 UTC, or manual | `ubuntu-slim` | `ci/mutants-due.sh due`; when due, opens or updates one issue "Mutation run due" with the scope to run. Never starts a run |
 | `Profile` (`profile.yml`) | Manual: base (empty: the commit of the last successful `Profile` run on `master`, or head's parent when there is none or it is not an ancestor of head), head (the dispatched commit), one bench or all, server type, `max-price` (0.15 EUR/h net), hours | Hetzner server with dedicated vCPUs | `ci/profile-refs.sh` resolves base and head; when they are one commit or build the same code, head alone is profiled and timed and the summary says why. Otherwise both checked out side by side on one server, each profiled with head's compose file and `docker/bench-profile.sh --hot`; then per bench `timings` four times, base, head, head, base (change [224](../plans/changes/224-profile-same-commit-and-noise.md)), `confirm` for what `candidates` lists, four runs per tree in turns (change [252](../plans/changes/252-profile-fixed-inputs-confirmed-changes.md)), and `compare`; artifact and summary below. Between timings and `confirm`, `make bench-check`'s cases run on head, and the summary ends with each against its [latency budget](render.md#profiling): the budgets are the maintainer's machine's, so a miss fails nothing |
 | `Coverage` (`coverage.yml`) | Mondays 05:47 UTC, or manual | `ubicloud-standard-2`, 120 min | [Coverage](#coverage): the report as an artifact, the table per crate in the job summary. Reads `CI`'s image cache, saves none. No secrets |
@@ -527,7 +553,8 @@ Locus's. Workflows in `.github/workflows/`:
 Hetzner servers (`ci/hetzner.sh`): `install` fetches the pinned
 `hcloud` CLI and checks its checksum; `up <name> <kind|type> [<hours>]
 [--perf]` asks GitHub for a just-in-time runner config labelled with
-the server's name `glyph-ci-<run>-<attempt>`, creates the server from
+the server's name `glyph-ci-<run>-<attempt>` (`Mutants` adds `-<i>` per
+part), creates the server from
 the `docker-ce` image with label `glyph-ci`, labels `run` and
 `deadline` (hours + 15 min), firewall `glyph-ci` (no inbound rules, so
 all inbound is dropped) and SSH key `glyph-ci` (only the public half
@@ -552,12 +579,18 @@ creating anything, never taking a dearer type. `ci/hetzner.sh types
 cannot afford `MIN_HOURS` (1 to 24, default 1; change
 [258](../plans/changes/258-mutation-server-for-12-hours.md)) is skipped;
 when none is left, `up` fails before creating anything and names the
-`MAX_COST` that would do. Without `MAX_COST` the server gets `<hours>`
+`MAX_COST` that would do. `SERVERS` (default 1) servers, each with an
+`up` of its own, share `MAX_COST` evenly. Without `MAX_COST` the server gets `<hours>`
 and `MIN_HOURS` is refused. The hours are a limit, not a booking: the
 server is deleted as soon as the run ends. With the prices of
 2026-12-10, 1.20 EUR buys 24 h of `cx53` (16 vCPUs) or `cx43` (8) and
-12 h of `cpx42` (8, only with a higher `max-price`); a full run is
-expected to finish only on a `cx53`, the others need `resume`.
+12 h of `cpx42` (8, only with a higher `max-price`). A full run needs
+about 41 h of a `cx43` (estimated from the run of 2026-12-22): 3 servers
+get 15 h each for 1.20 EUR and need about 14 h; 4 need a `max-cost` of
+1.23 for `min-hours` 12. Four is the most because Hetzner allows 5
+servers per project by default (the project's own limits are in its
+console under "Limits"), which `Profile`, `Fuzz` and other repositories
+in the project share.
 `up` outputs `hours`, `price-hourly` and `job-minutes` (hours × 60 −
 10), the mutation job's timeout, so a run goes on until done and only a
 hung one is cut off. `down` deletes the server and the runner

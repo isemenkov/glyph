@@ -140,7 +140,8 @@ toolchain bump or as part of a plan.
 Once approved, start the `Mutants` workflow, which runs `make mutants`
 on a Hetzner server created for the run (scope `changed`, `full`, or
 `diff` against a base; [cloud runs](architecture/testing.md#cloud-runs)),
-or run `make mutants` locally in the background (`ARGS="--changed-since
+a full run with `servers` 3, as it does not fit into the 24 hours one
+server may live, or run `make mutants` locally in the background (`ARGS="--changed-since
 last"`, `ARGS="--in-diff mutants.diff"` after `git diff master >
 mutants.diff`, or none for full). The summary (`ci/mutants-due.sh
 summary`) starts with whether the run holds and is complete:
@@ -149,13 +150,15 @@ summary`) starts with whether the run holds and is complete:
   line, after a full run both lines, to what the summary prints (a
   record-only edit needs no plan).
 - Incomplete: resume it (the workflow's `resume` with the run's id, or
-  `--iterate` in `ARGS`), which is a run and needs approval too.
+  `--iterate` in `ARGS`), which is a run and needs approval too. Of a
+  run on several servers only the unfinished parts run again.
 - Does not hold: never record it. Report the tests the summary names.
 
 Missed mutants go to follow-up changes. Equivalent mutants get an
 `exclude_re` entry in `.cargo/mutants.toml` with a one-line reason,
 below its `# Equivalent mutants:` line, so that runs use it as a control.
-Never two runs at once; they share `mutants.out/`.
+Never two runs at once; they share `mutants.out/`. The parts of one
+workflow run on several servers are one run.
 
 ## Questioning decisions
 

@@ -185,9 +185,11 @@ Record this run in docs/architecture/testing.md:
     point() { (resume_point "$@" 2>&1); }
     cut_off "$old" full
     check "a run resumed after new commits" "commit=$old
-scope=full" "$(point "$r" "$new" full)"
+scope=full
+parts=[\"0/1\"]" "$(point "$r" "$new" full)"
     check "a run resumed on its own commit" "commit=$old
-scope=full" "$(point "$r" "$old" full)"
+scope=full
+parts=[\"0/1\"]" "$(point "$r" "$old" full)"
     check "another scope than the run's" "mutants-due: cannot resume: the run's scope is full, not changed" \
         "$(point "$r" "$new" changed)"
     (resume_point "$r" "$new" changed >/dev/null 2>&1)
@@ -197,10 +199,12 @@ scope=full" "$(point "$r" "$old" full)"
         "$(MUTANTS_SEED=7 point "$r" "$new" full)"
     cut_off "$old" changed
     check "a run of the changed crates" "commit=$old
-scope=changed" "$(point "$r" "$new" changed)"
+scope=changed
+parts=[\"0/1\"]" "$(point "$r" "$new" changed)"
     cut_off "$old" partial
     check "a partial run is a diff" "commit=$old
-scope=diff" "$(point "$r" "$new" diff)"
+scope=diff
+parts=[\"0/1\"]" "$(point "$r" "$new" diff)"
     check "a partial run is not a full one" "mutants-due: cannot resume: the run's scope is diff, not full" \
         "$(point "$r" "$new" full)"
     cut_off "$old" "full; id"
@@ -230,6 +234,109 @@ scope=diff" "$(point "$r" "$new" diff)"
     check "resumed and complete" "Holds and complete. 1" "$(run_line "$work/rest") $(recorded "$work/rest")"
     check "a resumed run's verdict wins" "| glyph-core | 0 | 0 | 20 | 0 | 0 | 0 of 5 |" \
         "$(summary "$work/rest" | grep '^| glyph')"
+
+    check "parts of a new run" '["0/3","1/3","2/3"]' "$(cmd_parts 3)"
+    check "one part" '["0/1"]' "$(cmd_parts 1)"
+    (cmd_parts x >/dev/null 2>&1)
+    check "no number of parts" 1 $?
+
+    # split <mutants> <controls> <caught controls>: a complete run and the
+    # same run as three parts in $work/new, named as their artifacts.
+    split() {
+        local k kind
+        run "$work/one" full "$@"
+        sed -i "s/$commit/$old/; s/2882400001/$((16#${old:0:8}))/" "$work/one/run.json"
+        rm -rf "$work/new" "$work/joined"
+        for k in 0 1 2; do
+            mkdir -p "$work/new/mutants-part-$k/log"
+            cp "$work/one/controls.txt" "$work/new/mutants-part-$k/"
+            cp "$work/one/all.txt" "$work/new/mutants-part-$k/whole.txt"
+            awk -v k=$k 'NR % 3 == k' "$work/one/all.txt" >"$work/new/mutants-part-$k/all.txt"
+            for kind in caught missed; do
+                grep -Fxf "$work/new/mutants-part-$k/all.txt" "$work/one/$kind.txt" >"$work/new/mutants-part-$k/$kind.txt"
+            done
+            sed "s|\"scope\": .*|&\n  \"part\": \"$k/3\",|" "$work/one/run.json" >"$work/new/mutants-part-$k/run.json"
+        done
+    }
+    joined() {
+        rm -rf "$work/in"
+        mkdir "$work/in"
+        [ ! -d "$work/new" ] || cp -r "$work/new" "$work/in/new"
+        [ $# -eq 0 ] || cp -r "$1" "$work/in/earlier"
+        join_parts "$work/in/new" "$work/in/earlier" "$work/joined"
+    }
+    joined_line() { run_line "$work/joined"; }
+    split 20 5 0
+    check "a part alone is no run" \
+        "Part 1/3: 9 of 9 tested. Whether the run holds shows over all parts together. Do not record a part. 0" \
+        "$(run_line "$work/new/mutants-part-1") $(summary "$work/new/mutants-part-1" | grep -c 'Last')"
+    joined
+    check "three parts give the summary of one run" "$(summary "$work/one")" "$(summary "$work/joined")"
+    check "which is complete" "Holds and complete." "$(joined_line)"
+    check "a finished run is not resumed" "mutants-due: cannot resume: every mutant of the run has a verdict" \
+        "$(point "$work/joined" "$new" full)"
+
+    split 100 9 3
+    joined
+    check "controls that void the run only together" \
+        "Does not hold: tests caught mutants known to change nothing (3 of 9 in glyph-core). Do not record this run." "$(joined_line)"
+    check "no part voids it alone" "" "$(for k in 0 1 2; do verdicts "$work/new/mutants-part-$k" | broken_crates; done)"
+    check "and it is not resumed" \
+        "mutants-due: cannot resume: the run's verdicts do not hold, tests caught mutants known to change nothing" \
+        "$(point "$work/joined" "$new" full)"
+
+    split 20 5 0
+    mv "$work/new/mutants-part-1" "$work/lost"
+    sed -i 1,2d "$work/new/mutants-part-2/caught.txt"
+    joined
+    check "a missing and a cut-off part" \
+        "Holds, incomplete: 14 of 25 tested, no result of part 1/3, resume with the same arguments and \`--iterate\`." "$(joined_line)"
+    check "they alone are resumed" "commit=$old
+scope=full
+parts=[\"1/3\",\"2/3\"]" "$(point "$work/joined" "$new" full)"
+    mv "$work/joined" "$work/before"
+    rm -rf "$work/new/mutants-part-0" "$work/new/mutants-part-2"
+    mv "$work/lost" "$work/new/mutants-part-0"
+    joined "$work/before"
+    check "a resumed part joins the earlier ones" \
+        "Holds, incomplete: 23 of 25 tested, resume with the same arguments and \`--iterate\`." "$(joined_line)"
+    (resumable "$work/joined/part-2-of-3" "$old" "$work/joined/part-2-of-3/all.txt" 2/3)
+    check "a part can be resumed" 0 $?
+    check "as itself only" "mutants-due: cannot resume: the run is part 2/3, not 0/1" \
+        "$(refused "$work/joined/part-2-of-3" "$old" "$work/joined/part-2-of-3/all.txt" 0/1)"
+    rm -rf "$work/joined" "$work/new/mutants-part-0/run.json"
+    joined "$work/before" 2>/dev/null
+    check "a part without a record is missing" \
+        "Holds, incomplete: 14 of 25 tested, no result of part 1/3, resume with the same arguments and \`--iterate\`." "$(joined_line)"
+
+    for field in "commit/$new" seed/7 scope/changed; do
+        split 20 5 0
+        sed -i "s/\"${field%/*}\": \".*\"/\"${field%/*}\": \"${field#*/}\"/" "$work/new/mutants-part-1/run.json"
+        joined
+        check "a part of another ${field%/*}" \
+            "Unknown: the parts are not of one run: their commit, seed, scope or mutants differ. Do not record it." "$(joined_line)"
+        check "a part of another ${field%/*} is not resumed" \
+            "mutants-due: cannot resume: the parts are not of one run: their commit, seed, scope or mutants differ" \
+            "$(point "$work/joined" "$new" full)"
+    done
+    split 20 5 0
+    sed -i 1d "$work/new/mutants-part-1/whole.txt"
+    joined
+    check "a part of other mutants" \
+        "Unknown: the parts are not of one run: their commit, seed, scope or mutants differ. Do not record it." "$(joined_line)"
+
+    split 20 5 0
+    rm -rf "$work/new"
+    mkdir "$work/new"
+    mv "$work/one" "$work/new/mutants-part-0"
+    joined "$work/rest"
+    check "a whole run is taken as it is" "$(summary "$work/new/mutants-part-0")" "$(summary "$work/joined")"
+    rm -rf "$work/new" "$work/joined"
+    joined "$work/rest"
+    check "without a new result the earlier run stays" "$(summary "$work/rest")" "$(summary "$work/joined")"
+    rm -rf "$work/joined"
+    joined
+    check "nothing to join" "" "$(ls -d "$work/joined" 2>/dev/null)"
 
     run "$r" full 20 5 3
     check "a run that does not hold" \
@@ -369,6 +476,18 @@ pub fn stays(a: u32) -> bool {
 RS
     echo '#[test] fn t() {}' >crates/one/tests/t.rs
     g add -A && g commit -qm base
+
+    # What docker/mutants.sh relies on to split a run and resume a part.
+    cargo mutants --list | sort >"$work/whole.txt"
+    for k in 0 1 2; do
+        cargo mutants --list --shard $k/3 --sharding round-robin | sort >"$work/shard$k.txt"
+    done
+    check "the parts are the whole list, each mutant once" "$(cat "$work/whole.txt")" "$(sort "$work"/shard[012].txt)"
+    mkdir mutants.out
+    head -n 2 "$work/shard1.txt" >mutants.out/caught.txt
+    comm -23 "$work/whole.txt" "$work/shard1.txt" >mutants.out/previously_caught.txt
+    check "a resumed part tests its own rest" "$(tail -n +3 "$work/shard1.txt")" "$(cargo mutants --list --iterate | sort)"
+    rm -r mutants.out
 
     # chosen [min controls]: the functions and constants of the mutants that
     # cargo-mutants takes with the diff since base; the mutants of same_*
@@ -768,6 +887,12 @@ cpx42 fsn1 0.0945 8 12" "$(MAX_COST=1.20 MIN_HOURS=12 with_hours "" <<<"$prices"
     check "cost needed, whole cents" 1.20 "$(echo "x a 0.1 8" | MIN_HOURS=12 cost_needed)"
     check "cost needed buys the hours" "cx43 fsn1 0.0256 8 12" "$(MAX_COST=0.31 MIN_HOURS=12 with_hours "" <<<"$prices")"
 
+    check "the cost cap shared by three servers" "cx43 fsn1 0.0256 8 15" \
+        "$(MAX_COST=1.20 MIN_HOURS=12 SERVERS=3 with_hours "" <<<"$prices")"
+    check "cost needed by three servers" 0.93 "$(MIN_HOURS=12 SERVERS=3 cost_needed <<<"$prices")"
+    check "cost needed by three servers buys the hours" "cx43 fsn1 0.0256 8 12" \
+        "$(MAX_COST=0.93 MIN_HOURS=12 SERVERS=3 with_hours "" <<<"$prices")"
+
     # A fake hcloud and gh that list the server types and log every
     # other call to $work/up-calls.
     hcloud() {
@@ -790,6 +915,10 @@ cpx42 fsn1 0.0945 8 12" "$(MAX_COST=1.20 MIN_HOURS=12 with_hours "" <<<"$prices"
     check "no type runs the least hours" \
         "hetzner: no x86 server type of mutants at 0.05 EUR/h net or less runs 12 h for 0.30 EUR; the cheapest needs MAX_COST 0.31" \
         "$(up 0.30 12)"
+    check "no type runs the least hours on each of four servers" \
+        "hetzner: no x86 server type of mutants at 0.05 EUR/h net or less runs 12 h for 1.20 EUR shared by 4 servers; the cheapest needs MAX_COST 1.23" \
+        "$(SERVERS=4 up 1.20 12)"
+    check "a wrong number of servers refused" "hetzner: SERVERS must be a whole number from 1 to 9, not 0" "$(SERVERS=0 up 1.20 12)"
     up 0.30 12 >/dev/null
     check "no type runs the least hours, exit" 1 $?
     check "nothing created when refused" "" "$(cat "$work/up-calls")"

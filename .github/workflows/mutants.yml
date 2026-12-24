@@ -17,14 +17,19 @@ on:
       max-price:
         description: Most the server may cost, EUR per hour net (Hetzner bills started hours)
         default: "0.05"
+      servers:
+        description: Servers that share the run, each testing one part; more than 1 is for the full scope. A resumed run keeps its parts
+        type: choice
+        options: ["1", "2", "3", "4"]
+        default: "1"
       max-cost:
-        description: Most one run may cost, EUR net; the run goes on until done or until this is spent
+        description: Most one run may cost, EUR net, over all servers; it goes on until done or until this is spent
         default: "1.20"
       min-hours:
-        description: Fewest hours the server must be able to run within max-cost, 1 to 24; dearer types are not taken
+        description: Fewest hours each server must be able to run within its share of max-cost, 1 to 24; dearer types are not taken
         default: "12"
       resume:
-        description: Id of a cut-off run to go on with, on the commit it tested; scope must be the run's
+        description: Id of a cut-off run to go on with, on the commit it tested, its unfinished parts only; scope must be the run's
         default: ""
 
 concurrency:
@@ -35,9 +40,6 @@ permissions:
   contents: read
   actions: read
 
-env:
-  SERVER: glyph-ci-${{ github.run_id }}-${{ github.run_attempt }}
-
 jobs:
   ci-passed:
     runs-on: ubuntu-slim
@@ -45,6 +47,7 @@ jobs:
     outputs:
       commit: ${{ steps.target.outputs.commit }}
       scope: ${{ steps.target.outputs.scope }}
+      parts: ${{ steps.target.outputs.parts }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -60,16 +63,18 @@ jobs:
           path: mutants.out
           run-id: ${{ inputs.resume }}
           github-token: ${{ github.token }}
-      - name: Commit and scope to test
+      - name: Commit, scope and parts to test
         id: target
         env:
           SCOPE: ${{ inputs.scope }}
           RESUME: ${{ inputs.resume }}
+          SERVERS: ${{ inputs.servers }}
         run: |
           if [ -n "$RESUME" ]; then
             ci/mutants-due.sh resume-point mutants.out "$GITHUB_SHA" "$SCOPE" > target.txt
           else
-            printf 'commit=%s\nscope=%s\n' "$GITHUB_SHA" "$SCOPE" > target.txt
+            parts=$(ci/mutants-due.sh parts "$SERVERS")
+            printf 'commit=%s\nscope=%s\nparts=%s\n' "$GITHUB_SHA" "$SCOPE" "$parts" > target.txt
           fi
           tee -a "$GITHUB_OUTPUT" < target.txt
       - name: CI passed on the commit
@@ -78,129 +83,74 @@ jobs:
           COMMIT: ${{ steps.target.outputs.commit }}
         run: ci/hetzner.sh ci-passed "$COMMIT" 45
 
-  up:
+  part:
     needs: ci-passed
-    runs-on: ubuntu-slim
-    timeout-minutes: 20
-    outputs:
-      server-type: ${{ steps.up.outputs.server-type }}
-      price-hourly: ${{ steps.up.outputs.price-hourly }}
-      job-minutes: ${{ steps.up.outputs.job-minutes }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          sparse-checkout: ci
-      - run: ci/hetzner.sh install
-      - id: up
-        env:
-          HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
-          GH_TOKEN: ${{ secrets.RUNNER_TOKEN }}
-          KIND: ${{ inputs.server-type == 'auto' && 'mutants' || inputs.server-type }}
-          MAX_PRICE: ${{ inputs.max-price }}
-          MAX_COST: ${{ inputs.max-cost }}
-          MIN_HOURS: ${{ inputs.min-hours }}
-        run: ci/hetzner.sh up "$SERVER" "$KIND"
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.ci-passed.outputs.parts) }}
+    # actionlint does not know the $/ form yet; no job here has a
+    # workspace that ./ could be confused with.
+    uses: ./.github/workflows/mutants-part.yml # zizmor: ignore[self-repository]
+    with:
+      part: ${{ matrix.part }}
+      index: ${{ strategy.job-index }}
+      servers: ${{ strategy.job-total }}
+      commit: ${{ needs.ci-passed.outputs.commit }}
+      scope: ${{ needs.ci-passed.outputs.scope }}
+      base: ${{ inputs.base }}
+      server-type: ${{ inputs.server-type }}
+      max-price: ${{ inputs.max-price }}
+      max-cost: ${{ inputs.max-cost }}
+      min-hours: ${{ inputs.min-hours }}
+      resume: ${{ inputs.resume }}
+    secrets:
+      HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
+      RUNNER_TOKEN: ${{ secrets.RUNNER_TOKEN }}
 
-  mutants:
-    needs: [ci-passed, up]
-    runs-on: [self-hosted, "glyph-ci-${{ github.run_id }}-${{ github.run_attempt }}"]
-    # The hours max-cost buys minus 10 minutes: a guard against a hung
-    # run, not a limit on a normal one.
-    timeout-minutes: ${{ fromJSON(needs.up.outputs.job-minutes) }}
+  summary:
+    needs: [ci-passed, part]
+    if: always() && needs.ci-passed.result == 'success'
+    runs-on: ubuntu-slim
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          fetch-depth: 0
-          ref: ${{ needs.ci-passed.outputs.commit }}
-      - run: |
-          {
-            echo "UID=$(id -u)"
-            echo "GID=$(id -g)"
-          } >> "$GITHUB_ENV"
-          nproc
-          free -h
-          df -h /
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Build the dev image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: docker/dev
-          target: dev
-          build-args: |
-            UID=${{ env.UID }}
-            GID=${{ env.GID }}
-          tags: glyph-dev
-          load: true
-          cache-from: type=gha,scope=glyph-dev-hetzner
-          cache-to: type=gha,scope=glyph-dev-hetzner,mode=max,ignore-error=true
+          sparse-checkout: |
+            ci
+            docker
       - uses: actions/download-artifact@v8
         if: inputs.resume != ''
         with:
           name: mutants.out
-          path: mutants.out
+          path: earlier
           run-id: ${{ inputs.resume }}
           github-token: ${{ github.token }}
-      - name: Mutation run
-        env:
-          SCOPE: ${{ needs.ci-passed.outputs.scope }}
-          BASE: ${{ inputs.base }}
-          RESUME: ${{ inputs.resume }}
-        run: |
-          case $SCOPE in
-            changed) args="--changed-since last" ;;
-            full) args="" ;;
-            diff)
-              git diff "origin/$BASE...HEAD" > mutants.diff
-              args="--in-diff mutants.diff"
-              ;;
-          esac
-          if [ -n "$RESUME" ]; then
-            args="$args --iterate"
-          fi
-          make mutants ARGS="$args"
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: mutants-part-*
+          path: new
       - name: Summary
-        if: always()
         env:
-          SERVER_TYPE: ${{ needs.up.outputs.server-type }}
+          COMMIT: ${{ needs.ci-passed.outputs.commit }}
         run: |
-          if [ -d mutants.out ]; then
-            # The summary names GITHUB_SHA as the commit to resume on.
-            GITHUB_SHA=$(git rev-parse HEAD) ci/mutants-due.sh summary mutants.out >> "$GITHUB_STEP_SUMMARY"
-          else
+          ci/mutants-due.sh join new earlier mutants.out
+          if [ ! -d mutants.out ]; then
             echo "No mutants were tested; the step \"Mutation run\" says why." >> "$GITHUB_STEP_SUMMARY"
+            exit
           fi
-          {
-            echo
-            echo "Server type: $SERVER_TYPE."
-          } >> "$GITHUB_STEP_SUMMARY"
+          # The summary names GITHUB_SHA as the commit to resume on.
+          GITHUB_SHA=$COMMIT ci/mutants-due.sh summary mutants.out > summary.md
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+          if grep -qE '^(Does not hold|Unknown):' summary.md; then
+            echo "the run does not hold; the summary says why" >&2
+            exit 1
+          fi
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: mutants.out
           path: mutants.out/
           if-no-files-found: ignore
-
-  down:
-    needs: [up, mutants]
-    if: always() && needs.up.result != 'skipped'
-    runs-on: ubuntu-slim
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          sparse-checkout: ci
-      - run: ci/hetzner.sh install
-      - name: Cost
-        if: needs.up.outputs.price-hourly != ''
-        continue-on-error: true
-        env:
-          HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
-          PRICE: ${{ needs.up.outputs.price-hourly }}
-        run: ci/hetzner.sh cost "$SERVER" "$PRICE" | tee -a "$GITHUB_STEP_SUMMARY"
-      - env:
-          HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
-          GH_TOKEN: ${{ secrets.RUNNER_TOKEN }}
-        run: ci/hetzner.sh down "$SERVER"
+          overwrite: true

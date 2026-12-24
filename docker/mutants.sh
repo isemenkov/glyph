@@ -4,7 +4,8 @@
 # --changed-since <rev|last>, which keeps the mutants of the functions
 # changed since rev (last: the commit of the last run in
 # docs/architecture/testing.md), chosen by ci/mutants-diff.py.
-# --iterate resumes the run in mutants.out/.
+# --iterate resumes the run in mutants.out/. --shard k/n runs one part of
+# n, k from 0, of the mutants the other arguments choose.
 set -euo pipefail
 
 # ci/mutants-due.sh reads the pure crates from this line.
@@ -36,6 +37,8 @@ user_jobs=""
 changed_since=""
 since_given=false
 lists=false
+shard=""
+sharding=round-robin
 resume=false
 partial=false
 args=()
@@ -44,11 +47,16 @@ for arg in "$@"; do
     case "$prev" in
         --jobs | -j) user_jobs=$arg ;;
         --changed-since) changed_since=$arg; prev=""; continue ;;
+        --shard) shard=$arg; prev=""; continue ;;
+        --sharding) sharding=$arg; prev=""; continue ;;
     esac
     case "$arg" in
         --no-memory-limit) no_limit=true; prev=$arg; continue ;;
         --changed-since) since_given=true; prev=$arg; continue ;;
         --changed-since=*) since_given=true; changed_since=${arg#--changed-since=}; prev=$arg; continue ;;
+        --shard | --sharding) prev=$arg; continue ;;
+        --shard=*) shard=${arg#--shard=}; prev=$arg; continue ;;
+        --sharding=*) sharding=${arg#--sharding=}; prev=$arg; continue ;;
         --list | --list-files) lists=true ;;
         --iterate) resume=true; prev=$arg; continue ;;
         --jobs=*) user_jobs=${arg#--jobs=} ;;
@@ -63,6 +71,20 @@ done
 if [ "$since_given" = true ] && [ -z "$changed_since" ]; then
     echo "--changed-since needs a revision, or last for the last run's commit" >&2
     exit 2
+fi
+
+if [ "$prev" = --shard ] || [ "$prev" = --sharding ]; then
+    echo "$prev needs a value" >&2
+    exit 2
+fi
+part=${shard:-0/1}
+if ! [[ $part =~ ^(0|[1-9][0-9]{0,2})/([1-9][0-9]{0,2})$ ]] || [ "${BASH_REMATCH[1]}" -ge "${BASH_REMATCH[2]}" ]; then
+    echo "--shard must be k/n with k from 0 to n - 1, not $part" >&2
+    exit 2
+fi
+shard_args=()
+if [ "${part#*/}" -gt 1 ]; then
+    shard_args=(--shard "$part" --sharding "$sharding")
 fi
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -170,7 +192,7 @@ if [ -n "$rev" ]; then
     args+=(--in-diff "$stage/changed.diff")
 fi
 if [ "$lists" = true ]; then
-    cargo mutants "${packages[@]}" "${args[@]}"
+    cargo mutants "${packages[@]}" "${args[@]}" "${shard_args[@]}"
     exit
 fi
 
@@ -195,26 +217,53 @@ echo "seed of the property tests: $seed"
 
 cargo mutants --list "${packages[@]}" "${args[@]}" | LC_ALL=C sort >"$stage/excluded.txt"
 cargo mutants --list --config "$stage/mutants.toml" "${packages[@]}" "${args[@]}" |
-    LC_ALL=C sort >"$stage/run/all.txt"
-LC_ALL=C comm -13 "$stage/excluded.txt" "$stage/run/all.txt" >"$stage/run/controls.txt"
+    LC_ALL=C sort >"$stage/whole.txt"
+LC_ALL=C comm -13 "$stage/excluded.txt" "$stage/whole.txt" >"$stage/run/controls.txt"
+if [ ${#shard_args[@]} -gt 0 ]; then
+    cp "$stage/whole.txt" "$stage/run/whole.txt"
+    cargo mutants --list --config "$stage/mutants.toml" "${packages[@]}" "${args[@]}" "${shard_args[@]}" |
+        LC_ALL=C sort >"$stage/run/all.txt"
+else
+    cp "$stage/whole.txt" "$stage/run/all.txt"
+fi
 cat >"$stage/run/run.json" <<EOF
 {
   "commit": "$commit",
   "seed": "$seed",
   "scope": "$scope",
+  "part": "$part",
   "date": "$(date -u +%F)"
 }
 EOF
-echo "mutants: $(wc -l <"$stage/run/all.txt"), $(wc -l <"$stage/run/controls.txt") of them controls"
+if [ ${#shard_args[@]} -gt 0 ]; then
+    echo "part $part of $(wc -l <"$stage/whole.txt") mutants"
+fi
+echo "mutants: $(wc -l <"$stage/run/all.txt"), $(LC_ALL=C comm -12 "$stage/run/all.txt" "$stage/run/controls.txt" | wc -l) of them controls"
 if [ "$resume" = true ]; then
-    "$due" resumable mutants.out "$commit" "$stage/run/all.txt"
+    "$due" resumable mutants.out "$commit" "$stage/run/all.txt" "$part"
     args+=(--iterate)
+    if [ ${#shard_args[@]} -gt 0 ]; then
+        # cargo-mutants drops the caught mutants before it takes the shard,
+        # so --shard would now pick others. The other parts' mutants count
+        # as caught before instead.
+        LC_ALL=C comm -23 "$stage/whole.txt" "$stage/run/all.txt" >>mutants.out/previously_caught.txt
+        shard_args=()
+    fi
+elif [ ! -s "$stage/run/all.txt" ] && [ ${#shard_args[@]} -gt 0 ]; then
+    echo "part $part has no mutants"
+    rm -rf mutants.out.old
+    if [ -e mutants.out ]; then
+        mv mutants.out mutants.out.old
+    fi
+    mkdir mutants.out
+    cp "$stage"/run/* mutants.out/
+    exit 0
 fi
 
 threads=$((cpus / jobs > 1 ? cpus / jobs : 1))
 echo "$(gib "$free") free in $tmp; jobs: $jobs, test threads per job: $threads"
 
-command=(cargo mutants --config "$stage/mutants.toml" --shuffle "${packages[@]}" "${jobs_args[@]}" "${args[@]}")
+command=(cargo mutants --config "$stage/mutants.toml" --shuffle "${packages[@]}" "${jobs_args[@]}" "${args[@]}" "${shard_args[@]}")
 echo "\$ ${command[*]}"
 
 before=$(stat -c %i mutants.out 2>/dev/null || true)

@@ -1,0 +1,182 @@
+name: Mutants part
+
+# One part of a mutation run on a Hetzner server of its own, called by
+# mutants.yml for each part.
+on:
+  workflow_call:
+    inputs:
+      part:
+        type: string
+        required: true
+      index:
+        type: number
+        required: true
+      servers:
+        type: number
+        required: true
+      commit:
+        type: string
+        required: true
+      scope:
+        type: string
+        required: true
+      base:
+        type: string
+        required: true
+      server-type:
+        type: string
+        required: true
+      max-price:
+        type: string
+        required: true
+      max-cost:
+        type: string
+        required: true
+      min-hours:
+        type: string
+        required: true
+      resume:
+        type: string
+        required: true
+    secrets:
+      HCLOUD_TOKEN:
+        required: true
+      RUNNER_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  SERVER: glyph-ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.index }}
+
+jobs:
+  up:
+    runs-on: ubuntu-slim
+    timeout-minutes: 20
+    outputs:
+      server-type: ${{ steps.up.outputs.server-type }}
+      price-hourly: ${{ steps.up.outputs.price-hourly }}
+      job-minutes: ${{ steps.up.outputs.job-minutes }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: ci
+      - run: ci/hetzner.sh install
+      - id: up
+        env:
+          HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
+          GH_TOKEN: ${{ secrets.RUNNER_TOKEN }}
+          KIND: ${{ inputs.server-type == 'auto' && 'mutants' || inputs.server-type }}
+          MAX_PRICE: ${{ inputs.max-price }}
+          MAX_COST: ${{ inputs.max-cost }}
+          MIN_HOURS: ${{ inputs.min-hours }}
+          SERVERS: ${{ inputs.servers }}
+        run: ci/hetzner.sh up "$SERVER" "$KIND"
+
+  mutants:
+    needs: up
+    runs-on: [self-hosted, "glyph-ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.index }}"]
+    # The hours max-cost buys minus 10 minutes: a guard against a hung
+    # run, not a limit on a normal one.
+    timeout-minutes: ${{ fromJSON(needs.up.outputs.job-minutes) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ inputs.commit }}
+      - run: |
+          {
+            echo "UID=$(id -u)"
+            echo "GID=$(id -g)"
+          } >> "$GITHUB_ENV"
+          nproc
+          free -h
+          df -h /
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the dev image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: docker/dev
+          target: dev
+          build-args: |
+            UID=${{ env.UID }}
+            GID=${{ env.GID }}
+          tags: glyph-dev
+          load: true
+          cache-from: type=gha,scope=glyph-dev-hetzner
+          cache-to: type=gha,scope=glyph-dev-hetzner,mode=max,ignore-error=true
+      - uses: actions/download-artifact@v8
+        if: inputs.resume != ''
+        with:
+          name: mutants.out
+          path: ${{ runner.temp }}/earlier
+          run-id: ${{ inputs.resume }}
+          github-token: ${{ github.token }}
+      - name: Mutation run
+        env:
+          SCOPE: ${{ inputs.scope }}
+          BASE: ${{ inputs.base }}
+          RESUME: ${{ inputs.resume }}
+          PART: ${{ inputs.part }}
+        run: |
+          case $SCOPE in
+            changed) args="--changed-since last" ;;
+            full) args="" ;;
+            diff)
+              git diff "origin/$BASE...HEAD" > mutants.diff
+              args="--in-diff mutants.diff"
+              ;;
+          esac
+          earlier=$RUNNER_TEMP/earlier
+          if [ "${PART#*/}" -gt 1 ]; then
+            args="$args --shard $PART"
+            earlier=$earlier/part-${PART%/*}-of-${PART#*/}
+          fi
+          # A part whose server never came has nothing to go on with.
+          if [ -n "$RESUME" ] && [ -d "$earlier" ]; then
+            mv "$earlier" mutants.out
+            args="$args --iterate"
+          fi
+          make mutants ARGS="$args"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mutants-part-${{ inputs.index }}
+          path: mutants.out/
+          # The summary job puts them all in the artifact mutants.out.
+          retention-days: 3
+          overwrite: true
+          if-no-files-found: ignore
+
+  down:
+    needs: [up, mutants]
+    if: always() && needs.up.result != 'skipped'
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: ci
+      - run: ci/hetzner.sh install
+      - name: Cost
+        if: needs.up.outputs.price-hourly != ''
+        continue-on-error: true
+        env:
+          HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
+          PRICE: ${{ needs.up.outputs.price-hourly }}
+          PART: ${{ inputs.part }}
+          SERVER_TYPE: ${{ needs.up.outputs.server-type }}
+        run: |
+          {
+            echo "Part $PART, server type $SERVER_TYPE."
+            ci/hetzner.sh cost "$SERVER" "$PRICE"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - env:
+          HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
+          GH_TOKEN: ${{ secrets.RUNNER_TOKEN }}
+        run: ci/hetzner.sh down "$SERVER"

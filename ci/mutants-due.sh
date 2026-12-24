@@ -32,7 +32,13 @@ usage: ci/mutants-due.sh <command>
                        recorded, as every function counts as changed then
   summary [dir]        whether the run in dir (mutants.out) holds and is
                        complete, its mutants per crate and, when it can be
-                       recorded, the lines to record, as Markdown
+                       recorded, the lines to record, as Markdown; dir may
+                       hold the parts of a run, as join leaves them
+  parts <n>            the parts of a new run on n servers, as JSON
+  join <new> <earlier> <out>
+                       move the parts of a run to out: the ones in new/*/,
+                       and from earlier, the run they resume, the parts
+                       that new has no record of
   record-line <changed|full> <date> <commit>
                        the lines of docs/architecture/testing.md that a
                        complete run of the scope sets
@@ -40,14 +46,16 @@ usage: ci/mutants-due.sh <command>
                        mutants are not excluded, they run as controls
   seed <commit>        the property tests' seed for a run of commit (full
                        hash); MUTANTS_SEED overrides it
-  resumable <dir> <commit> [list]
+  resumable <dir> <commit> [list] [part]
                        fail unless the run in dir can be resumed on commit,
-                       with the mutants in the file list
+                       with the mutants in the file list, as part k/n (0/1:
+                       the whole run)
   resume-point <dir> <head> <changed|full|diff>
-                       the commit and scope the run in dir goes on with, as
-                       commit=<hash> and scope=<scope>; fail unless it can be
-                       resumed, its commit is head or an ancestor of it, and
-                       its scope is the given one
+                       the commit, scope and unfinished parts the run in dir
+                       goes on with, as commit=<hash>, scope=<scope> and
+                       parts=<JSON>; fail unless it can be resumed, its
+                       commit is head or an ancestor of it, and its scope is
+                       the given one
 EOF
 }
 
@@ -235,20 +243,83 @@ run_dirs() {
     done
 }
 
-# "<crate>\t<verdict>\t<control: 0 or 1>\t<mutant>" per mutant of the run
-# in dir. A resumed run's own verdict wins over the earlier run's;
-# mutants without one are untested.
-verdicts() {
-    local dir kind
-    local files=()
-    for kind in all controls; do
-        [ ! -f "$1/$kind.txt" ] || files+=("$1/$kind.txt")
+# The directories of a run's parts, none when it ran as a whole.
+part_dirs() {
+    local dir
+    for dir in "$1"/part-*-of-*/; do
+        [ ! -d "$dir" ] || echo "${dir%/}"
     done
+}
+
+part_name() {
+    sed -n 's|^.*/part-\([0-9]*\)-of-\([0-9]*\)$|\1/\2|p' <<<"$1"
+}
+
+# The part, k/n, that the run in dir is; runs without one are whole.
+part_of() {
+    local part=""
+    [ ! -f "$1/run.json" ] || part=$(run_field "$1" part)
+    echo "${part:-0/1}"
+}
+
+all_parts() {
+    local k
+    for ((k = 0; k < $1; k++)); do echo "$k/$1"; done
+}
+
+# The parts of the run in dir that left no record.
+missing_parts() {
+    local dirs count
+    dirs=$(part_dirs "$1")
+    count=$(part_name "$(head -n 1 <<<"$dirs")")
+    comm -23 <(all_parts "${count#*/}" | sort) \
+        <(while read -r dir; do part_name "$dir"; done <<<"$dirs" | sort) | sort -n
+}
+
+# Whether the parts in dir belong to one run: the same commit, seed, scope
+# and mutants to divide, each in the directory of its own name.
+one_run() {
+    local dir name key first="" count=""
     while read -r dir; do
-        for kind in missed timeout caught unviable; do
-            [ ! -f "$dir/$kind.txt" ] || files+=("$dir/$kind.txt")
+        name=$(part_name "$dir")
+        for key in run.json all.txt whole.txt; do
+            [ -f "$dir/$key" ] || return 1
         done
-    done < <(run_dirs "$1")
+        [ "$(part_of "$dir")" = "$name" ] || return 1
+        if [ -z "$first" ]; then
+            first=$dir
+            count=${name#*/}
+            continue
+        fi
+        [ "${name#*/}" = "$count" ] || return 1
+        for key in commit seed scope; do
+            [ "$(run_field "$dir" "$key")" = "$(run_field "$first" "$key")" ] || return 1
+        done
+        cmp -s "$dir/whole.txt" "$first/whole.txt" || return 1
+    done < <(part_dirs "$1")
+}
+
+# "<crate>\t<verdict>\t<control: 0 or 1>\t<mutant>" per mutant of the run
+# in dir, of all its parts together. A resumed run's own verdict wins over
+# the earlier run's; mutants without one are untested, a missing part's too.
+verdicts() {
+    local dir kind part list=all
+    local files=() parts=("$1")
+    dir=$(part_dirs "$1")
+    if [ -n "$dir" ]; then
+        mapfile -t parts <<<"$dir"
+        list=whole
+    fi
+    for kind in "$list" controls; do
+        [ ! -f "${parts[0]}/$kind.txt" ] || files+=("${parts[0]}/$kind.txt")
+    done
+    for part in "${parts[@]}"; do
+        while read -r dir; do
+            for kind in missed timeout caught unviable; do
+                [ ! -f "$dir/$kind.txt" ] || files+=("$dir/$kind.txt")
+            done
+        done < <(run_dirs "$part")
+    done
     [ ${#files[@]} -gt 0 ] || return 0
     awk '
         FNR == 1 {
@@ -265,7 +336,7 @@ verdicts() {
             }
             if (!($0 in verdict)) names[++n] = $0
             if (!($0 in verdict) || verdict[$0] == "untested") {
-                verdict[$0] = kind == "all" ? "untested" : kind
+                verdict[$0] = kind == "all" || kind == "whole" ? "untested" : kind
             }
         }
         END {
@@ -304,11 +375,14 @@ broken_crates() {
 # Tests that alone caught 5 % or more of a crate's mutants in 4 or more
 # files, from the logs of the run in dir and its verdicts in a file.
 lone_tests() {
-    local dir
+    local dir part parts
     local logs=()
-    while read -r dir; do
-        [ ! -d "$dir/log" ] || logs+=("$dir/log")
-    done < <(run_dirs "$1")
+    parts=$(part_dirs "$1")
+    while read -r part; do
+        while read -r dir; do
+            [ ! -d "$dir/log" ] || logs+=("$dir/log")
+        done < <(run_dirs "$part")
+    done <<<"${parts:-$1}"
     [ ${#logs[@]} -gt 0 ] || return 0
     { grep -roE '^(\*\*\* crates/.*| +(FAIL|TIMEOUT|SIG(ABRT|SEGV|BUS|ILL|FPE|TRAP)) \[.*)' "${logs[@]}" || true; } |
         awk '
@@ -360,10 +434,29 @@ lone_tests() {
 # Whether the run's verdicts hold and cover every mutant, from its
 # verdicts in a file.
 verdict_line() {
-    local dir=$1 broken tested total
-    if [ ! -f "$dir/run.json" ] || [ ! -f "$dir/all.txt" ]; then
+    local dir=$1 broken tested total part parts absent missing=""
+    total=$(wc -l <"$2")
+    tested=$(awk -F '\t' '$2 != "untested"' "$2" | wc -l)
+    parts=$(part_dirs "$dir")
+    if [ -n "$parts" ]; then
+        if ! one_run "$dir"; then
+            echo "Unknown: the parts are not of one run: their commit, seed, scope or mutants differ. Do not record it."
+            return
+        fi
+        missing=$(missing_parts "$dir")
+        if [ -n "$missing" ]; then
+            mapfile -t absent <<<"$missing"
+            missing=", no result of part $(join "${absent[@]}")"
+        fi
+    elif [ ! -f "$dir/run.json" ] || [ ! -f "$dir/all.txt" ]; then
         echo "Unknown: the run left no record of its commit, seed and controls. Do not record it."
         return
+    else
+        part=$(part_of "$dir")
+        if [ "${part#*/}" -gt 1 ]; then
+            echo "Part $part: $tested of $total tested. Whether the run holds shows over all parts together. Do not record a part."
+            return
+        fi
     fi
     broken=$(broken_crates <"$2")
     if [ -n "$broken" ]; then
@@ -371,19 +464,17 @@ verdict_line() {
         echo "Does not hold: tests caught mutants known to change nothing ($(join "${broken[@]}")). Do not record this run."
         return
     fi
-    total=$(wc -l <"$2")
-    tested=$(awk -F '\t' '$2 != "untested"' "$2" | wc -l)
-    if [ "$tested" -eq "$total" ]; then
+    if [ "$tested" -eq "$total" ] && [ -z "$missing" ]; then
         echo "Holds and complete."
     elif [ -n "${GITHUB_RUN_ID:-}" ]; then
-        echo "Holds, incomplete: $tested of $total tested, resume with \`resume\` $GITHUB_RUN_ID on commit ${GITHUB_SHA:0:7} and the same scope."
+        echo "Holds, incomplete: $tested of $total tested$missing, resume with \`resume\` $GITHUB_RUN_ID on commit ${GITHUB_SHA:0:7} and the same scope."
     else
-        echo "Holds, incomplete: $tested of $total tested, resume with the same arguments and \`--iterate\`."
+        echo "Holds, incomplete: $tested of $total tested$missing, resume with the same arguments and \`--iterate\`."
     fi
 }
 
 summary() {
-    local dir=${1:-mutants.out} all line lone
+    local dir=${1:-mutants.out} all line lone first
     echo "## Mutants"
     echo
     all=$(mktemp)
@@ -440,10 +531,62 @@ summary() {
     if [ -n "$lone" ]; then
         printf '\n### Tests to check\n\nEach alone caught 5 %% or more of a crate, across files. Check that it passes every time without a mutant.\n\n%s\n' "$lone"
     fi
-    if [ "$line" = "Holds and complete." ] && [ "$(run_field "$dir" scope)" != partial ]; then
+    first=$(part_dirs "$dir" | sed -n 1p)
+    first=${first:-$dir}
+    if [ "$line" = "Holds and complete." ] && [ "$(run_field "$first" scope)" != partial ]; then
         echo
-        record_line "$(run_field "$dir" scope)" "$(run_field "$dir" date)" "$(run_field "$dir" commit)"
+        record_line "$(run_field "$first" scope)" "$(last_date "$dir")" "$(run_field "$first" commit)"
     fi
+}
+
+last_date() {
+    local dir parts
+    parts=$(part_dirs "$1")
+    while read -r dir; do
+        run_field "$dir" date
+    done <<<"${parts:-$1}" | sort | tail -n 1
+}
+
+json_list() {
+    jq -Rsc 'split("\n") | map(select(. != ""))'
+}
+
+cmd_parts() {
+    [[ ${1:-} =~ ^[1-9][0-9]?$ ]] || die "parts needs the number of servers"
+    all_parts "$1" | json_list
+}
+
+# Each directory in new/ is mutants.out/ of one part, whatever its name; a
+# whole run stays as it is.
+join_parts() {
+    [ $# -eq 3 ] || die "join needs the new parts, the earlier run and the directory to write"
+    local new=$1 earlier=$2 out=$3 dir part
+    [ ! -e "$out" ] || die "$out exists already"
+    for dir in "$new"/*/; do
+        [ -d "$dir" ] || continue
+        dir=${dir%/}
+        part=$(part_of "$dir")
+        if [ "${part#*/}" -eq 1 ] && [ -f "$dir/run.json" ]; then
+            mv "$dir" "$out"
+            return
+        elif [ ! -f "$dir/run.json" ]; then
+            echo "mutants-due: ${dir##*/} left no record of its run and is left out" >&2
+            continue
+        fi
+        [[ $part =~ ^[0-9]+/[0-9]+$ ]] || die "${dir##*/} is no part of a run"
+        mkdir -p "$out"
+        mv "$dir" "$out/part-${part%/*}-of-${part#*/}"
+    done
+    [ -d "$earlier" ] || return 0
+    dir=$(part_dirs "$earlier")
+    if [ -z "$dir" ]; then
+        [ -e "$out" ] || mv "$earlier" "$out"
+        return
+    fi
+    mkdir -p "$out"
+    while read -r part; do
+        [ -e "$out/${part##*/}" ] || mv "$part" "$out/"
+    done <<<"$dir"
 }
 
 need_record() {
@@ -456,7 +599,7 @@ need_record() {
 # of the mutants to test, when known.
 resumable() {
     [ $# -ge 2 ] || die "resumable needs a directory and a commit"
-    local dir=$1 commit=$2 list=${3:-} ran seed broken
+    local dir=$1 commit=$2 list=${3:-} part=${4:-} ran seed broken
     need_record "$dir"
     ran=$(run_field "$dir" commit)
     [ "$ran" = "$commit" ] ||
@@ -465,25 +608,48 @@ resumable() {
     seed=$(seed_of "$commit")
     [ "$ran" = "$seed" ] ||
         die "cannot resume: the run's property tests used seed $ran, not $seed"
-    broken=$(verdicts "$dir" | broken_crates)
-    [ -z "$broken" ] ||
-        die "cannot resume: the run's verdicts do not hold, tests caught mutants known to change nothing"
+    ran=$(part_of "$dir")
+    [ -z "$part" ] || [ "$ran" = "$part" ] ||
+        die "cannot resume: the run is part $ran, not $part"
+    # The controls of one part say too little: resume-point judges them over
+    # all parts.
+    if [ "${ran#*/}" -eq 1 ]; then
+        controls_hold "$dir"
+    fi
     [ -z "$list" ] || cmp -s "$dir/all.txt" "$list" ||
         die "cannot resume: the run had other mutants to test; use its scope ($(run_field "$dir" scope)) and arguments"
+}
+
+controls_hold() {
+    local broken
+    broken=$(verdicts "$1" | broken_crates)
+    [ -z "$broken" ] ||
+        die "cannot resume: the run's verdicts do not hold, tests caught mutants known to change nothing"
+}
+
+# Whether a part, or a whole run, has a verdict on each of its mutants.
+finished() {
+    verdicts "$1" | awk -F '\t' '$2 == "untested" { found = 1 } END { exit found }'
 }
 
 # The commit comes from a downloaded file and a server runs its code, so
 # only a commit of head's own history is taken.
 resume_point() {
     [ $# -eq 3 ] || die "resume-point needs a directory, a commit and a scope"
-    local dir=$1 head=$2 wanted=$3 commit scope
-    need_record "$dir"
-    commit=$(run_field "$dir" commit)
+    local dir=$1 head=$2 wanted=$3 commit scope first parts part left=()
+    parts=$(part_dirs "$dir")
+    first=$(sed -n 1p <<<"${parts:-$dir}")
+    need_record "$first"
+    if [ -n "$parts" ]; then
+        one_run "$dir" ||
+            die "cannot resume: the parts are not of one run: their commit, seed, scope or mutants differ"
+    fi
+    commit=$(run_field "$first" commit)
     [[ $commit =~ ^[0-9a-f]{40}$ ]] ||
         die "cannot resume: the run's record has no full commit hash"
     git -C "$repo" merge-base --is-ancestor "$commit" "$head" 2>/dev/null ||
         die "cannot resume: the run's commit ${commit:0:7} is not in the history of ${head:0:7}"
-    scope=$(run_field "$dir" scope)
+    scope=$(run_field "$first" scope)
     case $scope in
         full | changed) ;;
         partial) scope="diff" ;;
@@ -491,8 +657,18 @@ resume_point() {
     esac
     [ "$scope" = "$wanted" ] ||
         die "cannot resume: the run's scope is $scope, not $wanted"
-    resumable "$dir" "$commit"
-    printf 'commit=%s\nscope=%s\n' "$commit" "$scope"
+    resumable "$first" "$commit"
+    if [ -n "$parts" ]; then
+        controls_hold "$dir"
+        mapfile -t left < <(missing_parts "$dir")
+    fi
+    while read -r part; do
+        finished "$part" || left+=("$(part_of "$part")")
+    done <<<"${parts:-$dir}"
+    [ ${#left[@]} -gt 0 ] ||
+        die "cannot resume: every mutant of the run has a verdict"
+    printf 'commit=%s\nscope=%s\nparts=%s\n' "$commit" "$scope" \
+        "$(printf '%s\n' "${left[@]}" | sort -n | json_list)"
 }
 
 main() {
@@ -506,6 +682,8 @@ main() {
         due) cmd_due "$@" ;;
         since) cmd_since "$@" ;;
         summary) summary "$@" ;;
+        parts) cmd_parts "$@" ;;
+        join) join_parts "$@" ;;
         record-line) record_line "$@" ;;
         run-config) run_config "$@" ;;
         seed) seed_of "$@" ;;

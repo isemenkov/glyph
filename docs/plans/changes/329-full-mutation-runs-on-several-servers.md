@@ -99,7 +99,34 @@ larger or dearer server types, starting a run.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `mutants.yml` alone | Also a new `mutants-part.yml`, called once per part | Jobs of one matrix wait for all of the matrix before them: one sold-out server would hold up or stop the others |
+| Not named | A resumed part runs without `--shard`; the other parts' mutants go into `previously_caught.txt` | cargo-mutants removes the caught mutants before it takes the shard, so the part would test other mutants |
+| One artifact per part | Those are kept 3 days; the last job joins them into `mutants.out`, which `resume` reads | One id is enough to resume, also after a second cut-off, and finished parts are carried along |
+| Records: the part | Also the list of all parts' mutants, `whole.txt` | Shows a missing part and parts of another list |
+| `max-cost` divided by the servers | By the servers of this workflow run, so a resumed run divides it by the unfinished parts | Only those cost anything |
+| Not named | Resuming a run with a verdict on every mutant is refused, for one server too | Nothing is left to test |
+| Not named | `servers` is not read when resuming | The parts are those of the run |
 
 ## Status
 
-Planned.
+Implemented, 0.13.89 (untagged); `CI` pending.
+
+- `ci/test.sh` passes with the new cases (276 checks); `shellcheck`,
+  `actionlint`, `zizmor`, `typos`, `lychee`, `cargo deny` and `make
+  lint` are clean. One `zizmor` finding is ignored with its reason: it
+  wants the `$/` form of a local workflow, which `actionlint` refuses.
+- `docker/mutants.sh` was tried with a stand-in for the run itself, over
+  the 1 685 mutants of two crates: three parts, one cut off twice and
+  resumed, one started only when resuming, give the summary of one run,
+  and their lists together are the full list.
+- `resume-point` still takes the artifact of run 51114372209, from
+  before this change, as one part.
+- Hetzner's documentation gives 5 servers per project as the default
+  limit, so 4 stays the most. This project's own limits, and any limit
+  on vCPUs, were not looked up: they show only in its console.
+
+| Deferred | To |
+|---|---|
+| Green `CI` | The next push to `master` |
+| The workflow on real servers, with cancelling and a failed part | The next approved full run |
+| The project's limits in the Hetzner console | The maintainer, before a run on several servers |

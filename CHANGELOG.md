@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.89] - 2026-12-24 (untagged)
+
+### Added
+
+- The `Mutants` workflow splits a run over up to 4 servers (`servers`)
+  and joins the parts into one summary. `resume` starts servers only for
+  the parts that are not finished.
+
 ## [0.13.88] - 2026-12-24 (untagged)
 
 ### Changed
