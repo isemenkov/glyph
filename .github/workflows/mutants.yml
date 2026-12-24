@@ -18,7 +18,7 @@ on:
         description: Most the server may cost, EUR per hour net (Hetzner bills started hours)
         default: "0.05"
       servers:
-        description: Servers that share the run, each testing one part; more than 1 is for the full scope. A resumed run keeps its parts
+        description: Servers that share the run, each testing one part, all of them or none; more than 1 is for the full scope. A resumed run keeps its parts
         type: choice
         options: ["1", "2", "3", "4"]
         default: "1"
@@ -40,6 +40,9 @@ permissions:
   contents: read
   actions: read
 
+env:
+  SERVER: glyph-ci-${{ github.run_id }}-${{ github.run_attempt }}
+
 jobs:
   ci-passed:
     runs-on: ubuntu-slim
@@ -48,6 +51,7 @@ jobs:
       commit: ${{ steps.target.outputs.commit }}
       scope: ${{ steps.target.outputs.scope }}
       parts: ${{ steps.target.outputs.parts }}
+      servers: ${{ steps.target.outputs.servers }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -76,6 +80,8 @@ jobs:
             parts=$(ci/mutants-due.sh parts "$SERVERS")
             printf 'commit=%s\nscope=%s\nparts=%s\n' "$GITHUB_SHA" "$SCOPE" "$parts" > target.txt
           fi
+          servers=$(sed -n 's/^parts=//p' target.txt | jq length)
+          echo "servers=$servers" >> target.txt
           tee -a "$GITHUB_OUTPUT" < target.txt
       - name: CI passed on the commit
         env:
@@ -83,8 +89,35 @@ jobs:
           COMMIT: ${{ steps.target.outputs.commit }}
         run: ci/hetzner.sh ci-passed "$COMMIT" 45
 
-  part:
+  # The servers of all parts, or none: a run with a part missing cannot
+  # become complete.
+  up:
     needs: ci-passed
+    runs-on: ubuntu-slim
+    timeout-minutes: 60
+    outputs:
+      server-type: ${{ steps.up.outputs.server-type }}
+      price-hourly: ${{ steps.up.outputs.price-hourly }}
+      job-minutes: ${{ steps.up.outputs.job-minutes }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: ci
+      - run: ci/hetzner.sh install
+      - id: up
+        env:
+          HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
+          GH_TOKEN: ${{ secrets.RUNNER_TOKEN }}
+          KIND: ${{ inputs.server-type == 'auto' && 'mutants' || inputs.server-type }}
+          MAX_PRICE: ${{ inputs.max-price }}
+          MAX_COST: ${{ inputs.max-cost }}
+          MIN_HOURS: ${{ inputs.min-hours }}
+          SERVERS: ${{ needs.ci-passed.outputs.servers }}
+        run: ci/hetzner.sh up "$SERVER" "$KIND"
+
+  part:
+    needs: [ci-passed, up]
     strategy:
       fail-fast: false
       matrix:
@@ -95,22 +128,39 @@ jobs:
     with:
       part: ${{ matrix.part }}
       index: ${{ strategy.job-index }}
-      servers: ${{ strategy.job-total }}
       commit: ${{ needs.ci-passed.outputs.commit }}
       scope: ${{ needs.ci-passed.outputs.scope }}
       base: ${{ inputs.base }}
-      server-type: ${{ inputs.server-type }}
-      max-price: ${{ inputs.max-price }}
-      max-cost: ${{ inputs.max-cost }}
-      min-hours: ${{ inputs.min-hours }}
+      server-type: ${{ needs.up.outputs.server-type }}
+      price-hourly: ${{ needs.up.outputs.price-hourly }}
+      job-minutes: ${{ fromJSON(needs.up.outputs.job-minutes) }}
       resume: ${{ inputs.resume }}
     secrets:
       HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
       RUNNER_TOKEN: ${{ secrets.RUNNER_TOKEN }}
 
+  # Each part deletes its own server; this deletes those of parts that
+  # never started, as in a cancelled run.
+  cleanup:
+    needs: [ci-passed, up, part]
+    if: always() && needs.up.result != 'skipped'
+    runs-on: ubuntu-slim
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: ci
+      - run: ci/hetzner.sh install
+      - env:
+          HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
+          GH_TOKEN: ${{ secrets.RUNNER_TOKEN }}
+          SERVERS: ${{ needs.ci-passed.outputs.servers }}
+        run: ci/hetzner.sh down "$SERVER"
+
   summary:
-    needs: [ci-passed, part]
-    if: always() && needs.ci-passed.result == 'success'
+    needs: [ci-passed, up, part]
+    if: always() && needs.up.result == 'success'
     runs-on: ubuntu-slim
     timeout-minutes: 15
     steps:

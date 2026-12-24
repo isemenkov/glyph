@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Hetzner Cloud servers for one workflow run each, running one
-# just-in-time GitHub runner, used by the Mutants and Profile workflows;
-# the reaper deletes those left past their deadline.
+# Hetzner Cloud servers for one workflow run each, every server running
+# one just-in-time GitHub runner, used by the Mutants, Profile and Fuzz
+# workflows; the reaper deletes those left past their deadline.
 set -Eeuo pipefail
 
 HCLOUD_VERSION=v1.71.0
@@ -29,10 +29,12 @@ usage: ci/hetzner.sh <command>
   up <name> <kind|type> [<hours>] [--perf]
                               create a server running one just-in-time
                               GitHub runner labelled <name>, wait until it
-                              is online
+                              is online; with SERVERS set, that many
+                              servers, <name>-0 and on, or none
   cost <name> <hourly>        print the billed hours and net EUR of the
                               server so far
-  down <name>                 delete the server and its runner registration
+  down <name>                 delete the server and its runner registration;
+                              with SERVERS set, those of all its servers
   reap [--dry-run]            delete glyph-ci servers past their deadline
 
 kind: mutants (lowest price per vCPU-hour, at least 1 GiB per vCPU, 8 or
@@ -42,16 +44,22 @@ value is a server type name.
 MAX_PRICE caps the net EUR per hour of the server (default: 0.05 for
 mutants, 0.15 for profile, none for a named type). When every type and
 location under it is sold out, up waits a minute and tries again, 5
-times, then fails without creating anything.
+times, then fails. A type over a limit of the Hetzner project is not
+tried again; when that stops every type, up fails at once.
+
+SERVERS (1 to 9) makes up create <name>-0 to <name>-<SERVERS - 1>, all of
+one type at one price, in any location. A type that cannot give all of
+them is given up and its servers are deleted. When up fails, for a runner
+that does not come online too, it deletes every server it created.
 
 MAX_COST caps the net EUR of one run: each type may live
 floor(MAX_COST / its hourly price) started hours, at most 24, and a type
 that cannot afford MIN_HOURS (1 to 24, default 1) is skipped; <hours> is
 then not needed. When no type is left, up fails without creating
-anything and names the MAX_COST that would do. SERVERS (default 1) is how
-many servers, each with its own up, share MAX_COST evenly. Without
-MAX_COST the server lives <hours> started hours and MIN_HOURS is refused.
-up outputs the hours and job-minutes (hours * 60 - 10) for the job
+anything and names the MAX_COST that would do. The SERVERS share MAX_COST
+evenly. Without MAX_COST the server lives <hours> started hours and
+MIN_HOURS is refused. up outputs the hours and job-minutes (hours * 60 -
+10, less the minutes between the first server and the last) for the job
 timeout.
 
 ci-passed reads GH_TOKEN (Actions: read) and GITHUB_REPOSITORY; up and
@@ -228,6 +236,108 @@ cost_needed() {
         }'
 }
 
+check_servers() {
+    [[ ${SERVERS:-1} =~ ^[1-9]$ ]] || die "SERVERS must be a whole number from 1 to 9, not $SERVERS"
+}
+
+server_names() {
+    local i
+    if [ -z "${SERVERS:-}" ]; then
+        echo "$1"
+        return
+    fi
+    for ((i = 0; i < SERVERS; i++)); do
+        echo "$1-$i"
+    done
+}
+
+# Joins the candidates of one type at one price, which differ in their
+# location only: "<type> <hourly> <vCPUs> <hours> <location>...", in the
+# order of their first ones.
+by_type() {
+    awk '{
+        key = $1 " " $3 " " $4 " " $5
+        if (!(key in locations)) order[++n] = key
+        locations[key] = locations[key] " " $2
+    } END { for (i = 1; i <= n; i++) print order[i] locations[order[i]] }'
+}
+
+# State of up, global for its EXIT trap: the names of all its servers, a
+# directory with a runner id and user data per name, the message of the
+# project limit that stopped the last type, the locations of the servers
+# and the seconds between the first and the last of them.
+UP_NAMES=()
+UP_DIR=""
+UP_LIMIT=""
+UP_LOCATIONS=()
+UP_SPREAD=0
+
+delete_all() {
+    local name
+    for name in "$@"; do
+        delete_server "$name" || echo "could not delete server $name" >&2
+        delete_runner "$name" || echo "could not delete runner $name" >&2
+    done
+}
+
+abandon() {
+    local status=$?
+    trap '' INT TERM
+    trap - EXIT
+    set +e
+    delete_all "${UP_NAMES[@]}"
+    rm -rf "$UP_DIR"
+    exit "$status"
+}
+
+register() {
+    local name=$1 perf=$2 jit
+    jit=$(gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runners/generate-jitconfig" \
+        -f name="$name" -F runner_group_id=1 -f 'labels[]=self-hosted' -f "labels[]=$name" \
+        -f work_folder=_work) || return
+    jq -r .runner.id <<<"$jit" >"$UP_DIR/$name.id" || return
+    user_data "$(jq -r .encoded_jit_config <<<"$jit")" "$perf" >"$UP_DIR/$name"
+}
+
+# Creates every server of up as this type, or leaves none and fails, with
+# UP_LIMIT set when a limit of the project was the reason.
+create_servers() {
+    local perf=$1 type=$2 hourly=$3 cores=$4 hours=$5
+    shift 5
+    local name location now first="" created=()
+    UP_LIMIT=""
+    UP_LOCATIONS=()
+    for name in "${UP_NAMES[@]}"; do
+        [ -f "$UP_DIR/$name" ] || register "$name" "$perf" || die "no runner config for $name"
+        for location in "$@"; do
+            now=$(date +%s)
+            echo "creating $name: $type in $location, $hourly EUR/h net, $cores vCPUs, up to $hours h"
+            if hcloud server create --name "$name" --type "$type" --image docker-ce \
+                --location "$location" --ssh-key "$LABEL" --firewall "$LABEL" \
+                --label "$LABEL=true" --label "run=${GITHUB_RUN_ID:-local}" \
+                --label "deadline=$((now + hours * 3600 + 900))" \
+                --user-data-from-file "$UP_DIR/$name" >/dev/null 2>"$UP_DIR/error"; then
+                created+=("$name")
+                UP_LOCATIONS+=("$location")
+                UP_SPREAD=$((now - ${first:=$now}))
+                continue 2
+            fi
+            cat "$UP_DIR/error" >&2
+            delete_server "$name" || true
+            UP_LIMIT=$(grep -m 1 resource_limit_exceeded "$UP_DIR/error" || true)
+            [ -z "$UP_LIMIT" ] || break
+        done
+        if [ ${#created[@]} -gt 0 ]; then
+            echo "$type gave ${#created[@]} of ${#UP_NAMES[@]} servers; deleting them"
+            delete_all "${created[@]}"
+            # The deleted servers may have used their runner configs, which
+            # work once.
+            rm -f "${created[@]/#/"$UP_DIR/"}"
+        fi
+        return 1
+    done
+}
+
 cmd_up() {
     [ $# -ge 2 ] || die "up needs a name and a kind or type"
     local name=$1 kind=$2 hours="" perf=0 arg
@@ -238,7 +348,7 @@ cmd_up() {
         *) hours=$arg ;;
         esac
     done
-    [[ ${SERVERS:-1} =~ ^[1-9]$ ]] || die "SERVERS must be a whole number from 1 to 9, not $SERVERS"
+    check_servers
     if [ -n "${MAX_COST:-}" ]; then
         [[ $MAX_COST =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "MAX_COST must be a number of EUR, not $MAX_COST"
         [[ ${MIN_HOURS:-1} =~ ^([1-9]|1[0-9]|2[0-4])$ ]] ||
@@ -250,8 +360,12 @@ cmd_up() {
     need_env HCLOUD_TOKEN GH_TOKEN GITHUB_REPOSITORY
     need hcloud gh jq
 
-    local max list over needed shared=""
-    [ "${SERVERS:-1}" -eq 1 ] || shared=" shared by $SERVERS servers"
+    local max list over needed shared="" what="a server" advice="raise the limit"
+    if [ "${SERVERS:-1}" -gt 1 ]; then
+        shared=" shared by $SERVERS servers"
+        what="$SERVERS servers of one type"
+        advice="use fewer servers or raise the limit"
+    fi
     max=${MAX_PRICE:-$(default_max_price "$kind")}
     [[ $max =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "MAX_PRICE must be a number of EUR per hour, not $max"
     list=$(candidates "$kind" "$max")
@@ -264,64 +378,62 @@ cmd_up() {
     echo "$list"
     ensure_resources
 
-    local jit runner_id encoded
-    jit=$(gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runners/generate-jitconfig" \
-        -f name="$name" -F runner_group_id=1 -f 'labels[]=self-hosted' -f "labels[]=$name" \
-        -f work_folder=_work)
-    runner_id=$(jq -r .runner.id <<<"$jit")
-    encoded=$(jq -r .encoded_jit_config <<<"$jit")
-    trap 'delete_server "$name"; delete_runner "$name"' ERR INT TERM
+    mapfile -t UP_NAMES < <(server_names "$name")
+    UP_DIR=$(mktemp -d)
+    trap abandon EXIT
+    trap 'exit 1' INT TERM
 
-    local data deadline
-    data=$(mktemp)
-    chmod 600 "$data"
-    user_data "$encoded" "$perf" >"$data"
-
-    local created="" type location hourly cores round
+    local entries left entry type hourly cores locations round limited=" " limit=""
+    mapfile -t entries < <(by_type <<<"$list")
     for round in 1 2 3 4 5; do
-        while read -r type location hourly cores hours; do
-            deadline=$(($(date +%s) + hours * 3600 + 900))
-            echo "creating $name: $type in $location, $hourly EUR/h net, $cores vCPUs, up to $hours h"
-            if hcloud server create --name "$name" --type "$type" --image docker-ce \
-                --location "$location" --ssh-key "$LABEL" --firewall "$LABEL" \
-                --label "$LABEL=true" --label "run=${GITHUB_RUN_ID:-local}" --label "deadline=$deadline" \
-                --user-data-from-file "$data" >/dev/null; then
-                created=1
-                break
+        left=()
+        for entry in "${entries[@]}"; do
+            read -r type hourly cores hours locations <<<"$entry"
+            [[ $limited != *" $type "* ]] || continue
+            # shellcheck disable=SC2086 # one argument per location
+            if create_servers "$perf" "$type" "$hourly" "$cores" "$hours" $locations; then
+                break 2
             fi
-            delete_server "$name"
-        done <<<"$list"
-        [ -n "$created" ] && break
-        if [ "$round" -lt 5 ]; then
-            echo "nothing at $max EUR/h net or less is available; trying again in a minute"
-            sleep 60
-        fi
+            if [ -n "$UP_LIMIT" ]; then
+                limited+="$type "
+                limit=${UP_LIMIT#hcloud: }
+            else
+                left+=("$entry")
+            fi
+        done
+        [ ${#left[@]} -gt 0 ] ||
+            die "the limits of the Hetzner project do not allow $what at $max EUR/h net or less: $limit; $advice (Hetzner console, Limits)"
+        entries=("${left[@]}")
+        [ "$round" -lt 5 ] ||
+            die "$what at $max EUR/h net or less could not be created in 5 tries${limit:+; other types: $limit}; over it:$over"
+        echo "$what at $max EUR/h net or less is not available; trying again in a minute"
+        sleep 60
     done
-    rm -f "$data"
-    if [ -z "$created" ]; then
-        delete_runner "$name"
-        die "no server type at $max EUR/h net or less could be created in 5 tries; over it:$over"
-    fi
-    output server-type "$type"
-    output location "$location"
-    output price-hourly "$hourly"
-    output hours "$hours"
-    output job-minutes "$((hours * 60 - 10))"
-    output runner-id "$runner_id"
 
-    local status=""
+    local waiting=("${UP_NAMES[@]}") offline status
     for _ in $(seq 60); do
-        status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runners/$runner_id" --jq .status 2>/dev/null || true)
-        [ "$status" = online ] && break
+        offline=()
+        for name in "${waiting[@]}"; do
+            status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runners/$(<"$UP_DIR/$name.id")" --jq .status 2>/dev/null || true)
+            if [ "$status" = online ]; then
+                echo "runner $name online"
+            else
+                offline+=("$name")
+            fi
+        done
+        waiting=("${offline[@]}")
+        [ ${#waiting[@]} -gt 0 ] || break
         sleep 10
     done
-    if [ "$status" != online ]; then
-        delete_server "$name"
-        delete_runner "$name"
-        die "runner $name did not come online within 10 minutes"
-    fi
-    trap - ERR INT TERM
-    echo "runner $name online"
+    [ ${#waiting[@]} -eq 0 ] || die "not online within 10 minutes: runner ${waiting[*]}"
+
+    output server-type "$type"
+    output location "$(printf '%s\n' "${UP_LOCATIONS[@]}" | sort -u | paste -sd ,)"
+    output price-hourly "$hourly"
+    output hours "$hours"
+    output job-minutes "$((hours * 60 - 10 - UP_SPREAD / 60))"
+    trap - EXIT INT TERM
+    rm -rf "$UP_DIR"
 }
 
 # Prints "<status> <conclusion or -> <url>" of the newest CI run of the
@@ -379,10 +491,15 @@ cmd_cost() {
 
 cmd_down() {
     [ $# -eq 1 ] || die "down needs the name"
+    check_servers
     need_env HCLOUD_TOKEN GH_TOKEN GITHUB_REPOSITORY
     need hcloud gh
-    delete_server "$1"
-    delete_runner "$1"
+    local name failed=0
+    for name in $(server_names "$1"); do
+        delete_server "$name" || failed=1
+        delete_runner "$name" || failed=1
+    done
+    [ "$failed" = 0 ] || die "could not delete everything of $1"
 }
 
 cmd_reap() {

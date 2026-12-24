@@ -1,7 +1,7 @@
 name: Mutants part
 
 # One part of a mutation run on a Hetzner server of its own, called by
-# mutants.yml for each part.
+# mutants.yml for each part once all servers are online.
 on:
   workflow_call:
     inputs:
@@ -9,9 +9,6 @@ on:
         type: string
         required: true
       index:
-        type: number
-        required: true
-      servers:
         type: number
         required: true
       commit:
@@ -26,14 +23,11 @@ on:
       server-type:
         type: string
         required: true
-      max-price:
+      price-hourly:
         type: string
         required: true
-      max-cost:
-        type: string
-        required: true
-      min-hours:
-        type: string
+      job-minutes:
+        type: number
         required: true
       resume:
         type: string
@@ -52,36 +46,11 @@ env:
   SERVER: glyph-ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.index }}
 
 jobs:
-  up:
-    runs-on: ubuntu-slim
-    timeout-minutes: 20
-    outputs:
-      server-type: ${{ steps.up.outputs.server-type }}
-      price-hourly: ${{ steps.up.outputs.price-hourly }}
-      job-minutes: ${{ steps.up.outputs.job-minutes }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-          sparse-checkout: ci
-      - run: ci/hetzner.sh install
-      - id: up
-        env:
-          HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
-          GH_TOKEN: ${{ secrets.RUNNER_TOKEN }}
-          KIND: ${{ inputs.server-type == 'auto' && 'mutants' || inputs.server-type }}
-          MAX_PRICE: ${{ inputs.max-price }}
-          MAX_COST: ${{ inputs.max-cost }}
-          MIN_HOURS: ${{ inputs.min-hours }}
-          SERVERS: ${{ inputs.servers }}
-        run: ci/hetzner.sh up "$SERVER" "$KIND"
-
   mutants:
-    needs: up
     runs-on: [self-hosted, "glyph-ci-${{ github.run_id }}-${{ github.run_attempt }}-${{ inputs.index }}"]
     # The hours max-cost buys minus 10 minutes: a guard against a hung
     # run, not a limit on a normal one.
-    timeout-minutes: ${{ fromJSON(needs.up.outputs.job-minutes) }}
+    timeout-minutes: ${{ inputs.job-minutes }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -136,7 +105,8 @@ jobs:
             args="$args --shard $PART"
             earlier=$earlier/part-${PART%/*}-of-${PART#*/}
           fi
-          # A part whose server never came has nothing to go on with.
+          # A part cut off before it tested anything has nothing to go
+          # on with.
           if [ -n "$RESUME" ] && [ -d "$earlier" ]; then
             mv "$earlier" mutants.out
             args="$args --iterate"
@@ -153,8 +123,8 @@ jobs:
           if-no-files-found: ignore
 
   down:
-    needs: [up, mutants]
-    if: always() && needs.up.result != 'skipped'
+    needs: mutants
+    if: always()
     runs-on: ubuntu-slim
     timeout-minutes: 10
     steps:
@@ -164,13 +134,12 @@ jobs:
           sparse-checkout: ci
       - run: ci/hetzner.sh install
       - name: Cost
-        if: needs.up.outputs.price-hourly != ''
         continue-on-error: true
         env:
           HCLOUD_TOKEN: ${{ secrets.HCLOUD_TOKEN }}
-          PRICE: ${{ needs.up.outputs.price-hourly }}
+          PRICE: ${{ inputs.price-hourly }}
           PART: ${{ inputs.part }}
-          SERVER_TYPE: ${{ needs.up.outputs.server-type }}
+          SERVER_TYPE: ${{ inputs.server-type }}
         run: |
           {
             echo "Part $PART, server type $SERVER_TYPE."

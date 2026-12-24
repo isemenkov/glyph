@@ -113,7 +113,7 @@ The tests below, seen failing on the present code.
 
 ## Status
 
-Implemented 2026-12-24, 0.13.90 (untagged); `CI` pending. The six new
+Implemented 2026-12-24, 0.13.90 (untagged); `CI` green on `87bad1f`. The six new
 tests of `glyph` failed before the fix and pass after. All 840 tests run
 of `glyph-git` and `glyph` pass (3 skipped); `make lint` is clean.
 

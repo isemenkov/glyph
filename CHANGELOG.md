@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.91] - 2026-12-24 (untagged)
+
+### Changed
+
+- The `Mutants` workflow starts testing only when the servers of all
+  parts are online. When one is missing it deletes the others and fails
+  with the reason. A limit of the Hetzner project is no longer retried
+  like a sold-out server type.
+
 ## [0.13.90] - 2026-12-24 (untagged)
 
 ### Security

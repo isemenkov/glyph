@@ -924,6 +924,182 @@ cpx42 fsn1 0.0945 8 12" "$(MAX_COST=1.20 MIN_HOURS=12 with_hours "" <<<"$prices"
     check "nothing created when refused" "" "$(cat "$work/up-calls")"
     unset -f hcloud gh up
 
+    # A fake Hetzner project and GitHub. $work/cloud/servers holds
+    # "<name> <type> <location>" per server; refuse decides on each new
+    # one, by its type, location and the servers there are, and prints
+    # Hetzner's error to refuse it. The runners named in $unreachable stay
+    # offline.
+    cloud=$work/cloud
+    declare -A sizes=([cx43]=8 [cx53]=16)
+    hcloud() {
+        local name=${4:-} type="" location="" jit=""
+        case "$1 $2" in
+        "server-type list") cat "$types" ;;
+        "server describe") grep -q "^$3 " "$cloud/servers" ;;
+        "server delete")
+            sed -i "/^$3 /d" "$cloud/servers"
+            echo "delete $3" >>"$cloud/log"
+            ;;
+        "server create")
+            while [ $# -gt 0 ]; do
+                case $1 in
+                --type) type=$2 ;;
+                --location) location=$2 ;;
+                --user-data-from-file) jit=$(grep -o "jit-[0-9]*" "$2") ;;
+                esac
+                shift
+            done
+            if refuse "$type" "$location" "$(grep -c . "$cloud/servers")" >&2; then
+                echo "refuse $name $type $location" >>"$cloud/log"
+                return 1
+            fi
+            echo "$name $type $location" >>"$cloud/servers"
+            echo "create $name $type $location" >>"$cloud/log"
+            echo "$jit" >>"$cloud/used"
+            ;;
+        esac
+    }
+    gh() {
+        local name id
+        case "$*" in
+        *generate-jitconfig*)
+            name=$(printf '%s\n' "$@" | sed -n 's/^name=//p')
+            id=$(($(cat "$cloud/next") + 1))
+            echo "$id" >"$cloud/next"
+            echo "$name $id" >>"$cloud/runners"
+            echo "{\"runner\": {\"id\": $id}, \"encoded_jit_config\": \"jit-$id\"}"
+            ;;
+        *"-X DELETE"*) sed -i "/ ${4##*/}\$/d" "$cloud/runners" ;;
+        *--paginate*)
+            name=${5#*== \"}
+            sed -n "s/^${name%%\"*} //p" "$cloud/runners"
+            ;;
+        *)
+            name=$(sed -n "s/ ${2##*/}\$//p" "$cloud/runners")
+            if [[ " $unreachable " == *" $name "* ]]; then echo offline; else echo online; fi
+            ;;
+        esac
+    }
+    sleep() { echo "sleep $1" >>"$cloud/log"; }
+    sold_out() { echo "hcloud: error during placement (resource_unavailable, 6d42)"; }
+    limited() { echo "hcloud: shared core limit exceeded (resource_limit_exceeded, 0e61)"; }
+    cores() {
+        local type n=0
+        while read -r _ type _; do n=$((n + sizes[$type])); done <"$cloud/servers"
+        echo "$n"
+    }
+    up() {
+        rm -rf "$cloud"
+        mkdir "$cloud"
+        : >"$cloud/servers"
+        : >"$cloud/runners"
+        : >"$cloud/log"
+        echo 0 >"$cloud/next"
+        : >"$cloud/output"
+        (
+            set -e
+            export TMPDIR=$cloud
+            HCLOUD_TOKEN=t GH_TOKEN=t GITHUB_REPOSITORY=o/r MAX_PRICE='' MAX_COST=1.20 MIN_HOURS=12 \
+                GITHUB_OUTPUT=$cloud/output cmd_up s "$@"
+        ) >"$cloud/out" 2>&1
+        echo $? >"$cloud/exit"
+    }
+    left() { cat "$cloud/exit" "$cloud/servers" "$cloud/runners"; }
+    unreachable=""
+
+    refuse() { return 1; }
+    SERVERS=2 up mutants
+    check "all servers come: names and one type" "0
+s-0 cx53 fsn1
+s-1 cx53 fsn1
+s-0 1
+s-1 2" "$(left)"
+    check "all servers come: one set of outputs" "server-type=cx53
+location=fsn1
+price-hourly=0.04
+hours=15
+job-minutes=890" "$(cat "$cloud/output")"
+
+    SERVERS=1 up mutants
+    check "one server of a run with parts is numbered" "s-0 cx53 fsn1" "$(cat "$cloud/servers")"
+
+    refuse() { [ "$2" = fsn1 ] && [ "$3" -ge 1 ] && sold_out; }
+    SERVERS=3 up cx43
+    check "servers of one type in two locations" "0
+s-0 cx43 fsn1
+s-1 cx43 nbg1
+s-2 cx43 nbg1
+location=fsn1,nbg1" "$(cat "$cloud/exit" "$cloud/servers"; grep location "$cloud/output")"
+
+    refuse() { [ "$3" -ge 2 ] && sold_out; }
+    SERVERS=3 up mutants
+    check "the last server sold out: none left" 1 "$(left)"
+    check "the last server sold out: five tries" "4 sleep 60" "$(grep sleep "$cloud/log" | uniq -c | sed 's/^ *//')"
+    check "the last server sold out: reason" \
+        "hetzner: 3 servers of one type at 0.05 EUR/h net or less could not be created in 5 tries; over it: cpx51/ash 0.095" \
+        "$(tail -n 1 "$cloud/out" | cut -d ' ' -f 1-24)"
+    check "no outputs without all servers" "" "$(cat "$cloud/output")"
+    check "no two servers start with one runner config" "" "$(sort "$cloud/used" | uniq -d)"
+
+    # A project limit of 16 vCPUs.
+    refuse() { [ "$(($(cores) + ${sizes[$1]}))" -gt 16 ] && limited; }
+    SERVERS=3 up cx43
+    check "the limit stops the third: none left" 1 "$(left)"
+    check "the limit stops the third: no waiting, one location" "create s-0 cx43 fsn1
+create s-1 cx43 fsn1
+refuse s-2 cx43 fsn1
+delete s-0
+delete s-1" "$(cat "$cloud/log")"
+    check "the limit stops the third: reason" \
+        "hetzner: the limits of the Hetzner project do not allow 3 servers of one type at 1000 EUR/h net or less: shared core limit exceeded (resource_limit_exceeded, 0e61); use fewer servers or raise the limit (Hetzner console, Limits)" \
+        "$(tail -n 1 "$cloud/out")"
+
+    SERVERS=2 up mutants
+    check "the limit stops the second cx53: two cx43" "0
+s-0 cx43 fsn1
+s-1 cx43 fsn1
+server-type=cx43" "$(cat "$cloud/exit" "$cloud/servers"; grep server-type "$cloud/output")"
+
+    refuse() {
+        # shellcheck disable=SC2317 # up calls it through hcloud
+        if [ "$1" = cx53 ]; then limited; else [ "$(grep -c sleep "$cloud/log")" -lt 2 ] && sold_out; fi
+    }
+    SERVERS=2 up mutants
+    check "a limited type is not tried again while another is sold out" "1 cx53
+0
+s-0 cx43 fsn1
+s-1 cx43 fsn1" "$(grep -c 'refuse.*cx53' "$cloud/log") cx53
+$(cat "$cloud/exit" "$cloud/servers")"
+
+    refuse() { return 1; }
+    unreachable=s-1
+    SERVERS=2 up mutants
+    check "a runner never online: none left" 1 "$(left)"
+    check "a runner never online: reason" "hetzner: not online within 10 minutes: runner s-1" "$(tail -n 1 "$cloud/out")"
+    check "a runner never online: no outputs" "" "$(cat "$cloud/output")"
+    unreachable=""
+
+    (unset SERVERS; up mutants)
+    check "without SERVERS: one server with the plain name" "0
+s cx53 fsn1
+s 1" "$(left)"
+    (unset SERVERS; MAX_COST='' up mutants)
+    check "without SERVERS: job minutes" "job-minutes=1430" "$(grep job-minutes "$cloud/output")"
+
+    down() { (HCLOUD_TOKEN=t GH_TOKEN=t GITHUB_REPOSITORY=o/r cmd_down s 2>&1) >/dev/null; }
+    SERVERS=3 up mutants
+    sed -i '/^s-1 /d' "$cloud/servers"
+    SERVERS=3 down
+    check "down deletes what is left of all servers" "0 " "$? $(cat "$cloud/servers" "$cloud/runners")"
+
+    # A cancelled job: the signal comes while up waits for the runners.
+    unreachable=s-1
+    sleep() { kill -TERM "$BASHPID"; }
+    SERVERS=2 up mutants
+    check "a cancelled up leaves nothing" 1 "$(left)"
+    check "up leaves no runner config on disk" "" "$(find "$cloud" -mindepth 1 -name 'tmp.*')"
+    unset -f hcloud gh sleep refuse up down left cores sold_out limited
+
     check "billed, under an hour" "Server cost: 1 h × 0.0256 EUR/h = 0.0256 EUR net" "$(billed 3180 0.0256)"
     check "billed, started hours" "Server cost: 3 h × 0.04 EUR/h = 0.1200 EUR net" "$(billed 7201 0.04)"
     check "billed, exact hours" "Server cost: 2 h × 0.04 EUR/h = 0.0800 EUR net" "$(billed 7200 0.04)"

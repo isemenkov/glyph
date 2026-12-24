@@ -140,8 +140,9 @@ toolchain bump or as part of a plan.
 Once approved, start the `Mutants` workflow, which runs `make mutants`
 on a Hetzner server created for the run (scope `changed`, `full`, or
 `diff` against a base; [cloud runs](architecture/testing.md#cloud-runs)),
-a full run with `servers` 3, as it does not fit into the 24 hours one
-server may live, or run `make mutants` locally in the background (`ARGS="--changed-since
+a full run with `servers` 2 and `max-cost` 1.25, as it does not fit into
+the 24 hours one server may live and the Hetzner project's limit does
+not allow 3, or run `make mutants` locally in the background (`ARGS="--changed-since
 last"`, `ARGS="--in-diff mutants.diff"` after `git diff master >
 mutants.diff`, or none for full). The summary (`ci/mutants-due.sh
 summary`) starts with whether the run holds and is complete:
