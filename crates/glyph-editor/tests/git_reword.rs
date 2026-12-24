@@ -460,3 +460,33 @@ fn the_message_takes_the_git_commit_language_when_configured() {
         .map(|doc| doc.language().map(str::to_owned));
     assert_eq!(language, Ok(Some("git-commit".to_owned())));
 }
+
+#[test]
+fn only_a_message_takes_the_git_commit_language() {
+    let mut editor = keyed("");
+    let user = Languages::parse(
+        "[[language]]\nname = \"git-commit\"\ngrammar = \"toml\"\nfile-types = [\"gitcommit\"]\n",
+        Path::new("languages.toml"),
+        &["json", "rust", "toml"],
+    )
+    .unwrap_or_else(|err| panic!("{err:?}"));
+    editor.set_languages(Languages::builtin().merged(&user));
+    let text = FileText::new(Rope::from_str("fn a() {}\n"));
+    editor.open_file(PathBuf::from("/r/a.rs"), text, Place::Focused);
+    assert_eq!(editor.focused_document().language(), Some("rust"));
+}
+
+#[test]
+fn a_reword_closing_the_last_document_shows_the_dashboard() {
+    let (mut editor, _, _) = message();
+    editor.git_reworded(Path::new(FILE), reworded());
+    assert!(shows_log(&editor));
+    assert!(editor.dashboard().is_none());
+    let (mut editor, _, _) = message();
+    let log = editor.git_log_document().unwrap_or_else(|| panic!());
+    editor
+        .close_document(log)
+        .unwrap_or_else(|err| panic!("{err}"));
+    editor.git_reworded(Path::new(FILE), reworded());
+    assert!(editor.dashboard().is_some());
+}

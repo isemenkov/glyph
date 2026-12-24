@@ -450,3 +450,68 @@ fn scrolling_sideways_moves_both_sides() {
     let left = |id| editor.view(id).map(glyph_editor::View::left);
     assert_eq!((left(base), left(view)), (Ok(50.0), Ok(50.0)));
 }
+
+#[test]
+fn a_change_below_the_lines_asked_for_is_not_shown() {
+    let (editor, base, view) = beside(HEAD, "a\nB\nc\nd\ne\nf\ng\n");
+    for id in [base, view] {
+        assert_eq!(editor.shown_changes(id, &(0..1)), []);
+        assert_eq!(editor.shown_changes(id, &(0..2)).len(), 1);
+        assert_eq!(editor.shown_changes(id, &(2..7)), []);
+    }
+}
+
+#[test]
+fn staged_and_unstaged_changes_are_told_apart() {
+    let mut editor = hunk_editor(
+        Mode::Normal,
+        "a\nb\nc\nd\n",
+        "a\nB\nc\nd\n",
+        "#[a|]#\nB\nc\nD\n",
+    );
+    split(&mut editor);
+    let (base, view) = pair(&editor);
+    for id in [base, view] {
+        let staged: Vec<_> = editor
+            .shown_changes(id, &(0..4))
+            .into_iter()
+            .map(|change| (change.lines, change.staged))
+            .collect();
+        assert_eq!(staged, [(1..2, true), (3..4, false)]);
+    }
+}
+
+#[test]
+fn closing_the_pair_from_a_third_view_keeps_the_focus_there() {
+    let (mut editor, base, view) = beside(HEAD, "a\nB\nc\nd\ne\nf\ng\n");
+    let third = editor
+        .split_view(Axis::Horizontal)
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(editor.focused(), third);
+    assert_eq!(editor.toggle_diff_split(view), Ok(Some(false)));
+    assert!(!editor.layout().leaves().contains(&base));
+    assert_eq!(editor.focused(), third);
+}
+
+#[test]
+fn a_view_scrolled_before_the_base_text_is_replaced_stays_in_the_old_text() {
+    let text = lines(10);
+    let (mut editor, base_view, view) = beside("x\n", &text);
+    sized(&mut editor, [base_view, view], 5);
+    let head = text
+        .replace("line 7\n", "line seven\n")
+        .replace("line 8\n", "line eight\n");
+    let id = document_of(&editor, view);
+    assert!(editor.set_git_base(id, 2, Some(base(&head, &head))));
+    diffed(&mut editor, &head, &head);
+    let at = text.find("line 8").unwrap_or_default();
+    assert_eq!(
+        editor.set_selection(view, Selection::single(at, at + 1)),
+        Ok(())
+    );
+    assert_eq!(editor.scroll_view(view, 1), Ok(true));
+    assert_eq!(document(&editor, base_view).text(), "x\n");
+    assert_eq!(cursor_line(&editor, base_view), 1);
+    let _ = editor.take_requests();
+    assert_eq!(document(&editor, base_view).text(), &Rope::from_str(&head));
+}

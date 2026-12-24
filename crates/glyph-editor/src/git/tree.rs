@@ -841,6 +841,19 @@ mod tests {
     }
 
     #[test]
+    fn a_file_added_on_both_sides_is_drawn_as_a_conflict() {
+        let tree = tree(&[entry(EntryKind::Conflicted, "AA", "c.rs")]);
+        assert_eq!(rows(&tree), ["▾ Conflicts 1", "└╴  c.rs AA"]);
+        assert_eq!(tree.items()[1].cells[6].style, CellStyle::Deleted);
+    }
+
+    #[test]
+    fn a_changed_file_adds_nothing_to_its_folders_sums() {
+        let files = change_files(&[entry(EntryKind::Changed, ".M", "src/a.rs")]);
+        assert!(files[0].sums().is_none());
+    }
+
+    #[test]
     fn single_folder_chains_compact_and_a_folder_with_files_does_not() {
         let tree = tree(&[
             entry(EntryKind::Changed, ".M", "a/b/c/x.rs"),

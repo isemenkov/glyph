@@ -180,4 +180,13 @@ exclude_re = [
     'replace anchor -> usize with 0$',
     # The line past the text reads as blank.
     'code_block\.rs:\d+:16: replace < with <= in indent_blocks$',
+    # The flag only tells the kept rows of staged hunks from the others'; negated, it still does.
+    'git/diff\.rs:\d+:33: replace == with != in change_blocks$',
+    # On the paired row itself no row is left to step, back or forth.
+    'git/diff_split\.rs:\d+:12: replace < with <= in beside$',
+    # A header's or folder's end is set again once the rows under it are added, and nothing reads it before.
+    'git/tree\.rs:\d+:25: replace \+ with \* in ChangeTree::set_files$',
+    'git/tree\.rs:425:25: replace \+ with \* in ChangeTree::flatten$',
+    # Every row found has a node, so the end taken without one is never used.
+    'git/tree\.rs:\d+:46: replace \+ with \* in ChangeTree::files_of$',
 ]

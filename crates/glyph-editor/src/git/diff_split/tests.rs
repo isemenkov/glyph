@@ -2,7 +2,9 @@ use glyph_core::diff;
 use proptest::prelude::*;
 
 use super::*;
-use crate::lsp::inlays::Inlays;
+use crate::git::diff::Changes;
+use crate::git::{Base, ObjectId, Repo, Side};
+use crate::lsp::inlays::{Affinity, Inlay, InlayContent, InlaySource, Inlays};
 use crate::rows::Wrap;
 use crate::wrap::{Measure, WrapCache};
 
@@ -98,6 +100,27 @@ fn rows_of_other_sources_are_matched_beside_them() {
 }
 
 #[test]
+fn rows_above_a_changed_base_line_are_matched_beside_them() {
+    let sides = Sides::new("a\nb\nc\n", "a\nB\nc\n", &[], None);
+    let maps = [map(&[(1, 2)], &[]), map(&[], &[])];
+    let [base, current] = sides.rows(&maps);
+    assert_eq!(
+        fillers(&sides.hunks, &base, &current, &[]),
+        (vec![], vec![(1, 2)])
+    );
+}
+
+#[test]
+fn between_hunks_only_lines_both_sides_have_are_paired() {
+    let mut sides = Sides::new("a\nb\nc\n", "a\nb\nc\nd\ne\n", &[(2, 1)], None);
+    sides.hunks = vec![
+        Hunk::new(0..1, 0..1, Stage::Unstaged),
+        Hunk::new(2..3, 4..5, Stage::Unstaged),
+    ];
+    assert_eq!(sides.fillers(), (vec![], vec![]));
+}
+
+#[test]
 fn a_wrapped_line_beside_a_short_one_gets_its_rows_back() {
     let sides = Sides::new("a\nb\nc\n", "a\nbbb bbb bbb\nc\n", &[], Some(5));
     assert_eq!(sides.fillers(), (vec![(2, 2)], vec![]));
@@ -120,6 +143,138 @@ fn the_edit_between_two_texts_is_the_part_that_differs() {
             .unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(rope, new, "{old:?} to {new:?}");
     }
+}
+
+#[test]
+fn a_base_changed_in_one_place_is_edited_only_there() {
+    let changes = replacement(&Rope::from_str("abcd"), &Rope::from_str("abxd"));
+    let only = ChangeSet::from_edits(4, [Edit::replace(2, 3, "x")]);
+    assert_eq!(changes, only.ok());
+}
+
+fn side(text: &str, digit: char) -> Side {
+    let hex: String = std::iter::repeat_n(digit, 40).collect();
+    Side {
+        oid: ObjectId::parse(&hex).unwrap_or_else(|| panic!("{hex}")),
+        text: Some(Rope::from_str(text)),
+    }
+}
+
+/// `text` in the focused view, diffed against `head` and an index of
+/// other text.
+fn diffed(head: &str, text: &str) -> (Editor, ViewId) {
+    let mut editor = Editor::with_builtin_commands();
+    let path = std::path::PathBuf::from("/r/a.rs");
+    let document = editor.open_document(Rope::from_str(text), Some(path.clone()));
+    let view = editor
+        .open_view(document)
+        .unwrap_or_else(|err| panic!("{err}"));
+    let repo = Repo {
+        root: "/r".into(),
+        git_dir: "/r/.git".into(),
+        common_dir: "/r/.git".into(),
+    };
+    assert!(editor.set_git_repo(document, &path, Some(repo)));
+    let base = Base {
+        head: Some(side(head, '1')),
+        index: Some(side("index\n", '2')),
+    };
+    assert!(editor.set_git_base(document, 1, Some(base.clone())));
+    let doc = &editor.documents[&document];
+    let (version, generation) = (doc.version, doc.git_base_generation());
+    let changes = Changes::compute(&base, &doc.rope, version);
+    assert!(editor.set_git_changes(document, version, generation, changes));
+    (editor, view)
+}
+
+/// The base view of the only pair.
+fn base_view(editor: &Editor) -> ViewId {
+    let [pair] = editor.git.splits.pairs.as_slice() else {
+        panic!("{:?}", editor.git.splits.pairs);
+    };
+    pair.base_view
+}
+
+#[test]
+fn a_split_wanted_again_stays_and_one_on_the_other_base_replaces_it() {
+    let (mut editor, view) = diffed("a\n", "b\n");
+    editor.want_diff_split(view, ChangesBase::Head);
+    assert_eq!(editor.diff_split_of(view), Some((view, ChangesBase::Head)));
+    assert_eq!(editor.views[&view].changes_base(), None);
+    let first = base_view(&editor);
+    editor.want_diff_split(view, ChangesBase::Head);
+    assert_eq!(base_view(&editor), first);
+    editor.want_diff_split(view, ChangesBase::Index);
+    assert_eq!(editor.diff_split_of(view), Some((view, ChangesBase::Index)));
+    assert_ne!(base_view(&editor), first);
+}
+
+#[test]
+fn a_wanted_split_without_room_shows_the_changes_in_the_text() {
+    let (mut editor, view) = diffed("a\n", "b\n");
+    assert_eq!(editor.set_view_size(view, 20, 12), Ok(()));
+    editor.want_diff_split(view, ChangesBase::Index);
+    assert_eq!(editor.diff_split_of(view), None);
+    assert_eq!(editor.views[&view].changes_base(), Some(ChangesBase::Index));
+}
+
+#[test]
+fn leaving_the_project_drops_the_wanted_splits() {
+    let (mut editor, view) = diffed("a\n", "b\n");
+    let document = editor.views[&view].document;
+    let splits = &mut editor.git.splits;
+    splits.wanted.insert(view, (document, ChangesBase::Head));
+    splits.leave();
+    assert_eq!(splits.wanted, BTreeMap::new());
+}
+
+#[test]
+fn only_the_base_view_leads_to_the_documents_view() {
+    let (mut editor, view) = diffed("a\n", "b\n");
+    editor.want_diff_split(view, ChangesBase::Head);
+    let base = base_view(&editor);
+    assert_eq!(editor.beside_base(base), Some(view));
+    assert_eq!(editor.beside_base(view), None);
+}
+
+#[test]
+fn only_the_view_beside_the_focused_one_follows_it() {
+    let (mut editor, view) = diffed("a\n", "b\n");
+    editor.want_diff_split(view, ChangesBase::Head);
+    let base = base_view(&editor);
+    let follows = |editor: &Editor| (editor.follows_beside(base), editor.follows_beside(view));
+    assert_eq!(editor.focused(), view);
+    assert_eq!(follows(&editor), (true, false));
+    assert_eq!(editor.focus(base), Ok(()));
+    assert_eq!(follows(&editor), (false, true));
+    let other = editor
+        .split_view(Axis::Horizontal)
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(editor.focused(), other);
+    assert_eq!(follows(&editor), (false, false));
+    assert!(!editor.follows_beside(other));
+}
+
+#[test]
+fn lines_with_rows_above_and_wrapping_ones_with_inlays_are_uneven() {
+    let (mut editor, view) = diffed("a\n", "a\nb\nc\nd");
+    let document = editor.views[&view].document;
+    let inlay = |pos| Inlay {
+        pos,
+        affinity: Affinity::Before,
+        content: InlayContent::Text {
+            text: "hint".to_owned(),
+            role: Role::Text,
+        },
+    };
+    assert_eq!(
+        editor.set_inlays(document, InlaySource::Test, vec![inlay(0), inlay(7)]),
+        Ok(())
+    );
+    let doc = &editor.documents[&document];
+    let map = map(&[(2, 1)], &[]);
+    assert_eq!(uneven_lines(doc, &map, false), [2]);
+    assert_eq!(uneven_lines(doc, &map, true), [0, 2, 3]);
 }
 
 fn text() -> impl Strategy<Value = String> {

@@ -488,3 +488,29 @@ fn progress_of_another_documents_server_is_not_joined() {
     activities.tick(start + LOADER_DELAY);
     assert_eq!(shown(&activities), Some(("vue: definition", 1)));
 }
+
+#[test]
+fn an_ssh_question_is_held_only_while_none_is_open_and_one_waits() {
+    let start = Instant::now();
+    let target = Target::parse(b"ssh://box").unwrap_or_else(|err| panic!("{err}"));
+    let mut editor = Editor::with_builtin_commands();
+    editor.set_remote(Some(&target));
+    let held = |editor: &mut Editor| {
+        editor.tick_activities(start);
+        editor.loader().is_some()
+    };
+    assert!(!held(&mut editor), "none asked");
+    editor.ssh_ask(1, "username:".to_owned());
+    editor.ssh_ask(2, "password:".to_owned());
+    assert!(!held(&mut editor), "one is open");
+    run(&mut editor, "buffer_picker");
+    assert_eq!(editor.prompt(), None);
+    assert!(held(&mut editor), "the picker took its place");
+    editor.close_picker();
+    assert_eq!(
+        editor.prompt().map(|prompt| prompt.label().to_owned()),
+        Some("username: ".to_owned()),
+        "the one put aside comes first"
+    );
+    assert!(!held(&mut editor));
+}

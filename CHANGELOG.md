@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.80] - 2026-12-24 (untagged)
+
+### Changed
+
+- 81 mutants the tests of the git code of `glyph-editor`, without the
+  log, missed are now caught, and five that change nothing are excluded
+  from mutation runs.
+
 ## [0.13.79] - 2026-12-24 (untagged)
 
 ### Changed

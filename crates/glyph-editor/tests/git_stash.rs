@@ -315,3 +315,29 @@ fn outcomes_say_what_happened() {
         assert_eq!(editor.message(), Some(message));
     }
 }
+
+#[test]
+fn only_outcomes_of_a_git_that_ran_may_have_changed_files() {
+    for outcome in [
+        StashOutcome::Stashed,
+        StashOutcome::Applied,
+        StashOutcome::Popped,
+        StashOutcome::Dropped(id(A)),
+        StashOutcome::Conflicts(1),
+        StashOutcome::StashFailed("x".into()),
+    ] {
+        assert!(outcome.ran(), "{outcome:?}");
+    }
+    for outcome in [
+        stashes(),
+        StashOutcome::NoChanges,
+        StashOutcome::Unmerged,
+        StashOutcome::Gone,
+        StashOutcome::NotRepo,
+        StashOutcome::Unsaved,
+        StashOutcome::Busy(SyncCommand::Pull),
+        StashOutcome::Failed("x".into()),
+    ] {
+        assert!(!outcome.ran(), "{outcome:?}");
+    }
+}

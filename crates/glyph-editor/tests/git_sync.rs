@@ -410,3 +410,87 @@ fn a_paste_for_a_question_its_job_closed_is_dropped() {
         Some("l".to_owned())
     );
 }
+
+#[test]
+fn an_answer_gives_its_bytes() {
+    assert_eq!(Answer::new("pä".to_owned()).as_bytes(), "pä".as_bytes());
+}
+
+#[test]
+fn a_sync_of_a_project_left_ends_nothing_in_the_next() {
+    let mut editor = editor();
+    let late = started(&mut editor, "git_fetch");
+    editor.leave_project();
+    assert!(!editor.git_syncing());
+    let job = started(&mut editor, "git_push");
+    editor.git_sync_done(late, SyncOutcome::Fetched);
+    assert!(editor.git_syncing());
+    assert_eq!(editor.message(), None);
+    editor.git_sync_done(job, SyncOutcome::PushedNothing);
+    assert!(!editor.git_syncing());
+}
+
+/// The input and cursor of the question's prompt after `press`, from
+/// `ab cd` with the cursor on the space; `None` once it closed.
+fn after_key(press: &KeyPress) -> Option<(String, usize)> {
+    let mut editor = editor();
+    let job = started(&mut editor, "git_push");
+    editor.git_sync_ask(job, 1, "Username: ".to_owned());
+    type_text(&mut editor, "ab cd");
+    for _ in 0..3 {
+        key(&mut editor, "left");
+    }
+    editor
+        .key(press, Instant::now())
+        .unwrap_or_else(|err| panic!("{press:?}: {err}"));
+    editor
+        .prompt()
+        .map(|prompt| (prompt.input().to_owned(), prompt.cursor()))
+}
+
+#[test]
+fn each_key_of_a_question_works_only_with_its_own_modifier() {
+    let kept = Some(("ab cd", 2));
+    for (name, with_plain, with_ctrl) in [
+        ("ret", None, kept),
+        ("esc", None, kept),
+        ("backspace", Some(("a cd", 1)), kept),
+        ("del", Some(("abcd", 2)), kept),
+        ("left", Some(("ab cd", 1)), kept),
+        ("right", Some(("ab cd", 3)), kept),
+        ("home", Some(("ab cd", 0)), kept),
+        ("end", Some(("ab cd", 5)), kept),
+        ("a", Some(("aba cd", 3)), Some(("ab cd", 0))),
+        ("c", Some(("abc cd", 3)), None),
+        ("e", Some(("abe cd", 3)), Some(("ab cd", 5))),
+        ("u", Some(("abu cd", 3)), Some((" cd", 0))),
+        ("w", Some(("abw cd", 3)), Some((" cd", 0))),
+        ("x", Some(("abx cd", 3)), kept),
+    ] {
+        for (key, expected) in [
+            (name.to_owned(), with_plain),
+            (format!("C-{name}"), with_ctrl),
+            (format!("A-{name}"), kept),
+        ] {
+            let press = KeyPress {
+                key: Key::parse(&key).unwrap_or_else(|err| panic!("{err}")),
+                fallback: None,
+                text: (name.len() == 1).then(|| name.to_owned()),
+            };
+            let after = after_key(&press);
+            let after = after.as_ref().map(|(input, at)| (input.as_str(), *at));
+            assert_eq!(after, expected, "{key}");
+        }
+    }
+}
+
+#[test]
+fn a_fallback_key_of_a_question_edits_but_types_nothing() {
+    let press = |fallback: &str| KeyPress {
+        key: Key::new(KeyCode::Char('ф'), Modifiers::CTRL),
+        fallback: Some(Key::parse(fallback).unwrap_or_else(|err| panic!("{err}"))),
+        text: Some("ф".to_owned()),
+    };
+    assert_eq!(after_key(&press("C-a")), Some(("ab cd".to_owned(), 0)));
+    assert_eq!(after_key(&press("x")), Some(("ab cd".to_owned(), 2)));
+}

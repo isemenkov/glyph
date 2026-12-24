@@ -290,3 +290,64 @@ fn abort_asks_first() {
     editor.git_operation_done(OperationOutcome::Unsaved);
     assert_eq!(editor.message(), Some("save or close modified files first"));
 }
+
+fn serial(editor: &Editor) -> u64 {
+    editor.focused_document().git_conflicts_serial()
+}
+
+#[test]
+fn conflicts_that_go_away_raise_their_serial_by_one() {
+    let mut resolved = conflict_editor(&format!("#[|]#{TWO}"), true);
+    let doc = resolved.focused_view().document();
+    let before = serial(&resolved);
+    assert!(resolved.set_git_merge(doc, 2, None, None));
+    assert_eq!(resolved.git_conflicts(doc).len(), 0);
+    assert_eq!(serial(&resolved), before + 1);
+    let mut left = conflict_editor(&format!("#[|]#{TWO}"), true);
+    let before = serial(&left);
+    assert!(left.set_git_repo(doc, Path::new(PATH), None));
+    assert_eq!(left.git_conflicts(doc).len(), 0);
+    assert_eq!(serial(&left), before + 1);
+}
+
+#[test]
+fn prev_goes_to_the_start_above_from_inside_between_and_on_a_start() {
+    let first = "x\n#[<|]#<<<<<< a\n=======\n>>>>>>> b\ny\n<<<<<<< a\n=======\n>>>>>>> b\nz\n";
+    let second = "x\n<<<<<<< a\n=======\n>>>>>>> b\ny\n#[<|]#<<<<<< a\n=======\n>>>>>>> b\nz\n";
+    for (before, after) in [
+        (
+            "x\n<<<<<<< a\n#[=|]#======\n>>>>>>> b\ny\n<<<<<<< a\n=======\n>>>>>>> b\nz\n",
+            first,
+        ),
+        (
+            "x\n<<<<<<< a\n=======\n>>>>>>> b\n#[y|]#\n<<<<<<< a\n=======\n>>>>>>> b\nz\n",
+            first,
+        ),
+        (second, first),
+        (
+            "x\n<<<<<<< a\n=======\n>>>>>>> b\ny\n<<<<<<< a\n=======\n>>>>>>> b\n#[z|]#\n",
+            second,
+        ),
+    ] {
+        case(before, "git_conflict_prev", after);
+    }
+    let editor = case(first, "git_conflict_prev", first);
+    assert_eq!(editor.message(), Some("no previous conflict"));
+}
+
+#[test]
+fn a_selection_over_two_conflicts_resolves_both_and_selects_each_ones_text() {
+    let editor = case(
+        "#[<<<<<<< a\n1\n=======\n2\n>>>>>>> b\nmid\n<<<<<<< a\n|]#3\n=======\n4\n4\n>>>>>>> b\nend\n",
+        "git_conflict_theirs",
+        "#[2\n|]#mid\n#(4\n4\n|)#end\n",
+    );
+    assert_eq!(editor.message(), Some("resolved 2 conflicts, 0 left"));
+}
+
+#[test]
+fn a_selection_ending_at_a_conflicts_start_does_not_touch_it() {
+    let before = "#[a\n|]#<<<<<<< a\n1\n=======\n2\n>>>>>>> b\n";
+    let editor = case(before, "git_conflict_ours", before);
+    assert_eq!(editor.message(), Some("no conflict here"));
+}

@@ -506,3 +506,73 @@ fn the_picker_comes_back_with_its_query() {
         Some("de".to_owned())
     );
 }
+
+#[test]
+fn refs_asked_for_before_leaving_the_project_open_nothing_after_it() {
+    let mut editor = editor();
+    let (late, _, _) = asked(&mut editor);
+    editor.leave_project();
+    assert!(!editor.git_switch_refs(late, refs()));
+    let (seq, _, _) = asked(&mut editor);
+    assert!(!editor.git_switch_refs(late, refs()));
+    assert!(editor.picker().is_none());
+    assert!(editor.git_switch_refs(seq, refs()));
+}
+
+#[test]
+fn renaming_a_branch_to_nothing_or_its_own_name_asks_nothing() {
+    for name in ["", " ", "main", " main "] {
+        let mut editor = editor();
+        picker(&mut editor);
+        key(&mut editor, "up");
+        key(&mut editor, "A-r");
+        key(&mut editor, "C-u");
+        type_text(&mut editor, name);
+        editor.take_requests();
+        key(&mut editor, "ret");
+        let requests = editor.take_requests();
+        assert!(
+            !requests
+                .iter()
+                .any(|request| matches!(request, Request::Git(GitRequest::BranchChange { .. }))),
+            "{name:?}: {requests:?}"
+        );
+        assert_eq!(selected(&editor), "*  branch  main");
+    }
+}
+
+#[test]
+fn after_a_delete_the_next_row_is_selected_or_the_one_above_the_last() {
+    let names = ["a", "b", "c"];
+    for (deleted, next) in [(0, "branch  b"), (1, "branch  c"), (2, "branch  b")] {
+        let mut editor = editor();
+        let mut refs: Vec<RefEntry> = names
+            .into_iter()
+            .zip([3, 2, 1])
+            .map(|(name, date)| entry(RefKind::Local, name, false, date))
+            .collect();
+        let of = |refs: &[RefEntry]| BranchOutcome::Refs {
+            root: PathBuf::from("/r"),
+            refs: refs.to_vec(),
+        };
+        let (seq, _, _) = asked(&mut editor);
+        assert!(editor.git_switch_refs(seq, of(&refs)));
+        for _ in 0..deleted {
+            key(&mut editor, "down");
+        }
+        assert_eq!(selected(&editor), format!("branch  {}", names[deleted]));
+        key(&mut editor, "A-d");
+        key(&mut editor, "y");
+        let (seq, _) = change(&mut editor);
+        let outcome = BranchOutcome::Deleted {
+            name: names[deleted].to_owned(),
+            tip: tip(),
+        };
+        editor.git_branch_changed(seq, outcome);
+        assert_eq!(selected(&editor), next, "before the refs came");
+        let seq = reread(&mut editor);
+        refs.remove(deleted);
+        assert!(editor.git_switch_refs(seq, of(&refs)));
+        assert_eq!(selected(&editor), next);
+    }
+}

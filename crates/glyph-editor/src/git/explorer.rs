@@ -198,6 +198,23 @@ mod tests {
     }
 
     #[test]
+    fn the_kind_or_a_letter_on_either_side_alone_marks_a_rename() {
+        for (kind, pair) in [
+            (EntryKind::Renamed, "M."),
+            (EntryKind::Changed, "R."),
+            (EntryKind::Changed, ".R"),
+            (EntryKind::Changed, "C."),
+            (EntryKind::Changed, ".C"),
+        ] {
+            let entry = StatusEntry {
+                kind,
+                ..entry(pair, "a")
+            };
+            assert_eq!(GitMark::of_entry(&entry), GitMark::Renamed, "{pair}");
+        }
+    }
+
+    #[test]
     fn letters_are_one_char() {
         for mark in [
             GitMark::Changed,

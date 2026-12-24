@@ -246,7 +246,23 @@ shows their neighbours. Then the version and the changelog.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `change_blocks` `:1296` and `ChangeTree::files_of` `:529` T, else E | E | The staged flag is part of a key only, so its negation tells the same hunks apart. Every row `node_of` finds has a node, so the end without one is never used |
+| `line_edits` `:568` (2) and `Editor::move_follower` `:801` T, else E | T | `line_edits` is tested on its own. The follower's text is shorter than its line when the view is scrolled after the changes to a new base came and before its text is put in |
+| `DiffSplits::leave` `:139`: splits wanted before leaving do not open after it | The test looks at the wanted splits themselves | They are for views that are gone, so none would open without `leave` either; it only frees them at once |
+| `Editor::displace_question` `:275`: a question put aside is asked again | The test also checks that a held ssh question is told while a picker is open | The question is asked again without it too; only what is told differs |
+| Tests in `git.rs`, `git_stage.rs` and `leave_project.rs` | In the file of each state; `activity.rs` for the two about held questions | The helpers they need are there |
+| A script applies each mutant by its text and reverts it | All mutants behind a runtime switch in a scratch copy, one build, the new tests once per mutant | The working tree never held a mutant |
 
 ## Status
 
-Planned.
+Implemented in 0.13.80 (untagged), `CI` pending. All 86 mutants are
+handled: 81 T, 0 R, 5 E. With each of the 81 switched on, at least one
+of the new tests fails or, for the one that loops forever
+(`old_rows` `:1327` `*=`), runs out of time; with none on they pass.
+With each of the 5 on, all tests of `glyph-editor` pass. No test showed
+a bug. The tests of `glyph-editor` pass and `make lint` is clean; the
+full check is left to `CI`.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| A rerun over the touched files to confirm the kills | Mutation runs start only on approval | The next run |

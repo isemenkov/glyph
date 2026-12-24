@@ -726,6 +726,26 @@ mod tests {
     }
 
     #[test]
+    fn a_file_untracked_and_removed_is_one_row_in_either_order() {
+        let removed = entry(EntryKind::Changed, Some('D'), None, "kept");
+        let untracked = entry(EntryKind::Untracked, Some('?'), Some('?'), "kept");
+        for entries in [
+            vec![removed.clone(), untracked.clone()],
+            vec![untracked, removed],
+        ] {
+            let status = Status {
+                head: true,
+                entries,
+            };
+            let rows: Vec<_> = by_path(Path::new("/r"), status)
+                .into_values()
+                .map(|e| (e.kind, e.index, e.worktree))
+                .collect();
+            assert_eq!(rows, [(EntryKind::Changed, Some('D'), Some('?'))]);
+        }
+    }
+
+    #[test]
     fn deleted_and_staged_follow_the_letters() {
         assert!(deleted(&entry(EntryKind::Changed, None, Some('D'), "a")));
         assert!(deleted(&entry(EntryKind::Changed, Some('D'), None, "a")));

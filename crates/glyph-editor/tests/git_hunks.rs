@@ -349,3 +349,19 @@ fn without_a_diff_nothing_moves() {
         assert_eq!(message(&plain), Some("not a git file"), "{command}");
     }
 }
+
+#[test]
+fn a_selection_ending_at_a_lines_start_does_not_touch_that_line() {
+    let before = "#[a\n|]#B\nc\nd\nf\ng\nx\n";
+    let editor = case_n(N, before, "git_select_hunk", 1, before);
+    assert_eq!(message(&editor), Some("no change here"));
+}
+
+#[test]
+fn reverting_added_lines_leaves_a_block_or_in_insert_mode_a_bar() {
+    for (mode, after) in [(N, "a\n#[b|]#\n"), (Mode::Insert, "a\n#[|]#b\n")] {
+        let mut editor = hunk_editor(mode, "a\nb\n", "a\nb\n", "a\n#[x|]#\nb\n");
+        run(&mut editor, "git_revert_hunk", 1, Instant::now());
+        assert_eq!(state(&editor), after, "{mode:?}");
+    }
+}

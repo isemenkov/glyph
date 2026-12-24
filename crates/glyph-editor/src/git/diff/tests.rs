@@ -4,7 +4,7 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 use proptest::prelude::*;
 
 use super::*;
-use crate::git::{ObjectId, Side};
+use crate::git::{GitState, ObjectId, Side};
 
 /// The same id for the same text, as git's.
 fn oid_of(text: &str) -> ObjectId {
@@ -391,4 +391,119 @@ proptest! {
         rebuilt.extend_from_slice(&head_lines[at.min(head_lines.len())..]);
         prop_assert_eq!(rebuilt, text_lines);
     }
+}
+
+#[test]
+fn changed_words_of_a_line_are_found_apart() {
+    let changes = compute(Some("one b two\n"), Some("one b two\n"), "1 b 2\n");
+    let words = changes.hunks[0]
+        .words
+        .as_deref()
+        .unwrap_or_else(|| panic!("no words"));
+    assert_eq!(words.old, [[0..3, 6..9]]);
+    assert_eq!(words.new, [[0..1, 4..5]]);
+}
+
+#[test]
+fn edits_on_one_line_are_one_and_on_neighbouring_lines_two() {
+    let before = Rope::from_str("ab\ncd\nef\n");
+    let lines = |edits: Vec<Edit>| -> Vec<(Range<usize>, Range<usize>)> {
+        let changes =
+            ChangeSet::from_edits(before.len_chars(), edits).unwrap_or_else(|err| panic!("{err}"));
+        let mut after = before.clone();
+        changes
+            .apply(&mut after)
+            .unwrap_or_else(|err| panic!("{err}"));
+        line_edits(&changes, &before, &after)
+            .into_iter()
+            .map(|edit| (edit.old, edit.new))
+            .collect()
+    };
+    assert_eq!(
+        lines(vec![Edit::replace(0, 1, "x"), Edit::replace(3, 4, "y")]),
+        [(0..1, 0..1), (1..2, 1..2)]
+    );
+    assert_eq!(
+        lines(vec![Edit::replace(0, 1, "x"), Edit::insert(2, "y\nz")]),
+        [(0..1, 0..2)]
+    );
+}
+
+#[test]
+fn a_revert_overlapping_an_earlier_one_is_dropped() {
+    let reverted = |ranges: [Range<usize>; 2]| -> Vec<(usize, usize)> {
+        let hunks = ranges.map(|current| Hunk::new(0..1, current, Stage::Unstaged));
+        let changes = Changes {
+            hunks: Vec::new(),
+            unstaged: Vec::new(),
+            staged: Vec::new(),
+            version: 0,
+        };
+        reverts(&changes, &base(Some(HEAD), None), 6, &hunks.each_ref())
+            .into_iter()
+            .map(|revert| (revert.current.start, revert.current.end))
+            .collect()
+    };
+    assert_eq!(reverted([1..2, 2..3]), [(1, 2), (2, 3)], "touching");
+    assert_eq!(reverted([1..4, 2..3]), [(1, 4)], "overlapping");
+    assert_eq!(reverted([2..2, 2..3]), [(2, 2)], "an empty one first");
+    assert_eq!(reverted([2..2, 2..2]), [(2, 2)], "both empty");
+}
+
+fn git_of(editor: &mut Editor, document: DocumentId) -> &mut GitState {
+    &mut editor
+        .documents
+        .get_mut(&document)
+        .unwrap_or_else(|| panic!("no document"))
+        .git
+}
+
+/// A Rust file with its text at `HEAD` as its base.
+fn rust_file() -> (Editor, DocumentId) {
+    let mut editor = Editor::with_builtin_commands();
+    let path = std::path::PathBuf::from("/r/a.rs");
+    let document = editor.open_document(Rope::from_str("fn b() {}\n"), Some(path));
+    let git = git_of(&mut editor, document);
+    git.base = Some(base(Some("fn a() {}\n"), None));
+    git.generation = 1;
+    (editor, document)
+}
+
+fn rust_tree() -> Tree {
+    glyph_syntax::parse(Grammar::Rust, &Rope::from_str("fn a() {}\n"), None)
+        .unwrap_or_else(|| panic!("no tree"))
+}
+
+#[test]
+fn the_syntax_serial_of_a_base_rises_with_every_change() {
+    let (mut editor, document) = rust_file();
+    let serial = |editor: &Editor| editor.documents[&document].git.old[0].serial;
+    assert_eq!(serial(&editor), 0);
+    editor.queue_base_parse(document, ChangesBase::Head);
+    assert_eq!(serial(&editor), 1, "asked");
+    assert!(editor.base_parse_result(document, ChangesBase::Head, 1, Grammar::Rust, rust_tree()));
+    assert_eq!(serial(&editor), 2, "a tree came");
+    git_of(&mut editor, document).base = None;
+    editor.queue_base_parse(document, ChangesBase::Head);
+    assert_eq!(serial(&editor), 3, "dropped");
+}
+
+#[test]
+fn a_base_tree_of_an_older_base_or_another_language_is_refused() {
+    let (mut editor, document) = rust_file();
+    editor.queue_base_parse(document, ChangesBase::Head);
+    let mut answer = |generation, grammar, now| {
+        git_of(&mut editor, document).generation = now;
+        editor.base_parse_result(
+            document,
+            ChangesBase::Head,
+            generation,
+            grammar,
+            rust_tree(),
+        )
+    };
+    assert!(!answer(1, Grammar::Rust, 2), "the base changed since");
+    assert!(!answer(2, Grammar::Rust, 2), "not asked for");
+    assert!(!answer(1, Grammar::Toml, 1), "another language");
+    assert!(answer(1, Grammar::Rust, 1));
 }

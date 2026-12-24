@@ -448,3 +448,27 @@ fn no_refresh_without_an_open_message() {
     opened(&mut editor, "git_commit");
     assert_eq!(editor.commit_repo(), Some(&repo()));
 }
+
+#[test]
+fn a_message_opened_again_after_closing_takes_the_new_comment_prefix() {
+    let mut editor = editor();
+    let closed = opened(&mut editor, "git_commit");
+    run(&mut editor, "buffer_close").unwrap_or_else(|err| panic!("{err}"));
+    assert!(editor.document(closed).is_err());
+    run(&mut editor, "git_commit").unwrap_or_else(|err| panic!("{err}"));
+    let (seq, _, _, _) = asked(&mut editor);
+    let ready = CommitMessage::Ready {
+        repo: repo(),
+        path: PathBuf::from(FILE),
+        comment: "%".to_owned(),
+    };
+    assert!(editor.git_commit_message(seq, Ok(ready)));
+    let text = FileText::new(Rope::from_str("\n% Committing on main\n"));
+    let message = editor.open_file(PathBuf::from(FILE), text, Place::Focused);
+    editor.take_requests();
+    editor.commit_saved(message);
+    assert_eq!(
+        commits(&mut editor),
+        [(repo(), PathBuf::from(FILE), "%".to_owned(), false)]
+    );
+}

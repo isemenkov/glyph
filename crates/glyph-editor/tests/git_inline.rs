@@ -468,3 +468,37 @@ fn the_index_text_is_parsed_once_and_highlights_its_old_rows() {
         row.spans
     );
 }
+
+#[test]
+fn every_old_row_of_a_hunk_has_its_own_colors() {
+    let head = "let a = 1;\nlet b = 1;\nlet c = 1;\n";
+    let mut editor = shown(head, "let a = 2;\nlet b = 2;\nlet c = 2;\n");
+    let (document, generation, grammar, text) = editor
+        .take_requests()
+        .into_iter()
+        .find_map(|request| match request {
+            Request::Syntax(SyntaxRequest::ParseBase {
+                document,
+                generation,
+                grammar,
+                text,
+                ..
+            }) => Some((document, generation, grammar, text)),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no parse asked"));
+    let tree = glyph_syntax::parse(grammar, &text, None).unwrap_or_else(|| panic!("no tree"));
+    assert!(editor.base_parse_result(document, ChangesBase::Head, generation, grammar, tree));
+    let _ = editor.take_requests();
+    let rows = rows(&editor);
+    assert_eq!(rows.len(), 3);
+    for row in &rows {
+        assert_eq!(row.spans, rows[0].spans, "{}", row.text);
+        assert!(
+            row.spans.iter().any(|span| span.bytes == (0..3)
+                && matches!(span.role, Role::Syntax(name) if name.starts_with("keyword"))),
+            "{:?}",
+            row.spans
+        );
+    }
+}

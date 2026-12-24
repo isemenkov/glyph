@@ -667,3 +667,51 @@ fn resuming_keeps_the_query_folds_and_selection() {
     );
     assert_eq!(tree_rows(&editor), ["*  new.rs +1 −1 A"]);
 }
+
+#[test]
+fn only_the_newest_file_list_opens_and_none_after_leaving_the_project() {
+    let mut editor = log();
+    let (first, ..) = listed(&mut editor);
+    let (second, ..) = listed(&mut editor);
+    assert!(second > first);
+    assert!(!editor.git_commit_files(first, Ok(files())));
+    assert!(editor.picker().is_none());
+    editor.leave_project();
+    assert!(!editor.git_commit_files(second, Ok(files())));
+    assert!(editor.picker().is_none());
+    open_log(&mut editor, "/r");
+    let (third, ..) = listed(&mut editor);
+    assert!(third > second);
+    assert!(editor.git_commit_files(third, Ok(files())));
+}
+
+#[test]
+fn a_file_of_a_commit_opens_beside_its_parents_version() {
+    let mut editor = log();
+    let (seq, file) = picked(&mut editor);
+    let base = head("b\n");
+    let read = CommitText {
+        text: Some(Rope::from_str("a\n")),
+        base: Some(base.clone()),
+    };
+    assert!(editor.git_commit_file(seq, &file, Ok(read)));
+    let doc = editor.focused_view().document();
+    let document = editor.focused_document();
+    let (version, generation) = (document.version(), document.git_base_generation());
+    assert_eq!(generation, 1, "its changes are to be computed");
+    let changes = Changes::compute(&base, document.text(), version);
+    assert!(editor.set_git_changes(doc, version, generation, changes));
+    run(&mut editor, "git_diff_split").unwrap_or_else(|err| panic!("{err}"));
+    let names: Vec<String> = editor
+        .documents()
+        .map(|(_, doc)| doc.name())
+        .filter(|name| name.starts_with("src/a.rs @ "))
+        .collect();
+    assert_eq!(
+        names,
+        [
+            format!("src/a.rs @ {}", short(2)),
+            "src/a.rs @ parent".to_owned()
+        ]
+    );
+}

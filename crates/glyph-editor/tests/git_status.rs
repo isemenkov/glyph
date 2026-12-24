@@ -1240,3 +1240,89 @@ fn each_repository_root_keeps_its_own_row() {
     };
     assert_eq!(place(&editor), (Some(3), 0, Some(kept)));
 }
+
+#[test]
+fn leaving_the_project_refuses_late_reads_and_keeps_the_folds() {
+    let mut editor = editor();
+    opened(&mut editor, status());
+    picker_select(&mut editor, 2);
+    keys(&mut editor, "A-h");
+    assert_eq!(rows(&editor)[2], "*▸ Staged 2 …");
+    keys(&mut editor, "esc");
+    let ask = |editor: &mut Editor| {
+        editor
+            .run("git_status", Invocation::new(Instant::now()))
+            .unwrap_or_else(|err| panic!("{err}"));
+        one_read(editor).0
+    };
+    let answer = || Ok(Some((repo(), status())));
+    let late = ask(&mut editor);
+    editor.leave_project();
+    assert!(!editor.git_status_result(late, answer()));
+    for _ in 0..late {
+        let seq = ask(&mut editor);
+        assert!(seq > late);
+        assert!(!editor.git_status_result(late, answer()));
+    }
+    assert!(editor.picker().is_none());
+    opened(&mut editor, status());
+    assert!(
+        rows(&editor)
+            .iter()
+            .any(|row| row.trim_start_matches('*') == "▸ Staged 2 …"),
+        "{:?}",
+        rows(&editor)
+    );
+}
+
+#[test]
+fn a_failed_read_stops_the_spinner_of_a_resumed_picker() {
+    for (failed, message) in [
+        (Ok(None), "not a git repository"),
+        (Err("no".to_owned()), "cannot read the git status: no"),
+    ] {
+        let mut editor = editor();
+        opened(&mut editor, status());
+        keys(&mut editor, "esc");
+        run(&mut editor, "picker_resume", 1, Instant::now());
+        let walking = |editor: &Editor| editor.picker().map(glyph_editor::Picker::walking);
+        assert_eq!(walking(&editor), Some(true));
+        let (seq, ..) = one_read(&mut editor);
+        assert!(editor.git_status_result(seq, failed));
+        assert_eq!(walking(&editor), Some(false));
+        assert_eq!(editor.message(), Some(message));
+    }
+}
+
+#[test]
+fn unstaging_nothing_says_why_with_a_pattern_and_from_the_picker() {
+    let changed = || entry(EntryKind::Changed, ".M", "a.rs");
+    let conflicted = || entry(EntryKind::Conflicted, "UU", "a.rs");
+    let status = |entry| Status {
+        head: true,
+        entries: vec![entry],
+    };
+    for (entry, message) in [
+        (changed(), "no staged file matches *.rs"),
+        (conflicted(), "cannot unstage a conflicted file"),
+    ] {
+        let mut editor = editor();
+        editor
+            .run_typed("git-unstage *.rs", Instant::now())
+            .unwrap_or_else(|err| panic!("{err}"));
+        let (seq, ..) = one_read(&mut editor);
+        assert!(editor.git_status_result(seq, Ok(Some((repo(), status(entry))))));
+        assert_eq!(editor.message(), Some(message));
+        assert_eq!(writes(&mut editor), []);
+    }
+    for (entry, message) in [
+        (changed(), "nothing to unstage"),
+        (conflicted(), "cannot unstage a conflicted file"),
+    ] {
+        let mut editor = editor();
+        opened(&mut editor, status(entry));
+        keys(&mut editor, "A-u");
+        assert_eq!(editor.message(), Some(message));
+        assert_eq!(writes(&mut editor), []);
+    }
+}
