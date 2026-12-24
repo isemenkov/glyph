@@ -40,7 +40,7 @@ jobs:
           {
             cat due.txt
             echo
-            echo "Start it from the Mutants workflow (scope \`changed\`) once approved."
+            echo "Start it from the Mutants workflow with that scope once approved."
           } > body.md
           number=$(gh issue list --state open --search "\"$title\" in:title" --json number,title \
             --jq ".[] | select(.title == \"$title\") | .number" | head -n 1)

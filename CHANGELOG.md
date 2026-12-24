@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.88] - 2026-12-24 (untagged)
+
+### Changed
+
+- Mutation runs of the scope `changed` test the functions changed since
+  the last run, not whole crates, with at least 10 controls. Full runs
+  are due every 90 days.
+
 ## [0.13.87] - 2026-12-24 (untagged)
 
 ### Changed

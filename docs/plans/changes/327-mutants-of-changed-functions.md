@@ -104,7 +104,29 @@ The script and its tests.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `ci/mutants-due.sh changed` kept for the crates | Replaced by `since`, which gives the revision; the crates come from the diff | The added controls may lie in crates that did not change |
+| Not named | When no function changed, nothing runs and the `Last run:` line to record is printed | Otherwise a change of tests only would stay due for ever |
+| Not named | The changed lines are those of the working tree, untracked files included | It is what cargo-mutants lists and mutates |
+| `ci/test.sh` on fixtures | It runs `cargo mutants --list` in a small workspace, about 8 s | Shows that `--in-diff` takes the diff as meant, also after a bump of cargo-mutants |
+| `Last full run:` not given a value | 2026-11-30 (9c41789) | The recorded run was a full one; most of its `glyph-editor` kills are void, as `testing.md` says |
 
 ## Status
 
-Planned.
+Implemented, 0.13.88 (untagged); `CI` pending.
+
+- `ci/test.sh` passes with the new cases (243 checks); `shellcheck`,
+  `actionlint`, `zizmor`, `typos`, `lychee` and `make lint` are clean.
+- Since `e90d1fe`, now 34 commits back: 1 078 mutants in 152 functions
+  and constants, and 7 in 4 functions added to reach 10 controls. The
+  count made another way, the functions whose text is not in the old
+  file, gives the same 1 078. Since `9c41789`: 6 873, with 41 controls;
+  that way gives 6 861 of them and none besides, the other 12 being in
+  functions whose text the old file has too.
+- `make mutants ARGS="--changed-since last --list"` lists the 6 832 that
+  are not controls (cargo-mutants lists none of those) in a minute. The
+  path of a run was tried with a stand-in for the run itself.
+
+| Deferred | To |
+|---|---|
+| Green `CI` | The next push to `master` |
+| A real run of the scope | After a complete run is recorded, on approval |

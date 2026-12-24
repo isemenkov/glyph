@@ -257,9 +257,9 @@ the text length at that step (`edits_from`). Failing cases go to
 `make mutants` runs `docker/mutants.sh` in the `mutants` compose
 service: `cargo mutants -p` over `glyph-core`, `glyph-editor`,
 `glyph-config`, `glyph-lsp`, `glyph-remote` and `glyph-syntax`, plus
-`ARGS`. `--changed-since <rev>` in `ARGS` keeps
-the crates with a file changed in `rev..HEAD` (`last`: the commit of
-`Last run:` below, every crate when none is recorded), and stops
+`ARGS`. `--changed-since <rev>` in `ARGS` keeps the mutants of the
+[functions changed](#changed-functions) since `rev` (`last`: the commit
+of `Last run:` below, every function when none is recorded), and stops
 without a run when none changed; `ci/mutants-due.sh` reads the crate
 list from the script. The service caps memory at `MUTANTS_MEM_PERCENT` (90) % of the host's with
 no swap, and the script refuses to run without a cgroup memory limit
@@ -353,11 +353,42 @@ and tree without it (change
   over 10 % of a crate's controls void the run. `glyph-config` has none
   and `glyph-lsp` one, so they cannot; `glyph-remote` has three.
 
+### Changed functions
+
+`--changed-since` runs every mutant of each function with a changed
+line (change
+[327](../plans/changes/327-mutants-of-changed-functions.md)).
+`ci/mutants-diff.py` reads the functions' lines from `cargo mutants
+--list --json` and the changed lines from `git diff` between the
+revision and the working tree, and writes a diff that marks each such
+function as new for `--in-diff`, which alone would take only the mutants
+on changed lines.
+
+- A deleted line changes the function it was in; a new or untracked file
+  is changed as a whole, a renamed one only where its text changed.
+- A mutant outside functions, as in a constant, is taken when its own
+  lines changed.
+- Attributes and doc comments above a function are not part of it.
+- Functions with controls are added until at least 10 controls run: from
+  the changed crates, the one with the fewest controls first, with the
+  fewest other mutants per control; from other crates when those run
+  out. It prints how many it added.
+
+It cannot see a mutant of an unchanged function that is missed because
+its test, or code it calls, changed. Full runs find those, so one is due
+every 90 days.
+
+When no function with mutants changed, as after a change of tests only,
+nothing runs and `--changed-since last` prints the `Last run:` line to
+record.
+
+### Results
+
 `ci/mutants-due.sh summary` starts with the verdict on the run:
 
 | Line | Meaning |
 |---|---|
-| `Holds and complete.` | Every mutant has a verdict. For the scopes full and `--changed-since last` the summary ends with the `Last run:` line to record |
+| `Holds and complete.` | Every mutant has a verdict. For the scopes full and `--changed-since last` the summary ends with the `Last run:` line to record, for full also `Last full run:` |
 | `Holds, incomplete: N of M tested, …` | Cut off; resume it |
 | `Does not hold: …` | Tests caught controls: find the reason and run again |
 | `Unknown: …` | A run from before change 253: no record of commit, seed and controls |
@@ -389,9 +420,15 @@ Limits and constants are tested with literal values (`4096`,
 `67108864`), not the constant, which would move with the mutant.
 
 Records the date of the last run and the commit it tested,
-`Last run: YYYY-MM-DD (<commit>)`; `ci/mutants-due.sh due` reads it.
+`Last run: YYYY-MM-DD (<commit>)`, and the same of the last full run,
+`Last full run: …`; a full run sets both. `ci/mutants-due.sh due` reads
+them and names the scope: `changed` when the last run is 14 or more days
+old, `full` when the last full run is 90 or more, each only if a pure
+crate changed since.
 
 Last run: 2026-11-30 (9c41789)
+
+Last full run: 2026-11-30 (9c41789)
 
 Most of that run's `glyph-editor` kills (8 547 of 11 593) and up to 147
 of 724 in `glyph-syntax` are void: they came from saved seeds of failing
@@ -480,8 +517,8 @@ Locus's. Workflows in `.github/workflows/`:
 | Workflow | When | Where | What |
 |---|---|---|---|
 | `CI` (`ci.yml`) | Push to `master`, or manual on any branch; not on pull requests, so a commit pushed to a branch with a pull request and then to `master` runs once. A newer push waits for the running one | `ubicloud-standard-2`, 120 min | Checks out the whole history for the secret scan, frees the runner's preinstalled toolchains, builds the dev image with buildx (layer cache `type=gha`, scope `glyph-dev`), restores the cargo registry, git and target dir (bound through `ci/compose.yml` to `$CI_CACHE`), runs `docker/ci.sh --check`; on `master` pushes drops the workspace's own builds (`cargo clean --workspace`) and `incremental/`, so only the dependencies' builds are saved (keys `cargo-deps-…`), and prints the sizes. Old builds of bumped dependencies stay until the key prefix changes. No secrets |
-| `Mutants` (`mutants.yml`) | Manual: scope `changed` (default), `full` or `diff` (`--in-diff` against `base`), server type, `max-price` (0.05 EUR/h net), `max-cost` (1.20 EUR net per run), `min-hours` (12, the fewest hours the server must be able to run within `max-cost`), `resume` (id of a cut-off run) | `ubuntu-slim` for the gate, then a Hetzner server for the run | First `ci/hetzner.sh ci-passed` checks the newest `CI` run of the commit to test, the dispatched one or, with `resume`, the one the cut-off run tested: it waits while that run is queued or in progress (up to 45 min, every 30 s) and stops the workflow before any server exists when it failed, was cancelled or never ran. With `resume` it first loads that run's artifact and reads the commit from it, so `master` may have moved on; it stops when the run cannot be resumed, its commit is not in the dispatched commit's history or its scope is not the chosen one (`ci/mutants-due.sh resume-point`). The server checks out the resumed commit and uses that commit's own scripts. Then `make mutants` with `--changed-since last`, nothing or `--in-diff`, plus `--iterate` when resuming, until done or until `max-cost` is spent; `mutants.out/` as an artifact; the job summary says whether the run holds and is complete, with the mutants per crate and the `Last run:` line when it can be recorded (`ci/mutants-due.sh summary`), the server type and the server's cost |
-| `Mutation run due` (`mutants-due.yml`) | Mondays 06:17 UTC, or manual | `ubuntu-slim` | `ci/mutants-due.sh due`; when due, opens or updates one issue "Mutation run due". Never starts a run |
+| `Mutants` (`mutants.yml`) | Manual: scope `changed` (default), `full` or `diff` (`--in-diff` against `base`), server type, `max-price` (0.05 EUR/h net), `max-cost` (1.20 EUR net per run), `min-hours` (12, the fewest hours the server must be able to run within `max-cost`), `resume` (id of a cut-off run) | `ubuntu-slim` for the gate, then a Hetzner server for the run | First `ci/hetzner.sh ci-passed` checks the newest `CI` run of the commit to test, the dispatched one or, with `resume`, the one the cut-off run tested: it waits while that run is queued or in progress (up to 45 min, every 30 s) and stops the workflow before any server exists when it failed, was cancelled or never ran. With `resume` it first loads that run's artifact and reads the commit from it, so `master` may have moved on; it stops when the run cannot be resumed, its commit is not in the dispatched commit's history or its scope is not the chosen one (`ci/mutants-due.sh resume-point`). The server checks out the resumed commit and uses that commit's own scripts. Then `make mutants` with `--changed-since last` ([changed functions](#changed-functions)), nothing or `--in-diff` (mutants on changed lines only), plus `--iterate` when resuming, until done or until `max-cost` is spent; `mutants.out/` as an artifact; the job summary says whether the run holds and is complete, with the mutants per crate and the lines to record when it can be recorded (`ci/mutants-due.sh summary`), the server type and the server's cost |
+| `Mutation run due` (`mutants-due.yml`) | Mondays 06:17 UTC, or manual | `ubuntu-slim` | `ci/mutants-due.sh due`; when due, opens or updates one issue "Mutation run due" with the scope to run. Never starts a run |
 | `Profile` (`profile.yml`) | Manual: base (empty: the commit of the last successful `Profile` run on `master`, or head's parent when there is none or it is not an ancestor of head), head (the dispatched commit), one bench or all, server type, `max-price` (0.15 EUR/h net), hours | Hetzner server with dedicated vCPUs | `ci/profile-refs.sh` resolves base and head; when they are one commit or build the same code, head alone is profiled and timed and the summary says why. Otherwise both checked out side by side on one server, each profiled with head's compose file and `docker/bench-profile.sh --hot`; then per bench `timings` four times, base, head, head, base (change [224](../plans/changes/224-profile-same-commit-and-noise.md)), `confirm` for what `candidates` lists, four runs per tree in turns (change [252](../plans/changes/252-profile-fixed-inputs-confirmed-changes.md)), and `compare`; artifact and summary below. Between timings and `confirm`, `make bench-check`'s cases run on head, and the summary ends with each against its [latency budget](render.md#profiling): the budgets are the maintainer's machine's, so a miss fails nothing |
 | `Coverage` (`coverage.yml`) | Mondays 05:47 UTC, or manual | `ubicloud-standard-2`, 120 min | [Coverage](#coverage): the report as an artifact, the table per crate in the job summary. Reads `CI`'s image cache, saves none. No secrets |
 | `Fuzz` (`fuzz.yml`) | Manual: targets (all when empty), minutes per target (20), server type, `max-price` (0.05 EUR/h net) | `ubuntu-slim` for the gate, then a Hetzner server of kind `mutants` | [Fuzzing](#fuzzing): `ci/hetzner.sh ci-passed` as for `Mutants`; `docker/fuzz.sh hours` gives the server's hours. Starts from the newest `fuzz-corpus` artifact, fuzzes the targets in turn on every vCPU (`docker/fuzz.sh batch`), minimizes the corpus and uploads it again with the crashing inputs (`fuzz-crashes`); the summary counts both per target. A crash ends its target, not the run, and fails the job |

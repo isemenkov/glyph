@@ -103,16 +103,18 @@ Mutation runs take hours. Every run, a due one included, starts only
 after explicit approval: say which run and why, then wait. A run is
 due when `Last run: YYYY-MM-DD (<commit>)` under `## Mutation testing`
 in `docs/architecture/testing.md` is 14 or more days old and a pure
-crate changed since that commit (`ci/mutants-due.sh due`; a weekly
-workflow opens a "Mutation run due" issue); no commit recorded counts
-every pure crate as changed. At session start, if one is due, say so.
-No runs before tags, after bumps or inside plans. Once approved: the
-`Mutants` workflow on a Hetzner server (scope `changed`, `full`, or
-`diff` against a base), or locally in the background `make mutants`
-with `ARGS="--changed-since last"`, `ARGS="--in-diff mutants.diff"`
+crate changed since that commit; a full run is due when `Last full
+run:` there is 90 or more days old, likewise (`ci/mutants-due.sh due`
+names the scope; a weekly workflow opens a "Mutation run due" issue); no
+commit recorded counts everything as changed. At session start, if one
+is due, say so. No runs before tags, after bumps or inside plans. Once
+approved: the `Mutants` workflow on a Hetzner server (scope `changed`:
+the functions changed since the last run, `full`, or `diff` against a
+base), or locally in the background `make mutants` with
+`ARGS="--changed-since last"`, `ARGS="--in-diff mutants.diff"`
 (`git diff master > mutants.diff`) or none for full. Report missed
 mutants per crate. Only when the summary (`ci/mutants-due.sh summary`)
-says "Holds and complete", set the line to the one it prints
+says "Holds and complete", set the line or lines it prints
 (record-only edit, no plan); resuming a cut-off run (`resume`, or
 `--iterate`) needs approval too. Missed mutants go to follow-up changes;
 equivalent ones to `exclude_re` in `.cargo/mutants.toml` with a

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # cargo mutants over the pure crates, run by `make mutants` in the
 # mutants compose service. Arguments go to cargo mutants, except
-# --changed-since <rev|last>, which keeps the crates changed since rev
-# (last: the commit of the last run in docs/architecture/testing.md).
+# --changed-since <rev|last>, which keeps the mutants of the functions
+# changed since rev (last: the commit of the last run in
+# docs/architecture/testing.md), chosen by ci/mutants-diff.py.
 # --iterate resumes the run in mutants.out/.
 set -euo pipefail
 
@@ -64,13 +65,11 @@ if [ "$since_given" = true ] && [ -z "$changed_since" ]; then
     exit 2
 fi
 
+here=$(cd "$(dirname "$0")" && pwd)
+due=$here/../ci/mutants-due.sh
+rev=""
 if [ -n "$changed_since" ]; then
-    changed=$("$(dirname "$0")/../ci/mutants-due.sh" changed "$changed_since")
-    if [ -z "$changed" ]; then
-        echo "nothing to mutate"
-        exit 0
-    fi
-    mapfile -t crates <<<"$changed"
+    rev=$("$due" since "$changed_since")
 fi
 
 if [ "$partial" = true ]; then
@@ -140,19 +139,40 @@ esac
 test_data=$((test_memory * 1024 * mib))
 echo "data memory limit per test process: $test_memory GiB"
 
-packages=()
-for crate in "${crates[@]}"; do
-    packages+=(-p "$crate")
-done
-if [ "$lists" = true ]; then
-    exec cargo mutants "${packages[@]}" "${args[@]}"
-fi
-
-here=$(cd "$(dirname "$0")" && pwd)
-due=$here/../ci/mutants-due.sh
 stage=$(mktemp -d "$tmp/glyph-mutants.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/tests" "$stage/run"
+"$due" run-config >"$stage/mutants.toml"
+
+set_packages() {
+    local crate
+    packages=()
+    for crate in "${crates[@]}"; do
+        packages+=(-p "$crate")
+    done
+}
+set_packages
+if [ -n "$rev" ]; then
+    cargo mutants --list "${packages[@]}" >"$stage/names.txt" &
+    names=$!
+    cargo mutants --list --json --config "$stage/mutants.toml" "${packages[@]}" >"$stage/all.json"
+    wait "$names"
+    touched=$("$here/../ci/mutants-diff.py" "$rev" "$stage/all.json" "$stage/names.txt" "$stage/changed.diff")
+    if [ -z "$touched" ]; then
+        echo "nothing to mutate: no function with mutants changed since $rev"
+        if [ "$scope" = changed ] && [ "$lists" = false ]; then
+            "$due" record-line changed "$(date -u +%F)" "$(git rev-parse HEAD)"
+        fi
+        exit 0
+    fi
+    mapfile -t crates <<<"$touched"
+    set_packages
+    args+=(--in-diff "$stage/changed.diff")
+fi
+if [ "$lists" = true ]; then
+    cargo mutants "${packages[@]}" "${args[@]}"
+    exit
+fi
 
 isolated() {
     GLYPH_TEST_DATA=$test_data GLYPH_TEST_TMP=$stage/tests "$here/test-limit.sh" "$@"
@@ -173,7 +193,6 @@ case "$seed" in
 esac
 echo "seed of the property tests: $seed"
 
-"$due" run-config >"$stage/mutants.toml"
 cargo mutants --list "${packages[@]}" "${args[@]}" | LC_ALL=C sort >"$stage/excluded.txt"
 cargo mutants --list --config "$stage/mutants.toml" "${packages[@]}" "${args[@]}" |
     LC_ALL=C sort >"$stage/run/all.txt"

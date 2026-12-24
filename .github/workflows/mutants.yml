@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       scope:
-        description: "changed: every pure crate changed since the last run; full: every pure crate; diff: functions changed against base"
+        description: "changed: functions changed since the last run; full: every pure crate; diff: lines changed against base"
         type: choice
         options: [changed, full, diff]
         default: changed
@@ -168,6 +168,8 @@ jobs:
           if [ -d mutants.out ]; then
             # The summary names GITHUB_SHA as the commit to resume on.
             GITHUB_SHA=$(git rev-parse HEAD) ci/mutants-due.sh summary mutants.out >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No mutants were tested; the step \"Mutation run\" says why." >> "$GITHUB_STEP_SUMMARY"
           fi
           {
             echo

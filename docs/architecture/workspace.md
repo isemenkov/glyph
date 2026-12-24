@@ -286,6 +286,7 @@ dependency:
 
 The CI scripts are Bash (`ci/`, `docker/ci.sh`,
 `docker/bench-profile.sh`, `docker/coverage.sh`, `docker/fuzz.sh`),
+except `ci/mutants-diff.py`, which reads JSON; the Bash ones are
 shellchecked and tested by `ci/test.sh`, like the existing
 `docker/mutants.sh` and `docker/test-health.sh`; no xtask crate. `make
 deps-check` reports the script, workflow and Dockerfile pins against

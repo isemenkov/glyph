@@ -2,7 +2,8 @@
 # shellcheck disable=SC2016 # expected Markdown holds literal backticks
 # shellcheck disable=SC2031 # the blocks' subshells keep work's top value
 # Tests of the CI scripts against the fixtures in ci/testdata/, run by
-# docker/ci.sh. Needs git, gitleaks, GNU date, awk and jq.
+# docker/ci.sh. Needs git, gitleaks, GNU date, awk, jq, python3 and
+# cargo-mutants.
 set -uo pipefail
 
 top=$(cd "$(dirname "$0")/.." && pwd)
@@ -36,6 +37,11 @@ check() {
     printf 'no record\n' >"$work/t4.md"
     last_run "$work/t4.md" >/dev/null
     check "no last run line" 1 $?
+    printf 'Last run: 2026-11-29 (2c4d0b6)\n\nLast full run: 2026-09-01 (9c41789)\n' >"$work/t5.md"
+    check "the last run beside the full one" "2026-11-29 2c4d0b6" "$(last_run "$work/t5.md")"
+    check "last full run" "2026-09-01 9c41789" "$(last_run "$work/t5.md" "Last full run")"
+    last_run "$work/t1.md" "Last full run" >/dev/null
+    check "no last full run line" 1 $?
 
     check "epoch day" 0 "$(days_of 1970-01-01)"
     check "days between" 29 $(($(days_of 2026-11-29) - $(days_of 2026-10-31)))
@@ -51,19 +57,19 @@ glyph-editor" "$(printf '%s\n' crates/glyph-editor/src/state.rs crates/glyph/src
         crates/glyph-editorx/src/lib.rs | crates_of_paths)"
     check "no pure crate in paths" "" "$(echo Cargo.lock | crates_of_paths)"
 
-    decide 14 abc glyph-editor >/dev/null
+    decide "last run" 14 14 abc glyph-editor >/dev/null
     check "due at 14 days with a change" 0 $?
-    decide 13 abc glyph-editor >/dev/null
+    decide "last run" 14 13 abc glyph-editor >/dev/null
     check "not due at 13 days" 1 $?
-    decide 30 abc >/dev/null
+    decide "last run" 14 30 abc >/dev/null
     check "not due without a change" 1 $?
-    decide 3 - "${crates[@]}" >/dev/null
+    decide "last run" 14 3 - "${crates[@]}" >/dev/null
     check "not due young, commit unknown" 1 $?
     check "due reason" "due: the last run is 20 days old and glyph-core, glyph-editor changed since" \
-        "$(decide 20 abc glyph-core glyph-editor)"
+        "$(decide "last run" 14 20 abc glyph-core glyph-editor)"
     check "due reason, commit unknown" \
         "due: the last run is 14 days old and its commit is not recorded, so every pure crate counts as changed" \
-        "$(decide 14 - "${crates[@]}")"
+        "$(decide "last run" 14 14 - "${crates[@]}")"
 
     check "summary without a run record" '## Mutants
 
@@ -101,6 +107,7 @@ No mutants were tested.' "$(summary "$work/none")"
     }
     run_line() { summary "$1" | sed -n 3p; }
     recorded() { summary "$1" | grep -c '^`Last run: 2026-12-11 (abcdef0)`$'; }
+    full_recorded() { summary "$1" | grep -c '^`Last full run: 2026-12-11 (abcdef0)`$'; }
 
     check "seed of a commit" 2882400001 "$(seed_of "$commit")"
     check "seed overridden" 7 "$(MUTANTS_SEED=7 seed_of "$commit")"
@@ -116,11 +123,13 @@ Holds and complete.
 | glyph-core | 0 | 0 | 20 | 0 | 0 | 0 of 5 |
 
 Record this run in docs/architecture/testing.md:
-`Last run: 2026-12-11 (abcdef0)`' "$(summary "$r")"
+`Last run: 2026-12-11 (abcdef0)`
+`Last full run: 2026-12-11 (abcdef0)`' "$(summary "$r")"
     run "$r" partial 20 5 0
     check "a complete run of a part" "Holds and complete. 0" "$(run_line "$r") $(recorded "$r")"
     run "$r" changed 20 0 0
     check "no controls in scope" "Holds and complete. 1" "$(run_line "$r") $(recorded "$r")"
+    check "a run of the changed functions is no full one" 0 "$(full_recorded "$r")"
 
     run "$r" full 20 5 2
     check "two caught controls hold" "Holds and complete. 1" "$(run_line "$r") $(recorded "$r")"
@@ -268,20 +277,156 @@ scope=diff" "$(point "$r" "$new" diff)"
     testing_md=$repo/docs/architecture/testing.md
     today() { echo 2026-11-29; }
 
-    echo "Last run: 2026-11-01 ($first)" >"$testing_md"
+    second=$(g rev-parse --short HEAD)
+    # records <last run> <last full run>
+    records() { printf 'Last run: %s\n\nLast full run: %s\n' "$1" "$2" >"$testing_md"; }
+    due_end() {
+        local out status
+        out=$(cmd_due)
+        status=$?
+        echo "$status $(tail -n 1 <<<"$out")"
+    }
+
+    records "2026-11-01 ($first)" "2026-10-01 ($first)"
     check "due end to end" "last run: 2026-11-01 at $first (28 days ago)
 changed crates: glyph-editor
-due: the last run is 28 days old and glyph-editor changed since" "$(cmd_due)"
-    check "changed since last" glyph-editor "$(cmd_changed last 2>/dev/null)"
-    check "changed since HEAD" "" "$(cmd_changed HEAD 2>/dev/null)"
+due: the last run is 28 days old and glyph-editor changed since
 
-    echo "Last run: 2026-11-20 ($first)" >"$testing_md"
-    (cmd_due >/dev/null)
-    check "not due end to end" 2 $?
+last full run: 2026-10-01 at $first (59 days ago)
+changed crates: glyph-editor
+not due: the last full run is 59 days old, under 90
 
+scope to run: changed" "$(cmd_due)"
+    check "the last run old" "0 scope to run: changed" "$(due_end)"
+    records "2026-11-20 ($first)" "2026-10-01 ($first)"
+    check "neither old" "2 no run is due" "$(due_end)"
+    records "2026-11-20 ($first)" "2026-08-31 ($first)"
+    check "the full run old, 90 days" "0 scope to run: full, which tests the changed functions too" "$(due_end)"
+    records "2026-11-20 ($first)" "2026-09-01 ($first)"
+    check "the full run 89 days old" "2 no run is due" "$(due_end)"
+    records "2026-11-01 ($first)" "2026-08-31 ($first)"
+    check "both old" "0 scope to run: full, which tests the changed functions too" "$(due_end)"
+    records "2026-11-01 ($second)" "2026-08-31 ($second)"
+    check "both old, nothing changed" "2 no run is due" "$(due_end)"
+    records "2026-11-20 ($first)" "2026-08-31"
+    check "the full run old, no commit" "0 scope to run: full, which tests the changed functions too" "$(due_end)"
+    records "2026-11-20 ($first)" "2026-08-31 (0000000)"
+    (cmd_due >/dev/null 2>&1)
+    check "an unknown commit is an error" 1 $?
+    echo "Last run: 2026-11-01 ($first)" >"$testing_md"
+    (cmd_due >/dev/null 2>&1)
+    check "no last full run line is an error" 1 $?
+
+    check "since a revision" abc "$(cmd_since abc)"
+    check "since the last run" "$first" "$(cmd_since last)"
     echo "Last run: 2026-11-01" >"$testing_md"
-    check "changed since last, no commit" "$(printf '%s\n' "${crates[@]}")" "$(cmd_changed last 2>/dev/null)"
+    check "since the last run, no commit" "" "$(cmd_since last 2>/dev/null)"
 
+) || { echo "FAIL: a block stopped early"; echo fail >>"$results"; }
+
+(
+    repo=$work/diffrepo
+    mkdir -p "$repo/crates/one/src" "$repo/crates/one/tests"
+    cd "$repo" || exit 1
+    g() { git -c user.name=t -c user.email=t@t "$@"; }
+    git init -q .
+    printf '[workspace]\nmembers = ["crates/*"]\nresolver = "3"\n' >Cargo.toml
+    printf '[package]\nname = "one"\nversion = "0.1.0"\nedition = "2024"\n' >crates/one/Cargo.toml
+    cat >crates/one/src/lib.rs <<'RS'
+pub mod old;
+
+pub const SIZE: usize = 4 * 1024;
+pub const COUNT: usize = 5 * 7;
+
+pub fn first(a: u32) -> bool {
+    let b = a + 1;
+    let c = b;
+    c > 3
+}
+pub fn second(a: u32) -> bool {
+    a < 9
+}
+
+pub fn same_one(a: u32) -> u32 {
+    a | 1
+}
+
+pub fn same_two(a: u32) -> u32 {
+    a | 2
+}
+RS
+    cat >crates/one/src/old.rs <<'RS'
+pub fn moved(a: u32) -> bool {
+    a == 3
+}
+
+pub fn stays(a: u32) -> bool {
+    let b = a;
+    let c = b;
+    let d = c;
+    d != 4
+}
+RS
+    echo '#[test] fn t() {}' >crates/one/tests/t.rs
+    g add -A && g commit -qm base
+
+    # chosen [min controls]: the functions and constants of the mutants that
+    # cargo-mutants takes with the diff since base; the mutants of same_*
+    # are the controls.
+    chosen() {
+        cargo mutants --list --json >"$work/all.json" || return
+        jq -r '.[].name | select(test("same_") | not)' "$work/all.json" >"$work/names.txt"
+        python3 -I - "$top/ci/mutants-diff.py" "${1:-0}" HEAD "$work/all.json" "$work/names.txt" "$work/out.diff" \
+            >"$work/crates" 2>"$work/counts" <<'PY'
+import runpy, sys
+path, least = sys.argv[1], int(sys.argv[2])
+sys.argv = [path] + sys.argv[3:]
+main = runpy.run_path(path)["main"]
+main.__globals__["MIN_CONTROLS"] = least
+main()
+PY
+        if [ -s "$work/out.diff" ]; then
+            cargo mutants --list --json --in-diff "$work/out.diff" |
+                jq -r '.[] | .function.function_name // .name' | sort -u | paste -sd ' '
+        fi
+        g reset -q --hard && g clean -qfd
+    }
+    lib=crates/one/src/lib.rs
+
+    check "nothing changed" "" "$(chosen 2)"
+    check "nothing changed, no crate" "" "$(cat "$work/crates")"
+    sed -i 's/let c = b;/let c = b * 1;/' $lib
+    check "a changed line takes the whole function" "first" "$(chosen)"
+    check "all its mutants" "changed since HEAD: 9 mutants in 1 functions and constants; 0 more in 0 functions added for controls; 0 controls" \
+        "$(cat "$work/counts")"
+    check "its crate" one "$(cat "$work/crates")"
+    sed -i '/let c = b;/d; s/c > 3/b > 3/' $lib
+    check "a changed and a deleted line" "first" "$(chosen)"
+    sed -i '/let c = b;/d' crates/one/src/old.rs
+    check "a deleted line alone" "stays" "$(chosen)"
+    sed -i 's/a < 9/a < 8/' $lib
+    check "the second of two side by side" "second" "$(chosen)"
+    sed -i 's/c > 3/c > 2/' $lib
+    check "the first of two side by side" "first" "$(chosen)"
+    sed -i '/^pub fn second/,/^}/d' $lib
+    check "a deleted function changes no neighbour" "" "$(chosen)"
+    sed -i 's/4 \* 1024/8 * 1024/' $lib
+    check "a constant, not the one below" "crates/one/src/lib.rs:3:27: replace * with + crates/one/src/lib.rs:3:27: replace * with /" "$(chosen)"
+    echo '#[test] fn u() {}' >>crates/one/tests/t.rs
+    check "a changed test only" "" "$(chosen 2)"
+    git mv crates/one/src/old.rs crates/one/src/new.rs
+    sed -i 's/pub mod old/pub mod new/' $lib
+    sed -i 's/a == 3/a == 5/' crates/one/src/new.rs
+    check "a renamed file" "moved" "$(chosen)"
+    sed -i '1i pub mod extra;' $lib
+    printf 'pub fn fresh(a: u32) -> bool {\n    a > 1\n}' >crates/one/src/extra.rs
+    check "a new file, untracked, without a last line break" "fresh" "$(chosen)"
+    sed -i 's/a < 9/a < 8/' $lib
+    check "controls up to the least number" "same_one second" "$(chosen 2)"
+    sed -i 's/a < 9/a < 8/' $lib
+    check "as many functions as it takes" "same_one same_two second" "$(chosen 6)"
+    sed -i 's/a | 1/a | 5/' $lib
+    check "controls in a changed function count" "same_one" "$(chosen 2)"
 ) || { echo "FAIL: a block stopped early"; echo fail >>"$results"; }
 
 (

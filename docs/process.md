@@ -127,14 +127,15 @@ flaky tests first.
 2 GiB (`MUTANTS_TEST_MEM`). How to read its output: [testing](architecture/testing.md#mutation-testing).
 
 Mutation runs take hours. Every run, a due one included, starts only
-after the maintainer approves it: name the run (changed crates, diff,
+after the maintainer approves it: name the run (changed functions, diff,
 one crate or full) and why, then wait. No run before a tag, after a
 toolchain bump or as part of a plan.
 
 | When | Run |
 |---|---|
-| On request | What was asked: changed crates, diff, one crate (`--package <crate>`) or full |
-| `Last run: YYYY-MM-DD (<commit>)` under `## Mutation testing` in [testing](architecture/testing.md#mutation-testing) is 14 or more days old and a pure crate changed since that commit (`ci/mutants-due.sh due`; the weekly `Mutation run due` workflow opens an issue), at the start of a session | Say a run of the changed crates is due; a line without a commit counts every pure crate as changed |
+| On request | What was asked: changed functions, diff, one crate (`--package <crate>`) or full |
+| `Last run: YYYY-MM-DD (<commit>)` under `## Mutation testing` in [testing](architecture/testing.md#mutation-testing) is 14 or more days old and a pure crate changed since that commit (`ci/mutants-due.sh due`; the weekly `Mutation run due` workflow opens an issue), at the start of a session | Say a run of the functions changed since is due (scope `changed`); a line without a commit counts every function as changed |
+| `Last full run: YYYY-MM-DD (<commit>)` there is 90 or more days old and a pure crate changed since (the same command and workflow, which name the scope), at the start of a session | Say a full run is due, instead of one of the changed functions: it covers them. It finds what those runs [cannot see](architecture/testing.md#changed-functions) |
 
 Once approved, start the `Mutants` workflow, which runs `make mutants`
 on a Hetzner server created for the run (scope `changed`, `full`, or
@@ -145,7 +146,8 @@ mutants.diff`, or none for full). The summary (`ci/mutants-due.sh
 summary`) starts with whether the run holds and is complete:
 
 - Holds and complete: report missed mutants per crate, then set the
-  line to the one the summary prints (a record-only edit needs no plan).
+  line, after a full run both lines, to what the summary prints (a
+  record-only edit needs no plan).
 - Incomplete: resume it (the workflow's `resume` with the run's id, or
   `--iterate` in `ARGS`), which is a run and needs approval too.
 - Does not hold: never record it. Report the tests the summary names.

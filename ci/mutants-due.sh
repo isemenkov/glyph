@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Mutation run records: whether a run is due by the `Last run:` line of
-# docs/architecture/testing.md and the history since its commit, which
-# pure crates changed since a revision, and a Markdown summary of
-# mutants.out/ that says whether the run's verdicts hold. The pure crates are the list in docker/mutants.sh.
+# Mutation run records: whether a run is due by the `Last run:` and `Last
+# full run:` lines of docs/architecture/testing.md and the history since
+# their commits, and a Markdown summary of mutants.out/ that says whether
+# the run's verdicts hold. The pure crates are the list in docker/mutants.sh.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -10,6 +10,7 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 repo=$root
 testing_md=$root/docs/architecture/testing.md
 due_days=14
+full_due_days=90
 not_due=2
 
 read -ra crates <<<"$(sed -n 's/^crates=(\(.*\))$/\1/p' "$root/docker/mutants.sh")"
@@ -22,15 +23,19 @@ usage() {
     cat <<'EOF'
 usage: ci/mutants-due.sh <command>
 
-  due                  exit 0 when a mutation run is due, 2 when not: the
-                       last run is 14 or more days old and a pure crate
-                       changed since its commit
-  changed <rev|last>   the pure crates changed since rev, one per line;
-                       last: the last run's commit, every pure crate when
-                       it is not recorded
+  due                  exit 0 when a mutation run is due, 2 when not, with
+                       the scope to run: changed when the last run is 14
+                       or more days old, full when the last full run is 90
+                       or more, each only if a pure crate changed since
+  since <rev|last>     the revision whose changed functions to test; last:
+                       the last run's commit, nothing when it is not
+                       recorded, as every function counts as changed then
   summary [dir]        whether the run in dir (mutants.out) holds and is
                        complete, its mutants per crate and, when it can be
-                       recorded, the `Last run:` line, as Markdown
+                       recorded, the lines to record, as Markdown
+  record-line <changed|full> <date> <commit>
+                       the lines of docs/architecture/testing.md that a
+                       complete run of the scope sets
   run-config           .cargo/mutants.toml for a run: the equivalent
                        mutants are not excluded, they run as controls
   seed <commit>        the property tests' seed for a run of commit (full
@@ -57,12 +62,13 @@ join() {
     echo "${text//,/, }"
 }
 
-# Prints "<date> <commit>" of the first `Last run:` line, `-` for a
-# commit that is not recorded.
+# Prints "<date> <commit>" of the first line with the label (`Last run`
+# or `Last full run`), `-` for a commit that is not recorded.
 last_run() {
-    awk '
-        /^[[:space:]]*Last run: / {
-            sub(/^[[:space:]]*Last run: /, "")
+    awk -v label="${2:-Last run}: " '
+        { sub(/^[[:space:]]+/, "") }
+        index($0, label) == 1 {
+            $0 = substr($0, length(label) + 1)
             commit = "-"
             if (NF >= 2 && $2 ~ /^\([0-9a-fA-F]+\)$/) {
                 commit = substr($2, 2, length($2) - 2)
@@ -102,75 +108,100 @@ changed_paths() {
 
 # Prints the reason; returns 0 when due.
 decide() {
-    local age=$1 commit=$2
-    shift 2
-    if [ "$age" -lt "$due_days" ]; then
-        echo "not due: the last run is $age days old, under $due_days"
+    local what=$1 days=$2 age=$3 commit=$4
+    shift 4
+    if [ "$age" -lt "$days" ]; then
+        echo "not due: the $what is $age days old, under $days"
         return 1
     elif [ $# -eq 0 ]; then
-        echo "not due: no pure crate changed since the last run"
+        echo "not due: no pure crate changed since the $what"
         return 1
     elif [ "$commit" = - ]; then
-        echo "due: the last run is $age days old and its commit is not recorded, so every pure crate counts as changed"
+        echo "due: the $what is $age days old and its commit is not recorded, so every pure crate counts as changed"
     else
-        echo "due: the last run is $age days old and $(join "$@") changed since"
+        echo "due: the $what is $age days old and $(join "$@") changed since"
     fi
 }
 
 record() {
-    last_run "$testing_md" ||
-        die "$testing_md has no \`Last run: YYYY-MM-DD (<commit>)\` line"
+    last_run "$testing_md" "$1" ||
+        die "$testing_md has no \`$1: YYYY-MM-DD (<commit>)\` line"
 }
 
-cmd_due() {
-    local fields date commit ran now age list
-    local changed=()
-    fields=$(record)
+# due_since <label> <days>: the record of a kind of run, the crates changed
+# since and the reason; returns 0 when due.
+due_since() {
+    local label=$1 days=$2 fields date commit ran now age list
+    local name=${label,} changed=()
+    fields=$(record "$label")
     read -r date commit <<<"$fields"
     ran=$(days_of "$date") || die "\`$date\` in $testing_md is not a date"
     now=$(days_of "$(today)")
     age=$((now - ran))
     if [ "$commit" = - ]; then
         changed=("${crates[@]}")
-        echo "last run: $date, commit not recorded ($age days ago)"
+        echo "$name: $date, commit not recorded ($age days ago)"
     else
-        list=$(changed_paths "$commit" | crates_of_paths)
+        list=$(changed_paths "$commit") || die "cannot read the history since $commit, the commit of the $name"
+        list=$(crates_of_paths <<<"$list")
         [ -z "$list" ] || mapfile -t changed <<<"$list"
-        echo "last run: $date at $commit ($age days ago)"
+        echo "$name: $date at $commit ($age days ago)"
     fi
     if [ ${#changed[@]} -eq 0 ]; then
         echo "changed crates: none"
     else
         echo "changed crates: $(join "${changed[@]}")"
     fi
-    decide "$age" "$commit" "${changed[@]}" || exit "$not_due"
+    decide "$name" "$days" "$age" "$commit" "${changed[@]}"
 }
 
-cmd_changed() {
-    [ $# -eq 1 ] || die "changed needs a revision, or last"
-    local rev=$1 what fields date commit list
-    if [ "$rev" = last ]; then
-        fields=$(record)
-        read -r date commit <<<"$fields"
-        if [ "$commit" = - ]; then
-            echo "the last run ($date) has no commit recorded: every pure crate counts as changed" >&2
-            printf '%s\n' "${crates[@]}"
-            return
-        fi
-        rev=$commit
-        what="the last run ($commit)"
-    else
-        what=$rev
+cmd_due() {
+    local scope=""
+    # Checked first: errors inside a condition do not stop the script.
+    record "Last run" >/dev/null
+    record "Last full run" >/dev/null
+    if due_since "Last run" "$due_days"; then
+        scope=changed
     fi
-    list=$(changed_paths "$rev" | crates_of_paths)
-    if [ -z "$list" ]; then
-        echo "no pure crate changed since $what" >&2
+    echo
+    if due_since "Last full run" "$full_due_days"; then
+        scope=full
+    fi
+    echo
+    case $scope in
+        full) echo "scope to run: full, which tests the changed functions too" ;;
+        changed) echo "scope to run: changed" ;;
+        *)
+            echo "no run is due"
+            exit "$not_due"
+            ;;
+    esac
+}
+
+cmd_since() {
+    [ $# -eq 1 ] || die "since needs a revision, or last"
+    local fields date commit
+    if [ "$1" != last ]; then
+        echo "$1"
         return
     fi
-    local names
-    mapfile -t names <<<"$list"
-    echo "changed since $what: $(join "${names[@]}")" >&2
-    echo "$list"
+    fields=$(record "Last run")
+    read -r date commit <<<"$fields"
+    if [ "$commit" = - ]; then
+        echo "the last run ($date) has no commit recorded: every function counts as changed" >&2
+        return
+    fi
+    echo "$commit"
+}
+
+# The lines a complete run of a scope sets, from its date and commit.
+record_line() {
+    [ $# -eq 3 ] || die "record-line needs a scope, a date and a commit"
+    local value="$2 (${3:0:7})"
+    # shellcheck disable=SC2016 # literal backticks
+    printf 'Record this run in docs/architecture/testing.md:\n`Last run: %s`\n' "$value"
+    # shellcheck disable=SC2016 # literal backticks
+    [ "$1" != full ] || printf '`Last full run: %s`\n' "$value"
 }
 
 # cargo-mutants' configuration without the equivalent mutants' exclusions,
@@ -352,7 +383,7 @@ verdict_line() {
 }
 
 summary() {
-    local dir=${1:-mutants.out} all line lone commit
+    local dir=${1:-mutants.out} all line lone
     echo "## Mutants"
     echo
     all=$(mktemp)
@@ -410,10 +441,8 @@ summary() {
         printf '\n### Tests to check\n\nEach alone caught 5 %% or more of a crate, across files. Check that it passes every time without a mutant.\n\n%s\n' "$lone"
     fi
     if [ "$line" = "Holds and complete." ] && [ "$(run_field "$dir" scope)" != partial ]; then
-        commit=$(run_field "$dir" commit)
-        # shellcheck disable=SC2016 # literal backticks
-        printf '\nRecord this run in docs/architecture/testing.md:\n`Last run: %s (%s)`\n' \
-            "$(run_field "$dir" date)" "${commit:0:7}"
+        echo
+        record_line "$(run_field "$dir" scope)" "$(run_field "$dir" date)" "$(run_field "$dir" commit)"
     fi
 }
 
@@ -475,8 +504,9 @@ main() {
     shift
     case $name in
         due) cmd_due "$@" ;;
-        changed) cmd_changed "$@" ;;
+        since) cmd_since "$@" ;;
         summary) summary "$@" ;;
+        record-line) record_line "$@" ;;
         run-config) run_config "$@" ;;
         seed) seed_of "$@" ;;
         resumable) resumable "$@" ;;
