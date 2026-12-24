@@ -385,6 +385,28 @@ mod tests {
     }
 
     #[test]
+    fn a_line_of_the_limit_is_highlighted() {
+        let line = format!("// {}\n", "x".repeat(4092));
+        assert_eq!(line.len(), 4096);
+        let (_, cache) = filled(&Rope::from_str(&line));
+        assert_eq!(cache.get(0).map(<[Span]>::len), Some(1));
+    }
+
+    #[test]
+    fn spans_after_a_line_not_kept_lie_on_their_own_line() {
+        let text = Rope::from_str(SAMPLE);
+        let (syntax, mut cache) = filled(&text);
+        cache.keep(&[0..1, 4..5]);
+        let start = text.line_to_byte(4);
+        let mut want = fresh(&syntax, &text, 0);
+        want.extend(fresh(&syntax, &text, 4).into_iter().map(|span| Span {
+            bytes: start + span.bytes.start..start + span.bytes.end,
+            highlight: span.highlight,
+        }));
+        assert_eq!(cache.collect(&text, 0..6), want);
+    }
+
+    #[test]
     fn another_line_count_starts_over() {
         let text = Rope::from_str(SAMPLE);
         let (syntax, mut cache) = filled(&text);

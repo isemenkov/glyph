@@ -1112,6 +1112,85 @@ mod tests {
         assert_eq!(map.line_until(99, lines), Some(4));
     }
 
+    #[test]
+    fn rows_after_the_last_line_leave_out_the_blocks_in_the_text() {
+        let map = map(&[(0, 1), (2, 3), (4, 2)]);
+        let text = |index| map.virtual_row(4, index, 4).map(|row| row.text.as_str());
+        assert_eq!([text(0), text(1), text(2)], [Some("v0"), Some("v1"), None]);
+        let rope = Rope::from_str("a\nb\nc\nd");
+        let rows = ViewRows::new(&map, rope.slice(..), None);
+        assert_eq!(rows.last(), Top { line: 4, skip: 1 });
+    }
+
+    #[test]
+    fn a_top_past_a_lines_rows_is_cut_to_the_last_one() {
+        let map = map(&[(1, 2), (3, 3)]);
+        let rope = Rope::from_str("a\nb\nc");
+        let rows = ViewRows::new(&map, rope.slice(..), None);
+        assert_eq!(
+            rows.clamp(Top { line: 1, skip: 9 }),
+            Top { line: 1, skip: 2 }
+        );
+        assert_eq!(rows.last(), Top { line: 3, skip: 2 });
+    }
+
+    #[test]
+    fn a_distance_is_told_up_to_its_limit() {
+        let map = map(&[(2, 3)]);
+        let rope = Rope::from_str("a\nb\nc\nd");
+        let rows = ViewRows::new(&map, rope.slice(..), None);
+        let from = |line, limit| rows.distance(Top::line(0), Top::line(line), limit);
+        assert_eq!([from(1, 0), from(1, 1)], [None, Some(1)]);
+        assert_eq!([from(3, 5), from(3, 6)], [None, Some(6)]);
+        assert_eq!(rows.distance(Top::line(1), Top::line(0), 9), None);
+    }
+
+    #[test]
+    fn the_text_row_above_a_block_is_found_across_it() {
+        let map = map(&[(1, 2)]);
+        let rope = Rope::from_str("a\nb");
+        let rows = ViewRows::new(&map, rope.slice(..), None);
+        assert_eq!(
+            rows.text_row_until(Top { line: 1, skip: 1 }, Top::line(0)),
+            Some(Top::line(0))
+        );
+    }
+
+    #[test]
+    fn units_from_a_row_to_itself_are_its_own() {
+        let map = RowMap::default();
+        let rope = Rope::from_str("a\nb\nc");
+        let rows = ViewRows::new(&map, rope.slice(..), None);
+        let units = |from, to| rows.units_between(Top::line(from), Top::line(to));
+        assert_eq!([units(1, 1), units(0, 1), units(1, 0)], [4, 8, 0]);
+    }
+
+    #[test]
+    fn text_rows_stop_at_the_texts_ends() {
+        let map = RowMap::default();
+        let rope = Rope::from_str("abcdef\nx\nabcdefgh");
+        let measure = Measure::cells(10.0, 4);
+        let cache = WrapCache::default();
+        let rows = ViewRows::new(&map, rope.slice(..), Some(wrap(&measure, &cache, 4)));
+        assert_eq!([rows.parts(0), rows.parts(1), rows.parts(2)], [2, 1, 3]);
+        assert_eq!(rows.text_rows_from((2, 1), 9, true), (2, 2));
+        assert_eq!(rows.text_rows_from((1, 0), 9, false), (0, 0));
+        assert_eq!(rows.text_rows_from((0, 1), 2, true), (2, 0));
+    }
+
+    #[test]
+    fn an_x_past_a_row_is_its_last_char_and_past_the_line_its_end() {
+        let map = RowMap::default();
+        let rope = Rope::from_str("abcdef\nx");
+        let measure = Measure::cells(10.0, 4);
+        let cache = WrapCache::default();
+        let rows = ViewRows::new(&map, rope.slice(..), Some(wrap(&measure, &cache, 4)));
+        assert_eq!(rows.span(0, 0), (0, 4));
+        assert_eq!(rows.pos_at_x(0, 0, 99.0), Some(3));
+        assert_eq!(rows.pos_at_x(0, 1, 99.0), Some(6));
+        assert_eq!(rows.pos_at_x(1, 0, 99.0), Some(8));
+    }
+
     static NO_INLAYS: Inlays = Inlays::NONE;
 
     fn wrap<'a>(measure: &'a Measure, cache: &'a WrapCache, cells: usize) -> Wrap<'a> {

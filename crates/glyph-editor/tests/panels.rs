@@ -2,10 +2,10 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use crate::common::{EditorBuilder, keys};
-use glyph_config::keymap;
+use glyph_config::{Key, KeyCode, Modifiers, keymap};
 use glyph_core::{Rope, Selection};
 use glyph_editor::{
-    Diagnostic, DockSide, DocumentId, Editor, FileRequest, FileText, Focus, Keymap, Mode,
+    Diagnostic, DockSide, DocumentId, Editor, FileRequest, FileText, Focus, KeyPress, Keymap, Mode,
     PanelKind, PanelSettings, Place, Request, SavedDocks, Severity, ViewId, Where, cursor_position,
 };
 
@@ -660,4 +660,150 @@ fn clicks_select_focus_and_open() {
         .map_or_else(|| panic!("no panel"), glyph_editor::Panel::id);
     assert!(editor.click_panel_tab(locations));
     assert!(panel_focused(&editor, PanelKind::Locations));
+}
+
+#[test]
+fn a_panel_is_found_by_its_id() {
+    let (editor, _) = editor();
+    for kind in PanelKind::ALL {
+        let id = editor
+            .panel_of(kind)
+            .map_or_else(|| panic!("no panel"), glyph_editor::Panel::id);
+        assert_eq!(editor.panel(id).map(glyph_editor::Panel::kind), Some(kind));
+    }
+}
+
+#[test]
+fn a_new_size_setting_resizes_only_its_side() {
+    let (mut editor, _) = editor();
+    assert!(editor.resize_dock(DockSide::Bottom, 20));
+    editor.set_panel_settings(PanelSettings {
+        left_size: 50,
+        ..PanelSettings::default()
+    });
+    assert_eq!(editor.docks().get(DockSide::Left).size(), 50);
+    assert_eq!(editor.docks().get(DockSide::Bottom).size(), 20);
+}
+
+#[test]
+fn the_focus_leaves_a_panel_moved_out_of_sight_only() {
+    let (mut editor, _) = editor();
+    keys(&mut editor, "space d");
+    editor.set_panel_settings(PanelSettings::default());
+    assert!(panel_focused(&editor, PanelKind::Problems));
+    editor.set_panel_settings(PanelSettings {
+        problems: DockSide::Left,
+        ..PanelSettings::default()
+    });
+    assert!(matches!(editor.focused_on(), Focus::View(_)));
+}
+
+#[test]
+fn the_filter_takes_the_us_key_of_one_it_does_not_know() {
+    let (mut editor, _, _) = with_problems();
+    keys(&mut editor, "space d /");
+    keys(&mut editor, "C-n");
+    let at = selected(&editor, PanelKind::Problems);
+    let ctrl = |c| Key::new(KeyCode::Char(c), Modifiers::CTRL);
+    let press = |key, fallback| KeyPress {
+        key,
+        fallback: Some(fallback),
+        text: None,
+    };
+    let now = Instant::now();
+    assert_eq!(editor.key(&press(ctrl('т'), ctrl('n')), now), Ok(()));
+    assert_eq!(selected(&editor, PanelKind::Problems), at + 1);
+    assert_eq!(editor.key(&press(ctrl('p'), ctrl('p')), now), Ok(()));
+    assert_eq!(selected(&editor, PanelKind::Problems), at);
+}
+
+#[test]
+fn only_a_new_selection_in_the_filter_previews_its_place() {
+    let (mut editor, _, _) = with_problems();
+    keys(&mut editor, "space d j");
+    assert_eq!(line(&editor), 3);
+    go(&mut editor, 7);
+    keys(&mut editor, "/ b");
+    assert_eq!(selected(&editor, PanelKind::Problems), 1);
+    assert_eq!(line(&editor), 7);
+    keys(&mut editor, "backspace C-n");
+    assert_eq!(selected(&editor, PanelKind::Problems), 2);
+    assert_eq!(line(&editor), 1);
+}
+
+#[test]
+fn opening_a_location_makes_it_the_current_one_and_a_problem_does_not() {
+    let (mut editor, doc) = marked();
+    keys(&mut editor, "space ' C-q space l j ret");
+    assert_eq!(line(&editor), 5);
+    keys(&mut editor, "] l");
+    assert_eq!(editor.message(), Some("location 3 of 3"));
+    set_diagnostics(
+        &mut editor,
+        doc,
+        vec![diagnostic(5, 8, Severity::Error, "bad")],
+    );
+    keys(&mut editor, "space d j ret");
+    assert_eq!(line(&editor), 1);
+    keys(&mut editor, "[ l");
+    assert_eq!(editor.message(), Some("location 2 of 3"));
+}
+
+#[test]
+fn the_first_step_through_the_locations_counts_from_the_end_it_starts_at() {
+    for (typed, place) in [
+        ("] l", 1),
+        ("2 ] l", 2),
+        ("3 ] l", 3),
+        ("[ l", 3),
+        ("2 [ l", 2),
+        ("3 [ l", 1),
+    ] {
+        let (mut editor, _) = marked();
+        keys(&mut editor, "space ' C-q");
+        keys(&mut editor, typed);
+        let want = format!("location {place} of 3");
+        assert_eq!(editor.message(), Some(&want[..]), "{typed}");
+    }
+}
+
+#[test]
+fn the_wheel_over_a_dock_says_whether_its_list_moved() {
+    let (mut editor, _, _) = with_problems();
+    editor.set_dock_size(DockSide::Bottom, 2, 80);
+    assert!(editor.scroll_panel(DockSide::Bottom, 2));
+    let scroll = |editor: &Editor| {
+        editor
+            .panel_of(PanelKind::Problems)
+            .map(|panel| panel.list().scroll())
+    };
+    assert_eq!(scroll(&editor), Some(2));
+    assert!(editor.scroll_panel(DockSide::Bottom, 9));
+    assert!(!editor.scroll_panel(DockSide::Bottom, 1));
+    assert!(!editor.scroll_panel(DockSide::Left, 1));
+}
+
+#[test]
+fn a_dock_tells_what_the_last_frame_drew() {
+    let (mut editor, _) = editor();
+    assert_eq!(editor.docks().get(DockSide::Bottom).drawn(), None);
+    editor.set_dock_size(DockSide::Bottom, 7, 80);
+    assert_eq!(editor.docks().get(DockSide::Bottom).drawn(), Some((7, 80)));
+}
+
+#[test]
+fn locations_are_grouped_by_open_and_closed_file() {
+    let (mut editor, a) = editor();
+    let b = open(&mut editor, "/t/src/b.txt", "bee\none\n");
+    go(&mut editor, 1);
+    keys(&mut editor, "M b");
+    editor.show_document(a).ok();
+    go(&mut editor, 2);
+    keys(&mut editor, "M a");
+    editor.close_document(b).ok();
+    keys(&mut editor, "space ' C-q");
+    let shown = rows(&editor, PanelKind::Locations);
+    assert_eq!(shown.len(), 4, "{shown:?}");
+    assert!(shown.contains(&"a.txt | 1".to_owned()), "{shown:?}");
+    assert!(shown.contains(&"b.txt | 1".to_owned()), "{shown:?}");
 }

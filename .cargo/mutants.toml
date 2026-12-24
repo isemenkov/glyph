@@ -254,4 +254,35 @@ exclude_re = [
     'picker/tree\.rs:\d+:18: replace > with >= in Tree::insert_children$',
     # There is no node past the last to unfold.
     'picker/tree\.rs:\d+:42: replace < with <= in Folds::unfold$',
+    # At the limit itself the weights are scaled by 1.
+    'layout\.rs:\d+:18: replace > with >= in weigh$',
+    # The two halves get the same weight, so their order does not show.
+    'layout\.rs:\d+:38: replace \+ with \* in split_in$',
+    # The line's first byte is looked up instead of carried on: the same one.
+    'line_spans\.rs:\d+:39: replace match guard next == line with false in LineSpans::collect$',
+    # The start of the line past the last one is the text's end too.
+    'mouse\.rs:\d+:27: replace < with <= in line_at$',
+    # Zero rows forward and backward are the same row.
+    'mouse\.rs:\d+:27: replace < with <= in Editor::scroll_view$',
+    # At the margin itself the scroll worked out is the present one.
+    'panels/panel\.rs:\d+:26: replace < with <= in PanelList::keep_in_view$',
+    'panels/panel\.rs:\d+:46: replace > with >= in PanelList::keep_in_view$',
+    # The line past the last one is empty and never wraps.
+    'rows\.rs:\d+:52: replace < with <= in ViewRows<.a>::breaks$',
+    # At the target no rows are left to add and the walk ends.
+    'rows\.rs:\d+:18: replace < with <= in ViewRows<.a>::distance$',
+    # A match is checked to lie before the end, so chars read past it never start one.
+    'tag\.rs:\d+:28: replace - with \+ in Scan<._>::after$',
+    # Between the slash and the bracket no tag starts.
+    'tag\.rs:\d+:30: replace \+ with [*-] in Scan<._>::token$',
+    # At the end no char is left to look at.
+    'tag\.rs:\d+:14: replace < with <= in enclosing$',
+    # A `<` at or past the end is read as no tag, and the scan ends after it.
+    'tag\.rs:\d+:55: replace - with \+ in enclosing$',
+    # With both sides equal the value set is the one there.
+    'view\.rs:\d+:24: replace < with <= in FollowX::followed$',
+    # Both ends of the row returned before.
+    'wrap\.rs:\d+:\d+: replace < with <= in inlay_on_row$',
+    # The mutant is the code itself.
+    'replace <impl Clone for WrapCache>::clone -> Self with Default::default\(\)$',
 ]

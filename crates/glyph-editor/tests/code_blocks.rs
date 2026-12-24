@@ -681,3 +681,32 @@ fn a_reload_maps_the_edges_through_its_changes() {
         assert_fresh(&kept, &mut fresh, &format!("{path} reloaded"));
     }
 }
+
+#[test]
+fn virtual_rows_between_two_blocks_part_their_gaps() {
+    let mut editor = rust_editor();
+    let view = editor.focused();
+    let block = Block {
+        line: 5,
+        rows: vec![VirtualRow::default(); 2].into(),
+    };
+    assert_eq!(
+        editor.set_blocks(view, BlockSource::Test, vec![block]),
+        Ok(())
+    );
+    let layout = editor.view_rows(view).unwrap_or_else(|err| panic!("{err}"));
+    let gap = |skip| layout.gap(Top { line: 5, skip });
+    assert_eq!([gap(0), gap(1), gap(2)], [(2, 0, 0), (0, 0, 0), (0, 0, 1)]);
+}
+
+#[test]
+fn a_block_ending_on_the_last_line_leaves_its_gap_after_it() {
+    let marked = format!("#[|f]#{}", RUST[1..].trim_end());
+    let editor = file_editor(Mode::Normal, &marked, "/p/a.rs");
+    let layout = editor
+        .view_rows(editor.focused())
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(layout.lines(), 9);
+    assert_eq!(layout.gap(Top::line(9)), (1, 0, 0));
+    assert_eq!(layout.gap(Top::line(10)), (0, 0, 0));
+}

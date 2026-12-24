@@ -366,4 +366,17 @@ mod tests {
             Some(pair("<svg:g data-x=\"1\">", "</svg:g>"))
         );
     }
+
+    #[test]
+    fn skipped_markup_past_the_texts_start_ends_at_its_own_end() {
+        let open = |a, b| Some(Token::Open { name: (a, b) });
+        assert_eq!(tokens("12345678<!--a--><b>"), [None, open(17, 18)]);
+        assert_eq!(tokens("12345678<![CDATA[a]]><b>"), [None, open(22, 23)]);
+        assert_eq!(tokens("12345678<!D><b>"), [None, open(13, 14)]);
+    }
+
+    #[test]
+    fn a_quoted_bracket_ends_no_tag() {
+        assert_eq!(tokens("<a b='><c>'>"), [Some(Token::Open { name: (1, 2) })]);
+    }
 }

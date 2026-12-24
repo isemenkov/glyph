@@ -355,6 +355,21 @@ mod tests {
     }
 
     #[test]
+    fn a_tab_without_stops_takes_no_room() {
+        assert_eq!(Measure::cells(10.0, 0).width("\t", 5.0).to_bits(), 0);
+    }
+
+    #[test]
+    fn a_line_as_wide_as_the_view_does_not_wrap() {
+        let narrow = |text: &str| {
+            let rope = Rope::from_str(text);
+            breaks(rope.slice(..), &[], 6.0, &Measure::cells(1.0, 4))
+        };
+        assert_eq!(narrow("abcd"), Vec::<usize>::new());
+        assert_eq!(narrow("abcde"), [4]);
+    }
+
+    #[test]
     fn wide_graphemes_take_their_advance() {
         let measure = Measure::new(|g| if g == "日" { 20.0 } else { 10.0 }, 40.0, 10.0);
         let rope = Rope::from_str("a日日日");
@@ -394,6 +409,26 @@ mod tests {
         assert_eq!(with("abc", &[(3, Before, "x")], 5), Vec::<usize>::new());
         assert_eq!(with("ab", &[(0, Before, "wide inlay")], 3), [1]);
         assert_eq!(with("", &[(0, Before, "abc")], 3), Vec::<usize>::new());
+    }
+
+    #[test]
+    fn an_inlay_after_a_rows_last_grapheme_stays_on_it() {
+        use Affinity::{After, Before};
+        assert_eq!(with("abcdefgh", &[(7, Before, "x")], 4), [4, 7]);
+        assert_eq!(with("abcdefgh", &[(4, After, "x")], 4), [4, 7]);
+    }
+
+    #[test]
+    fn a_tab_in_an_inlay_reaches_the_next_stop() {
+        let measure = Measure::new(|g| if g == "日" { 20.0 } else { 10.0 }, 40.0, 10.0);
+        let two = [(0, Affinity::After, "a"), (0, Affinity::After, "\t")];
+        assert!((inlays_width(&two, 0.0, &measure) - 40.0).abs() < f32::EPSILON);
+        let rope = Rope::from_str("日a");
+        let tab = [(1, Affinity::Before, "\t")];
+        assert_eq!(
+            breaks(rope.slice(..), &tab, 61.0, &measure),
+            Vec::<usize>::new()
+        );
     }
 
     #[test]
@@ -446,6 +481,22 @@ mod tests {
         assert_eq!(&*cache.breaks(line, &[], 41.0, (&measure, 1)), [4]);
         assert_eq!(cache.breaks(line, &[], 81.0, (&measure, 1)).len(), 0);
         assert_eq!(&*cache.breaks(line, &[], 41.0, (&measure, 2)), [4]);
+    }
+
+    #[test]
+    fn the_cache_is_emptied_only_when_it_is_full() {
+        let cache = WrapCache::default();
+        let measure = Measure::cells(10.0, 4);
+        let ask = |text: &str| {
+            let _ = cache.breaks(RopeSlice::from(text), &[], 41.0, (&measure, 1));
+            let inner = cache.inner.lock().unwrap_or_else(PoisonError::into_inner);
+            inner.lines.len()
+        };
+        for n in 1..=8192 {
+            assert_eq!(ask(&n.to_string()), n);
+        }
+        assert_eq!(ask("1"), 8192);
+        assert_eq!(ask("one more"), 1);
     }
 
     proptest! {

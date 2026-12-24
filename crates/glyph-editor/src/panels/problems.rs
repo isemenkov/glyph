@@ -130,3 +130,71 @@ pub(crate) fn column_in_line(text: RopeSlice<'_>, line: usize, pos: usize) -> us
 pub(crate) fn group_key(id: DocumentId, path: Option<&Path>) -> String {
     path.map_or_else(|| format!("#{id}"), |path| path.display().to_string())
 }
+
+#[cfg(test)]
+mod tests {
+    use glyph_core::{Range, Rope};
+
+    use super::*;
+    use crate::lsp::diagnostic::Diagnostic;
+
+    fn diagnostic(start: usize, end: usize) -> Diagnostic {
+        Diagnostic {
+            start,
+            end,
+            severity: Severity::Error,
+            message: "bad".to_owned(),
+            source: None,
+            code: None,
+            docs: None,
+            server: 0,
+        }
+    }
+
+    #[test]
+    fn a_group_is_built_again_only_after_its_diagnostics_or_path_changed() {
+        let mut editor = Editor::with_builtin_commands();
+        let doc = editor.open_document(Rope::from_str("one\ntwo\n"), Some("/t/a".into()));
+        let set = |editor: &mut Editor| {
+            assert_eq!(editor.set_diagnostics(doc, vec![diagnostic(0, 3)]), Ok(()));
+        };
+        let group = |editor: &mut Editor| {
+            let groups = editor.problem_groups();
+            assert_eq!(groups.len(), 1);
+            Arc::clone(&groups[0])
+        };
+        set(&mut editor);
+        let first = group(&mut editor);
+        assert!(Arc::ptr_eq(&first, &group(&mut editor)));
+        set(&mut editor);
+        let second = group(&mut editor);
+        assert!(!Arc::ptr_eq(&first, &second));
+        assert_eq!(editor.set_path(doc, "/t/b".into()), Ok(()));
+        let third = group(&mut editor);
+        assert!(!Arc::ptr_eq(&second, &third));
+        assert_eq!(third.label, "b");
+        assert!(Arc::ptr_eq(&third, &group(&mut editor)));
+    }
+
+    #[test]
+    fn an_empty_diagnostic_covers_one_grapheme() {
+        let mut editor = Editor::with_builtin_commands();
+        let doc = editor.open_document(Rope::from_str("ae\u{301}b"), Some("/t/a".into()));
+        let items = vec![diagnostic(1, 1), diagnostic(3, 4)];
+        assert_eq!(editor.set_diagnostics(doc, items), Ok(()));
+        let groups = editor.problem_groups();
+        let ranges: Vec<Range> = groups[0]
+            .entries
+            .iter()
+            .map(|entry| entry.spot.selection.primary())
+            .collect();
+        assert_eq!(ranges, [Range::new(1, 3), Range::new(3, 4)]);
+    }
+
+    #[test]
+    fn a_column_counts_a_letter_with_its_mark_once() {
+        let text = Rope::from_str("x\ne\u{301}ab\n");
+        assert_eq!(column_in_line(text.slice(..), 1, 4), 1);
+        assert_eq!(column_in_line(text.slice(..), 1, 5), 2);
+    }
+}

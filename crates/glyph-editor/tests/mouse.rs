@@ -2,7 +2,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crate::common::{run, setup, state};
-use glyph_core::{Rope, Selection};
+use glyph_core::{Range, Rope, Selection};
 use glyph_editor::{ClickKind, Editor, EditorError, Mode, Unit, cursor_position};
 use proptest::prelude::*;
 
@@ -566,4 +566,93 @@ fn new_blocks_do_not_follow_a_view_scrolled_sideways() {
         Ok(false)
     );
     assert_eq!(left(&editor), 300.0);
+}
+
+#[test]
+fn a_drag_past_an_edge_extends_by_lines() {
+    let mut editor = setup(Mode::Normal, "#[o|]#ne two\nab\n\nlong line");
+    let view = editor.focused();
+    assert_eq!(editor.drag_lines(view, 1, 0), Ok(false));
+    click(&mut editor, 1, Unit::Grapheme, ClickKind::Replace);
+    assert_eq!(editor.drag_lines(view, 0, 1), Ok(false));
+    assert_eq!(editor.drag_lines(view, 0, 4), Ok(true));
+    assert_eq!(state(&editor), "o#[ne t|]#wo\nab\n\nlong line");
+    assert_eq!(editor.drag_lines(view, 1, 9), Ok(true));
+    assert_eq!(state(&editor), "o#[ne two\nab|]#\n\nlong line");
+    assert_eq!(editor.drag_lines(view, 9, 2), Ok(true));
+    assert_eq!(state(&editor), "o#[ne two\nab\n\nlon|]#g line");
+    assert_eq!(editor.drag_lines(view, -9, 0), Ok(true));
+    assert_eq!(state(&editor), "#[|on]#e two\nab\n\nlong line");
+}
+
+#[test]
+fn a_cursor_on_the_first_or_last_row_kept_in_view_stays_as_it_is() {
+    for (top, line, rows) in [(0, 4, 1), (2, 7, -1)] {
+        let mut editor = editor_lines(50);
+        let view = editor.focused();
+        assert_eq!(editor.set_view_size(view, 10, 80), Ok(()));
+        assert_eq!(editor.scroll_view_to(view, top), Ok(top > 0));
+        let at = editor.focused_document().text().line_to_char(line);
+        let wide = Selection::single(at, at + 3);
+        assert_eq!(editor.set_selection(view, wide.clone()), Ok(()));
+        assert_eq!(editor.scroll_view(view, rows), Ok(true));
+        assert_eq!(editor.focused_view().top(), 1);
+        assert_eq!(editor.focused_view().selection(), &wide, "line {line}");
+    }
+}
+
+/// Types `a` on line 10 of 40 empty ones, scrolls that view or another
+/// one by `steps`, types `b` where the cursor is and undoes once.
+fn typed_around_scrolling(other_view: bool, steps: &[isize]) -> String {
+    let text = "\n".repeat(40);
+    let mut editor = setup(Mode::Normal, &format!("#[|]#{text}"));
+    let other = editor.focused();
+    let doc = editor.open_document(Rope::from_str(&text), None);
+    let view = editor.open_view(doc).unwrap_or_else(|err| panic!("{err}"));
+    for view in [other, view] {
+        assert_eq!(editor.set_view_size(view, 10, 80), Ok(()));
+    }
+    editor.set_mode(Mode::Insert);
+    assert_eq!(editor.set_selection(view, Selection::point(10)), Ok(()));
+    assert_eq!(place(&editor), (4, 10, 0));
+    let now = Instant::now();
+    assert_eq!(editor.insert_text("a", now), Ok(true));
+    for &step in steps {
+        let scrolled = if other_view { other } else { view };
+        assert_eq!(editor.scroll_view(scrolled, step), Ok(true));
+    }
+    assert_eq!(place(&editor).1, 10);
+    assert_eq!(place(&editor).2, 1);
+    assert_eq!(editor.insert_text("b", now), Ok(true));
+    run(&mut editor, "undo", 1, now);
+    editor.focused_document().text().to_string()
+}
+
+#[test]
+fn moving_the_typed_cursor_by_scrolling_ends_the_undo_step() {
+    let left = format!("{}a{}", "\n".repeat(10), "\n".repeat(30));
+    assert_eq!(typed_around_scrolling(false, &[-1, 4]), left);
+}
+
+#[test]
+fn scrolling_another_view_keeps_the_undo_step() {
+    assert_eq!(typed_around_scrolling(true, &[5]), "\n".repeat(40));
+}
+
+#[test]
+fn cursors_merged_by_scrolling_forget_their_columns() {
+    let lines = ["aaaaaaaa", "aaaaaaaa", "aaaaaaaa", "aaaaaaaa", "b"];
+    let text = lines.join("\n") + &"\naaaaaaaa".repeat(30);
+    let mut editor = Editor::with_builtin_commands();
+    let doc = editor.open_document(Rope::from_str(&text), None);
+    let view = editor.open_view(doc).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(editor.set_view_size(view, 10, 80), Ok(()));
+    let selection = Selection::new(vec![Range::new(5, 6), Range::new(36, 37)], 0)
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(editor.set_selection(view, selection), Ok(()));
+    assert_eq!(editor.scroll_view(view, 1), Ok(true));
+    assert_eq!(editor.focused_view().selection().len(), 1);
+    assert_eq!(place(&editor), (1, 4, 0));
+    run(&mut editor, "move_line_down", 1, Instant::now());
+    assert_eq!(place(&editor), (1, 5, 0));
 }

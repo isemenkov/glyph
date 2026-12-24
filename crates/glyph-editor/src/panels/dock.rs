@@ -274,4 +274,14 @@ mod tests {
         assert_eq!(dock.active(), None);
         assert_eq!(dock.panels(), &[] as &[PanelId]);
     }
+
+    #[test]
+    fn removing_one_of_two_panels_leaves_the_other() {
+        let mut dock = Dock::new(10);
+        dock.add(PanelId(1));
+        dock.add(PanelId(2));
+        dock.remove(PanelId(2));
+        assert_eq!(dock.panels(), [PanelId(1)]);
+        assert_eq!(dock.active(), Some(PanelId(1)));
+    }
 }

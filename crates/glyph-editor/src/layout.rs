@@ -913,6 +913,36 @@ mod tests {
     use Axis::{Horizontal as H, Vertical as V};
 
     #[test]
+    fn units_are_cells_times_their_size() {
+        let room = LayoutRoom {
+            cell: (8.0, 16.0),
+            ..room()
+        };
+        assert_eq!(room.units(V, 10), 80);
+        assert_eq!(room.units(H, 3), 48);
+    }
+
+    #[test]
+    fn a_view_touching_only_at_a_corner_is_no_neighbour() {
+        let layout = build(&[(0, 1, V), (0, 2, H), (1, 3, H)]);
+        assert_eq!(layout.leaves(), [v(0), v(2), v(1), v(3)]);
+        assert_eq!(layout.candidates(v(0), Direction::Right), [(v(1), 32_768)]);
+        assert_eq!(layout.candidates(v(3), Direction::Up), [(v(1), 32_768)]);
+    }
+
+    #[test]
+    fn weights_with_a_common_factor_keep_their_shares() {
+        let shape = Shape::Split(
+            V,
+            vec![(300_000, Shape::Leaf(v(0))), (600_000, Shape::Leaf(v(1)))],
+        );
+        assert_eq!(
+            Layout::from_shape(shape).map(|layout| layout.root),
+            Some(weighted(V, vec![(1, leaf(0)), (2, leaf(1))]))
+        );
+    }
+
+    #[test]
     fn a_split_of_the_same_axis_adds_a_sibling() {
         let layout = build(&[(0, 1, V), (1, 2, V)]);
         assert_eq!(layout.root, split(V, vec![leaf(0), leaf(1), leaf(2)]));

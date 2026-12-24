@@ -903,6 +903,168 @@ mod tests {
         assert!(!list.select_index(3));
     }
 
+    #[test]
+    fn ids_and_kinds_have_their_text() {
+        assert_eq!(PanelId(7).to_string(), "7");
+        assert_eq!(PanelKind::Problems.title(), "Problems");
+        assert_eq!(PanelKind::Locations.title(), "Locations");
+    }
+
+    #[test]
+    fn a_scrolled_list_shows_the_rows_in_view_with_their_folds() {
+        let mut list = list();
+        list.collapse();
+        list.set_height(2);
+        list.select(2);
+        assert_eq!(list.scroll(), 1);
+        let row = |row: &Row| (row.label.clone(), row.chevron);
+        assert_eq!(
+            list.shown().iter().map(row).collect::<Vec<_>>(),
+            [("b.rs".to_owned(), Some(true)), ("bad z".to_owned(), None)]
+        );
+        list.select(0);
+        assert_eq!(
+            list.shown().iter().map(row).collect::<Vec<_>>(),
+            [
+                ("a.rs".to_owned(), Some(false)),
+                ("b.rs".to_owned(), Some(true))
+            ]
+        );
+    }
+
+    #[test]
+    fn errors_and_warnings_are_counted_over_every_group() {
+        let with = |key: &str, severities: &[Severity]| {
+            let mut entries: Vec<Entry> = Vec::new();
+            for (n, &severity) in severities.iter().enumerate() {
+                entries.push(Entry {
+                    severity: Some(severity),
+                    ..entry(&n.to_string(), "x")
+                });
+            }
+            Arc::new(Group {
+                key: key.to_owned(),
+                label: key.to_owned(),
+                detail: String::new(),
+                right: String::new(),
+                entries,
+            })
+        };
+        let mut list = PanelList::new(PanelKind::Problems);
+        list.set_groups(vec![
+            with("a", &[Severity::Error, Severity::Warning, Severity::Hint]),
+            with(
+                "b",
+                &[Severity::Error, Severity::Warning, Severity::Warning],
+            ),
+        ]);
+        assert_eq!(list.severity_counts(), (2, 3));
+        assert_eq!(list.item_count(), 6);
+    }
+
+    #[test]
+    fn an_index_counts_the_items_of_the_groups_before() {
+        let mut list = list();
+        list.set_groups(vec![
+            group("a", &[("1", "a1"), ("2", "a2")]),
+            group("b", &[("1", "b1")]),
+            group("c", &[("1", "c1"), ("2", "c2")]),
+        ]);
+        assert!(list.select_index(4));
+        assert_eq!(list.rows()[list.selected()].label, "c2");
+        assert_eq!(list.selected_index(), Some(4));
+        assert!(!list.select_index(5));
+    }
+
+    #[test]
+    fn a_page_up_goes_back_by_the_height() {
+        let mut list = list();
+        list.set_height(2);
+        list.select(4);
+        list.page(false);
+        assert_eq!(list.selected(), 2);
+    }
+
+    /// Three items, `ab cd` typed with the cursor after `ab` and the
+    /// second item selected.
+    fn filtered() -> PanelList {
+        let mut list = PanelList::new(PanelKind::Problems);
+        list.set_height(10);
+        list.set_groups(vec![group(
+            "a.rs",
+            &[("1", "ab cd 1"), ("2", "ab cd 2"), ("3", "ab cd 3")],
+        )]);
+        list.start_filter();
+        list.filter_insert("ab cd");
+        for code in [KeyCode::Home, KeyCode::Right, KeyCode::Right] {
+            list.filter_key(Key::new(code, Modifiers::NONE));
+        }
+        list.select(2);
+        list
+    }
+
+    #[test]
+    fn each_filter_key_works_with_its_modifier_only() {
+        use FilterKey::{Cleared, Done, Kept, Other};
+        use KeyCode::{Backspace, Char, Delete, Down, End, Enter, Esc, Home, Left, Right, Up};
+        let (plain, ctrl) = (Modifiers::NONE, Modifiers::CTRL);
+        let table = [
+            (Enter, plain, Kept, Some("ab cd"), None, 2),
+            (Esc, plain, Cleared, None, None, 1),
+            (Char('c'), ctrl, Cleared, None, None, 1),
+            (Down, plain, Done, Some("ab cd"), Some(2), 3),
+            (Char('n'), ctrl, Done, Some("ab cd"), Some(2), 3),
+            (Up, plain, Done, Some("ab cd"), Some(2), 1),
+            (Char('p'), ctrl, Done, Some("ab cd"), Some(2), 1),
+            (Backspace, plain, Done, Some("a cd"), Some(1), 1),
+            (Delete, plain, Done, Some("abcd"), Some(2), 1),
+            (Left, plain, Done, Some("ab cd"), Some(1), 2),
+            (Right, plain, Done, Some("ab cd"), Some(3), 2),
+            (Home, plain, Done, Some("ab cd"), Some(0), 2),
+            (Char('a'), ctrl, Done, Some("ab cd"), Some(0), 2),
+            (End, plain, Done, Some("ab cd"), Some(5), 2),
+            (Char('e'), ctrl, Done, Some("ab cd"), Some(5), 2),
+            (Char('u'), ctrl, Done, Some(" cd"), Some(0), 1),
+            (Char('w'), ctrl, Done, Some(" cd"), Some(0), 1),
+        ];
+        let seen = |key: Key| {
+            let mut list = filtered();
+            let done = list.filter_key(key);
+            let text = list.filter().map(str::to_owned);
+            (done, text, list.filter_cursor(), list.selected())
+        };
+        for (code, mods, done, text, cursor, selected) in table {
+            assert_eq!(
+                seen(Key::new(code, mods)),
+                (done, text.map(str::to_owned), cursor, selected),
+                "{code:?} {mods:?}"
+            );
+            let other = if mods == plain { ctrl } else { plain };
+            assert_eq!(
+                seen(Key::new(code, other)),
+                (Other, Some("ab cd".to_owned()), Some(2), 2),
+                "{code:?} {other:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn backspace_in_an_empty_filter_drops_it() {
+        let mut list = list();
+        list.start_filter();
+        let backspace = |mods| Key::new(KeyCode::Backspace, mods);
+        assert_eq!(
+            list.filter_key(backspace(Modifiers::CTRL)),
+            FilterKey::Other
+        );
+        assert_eq!(list.filter(), Some(""));
+        assert_eq!(
+            list.filter_key(backspace(Modifiers::NONE)),
+            FilterKey::Cleared
+        );
+        assert_eq!(list.filter(), None);
+    }
+
     fn key_strategy() -> impl Strategy<Value = u8> {
         0u8..10
     }

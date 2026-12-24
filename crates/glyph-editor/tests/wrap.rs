@@ -3,7 +3,8 @@ use std::time::Instant;
 use crate::common::EditorBuilder;
 use glyph_core::Selection;
 use glyph_editor::{
-    Block, BlockSource, Editor, Invocation, Measure, Top, ViewRow, VirtualRow, cursor_position,
+    Affinity, Block, BlockSource, Editor, Inlay, InlayContent, InlaySource, Invocation, Measure,
+    Role, Top, ViewRow, VirtualRow, cursor_position,
 };
 
 const CELL: f32 = 10.0;
@@ -247,4 +248,64 @@ fn a_page_over_a_short_row_keeps_the_wanted_x() {
     assert_eq!(cursor(&editor), start(&editor, 15));
     run(&mut editor, "page_cursor_half_down", 1);
     assert_eq!(cursor(&editor), start(&editor, 20) + 7);
+}
+
+#[test]
+fn hints_take_room_on_the_rows_of_their_own_line() {
+    let mut editor = editor_with("ab\ncd\nabcdefgh\nij", 10, 10);
+    let doc = editor.focused_view().document();
+    let breaks = |editor: &mut Editor, hints: &[(usize, Affinity, &str)]| {
+        let inlays = hints
+            .iter()
+            .map(|&(pos, affinity, text)| Inlay {
+                pos,
+                affinity,
+                content: InlayContent::Text {
+                    text: text.to_owned(),
+                    role: Role::Text,
+                },
+            })
+            .collect();
+        assert_eq!(editor.set_inlays(doc, InlaySource::Test, inlays), Ok(()));
+        let rows = editor
+            .view_rows(editor.focused())
+            .unwrap_or_else(|err| panic!("{err}"));
+        (0..4)
+            .map(|line| rows.breaks(line).to_vec())
+            .collect::<Vec<_>>()
+    };
+    let none = Vec::<usize>::new;
+    assert_eq!(breaks(&mut editor, &[]), [none(), none(), none(), none()]);
+    assert_eq!(
+        breaks(&mut editor, &[(8, Affinity::After, "xxxx")]),
+        [none(), none(), vec![6], none()]
+    );
+    assert_eq!(
+        breaks(&mut editor, &[(14, Affinity::Before, "xxxx")]),
+        [none(), none(), vec![7], none()]
+    );
+}
+
+#[test]
+fn the_view_keeps_its_text_width() {
+    let mut editor = editor_with(LONG, 10, 10);
+    assert_eq!(
+        editor.focused_view().text_width().to_bits(),
+        101f32.to_bits()
+    );
+    let view = editor.focused();
+    assert_eq!(editor.set_view_width(view, 250.0), Ok(()));
+    assert_eq!(
+        editor.focused_view().text_width().to_bits(),
+        250f32.to_bits()
+    );
+}
+
+#[test]
+fn scrolling_past_the_last_line_shows_its_first_row() {
+    let text = "y\n".repeat(5) + &"x ".repeat(50);
+    let mut editor = editor_with(&text, 5, 10);
+    let view = editor.focused();
+    assert_eq!(editor.scroll_view_to(view, 1000), Ok(true));
+    assert_eq!(editor.focused_view().anchor(), Top::line(5));
 }

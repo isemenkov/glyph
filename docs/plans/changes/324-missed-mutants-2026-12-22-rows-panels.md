@@ -245,7 +245,24 @@ shows their neighbours. Then the version and the changelog.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `weigh` `:568`, `Editor::scroll_view_to` `:525`, `Editor::scroll_view_top` `:558`, `:560` T, else E | T | Weights over the limit once multiplied; a last line of several rows; a selection wider than a cursor, which a move would shrink |
+| `ViewRows::breaks` `:602` T, else E | E | The line past the last one is empty and never wraps |
+| `Scan::after` `:64` T, else E | E | A match is checked to lie before the end, so chars read past it never start one |
+| `enclosing` `:182` T, else E | E | A `<` at or past the end is read as no tag, and the scan ends after it |
+| Files of the tests | Also `tests/code_blocks.rs` and the modules of `rows.rs`, `panels/dock.rs`, `panels/panel.rs` and `panels/problems.rs`; `tests/` `rows.rs`, `scroll.rs`, `splits.rs` and `surround.rs` not | The difference shows there, or the helpers are there |
+| Each mutant applied by its text, then reverted | All behind a runtime switch in a scratch copy, the new tests once per mutant | The working tree never held a mutant |
+| Every **E** mutant alone leaves the crate's tests passing | The 18 on together, in two sets where one function has two | They sit in independent code, and one run of the crate's tests takes minutes |
 
 ## Status
 
-Planned.
+Implemented in 0.13.86 (untagged), `CI` pending. All 100 mutants are
+handled: 82 T, 18 E, no R. Where the table's line and operator fit more
+than one mutant, each of them was checked, 107 in all. With each of the
+89 that are not **E** on, at least one new test fails; with none on they
+pass. With the 18 on, all tests of `glyph-editor` pass. `cargo mutants
+--list` leaves out those 18 and no others. The tests of `glyph-editor`
+pass and `make lint` is clean; the full check is left to `CI`.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| A rerun over the touched files to confirm the kills | Mutation runs start only on approval | The next run |

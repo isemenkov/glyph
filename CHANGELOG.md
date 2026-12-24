@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.86] - 2026-12-24 (untagged)
+
+### Changed
+
+- 82 mutants the tests of rows, wrapping, layout, panels, mouse and tags
+  missed are now caught, and 18 that change nothing are excluded from
+  mutation runs.
+
 ## [0.13.85] - 2026-12-24 (untagged)
 
 ### Changed
