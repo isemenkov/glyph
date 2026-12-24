@@ -6,9 +6,9 @@ use glyph_config::{Key, KeyCode, KeySequence};
 use glyph_core::{Range, Rope, Selection};
 use glyph_editor::{
     BranchOutcome, ChangedFile, Commit, DocumentId, Editor, EditorError, FileChange, FileSide,
-    FileText, GitRequest, Invocation, KeyPress, Keymap, LOG_NAME, LogBatch, LogRow, LogStart,
-    ObjectId, PickerKind, Place, PromptKind, Ref, RefKind, RefsFor, RefsMode, RefsState, Repo,
-    Request, SharedGraph, SwitchRef,
+    FileText, GitRequest, GraphRow, Invocation, KeyPress, Keymap, LOG_NAME, LogBatch, LogRow,
+    LogStart, ObjectId, PickerKind, Place, PromptKind, Ref, RefKind, RefsFor, RefsMode, RefsState,
+    Repo, Request, RowKind, SharedGraph, SwitchRef,
 };
 use glyph_git::{Details, Order, RefEntry};
 
@@ -789,7 +789,9 @@ fn switch_refuses_outside_the_log_and_with_modified_files() {
 }
 
 /// The load taken: its number, ref and file.
-fn file_load(editor: &mut Editor) -> Option<(u64, SharedGraph, Option<String>, Option<PathBuf>)> {
+pub(crate) fn file_load(
+    editor: &mut Editor,
+) -> Option<(u64, SharedGraph, Option<String>, Option<PathBuf>)> {
     editor
         .take_requests()
         .into_iter()
@@ -961,4 +963,414 @@ fn a_file_history_needs_a_file_in_a_repository() {
     type_keys(&mut editor, "space g L");
     assert_eq!(editor.message(), Some("b.rs is not in a git repository"));
     assert!(file_load(&mut editor).is_none());
+}
+
+fn show(editor: &mut Editor, document: DocumentId) {
+    editor
+        .show_document(document)
+        .unwrap_or_else(|err| panic!("{err}"));
+}
+
+fn log_document(editor: &Editor) -> DocumentId {
+    editor
+        .git_log_document()
+        .unwrap_or_else(|| panic!("no log"))
+}
+
+fn select_line(editor: &mut Editor, line: usize) {
+    let pos = editor.focused_document().text().line_to_char(line);
+    let view = editor.focused();
+    editor
+        .set_selection(view, Selection::point(pos))
+        .unwrap_or_else(|err| panic!("{err}"));
+}
+
+/// The rows of `commits`, the log's last ones, laid out in `graph`.
+fn laid(graph: &SharedGraph, commits: &[Commit]) -> Vec<LogRow> {
+    let mut graph = graph.lock();
+    let mut rows = graph.push(commits);
+    rows.extend(graph.finish());
+    commits
+        .iter()
+        .cloned()
+        .zip(rows)
+        .map(|(commit, graph)| LogRow {
+            commit,
+            file: None,
+            graph,
+        })
+        .collect()
+}
+
+fn batch(rows: Vec<LogRow>, done: bool) -> LogBatch {
+    LogBatch {
+        repo: Some(repo()),
+        refs: Some(RefsState::default()),
+        rows,
+        done,
+    }
+}
+
+/// `chain(n)` loaded to its end; the load.
+fn loaded(editor: &mut Editor, n: usize) -> u64 {
+    let (load, graph) = opened(editor);
+    assert!(Feed::new(graph).send(editor, load, &chain(n), true));
+    editor.take_requests();
+    load
+}
+
+/// Loads the log again in the other order; its load.
+fn reordered(editor: &mut Editor) -> (u64, SharedGraph) {
+    run(editor, "git_log_order").unwrap_or_else(|err| panic!("{err}"));
+    let (load, graph, ..) = file_load(editor).unwrap_or_else(|| panic!("no reload"));
+    (load, graph)
+}
+
+#[test]
+fn the_view_of_a_log_has_its_rows_lanes_and_line_information() {
+    let mut editor = on();
+    let (load, graph) = opened(&mut editor);
+    let rows = laid(&graph, &chain(2));
+    let first = rows[0].graph.clone();
+    assert!(editor.git_log_batch(load, batch(rows, true)));
+    let view = editor
+        .git_log_view(log_document(&editor))
+        .unwrap_or_else(|| panic!("no view"));
+    assert!(!view.is_empty());
+    assert_eq!((view.len(), view.lanes()), (2, 1));
+    assert_eq!(view.graph_row(0), Some(&first));
+    assert_eq!(view.graph_row(2), None);
+    let refs = view.info(0).map(|info| info.refs.clone());
+    assert_eq!(refs, Some(vec![(0..4, RefKind::Head)]));
+    let scratch = editor.open_document(Rope::from("x"), None);
+    assert!(editor.git_log_view(scratch).is_none());
+}
+
+#[test]
+fn an_empty_log_has_one_lane_and_no_highlight() {
+    let mut editor = on();
+    let (load, _) = opened(&mut editor);
+    assert!(editor.git_log_batch(load, batch(Vec::new(), true)));
+    let view = editor
+        .git_log_view(log_document(&editor))
+        .unwrap_or_else(|| panic!("no view"));
+    assert!(view.is_empty());
+    assert_eq!(view.lanes(), 1);
+    assert_eq!(editor.git_log_highlight(editor.focused()), None);
+}
+
+#[test]
+fn a_dot_alone_in_the_third_lane_makes_three_lanes() {
+    let mut editor = on();
+    let (load, _) = opened(&mut editor);
+    let row = LogRow {
+        commit: chain(1).remove(0),
+        file: None,
+        graph: GraphRow {
+            lane: 2,
+            color: 0,
+            kind: RowKind::Normal,
+            segments: Vec::new(),
+            cuts: Vec::new(),
+        },
+    };
+    assert!(editor.git_log_batch(load, batch(vec![row], true)));
+    let lanes = editor
+        .git_log_view(log_document(&editor))
+        .map(|view| view.lanes());
+    assert_eq!(lanes, Some(3));
+}
+
+#[test]
+fn the_highlight_follows_the_cursor_and_new_rows() {
+    let mut editor = on();
+    let (load, graph) = opened(&mut editor);
+    let commits = chain(8);
+    let mut feed = Feed::new(graph);
+    feed.send(&mut editor, load, &commits[..4], false);
+    let lit = |editor: &Editor| {
+        let set = editor
+            .git_log_highlight(editor.focused())
+            .unwrap_or_else(|| panic!("no highlight"));
+        (0..8).filter(|&row| set.contains(row)).collect::<Vec<_>>()
+    };
+    assert_eq!(lit(&editor), [0, 1, 2, 3]);
+    select_line(&mut editor, 1);
+    assert_eq!(lit(&editor), [1, 2, 3]);
+    feed.send(&mut editor, load, &commits[4..], true);
+    assert_eq!(lit(&editor), [1, 2, 3, 4, 5, 6, 7]);
+    let scratch = editor.open_document(Rope::from("x"), None);
+    show(&mut editor, scratch);
+    assert_eq!(editor.git_log_highlight(editor.focused()), None);
+}
+
+#[test]
+fn leaving_a_file_history_keeps_the_order() {
+    let mut editor = keyed("");
+    loaded(&mut editor, 2);
+    let (load, graph) = reordered(&mut editor);
+    Feed::new(graph).send(&mut editor, load, &chain(2), true);
+    focus_repo_file(&mut editor);
+    type_keys(&mut editor, "space g L");
+    let (load, graph, ..) = file_load(&mut editor).unwrap_or_else(|| panic!());
+    Feed::new(graph).send(&mut editor, load, &chain(2), true);
+    editor.take_requests();
+    type_keys(&mut editor, "space g l");
+    let asked = editor
+        .take_requests()
+        .into_iter()
+        .find_map(|request| match request {
+            Request::Git(GitRequest::LogLoad { order, file, .. }) => Some((order, file)),
+            _ => None,
+        });
+    assert_eq!(asked, Some((Order::Date, None)));
+}
+
+#[test]
+fn a_file_history_loaded_again_keeps_its_place_and_another_starts_at_its_top() {
+    let mut editor = keyed("");
+    focus_repo_file(&mut editor);
+    type_keys(&mut editor, "space g L");
+    let (load, graph, ..) = file_load(&mut editor).unwrap_or_else(|| panic!());
+    Feed::new(graph).send(&mut editor, load, &chain(3), true);
+    let log = log_document(&editor);
+    select_line(&mut editor, 1);
+    focus_repo_file(&mut editor);
+    type_keys(&mut editor, "space g L");
+    let (load, graph, ..) = file_load(&mut editor).unwrap_or_else(|| panic!());
+    Feed::new(graph).send(&mut editor, load, &chain(3), true);
+    assert_eq!(editor.focused_view().document(), log);
+    assert_eq!(cursor_line(&editor), 1);
+    let path = PathBuf::from("/r/b.txt");
+    let other = editor.open_document(Rope::from_str("text\n"), Some(path.clone()));
+    show(&mut editor, other);
+    assert!(editor.set_git_repo(other, &path, Some(repo())));
+    editor.take_requests();
+    type_keys(&mut editor, "space g L");
+    let (load, graph, _, file) = file_load(&mut editor).unwrap_or_else(|| panic!());
+    assert_eq!(file, Some(path));
+    Feed::new(graph).send(&mut editor, load, &chain(3), true);
+    assert_eq!(editor.focused_view().document(), log);
+    assert_eq!(cursor_line(&editor), 0);
+}
+
+#[test]
+fn a_reload_before_the_history_came_still_shows_it() {
+    let mut editor = keyed("");
+    loaded(&mut editor, 3);
+    let file = focus_repo_file(&mut editor);
+    type_keys(&mut editor, "space g L");
+    let (first, ..) = file_load(&mut editor).unwrap_or_else(|| panic!());
+    let (load, graph) = reordered(&mut editor);
+    assert!(load > first);
+    assert!(!editor.git_log_batch(first, LogBatch::default()));
+    assert_eq!(editor.focused_view().document(), file);
+    assert!(Feed::new(graph).send(&mut editor, load, &chain(2), true));
+    assert_eq!(editor.focused_view().document(), log_document(&editor));
+}
+
+#[test]
+fn a_new_text_raises_the_version_and_moves_only_the_views_on_the_log() {
+    let mut editor = on();
+    let first = loaded(&mut editor, 3);
+    let log = log_document(&editor);
+    let version = |editor: &Editor| {
+        editor
+            .document(log)
+            .map_or_else(|err| panic!("{err}"), glyph_editor::Document::version)
+    };
+    let shown = version(&editor);
+    run(&mut editor, "vsplit").unwrap_or_else(|err| panic!("{err}"));
+    let scratch = editor.open_document(Rope::from("some text"), None);
+    show(&mut editor, scratch);
+    let view = editor.focused();
+    editor
+        .set_selection(view, Selection::single(2, 4))
+        .unwrap_or_else(|err| panic!("{err}"));
+    let (load, graph) = reordered(&mut editor);
+    assert!(!editor.git_log_batch(first, LogBatch::default()));
+    assert!(Feed::new(graph).send(&mut editor, load, &chain(3), true));
+    let reloaded = version(&editor);
+    assert!(reloaded > shown, "{reloaded} after {shown}");
+    assert_eq!(editor.focused_view().document(), scratch);
+    assert_eq!(
+        editor.focused_view().selection(),
+        &Selection::single(2, 4),
+        "another document's view stays"
+    );
+    show(&mut editor, log);
+    editor
+        .set_view_size(view, 10, 90)
+        .unwrap_or_else(|err| panic!("{err}"));
+    let fitted = version(&editor);
+    assert!(fitted > reloaded, "{fitted} after {reloaded}");
+}
+
+#[test]
+fn more_is_asked_a_thousand_rows_past_the_last_one_shown() {
+    let asks = |rows: usize| {
+        let mut editor = on();
+        let view = editor.focused();
+        editor
+            .set_view_size(view, 10, 80)
+            .unwrap_or_else(|err| panic!("{err}"));
+        let (load, graph) = opened(&mut editor);
+        let rows = laid(&graph, &chain(rows));
+        assert!(editor.git_log_batch(load, batch(rows, false)));
+        assert_eq!(editor.focused_view().document(), log_document(&editor));
+        editor
+            .take_requests()
+            .contains(&Request::Git(GitRequest::LogMore { load }))
+    };
+    assert!(asks(1_010));
+    assert!(!asks(1_011));
+}
+
+/// The refs asked for, by purpose.
+fn refs_asked(editor: &mut Editor) -> Vec<RefsFor> {
+    editor
+        .take_requests()
+        .into_iter()
+        .filter_map(|request| match request {
+            Request::Git(GitRequest::LogRefs { purpose, .. }) => Some(purpose),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn while_the_log_loads_only_a_picker_reads_the_refs() {
+    let mut editor = on();
+    loaded(&mut editor, 2);
+    reordered(&mut editor);
+    editor.refresh_git_log();
+    assert_eq!(refs_asked(&mut editor), []);
+    run(&mut editor, "git_log_filter").unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(refs_asked(&mut editor), [RefsFor::Picker { filter: true }]);
+}
+
+fn side() -> RefsState {
+    RefsState {
+        refs: vec![RefEntry {
+            kind: RefKind::Local,
+            name: "side".into(),
+            target: id(1),
+            current: false,
+            track: None,
+            date: 0,
+        }],
+        head: None,
+    }
+}
+
+#[test]
+fn refs_go_to_the_picker_that_waits_for_them_and_to_no_other() {
+    let mut editor = keyed("");
+    let load = loaded(&mut editor, 2);
+    let purpose = RefsFor::Picker { filter: false };
+    type_keys(&mut editor, "p");
+    assert_eq!(refs_asked(&mut editor), [purpose]);
+    assert!(editor.git_log_refs(load, purpose, Ok(side())));
+    type_keys(&mut editor, "esc");
+    run(&mut editor, "picker_resume").unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(refs_asked(&mut editor), [purpose]);
+    assert_eq!(editor.picker().map(glyph_editor::Picker::len), Some(0));
+    assert!(editor.git_log_refs(load, purpose, Ok(side())));
+    assert_eq!(crate::picker::rows(&editor), ["branch  side"]);
+    type_keys(&mut editor, "esc");
+    run(&mut editor, "command_palette").unwrap_or_else(|err| panic!("{err}"));
+    let listed = editor.picker().map(|picker| picker.items().len());
+    assert!(editor.git_log_refs(load, purpose, Ok(side())));
+    assert_eq!(editor.picker().map(|picker| picker.items().len()), listed);
+}
+
+#[test]
+fn a_ref_picker_does_not_resume_without_a_log() {
+    let mut editor = keyed("");
+    let load = loaded(&mut editor, 2);
+    type_keys(&mut editor, "p");
+    assert!(editor.git_log_refs(load, RefsFor::Picker { filter: false }, Ok(side())));
+    type_keys(&mut editor, "esc");
+    run(&mut editor, "buffer_close").unwrap_or_else(|err| panic!("{err}"));
+    run(&mut editor, "picker_resume").unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(editor.message(), Some("the git log is not open"));
+    assert!(editor.picker().is_none());
+}
+
+#[test]
+fn details_open_after_the_refs_of_the_row_they_are_of() {
+    let mut editor = on();
+    let (load, graph) = opened(&mut editor);
+    let mut commits = chain(3);
+    commits[1].refs = vec![named(RefKind::Local, "dev"), named(RefKind::Tag, "v1")];
+    Feed::new(graph).send(&mut editor, load, &commits, true);
+    select_line(&mut editor, 1);
+    let details = |of: usize| Details {
+        id: id(of),
+        parents: Vec::new(),
+        author: "Ann".into(),
+        mail: "ann@example.com".into(),
+        date: "2026-10-02 14:03".into(),
+        message: "Add it".into(),
+        files: Vec::new(),
+        more: 0,
+    };
+    assert!(!editor.git_log_details(load + 7, &id(2), Ok((details(2), None))));
+    assert!(editor.git_log_details(load, &id(3), Ok((details(3), None))));
+    assert!(editor.popups().hover().is_none(), "of another row");
+    assert!(editor.git_log_details(load, &id(2), Ok((details(2), None))));
+    let line = editor.focused_document().text().line_to_char(1);
+    assert_eq!(
+        editor
+            .popups()
+            .hover()
+            .map(glyph_editor::HoverPopup::anchor),
+        Some(line + "dev v1 ".len())
+    );
+}
+
+#[test]
+fn switch_lists_the_known_refs_by_kind_and_name_with_none_current() {
+    let mut editor = keyed("");
+    let (load, graph) = opened(&mut editor);
+    let mut commits = chain(2);
+    commits[0].refs = vec![
+        named(RefKind::Local, "v1"),
+        named(RefKind::Tag, "v1"),
+        named(RefKind::Local, "dev"),
+    ];
+    let known = |kind, name: &str, current, date| RefEntry {
+        kind,
+        name: name.into(),
+        target: id(2),
+        current,
+        track: None,
+        date,
+    };
+    let refs = RefsState {
+        refs: vec![
+            known(RefKind::Local, "dev", true, 7),
+            known(RefKind::Local, "v1", false, 5),
+            known(RefKind::Tag, "v1", false, 9),
+        ],
+        head: Some(id(2)),
+    };
+    Feed::new(graph)
+        .with_refs(refs)
+        .send(&mut editor, load, &commits, true);
+    type_keys(&mut editor, "c");
+    let rows: Vec<[String; 3]> = editor.picker().map_or_default(|picker| {
+        (0..picker.len())
+            .filter_map(|n| picker.row(n))
+            .map(|(item, _)| [0, 1, 2].map(|n| item.cells[n].text.to_string()))
+            .collect()
+    });
+    assert_eq!(
+        rows,
+        [
+            ["", "tag", "v1"],
+            ["", "branch", "dev"],
+            ["", "branch", "v1"]
+        ]
+    );
 }

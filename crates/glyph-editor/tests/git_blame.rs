@@ -3,7 +3,8 @@ use std::time::{Duration, Instant};
 
 use glyph_core::{Rope, Selection};
 use glyph_editor::{
-    BLAME_REST, BlameRead, DocumentId, Editor, GitRequest, LogStart, Mode, ObjectId, Repo, Request,
+    BLAME_REST, BlameRead, DocumentId, Editor, GitRequest, LogStart, Mode, ObjectId, RefEntry,
+    RefKind, RefsFor, RefsState, Repo, Request,
 };
 
 use crate::git_log::{keyed, type_keys};
@@ -364,4 +365,114 @@ fn ret_in_the_popup_goes_to_the_commit_in_the_open_log() {
         Some(editor.focused_view().document())
     );
     assert_eq!(cursor_line(&editor), 1);
+}
+
+/// Goes from the blame of `doc`'s first line to its commit, `c1` of
+/// `chain`; a blame read before is not asked for again.
+fn to_commit(editor: &mut Editor, doc: DocumentId) {
+    use crate::git_log::id;
+    editor
+        .show_document(doc)
+        .unwrap_or_else(|err| panic!("{err}"));
+    type_keys(editor, "space g a");
+    let asked = editor
+        .take_requests()
+        .into_iter()
+        .find_map(|request| match request {
+            Request::Git(GitRequest::Blame { seq, .. }) => Some(seq),
+            _ => None,
+        });
+    if let Some(seq) = asked {
+        let out = commit(id(2).as_str(), 1, "Ann", "c1", "a.rs");
+        let read = BlameRead {
+            blame: glyph_git::parse_blame(out.as_bytes()).unwrap_or_else(|| panic!("unreadable")),
+            path: "a.rs".to_owned(),
+        };
+        assert!(editor.git_blame(seq, doc, Ok(read)));
+    }
+    assert!(popup_text(editor).is_some_and(|text| text.starts_with("0000000  Ann")));
+    type_keys(editor, "ret");
+    assert_eq!(popup_text(editor), None);
+}
+
+/// The one load taken, as where it starts, its ref and file.
+fn log_load(editor: &mut Editor) -> Option<(LogStart, Option<String>, Option<PathBuf>)> {
+    let mut loads: Vec<_> = editor
+        .take_requests()
+        .into_iter()
+        .filter_map(|request| match request {
+            Request::Git(GitRequest::LogLoad {
+                start, scope, file, ..
+            }) => Some((start, scope, file)),
+            _ => None,
+        })
+        .collect();
+    assert!(loads.len() < 2, "{loads:?}");
+    loads.pop()
+}
+
+#[test]
+fn a_commit_opened_while_a_log_first_loads_needs_every_file_s_log() {
+    let (mut editor, doc) = opened();
+    type_keys(&mut editor, "space g L");
+    let file = Some(PathBuf::from("/r/a.rs"));
+    let whole = LogStart::Repo(repo());
+    assert_eq!(log_load(&mut editor), Some((whole.clone(), None, file)));
+    to_commit(&mut editor, doc);
+    assert!(editor.git_log_jumping());
+    assert_eq!(log_load(&mut editor), Some((whole, None, None)));
+    to_commit(&mut editor, doc);
+    assert_eq!(log_load(&mut editor), None, "the whole log is on its way");
+}
+
+#[test]
+fn a_commit_of_another_repository_loads_its_log() {
+    use crate::git_log::{Feed, chain, opened as log_opened};
+    let other = Repo {
+        root: PathBuf::from("/o"),
+        git_dir: PathBuf::from("/o/.git"),
+        common_dir: PathBuf::from("/o/.git"),
+    };
+    let (mut editor, _) = opened();
+    let (load, graph) = log_opened(&mut editor);
+    Feed::new(graph).send(&mut editor, load, &chain(3), true);
+    let path = PathBuf::from("/o/a.rs");
+    let elsewhere = editor.open_document(Rope::from_str("one\n"), Some(path.clone()));
+    assert!(editor.set_git_repo(elsewhere, &path, Some(other.clone())));
+    editor.take_requests();
+    to_commit(&mut editor, elsewhere);
+    assert_eq!(
+        log_load(&mut editor),
+        Some((LogStart::Repo(other), None, None))
+    );
+}
+
+#[test]
+fn a_commit_opened_over_the_log_of_one_ref_loads_every_ref() {
+    use crate::git_log::{Feed, chain, file_load, id, opened as log_opened};
+    let (mut editor, doc) = opened();
+    let (load, graph) = log_opened(&mut editor);
+    Feed::new(graph).send(&mut editor, load, &chain(3), true);
+    type_keys(&mut editor, "P");
+    let refs = RefsState {
+        refs: vec![RefEntry {
+            kind: RefKind::Local,
+            name: "side".into(),
+            target: id(1),
+            current: false,
+            track: None,
+            date: 0,
+        }],
+        head: None,
+    };
+    assert!(editor.git_log_refs(load, RefsFor::Picker { filter: true }, Ok(refs)));
+    type_keys(&mut editor, "down ret");
+    let (load, graph, scope, _) = file_load(&mut editor).unwrap_or_else(|| panic!("no load"));
+    assert_eq!(scope.as_deref(), Some("side"));
+    Feed::new(graph).send(&mut editor, load, &chain(1), true);
+    to_commit(&mut editor, doc);
+    assert_eq!(
+        log_load(&mut editor),
+        Some((LogStart::Repo(repo()), None, None))
+    );
 }

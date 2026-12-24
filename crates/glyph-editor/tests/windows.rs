@@ -3,8 +3,8 @@ use std::time::Instant;
 
 use glyph_core::Selection;
 use glyph_editor::{
-    Editor, EditorError, FileRequest, Invocation, Mode, PromptKind, Request, SearchRequest,
-    UiRequest, WindowId,
+    Editor, EditorError, FileRequest, Invocation, Mode, PasteError, PromptKind, Request,
+    SearchRequest, UiRequest, WindowId,
 };
 
 use crate::common::{keys, taken};
@@ -381,4 +381,23 @@ fn drawing_another_window_seals_nothing() {
     assert_eq!(editor.show_window(first), Ok(()));
     keys(&mut editor, "y esc u");
     assert_eq!(text(&editor), "beta\ngamma\n");
+}
+
+#[test]
+fn a_paste_timeout_reaches_the_window_that_waits() {
+    let mut editor = editor();
+    editor.set_clipboard_available(true);
+    let (first, window) = second(&mut editor);
+    keys(&mut editor, "space p");
+    let requests = taken(&mut editor);
+    let [Request::Ui(UiRequest::Paste { seq, .. })] = requests.as_slice() else {
+        panic!("{requests:?}");
+    };
+    activate(&mut editor, first);
+    assert_eq!(
+        editor.paste_timeout(*seq),
+        Err(EditorError::Paste(PasteError::TimedOut))
+    );
+    activate(&mut editor, window);
+    assert_eq!(editor.waiting_paste(), None);
 }

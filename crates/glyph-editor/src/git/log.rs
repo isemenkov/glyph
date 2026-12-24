@@ -1689,7 +1689,7 @@ fn git_log_order(ctx: &mut Context<'_>) -> Result<(), EditorError> {
 
 #[cfg(test)]
 mod tests {
-    use glyph_git::Ref;
+    use glyph_git::{FileStat, Ref};
 
     use super::*;
 
@@ -1743,6 +1743,9 @@ mod tests {
         assert_eq!(civil_date(0), "1970-01-01");
         assert_eq!(civil_date(951_782_400), "2000-02-29");
         assert_eq!(civil_date(-86_400), "1969-12-31");
+        assert_eq!(civil_date(4_107_456_000), "2100-02-28");
+        assert_eq!(civil_date(4_107_542_400), "2100-03-01");
+        assert_eq!(civil_date(-2_203_891_200), "1900-03-01");
     }
 
     #[test]
@@ -1788,5 +1791,235 @@ mod tests {
         }];
         let (_, info) = line_text(&commit(refs, "s"), 41 + 2 + 24, 1_000_000);
         assert_eq!(info.refs, vec![(0..23, RefKind::Local)]);
+    }
+
+    #[test]
+    fn a_ref_cut_off_whole_leaves_no_badge() {
+        let refs = vec![
+            Ref {
+                kind: RefKind::Local,
+                name: "a-branch-of-22-letters".into(),
+            },
+            Ref {
+                kind: RefKind::Tag,
+                name: "v1".into(),
+            },
+        ];
+        let (text, info) = line_text(&commit(refs, "s"), 41 + 2 + 24, 1_000_000);
+        assert!(text.starts_with("a-branch-of-22-letters …  Ann"), "{text}");
+        assert_eq!(info.refs, vec![(0..22, RefKind::Local)]);
+    }
+
+    #[test]
+    fn a_shared_graph_equals_only_its_own_handles() {
+        let graph = SharedGraph::new();
+        assert_eq!(graph, graph.clone());
+        assert_ne!(graph, SharedGraph::new());
+    }
+
+    #[test]
+    fn a_line_past_the_text_is_not_where_the_log_was_left() {
+        let mut editor = Editor::new();
+        let document = editor.open_document(Rope::from_str("a\nb"), None);
+        editor.leave_log_at(document, 2, 0);
+        assert_eq!(editor.documents[&document].left, None);
+        editor.leave_log_at(document, 1, 0);
+        assert_eq!(
+            editor.documents[&document].left,
+            Some((Selection::point(2), 1))
+        );
+    }
+
+    #[test]
+    fn a_refit_keeps_line_and_column() {
+        let (old, new) = (Rope::from_str("ab\ncdef"), Rope::from_str("abxx\ncdefgh"));
+        let moved = remap(old.slice(..), new.slice(..), &Selection::single(4, 5));
+        assert_eq!(moved, Selection::single(6, 7));
+    }
+
+    /// The rows with text, each stretch in a role as `[Role text]`.
+    fn styled(markup: &Markup) -> Vec<String> {
+        markup
+            .rows(60)
+            .iter()
+            .filter(|row| !row.text.is_empty())
+            .map(|row| {
+                let mut out = String::new();
+                let mut at = 0;
+                for span in &row.spans {
+                    out.push_str(&row.text[at..span.bytes.start]);
+                    let role = format!("{:?}", span.role);
+                    out.extend(["[", &role, " ", &row.text[span.bytes.clone()], "]"]);
+                    at = span.bytes.end;
+                }
+                out + &row.text[at..]
+            })
+            .collect()
+    }
+
+    fn details(parents: usize) -> Details {
+        let id = |id| ObjectId::parse(id).unwrap_or_else(|| panic!("{id}"));
+        let all = [
+            id("1111111aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+            id("2222222aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"),
+        ];
+        Details {
+            id: id(A),
+            parents: all[..parents].to_vec(),
+            author: "Ann".into(),
+            mail: "ann@x".into(),
+            date: "2026-10-02 14:03".into(),
+            message: "Fix it".into(),
+            files: Vec::new(),
+            more: 0,
+        }
+    }
+
+    const RULE: &str = "[Dim ────────────────────────────────────────]";
+
+    #[test]
+    fn details_show_parents_and_changed_files() {
+        let id = "[Code 5abd101ad1b642c3e35bd7cb9c93649d01c4b65d]";
+        let author = "Ann[Dim  <ann@x>]";
+        let date = "[Dim 2026-10-02 14:03]";
+        assert_eq!(
+            styled(&details_markup(&details(0), None)),
+            [id, author, date, RULE, "Fix it"]
+        );
+        let files = vec![
+            FileStat {
+                added: Some(3),
+                deleted: Some(1),
+                path: "a.rs".into(),
+            },
+            FileStat {
+                added: None,
+                deleted: None,
+                path: "b.png".into(),
+            },
+        ];
+        let one = Details {
+            files: files.clone(),
+            ..details(1)
+        };
+        let a = "[Heading +3][Severity(Error)  −1 ]a.rs";
+        let b = "[Heading +-][Severity(Error)  −- ]b.png";
+        assert_eq!(
+            styled(&details_markup(&one, None)),
+            [
+                id,
+                "[Dim parent ][Code 1111111]",
+                author,
+                date,
+                RULE,
+                "Fix it",
+                RULE,
+                a,
+                b
+            ]
+        );
+        let two = Details {
+            files,
+            more: 2,
+            ..details(2)
+        };
+        assert_eq!(
+            styled(&details_markup(&two, None)),
+            [
+                id,
+                "[Dim parents ][Code 1111111 2222222]",
+                author,
+                date,
+                RULE,
+                "Fix it",
+                RULE,
+                a,
+                b,
+                "[Dim and 2 more]"
+            ]
+        );
+    }
+
+    /// What the details in a file's history show below the message.
+    fn patched(change: FileChange, old: Option<&str>, patch: &Patch) -> Vec<String> {
+        let file = ChangedFile {
+            change,
+            path: "b.rs".into(),
+            old: old.map(PathBuf::from),
+            new: None,
+            before: None,
+            added: None,
+            deleted: None,
+        };
+        let mut rows = styled(&details_markup(&details(0), Some((&file, patch))));
+        assert_eq!(rows[4..6], ["Fix it", RULE]);
+        rows.split_off(6)
+    }
+
+    #[test]
+    fn details_in_a_file_history_show_its_patch() {
+        let empty = Patch {
+            lines: Vec::new(),
+            more: 0,
+            added: 0,
+            deleted: 0,
+            binary: false,
+        };
+        let binary = Patch {
+            binary: true,
+            ..empty.clone()
+        };
+        let none = "[Added +0][Deleted  −0 ]";
+        for (change, old, patch, name, note) in [
+            (FileChange::Modified, None, &binary, "b.rs", "binary file"),
+            (
+                FileChange::Renamed,
+                Some("a.rs"),
+                &empty,
+                "a.rs => b.rs",
+                "renamed without changes",
+            ),
+            (
+                FileChange::Copied,
+                Some("a.rs"),
+                &empty,
+                "a.rs => b.rs",
+                "copied without changes",
+            ),
+            (
+                FileChange::Modified,
+                None,
+                &empty,
+                "b.rs",
+                "no changed lines",
+            ),
+        ] {
+            assert_eq!(
+                patched(change, old, patch),
+                [format!("{none}{name}"), format!("[Dim {note}]")]
+            );
+        }
+        let whole = Patch {
+            lines: vec![
+                PatchLine::Hunk("@@ -1,2 +1,2 @@".into()),
+                PatchLine::Context("a".into()),
+                PatchLine::Deleted("b".into()),
+                PatchLine::Added("c".into()),
+            ],
+            added: 1,
+            deleted: 1,
+            ..empty
+        };
+        let mut shown = vec![
+            "[Added +1][Deleted  −1 ]b.rs",
+            "[Dim @@ -1,2 +1,2 @@]",
+            " a",
+            "[Deleted -b]",
+            "[Added +c]",
+        ];
+        assert_eq!(patched(FileChange::Modified, None, &whole), shown);
+        let cut = Patch { more: 7, ..whole };
+        shown.push("[Dim and 7 more lines]");
+        assert_eq!(patched(FileChange::Modified, None, &cut), shown);
     }
 }

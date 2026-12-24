@@ -148,7 +148,21 @@ shows their neighbours. Then the version and the changelog.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `SharedGraph::eq` `:141`, `line_text` `:425`, `Editor::leave_log_at` `:868` T, else E | T | Each has an input that tells it apart; nothing is excluded, so `.cargo/mutants.toml` is unchanged |
+| `Editor::leave_log_at` `:868` through a reload | Called in the module | A reload never leaves the log at a line past its text |
+| `Editor::resume_refs_picker` `:1173` is false | The message that the log is not open | The function is internal; the message is what the user sees |
+| `Editor::switch_from_log` `:1429`, one mutant | Both `==` of the line checked | The table does not say which one was missed |
+| Files of the tests | Also `tests/git_blame.rs`, `tests/git_reword.rs` and `tests/windows.rs` | The helpers for opening a commit from a blame, for rewritten commits and for a second window are there |
+| Mutants listed in `mutants.out` of the run | Taken from the table and `cargo mutants --list` | The artifact did not fit on the disk quota; `git/log.rs` has not changed since the run, so the line numbers hold |
+| Each mutant applied by its text, then reverted | All behind a runtime switch in one build of a scratch copy, the new tests once per mutant | The working tree never held a mutant |
 
 ## Status
 
-Planned.
+Implemented in 0.13.85 (untagged), `CI` pending. All 56 mutants are
+handled: 56 T, 0 R, 0 E. With each of them on, at least one test fails;
+with none on they pass. The tests of `glyph-editor` pass and `make lint`
+is clean; the full check is left to `CI`. No test showed a bug.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| A rerun over the touched files to confirm the kills | Mutation runs start only on approval | The next run |

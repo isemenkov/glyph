@@ -490,3 +490,33 @@ fn a_reword_closing_the_last_document_shows_the_dashboard() {
     editor.git_reworded(Path::new(FILE), reworded());
     assert!(editor.dashboard().is_some());
 }
+
+/// A split on the log at `c1`, loaded again as rewritten before the
+/// outcome is known: `c1` is gone, the cursor at the top.
+fn split_on_a_lost_commit() -> Editor {
+    let (mut editor, load, document) = message();
+    let log = editor.git_log_document().unwrap_or_else(|| panic!());
+    run(&mut editor, "vsplit").unwrap_or_else(|err| panic!("{err}"));
+    editor
+        .show_document(log)
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(cursor_line(&editor), 1);
+    editor.commit_saved(document);
+    let (load, graph) = refreshed(&mut editor, load, 13);
+    Feed::new(graph)
+        .with_refs(refs(13))
+        .send(&mut editor, load, &rewritten(), true);
+    assert_eq!(cursor_line(&editor), 0);
+    editor
+}
+
+#[test]
+fn a_view_that_lost_its_commit_goes_to_the_new_one_unless_moved_since() {
+    let mut editor = split_on_a_lost_commit();
+    editor.git_reworded(Path::new(FILE), reworded());
+    assert_eq!(cursor_line(&editor), 1);
+    let mut editor = split_on_a_lost_commit();
+    type_keys(&mut editor, "j j");
+    editor.git_reworded(Path::new(FILE), reworded());
+    assert_eq!(cursor_line(&editor), 2);
+}
