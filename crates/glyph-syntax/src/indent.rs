@@ -691,6 +691,18 @@ mod tests {
     }
 
     #[test]
+    fn a_byte_inside_a_closer_is_past_its_node() {
+        let html = |marked| indent(Grammar::Html, marked);
+        assert_eq!(html("<div>\n  <p>\n    a</|p>\n</div>\n"), at(0, false));
+        let lua = |marked| indent(Grammar::Lua, marked);
+        assert_eq!(
+            lua("if a then\n  if b then\n    c()\n  e|nd\nend\n"),
+            at(0, false)
+        );
+        assert_eq!(lua("if a then\n  b()\ne|nd\n"), None);
+    }
+
+    #[test]
     fn vue_indents_its_template_and_keeps_blocks_flush() {
         let vue = |marked| indent(Grammar::Vue, marked);
         assert_eq!(vue("<template>|</template>\n"), at(0, true));

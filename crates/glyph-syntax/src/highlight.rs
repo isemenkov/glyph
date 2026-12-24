@@ -559,6 +559,26 @@ mod tests {
     }
 
     #[test]
+    fn a_multi_line_node_ending_inside_an_edit_changes_whole() {
+        let source = "/* a\nb */\nfn a() {}\n";
+        let at = source.find("\nfn").unwrap_or_default();
+        assert_eq!(
+            changed_lines(Grammar::Rust, source, &[(at..at, " ab")]),
+            [0, 1]
+        );
+    }
+
+    #[test]
+    fn a_multi_line_node_starting_where_an_edit_ends_adds_nothing() {
+        let (after, changed) = changed(Grammar::Markdown, "~~~\na\nb\n~~~\n", &[(3..3, " ")]);
+        let content = after.find('a').unwrap_or_default();
+        assert!(
+            changed.highlights.iter().all(|range| range.end <= content),
+            "{changed:?}"
+        );
+    }
+
+    #[test]
     fn many_edits_apart_change_the_whole_text() {
         let source = "a;\n\n\n\n".repeat(WIDENED_RANGES + 1);
         let edits: Vec<(Range<usize>, &str)> = (0..=WIDENED_RANGES)

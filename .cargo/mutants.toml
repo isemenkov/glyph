@@ -84,6 +84,7 @@ exclude_re = [
     'replace Layer::moves -> bool with true$',
     # No bound reaches GONE: tree-sitter gives it only on 32-bit overflow, and edit_range moves a bound past the edit to its new end or later.
     'inject\.rs:\d+:68: replace < with <= in Layer::edit$',
+    'inject\.rs:\d+:27: replace < with <= in edit_range$',
     'inject\.rs:\d+:47: replace && with \|\| in touched_before_new_ranges$',
     'inject\.rs:\d+:67: replace < with <= in touched_before_new_ranges$',
     # A touch over no bytes adds a change where nothing changed: tree-sitter only reads more again.
@@ -99,7 +100,12 @@ exclude_re = [
     'inject\.rs:\d+:39: replace <= with > in dirty$',
     # A claim that only meets a layer's span or an empty range searched makes the search take the layer in and find it again.
     'inject\.rs:\d+:38: replace < with <= in Injections::touches$',
+    'inject\.rs:\d+:65: replace < with <= in Injections::touches$',
     'inject\.rs:\d+:36: replace \|\| with && in injections$',
+    # Once the search ends, a claim touches a single layer's span exactly when one touches its ranges, and an emptied layer's span meets the edit that emptied it.
+    'inject\.rs:45[67]:21: replace \|\| with && in Family<.a>::sort$',
+    # Where a host no longer holds a layer, its new tree differs or its ranges do, so the bytes are searched already.
+    'inject\.rs:542:25: replace \|\| with && in search$',
     # An empty range pushes nothing, and the hosts it steps past end before every later range.
     'inject\.rs:\d+:31: replace < with (<=|==) in intersect$',
     # A host ending at the range's start holds none of it, and the start moved to a host's start is already there.
@@ -110,6 +116,7 @@ exclude_re = [
     'inject\.rs:919:45: replace < with <= in intersect$',
     # With no layers an edit has nothing to move; at the edit's start both branches give the start.
     'layers\.rs:\d+:23: replace > with >= in Layers::edit$',
+    'layers\.rs:\d+:27: replace && with \|\| in Layers::edit$',
     'layers\.rs:\d+:20: replace > with >= in moved_byte$',
     # A layer starting at `below` is one of the few more `over` may give.
     'layers\.rs:\d+:64: replace < with <= in Base::over$',
@@ -117,7 +124,8 @@ exclude_re = [
     # Each replays a layer from the same or an older copy: the same layer, only slower.
     'replace match guard (moved\.at == at|at == 0) with false in Inner::get$',
     'layers\.rs:268:25: replace <= with > in Inner::replay$',
-    'layers\.rs:\d+:29: replace > with (<|>=) in Inner::replay$',
+    'layers\.rs:\d+:29: replace > with (<|==|>=) in Inner::replay$',
+    'replace Cells::peek -> Option<&Arc<Layer>> with None$',
     # An identity change moves no symbol, and without symbols there is nothing to move.
     'breadcrumbs\.rs:\d+:36: replace \|\| with && in SymbolCache::edited$',
     # A new server forgets the request out, and an answer for an older text asks again, so marking the version asked while one is out changes nothing.

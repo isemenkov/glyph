@@ -174,7 +174,27 @@ shows their neighbours. Then the version and the changelog.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `History::only` `:311` T, else E | R: the `last_child: None` it deletes is gone | No input tells it apart: the oldest revisions go first, each with its descendants, so only the new root loses children, and every other parent gets its `last_child` set again below. 8 000 random trims, 2 944 of which cut something, gave the same bytes. E is not possible: cargo-mutants 27.1.0 does not apply `exclude_re` to `delete field` mutants (noted in `testing.md`). |
+| `delimited` `:325`: a node whose opener and closer are the same child | A byte inside a closer of several bytes (`</\|p>`, `e\|nd`) | The mutant joins the last two conditions, so it shows where the closer starts before the byte. |
+| `sort` `:456`, `:457` T, else E | E, the entry pinned to the lines | After `search` a claim touches a single layer's span exactly when one touches its ranges, and an emptied layer's span meets the edit that emptied it. `:458` has the same column and text and is T. |
+| `search` `:542` T, else E | E, the entry pinned to the line | Where a host stops holding a layer, its changed ranges already cover the bytes. `:541` has the same column and text and is caught. |
+| `Inner::over` `:305`: a moved layer found at the new place and not at the old one | A layer whose first range was deleted is not found where that range was | The lookup without the moved layers never misses one, it only gives more. |
+| `between_brackets` `:522`: a pair whose closer is missing | A body that starts with a bracket and does not end in one (PHP `fn($a) => (int) $a`) | A closer the parser made up still counts as a bracket. |
+| `shrink` `:93`: a sibling layer of the same depth | The layer the range is in, not parsed again after an edit | Siblings never lie inside each other; the layer itself comes up again when its range is the bytes. |
+| `find_in` `:290`, `chunk` `:314` through the objects found | Tests of the chunks searched and of what one holds | The mutants find the same objects and only search more text. |
+| A script applies each mutant by its text and reverts it | All mutants behind a runtime switch in a scratch copy, one build, the crate's tests once per mutant | The working tree never held a mutant. |
 
 ## Status
 
-Planned.
+Implemented in 0.13.78 (untagged), `CI` pending. All 30 mutants are
+handled: 21 T, 1 R, 8 E. With each switched on the crates' tests ran
+once: the 21 T mutants fail, the 8 E ones pass. About 50 000 random
+edits of PHP, HTML, Markdown and Vue texts also gave the same layers
+with and without the E mutants of `sort`, `search` and `touches`.
+`cargo mutants --list` for the two crates shows exactly the 8 excluded
+and the removed one fewer (2 362 → 2 353). The tests of both crates
+pass and `make lint` is clean; the full check is left to `CI`.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| A rerun over the touched files to confirm the kills | Mutation runs start only on approval | The next run |

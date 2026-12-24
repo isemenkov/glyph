@@ -802,6 +802,19 @@ mod tests {
     }
 
     #[test]
+    fn inside_of_a_body_not_ending_in_a_bracket_is_all_of_it() {
+        assert_eq!(
+            object(
+                Grammar::Php,
+                "<?php fn($a) => (int) ^$a;\n",
+                TextObject::Function,
+                false
+            ),
+            Some("<?php fn($a) => [(int) $a];\n".to_owned())
+        );
+    }
+
+    #[test]
     fn functions() {
         use TextObject::Function;
         let source = "fn f(a: u8) {\n    let g = |x| x + 1;\n    g(^a);\n}\n";
@@ -1834,6 +1847,20 @@ mod tests {
         assert_eq!(shrunk(Grammar::Markdown, quote, 1..7), Some("a\n> b"));
     }
 
+    #[test]
+    fn shrink_from_a_layer_without_nodes_does_not_give_the_same_layer() {
+        let before = Rope::from_str("- a\nb\n");
+        let mut syntax = syntax(Grammar::Markdown, &before);
+        let changes = glyph_core::ChangeSet::from_edits(
+            before.len_chars(),
+            [glyph_core::Edit::replace(1, 3, " z")],
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+        syntax.edit(&crate::input_edits(&changes, &before, syntax.tree()));
+        assert_eq!(syntax.grammar_at(&(1..5)), Grammar::MarkdownInline);
+        assert_eq!(shrink(&syntax, 1..5), None);
+    }
+
     /// The around ranges `seek` steps through from `from`, each step from
     /// the start of the one before.
     fn walk(
@@ -2059,6 +2086,42 @@ mod tests {
                 "{grammar:?}"
             );
         }
+    }
+
+    /// `f` on the functions of four lines, a chunk each.
+    fn in_chunks_of_a_line<T>(f: impl FnOnce(&mut Objects<'_>, &LayerRef<'_>) -> T) -> T {
+        let text = Rope::from_str("fn a() {}\nfn b() {}\nfn c() {}\nfn d() {}\n");
+        let syntax = syntax(Grammar::Rust, &text);
+        let Some(tree) = syntax.tree() else {
+            panic!("no tree");
+        };
+        let mut objects = Objects {
+            chunk: 10,
+            ..Objects::new(&syntax, &text, TextObject::Function)
+        };
+        f(&mut objects, &tree.at(&(0..0))[0])
+    }
+
+    #[test]
+    fn a_chunk_holds_only_its_own_objects() {
+        in_chunks_of_a_line(|objects, root| {
+            let chunk = objects.chunk(root, 2);
+            let spans = |placed: &[Placed]| -> Vec<Range<usize>> {
+                placed.iter().map(|placed| placed.span.clone()).collect()
+            };
+            assert_eq!(spans(&chunk.starts), std::slice::from_ref(&(20..29)));
+            assert_eq!(spans(&chunk.ends), std::slice::from_ref(&(20..29)));
+        });
+    }
+
+    #[test]
+    fn the_previous_object_is_not_searched_for_in_later_chunks() {
+        in_chunks_of_a_line(|objects, _| {
+            assert_eq!(objects.find(Seek::Prev, &(12..12), |_| true), Some(0..9));
+            let mut searched: Vec<usize> = objects.found.keys().map(|&(_, at)| at).collect();
+            searched.sort_unstable();
+            assert_eq!(searched, [0, 1]);
+        });
     }
 
     #[test]

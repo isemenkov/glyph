@@ -1526,6 +1526,156 @@ mod tests {
     }
 
     #[test]
+    fn a_range_cut_at_its_hosts_end_ends_at_the_hosts_point() {
+        let tree = parsed(Grammar::Html, &Rope::from_str("<p>a\nb</p>"), None);
+        let Some(element) = tree.root.root_node().named_child(0) else {
+            panic!("no element");
+        };
+        let host = Range {
+            end_point: Point::new(1, 1),
+            ..range(0, 6)
+        };
+        assert_eq!(intersect(&[host], &[element], Children::All), [host]);
+    }
+
+    /// The injections of `text` over `bytes`.
+    fn found_over(grammar: Grammar, text: &str, bytes: ops::Range<usize>) -> Injections {
+        let text = Rope::from_str(text);
+        let tree = parsed(grammar, &text, None);
+        let Some(query) = query(grammar) else {
+            panic!("no injections query");
+        };
+        injections(
+            query,
+            tree.root.root_node(),
+            &[FULL],
+            std::slice::from_ref(&bytes),
+            &text,
+            &LanguageNames::default(),
+        )
+    }
+
+    #[test]
+    fn an_empty_range_is_searched_only_at_the_texts_end() {
+        let source = "<script>a;</script>";
+        let middle = found_over(Grammar::Html, source, 9..9);
+        assert_eq!(middle.claims, [] as [ops::Range<usize>; 0]);
+        assert_eq!(middle.single, []);
+        let end = found_over(Grammar::Html, source, source.len()..source.len());
+        assert_eq!(
+            end.claims,
+            std::slice::from_ref(&(source.len()..source.len()))
+        );
+    }
+
+    const WORDS: &str = "<b>k</b><?php 1 ?><i>l</i><?php 2 ?><u>m</u><?php 3 ?><s>n</s>";
+
+    /// The layer of the HTML in `WORDS`, four ranges.
+    fn words_layer() -> Layer {
+        let tree = parsed(Grammar::Php, &Rope::from_str(WORDS), None);
+        let Some(html) = tree.all().find_map(|layer| layer.layer) else {
+            panic!("no layer");
+        };
+        assert_eq!(html.ranges.len(), 4);
+        html.clone()
+    }
+
+    /// The tokens of a tree, in order.
+    fn tokens(tree: &tree_sitter::Tree) -> Vec<Node<'_>> {
+        let mut out = Vec::new();
+        let mut stack = vec![tree.root_node()];
+        while let Some(node) = stack.pop() {
+            if node.child_count() == 0 {
+                out.push(node);
+            }
+            stack.extend(
+                (0..node.child_count())
+                    .rev()
+                    .filter_map(|at| node.child(at)),
+            );
+        }
+        out
+    }
+
+    /// The text of the tokens in `source` that `touched_before_new_ranges`
+    /// marks as changed when the layer goes on with `ranges`.
+    fn touched(source: &str, layer: &Layer, ranges: &[Range]) -> Vec<String> {
+        let tree = touched_before_new_ranges(layer, ranges);
+        tokens(&layer.tree)
+            .into_iter()
+            .zip(tokens(&tree))
+            .filter(|(_, after)| after.has_changes())
+            .map(|(before, _)| source[before.byte_range()].to_owned())
+            .collect()
+    }
+
+    #[test]
+    fn a_layer_with_the_same_ranges_keeps_its_tree_unmarked() {
+        let layer = words_layer();
+        assert_eq!(touched(WORDS, &layer, &layer.ranges), [""; 0]);
+    }
+
+    #[test]
+    fn a_range_added_to_a_layer_marks_the_gap_before_it() {
+        let layer = words_layer();
+        let mut ranges = layer.ranges.clone();
+        ranges.insert(1, range(10, 12));
+        assert_eq!(touched(WORDS, &layer, &ranges), [">", "<"]);
+    }
+
+    #[test]
+    fn a_range_gone_from_a_layer_marks_it_and_the_gap_before_it() {
+        let layer = words_layer();
+        let mut ranges = layer.ranges.clone();
+        ranges.remove(1);
+        assert_eq!(
+            touched(WORDS, &layer, &ranges),
+            [">", "<", "i", ">", "l", "</", "i", ">"]
+        );
+    }
+
+    #[test]
+    fn a_range_an_edit_emptied_marks_the_token_after_it() {
+        let mut layer = words_layer();
+        let gone = layer.ranges[1];
+        layer.edit(&input(gone.start_byte, gone.end_byte, gone.start_byte));
+        let next = layer.ranges[1].start_byte;
+        let tree = touched_before_new_ranges(&layer, &layer.ranges);
+        let marked: Vec<usize> = tokens(&tree)
+            .iter()
+            .filter(|token| token.has_changes())
+            .map(Node::start_byte)
+            .collect();
+        assert_eq!(marked.last(), Some(&next));
+    }
+
+    #[test]
+    fn a_layer_whose_host_ends_before_it_is_dropped() {
+        let source = "<p>a</p><script>b;</script>\n";
+        let at = find(source, "<script>", 0);
+        let (after, old, new) = edited(Grammar::Php, source, at..at, "<?php ");
+        assert_eq!(old.injected(), [Grammar::Html, Grammar::Javascript]);
+        assert_eq!(new.injected(), [Grammar::Html]);
+        assert_eq!(shapes(&new), shapes(&parsed(Grammar::Php, &after, None)));
+    }
+
+    #[test]
+    fn a_combined_range_starting_later_after_an_edit_stays() {
+        let (after, _, new) = edited(Grammar::Php, "a <p>b</p>\n", 0..1, "");
+        assert_eq!(new.injected(), [Grammar::Html]);
+        assert_eq!(shapes(&new), shapes(&parsed(Grammar::Php, &after, None)));
+    }
+
+    #[test]
+    fn a_layer_whose_first_range_is_deleted_is_not_over_its_place() {
+        let first = words_layer().ranges[0];
+        let (_, old, _) = edited(Grammar::Php, WORDS, 0..first.end_byte, "");
+        let second = find(WORDS, "<i>", 0) - first.end_byte;
+        assert_eq!(lazy_keys(old.over(&(0..second))), [] as [u64; 0]);
+        assert_eq!(lazy_keys(old.over(&(0..second + 1))).len(), 1);
+    }
+
+    #[test]
     fn layers_read_back_after_many_edits_equal_eagerly_moved_ones() {
         let source = "p *x*\n\n".repeat(4100);
         let mut text = Rope::from_str(&source);

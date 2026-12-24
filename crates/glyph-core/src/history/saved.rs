@@ -294,7 +294,8 @@ impl History {
         self.only(root, &kept)
     }
 
-    /// The `kept` revisions under a new root.
+    /// The `kept` revisions under a new root, the only one that may have
+    /// lost children: any other with children gets its `last_child` anew.
     fn only(&self, root: usize, kept: &[bool]) -> Self {
         let mut ids = vec![None; self.nodes.len()];
         let mut nodes: Vec<Arc<Node>> = Vec::new();
@@ -308,7 +309,6 @@ impl History {
             nodes.push(Arc::new(Node {
                 parent,
                 depth: nodes[parent].depth + 1,
-                last_child: None,
                 ..Node::clone(node)
             }));
         }

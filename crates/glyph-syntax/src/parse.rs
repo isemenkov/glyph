@@ -622,6 +622,11 @@ fn c() {}
     }
 
     #[test]
+    fn merged_drops_empty_ranges() {
+        assert_eq!(merged(vec![9..9, 5..7, 2..2, 6..8, 0..1]), [0..1, 5..8]);
+    }
+
+    #[test]
     fn changes_apart_stay_apart() {
         let (old, new) = edited_pair(
             Grammar::Rust,

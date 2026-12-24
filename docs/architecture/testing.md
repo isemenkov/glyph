@@ -382,6 +382,9 @@ simplifying code that has no effect, or, when it cannot change
 behaviour, excluded by an `exclude_re` entry in `.cargo/mutants.toml`
 with the reason above it. An exclusion names the function, not the line,
 and adds the column only where the function has two such operators.
+cargo-mutants 27.1.0 does not apply `exclude_re` to its `delete field`
+mutants, so an equivalent one of those is removed with the redundant
+field.
 Limits and constants are tested with literal values (`4096`,
 `67108864`), not the constant, which would move with the mutant.
 
