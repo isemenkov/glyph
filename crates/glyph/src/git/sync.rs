@@ -19,7 +19,7 @@ use rustix::process::Uid;
 
 use crate::activity::{Handle, Loader};
 use crate::askpass::{self, Server};
-use crate::git::commit::read_or_none;
+use crate::git::commit::{read_branch, read_or_none};
 use crate::git::status::repo_at;
 use crate::git::{GitError, MAX_ANSWER, Runner, kill, message};
 use crate::workers::Workers;
@@ -287,9 +287,7 @@ impl Sync {
         {
             return Ok(SyncOutcome::Unsaved);
         }
-        let branch = read_or_none(runner, &root, glyph_git::BRANCH_ARGS)?
-            .map(|out| String::from_utf8_lossy(&out).trim_end().to_owned())
-            .filter(|branch| !branch.is_empty());
+        let branch = read_branch(runner, &root)?;
         let upstream = match &branch {
             Some(branch) => {
                 let out = runner.run(&root, glyph_git::UPSTREAM_ARGS, None, MAX_ANSWER)?;
@@ -789,6 +787,83 @@ mod tests {
             run(&sync(SyncCommand::Push, &r.mine)),
             SyncOutcome::Rejected
         );
+    }
+
+    /// Puts `root` on a new branch `-f` at its commit, which only
+    /// plumbing or a clone can make.
+    fn on_dash_f(root: &Path) {
+        git(root, &["update-ref", "refs/heads/-f", "HEAD"]);
+        git(root, &["symbolic-ref", "HEAD", "refs/heads/-f"]);
+    }
+
+    #[test]
+    fn a_branch_named_like_an_option_does_not_force_the_push() {
+        let r = remotes("sync-dash-diverged");
+        commit(&r.theirs, "b.txt", "b\n");
+        git(&r.theirs, &["push", "-q", "origin", "HEAD:refs/heads/-f"]);
+        on_dash_f(&r.mine);
+        commit(&r.mine, "c.txt", "c\n");
+        git(&r.mine, &["config", "push.default", "current"]);
+        let before = git(&r.origin, &["for-each-ref"]);
+        assert_eq!(
+            run(&sync(SyncCommand::Push, &r.mine)),
+            SyncOutcome::Rejected
+        );
+        assert_eq!(git(&r.origin, &["for-each-ref"]), before);
+    }
+
+    #[test]
+    fn a_new_branch_named_like_an_option_is_pushed_with_its_upstream() {
+        let r = remotes("sync-dash-new");
+        on_dash_f(&r.mine);
+        commit(&r.mine, "b.txt", "b\n");
+        let main = rev(&r.origin, "refs/heads/main");
+        assert_eq!(
+            run(&sync(SyncCommand::Push, &r.mine)),
+            SyncOutcome::Pushed("origin/-f".to_owned())
+        );
+        assert_eq!(rev(&r.origin, "refs/heads/-f"), rev(&r.mine, "HEAD"));
+        assert_eq!(rev(&r.origin, "refs/heads/main"), main);
+        assert_eq!(
+            git(
+                &r.mine,
+                &["for-each-ref", "--format=%(upstream)", "refs/heads/-f"]
+            )
+            .trim_end(),
+            "refs/remotes/origin/-f"
+        );
+    }
+
+    #[test]
+    fn a_tag_named_like_the_branch_keeps_its_upstream() {
+        let r = remotes("sync-tag");
+        git(&r.mine, &["tag", "main"]);
+        commit(&r.theirs, "b.txt", "b\n");
+        git(&r.theirs, &["push", "-q"]);
+        assert_eq!(
+            run(&sync(SyncCommand::Pull, &r.mine)),
+            SyncOutcome::Pulled(1)
+        );
+        assert_eq!(rev(&r.mine, "HEAD"), rev(&r.theirs, "HEAD"));
+        commit(&r.mine, "c.txt", "c\n");
+        assert_eq!(
+            run(&sync(SyncCommand::Push, &r.mine)),
+            SyncOutcome::Pushed("origin/main".to_owned())
+        );
+        assert_eq!(rev(&r.origin, "refs/heads/main"), rev(&r.mine, "HEAD"));
+    }
+
+    #[test]
+    fn a_new_branch_with_a_tag_of_its_name_is_pushed_as_the_branch() {
+        let r = remotes("sync-tag-new");
+        git(&r.mine, &["checkout", "-q", "-b", "topic"]);
+        git(&r.mine, &["tag", "topic"]);
+        commit(&r.mine, "b.txt", "b\n");
+        assert_eq!(
+            run(&sync(SyncCommand::Push, &r.mine)),
+            SyncOutcome::Pushed("origin/topic".to_owned())
+        );
+        assert_eq!(rev(&r.origin, "refs/heads/topic"), rev(&r.mine, "HEAD"));
     }
 
     #[test]

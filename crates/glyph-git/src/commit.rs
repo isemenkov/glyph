@@ -32,8 +32,18 @@ pub const CONFLICTED_ARGS: &[&str] = &["diff", "--name-only", "--diff-filter=U",
 /// The configured comment prefix; exits 1 with no output when unset.
 pub const COMMENT_CHAR_ARGS: &[&str] = &["config", "--get", "core.commentChar"];
 
-/// The branch `HEAD` points to; fails when it is detached.
-pub const BRANCH_ARGS: &[&str] = &["symbolic-ref", "--quiet", "--short", "HEAD"];
+/// The full name of the ref `HEAD` points to; fails when it is detached.
+/// `--short` would print `heads/main` when a tag `main` exists.
+pub const BRANCH_ARGS: &[&str] = &["symbolic-ref", "--quiet", "HEAD"];
+
+/// The branch in what `BRANCH_ARGS` printed; `None` for a ref that is no
+/// branch.
+#[must_use]
+pub fn parse_branch(out: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(out);
+    let name = text.trim_end().strip_prefix("refs/heads/")?;
+    (!name.is_empty()).then(|| name.to_owned())
+}
 
 /// The short hash and full message of `HEAD`, NUL between.
 pub const LAST_MESSAGE_ARGS: &[&str] = &["log", "-1", "--format=%h%x00%B"];
@@ -320,6 +330,20 @@ mod tests {
             path: PathBuf::from(path),
             old: old.map(PathBuf::from),
         }
+    }
+
+    #[test]
+    fn the_branch_is_cut_from_its_full_name() {
+        let branch = |out: &[u8]| parse_branch(out);
+        assert_eq!(branch(b"refs/heads/main\n").as_deref(), Some("main"));
+        assert_eq!(branch(b"refs/heads/-f\n").as_deref(), Some("-f"));
+        assert_eq!(
+            branch(b"refs/heads/heads/main\n").as_deref(),
+            Some("heads/main")
+        );
+        assert_eq!(branch(b"refs/remotes/origin/main\n"), None);
+        assert_eq!(branch(b"refs/heads/\n"), None);
+        assert_eq!(branch(b""), None);
     }
 
     #[test]

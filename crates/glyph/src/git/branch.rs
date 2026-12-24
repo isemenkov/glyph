@@ -9,7 +9,7 @@ use glyph_git::{ObjectId, SwitchTo};
 use log::warn;
 
 use crate::activity::Loader;
-use crate::git::commit::read_or_none;
+use crate::git::commit::{read_branch, read_or_none};
 use crate::git::status::repo_at;
 use crate::git::sync::BusyRoots;
 use crate::git::{GitError, RunError, Runner, message};
@@ -205,8 +205,7 @@ fn name_refused(runner: &Runner, root: &Path, name: &str) -> Option<BranchOutcom
 
 /// Whether `HEAD` is on the branch `name`.
 fn is_current(runner: &Runner, root: &Path, name: &str) -> Result<bool, GitError> {
-    let branch = read_or_none(runner, root, glyph_git::BRANCH_ARGS)?;
-    Ok(branch.is_some_and(|out| String::from_utf8_lossy(&out).trim_end() == name))
+    Ok(read_branch(runner, root)?.as_deref() == Some(name))
 }
 
 /// Where a switch to `to` goes: a remote branch with a local one of its
@@ -530,6 +529,44 @@ mod tests {
             BranchOutcome::Switched("feature/x".to_owned())
         );
         assert_eq!(branch(&root), "feature/x");
+    }
+
+    #[test]
+    fn a_branch_named_like_an_option_is_switched_to() {
+        let (_dir, root) = cloned("branch-dash");
+        git(&root, &["update-ref", "refs/heads/-f", "HEAD"]);
+        assert_eq!(
+            switch(
+                &runner().untimed(),
+                &BusyRoots::default(),
+                &root,
+                &to(RefKind::Local, "-f"),
+                &[]
+            ),
+            BranchOutcome::Switched("-f".to_owned())
+        );
+        assert_eq!(
+            git(&root, &["symbolic-ref", "HEAD"]).trim_end(),
+            "refs/heads/-f"
+        );
+    }
+
+    #[test]
+    fn a_tag_of_the_same_name_does_not_hide_the_current_branch() {
+        let (_dir, root) = cloned("branch-tag");
+        git(&root, &["tag", "main"]);
+        let head = crate::git::read_head(&runner(), &root).unwrap_or_else(|err| panic!("{err:?}"));
+        assert_eq!(head, Some(glyph_git::Head::Branch("main".to_owned())));
+        assert_eq!(
+            switch(
+                &runner().untimed(),
+                &BusyRoots::default(),
+                &root,
+                &to(RefKind::Local, "main"),
+                &[]
+            ),
+            BranchOutcome::AlreadyOn("main".to_owned())
+        );
     }
 
     #[test]

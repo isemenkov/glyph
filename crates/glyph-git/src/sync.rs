@@ -43,20 +43,25 @@ pub const UPSTREAM_ARGS: &[&str] = &[
 #[must_use]
 pub fn fetch_args(remote: Option<&str>) -> Vec<String> {
     let mut args: Vec<String> = ["fetch", "--prune", "--progress"].map(str::to_owned).into();
-    args.push(remote.map_or_else(|| "--all".to_owned(), str::to_owned));
+    match remote {
+        Some(remote) => args.extend(["--end-of-options".to_owned(), remote.to_owned()]),
+        None => args.push("--all".to_owned()),
+    }
     args
 }
 
 /// `push` to the upstream, or of `branch` to `remote` setting it as the
-/// upstream.
+/// upstream. Both sides are full names, which a tag of the same name
+/// cannot make ambiguous.
 #[must_use]
 pub fn push_args(to: Option<(&str, &str)>) -> Vec<String> {
     let mut args: Vec<String> = vec!["push".to_owned(), "--progress".to_owned()];
     if let Some((remote, branch)) = to {
         args.extend([
             "--set-upstream".to_owned(),
+            "--end-of-options".to_owned(),
             remote.to_owned(),
-            branch.to_owned(),
+            format!("refs/heads/{branch}:refs/heads/{branch}"),
         ]);
     }
     args
@@ -292,7 +297,17 @@ mod tests {
     fn args_pick_the_remote_or_all() {
         assert_eq!(
             fetch_args(Some("origin")),
-            ["fetch", "--prune", "--progress", "origin"]
+            [
+                "fetch",
+                "--prune",
+                "--progress",
+                "--end-of-options",
+                "origin"
+            ]
+        );
+        assert_eq!(
+            fetch_args(Some("-f")).join(" "),
+            "fetch --prune --progress --end-of-options -f"
         );
         assert_eq!(
             fetch_args(None),
@@ -300,8 +315,12 @@ mod tests {
         );
         assert_eq!(push_args(None), ["push", "--progress"]);
         assert_eq!(
-            push_args(Some(("up", "topic"))),
-            ["push", "--progress", "--set-upstream", "up", "topic"]
+            push_args(Some(("up", "topic"))).join(" "),
+            "push --progress --set-upstream --end-of-options up refs/heads/topic:refs/heads/topic"
+        );
+        assert_eq!(
+            push_args(Some(("-u", "-f"))).join(" "),
+            "push --progress --set-upstream --end-of-options -u refs/heads/-f:refs/heads/-f"
         );
         assert_eq!(count_args("a", "b"), ["rev-list", "--count", "a..b"]);
     }

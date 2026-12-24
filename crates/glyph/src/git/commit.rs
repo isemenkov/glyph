@@ -221,6 +221,13 @@ pub(crate) fn read_or_none(
     }
 }
 
+/// The branch `HEAD` is on, `None` when it is detached.
+pub(crate) fn read_branch(runner: &Runner, root: &Path) -> Result<Option<String>, GitError> {
+    Ok(read_or_none(runner, root, glyph_git::BRANCH_ARGS)?
+        .as_deref()
+        .and_then(glyph_git::parse_branch))
+}
+
 /// Whether a merge, cherry-pick or revert waits for its commit.
 fn in_sequence(repo: &Repo) -> bool {
     glyph_git::SEQUENCE_HEADS
@@ -310,8 +317,7 @@ fn heading(
     } else {
         None
     };
-    let branch = read_or_none(runner, root, glyph_git::BRANCH_ARGS)?
-        .map(|out| String::from_utf8_lossy(&out).trim_end().to_owned());
+    let branch = read_branch(runner, root)?;
     let amending = last
         .as_ref()
         .filter(|_| amend)

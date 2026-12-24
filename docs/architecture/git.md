@@ -624,13 +624,15 @@ running sync (`nothing to cancel` without one).
 - **One per repository**: a second sync of a repository while one runs
   ends with `<cmd> is running`, naming the running one. Syncs of
   different repositories run side by side.
-- **Branch and upstream**: `symbolic-ref --quiet --short HEAD`, then
+- **Branch and upstream**: `symbolic-ref --quiet HEAD`, `refs/heads/`
+  cut by `parse_branch` (`--short` prints `heads/main` when a tag `main`
+  exists; a ref outside `refs/heads/` counts as detached), then
   `for-each-ref --format=%(refname)%00%(upstream:short)%00%(upstream:remotename)
   refs/heads/`, the branch's own line taken (the pattern also matches
   `refs/heads/<branch>/…`). Detached `HEAD`: pull and push end with
   `not on a branch`; fetch fetches every remote.
-- **Fetch**: `git fetch --prune --progress <remote>` with the upstream's
-  remote, else `--all`; ends `fetched`.
+- **Fetch**: `git fetch --prune --progress --end-of-options <remote>`
+  with the upstream's remote, else `--all`; ends `fetched`.
 - **Pull**: refused with `save or close modified files first` when a
   modified document lies in the repository (`modified` holds their
   paths), and with `no upstream for <branch>` without an upstream.
@@ -648,7 +650,11 @@ running sync (`nothing to cancel` without one).
   the remotes picker (`PickerKind::Remotes { root, branch }`, rows the
   name matched and the URL `Dim`, `ret push` alone in its action table,
   no preview, not resumed). Then `git push --progress --set-upstream
-  <remote> <branch>`, ending `pushed to <remote>/<branch>`. A `!
+  --end-of-options <remote> refs/heads/<branch>:refs/heads/<branch>`
+  (no name can be read as an option, and a tag of the same name does not
+  make it ambiguous; change
+  [333](../plans/changes/333-full-ref-names-in-push-and-switch.md)),
+  ending `pushed to <remote>/<branch>`. A `!
   [rejected]` ref line with `(fetch first)` or `(non-fast-forward)`
   gives `push rejected: pull first`. No force push.
 - **Running**: `git` in its own process group (added to the groups
@@ -740,17 +746,19 @@ a time limit, `git switch` with `WRITE_ENV` (it takes `index.lock`).
   own modes are `RefsMode::Jump` and `RefsMode::Filter`.
 - **Switch** (`GitRequest::Switch { root, to, modified }`, the loader
   says `switching to <name>`): a local branch `git switch --no-guess
-  <name>`; a remote branch is split into remote and branch at the
+  --end-of-options <name>` (git refuses `refs/heads/<name>` here);
+  a remote branch is split into remote and branch at the
   longest configured remote name it starts with (`config
   --get-regexp`), else its first `/`, then `git switch --no-guess
-  <branch>` when `show-ref --verify --quiet refs/heads/<branch>` finds
+  --end-of-options <branch>` when `show-ref --verify
+  --quiet refs/heads/<branch>` finds
   a local one, else `git switch --no-guess -c <branch> --track
   refs/remotes/<remote>/<branch>`; a tag `git switch --no-guess
   --detach refs/tags/<tag>`; a commit (`SwitchRef::Commit`,
   `SwitchTo::Commit`) `git switch --no-guess --detach <id>`, named by
   its short hash. `--no-guess` so a missing local branch
   is never made by git's guess. A local branch that is the one
-  `symbolic-ref --quiet --short HEAD` names (a remote branch whose
+  `symbolic-ref --quiet HEAD` names (a remote branch whose
   local one is checked out) runs nothing: `already on <name>`
   (change [199](../plans/changes/199-git-log-switch.md)). Success:
   `switched to <name>`; failure
@@ -826,7 +834,7 @@ a time limit, `git switch` with `WRITE_ENV` (it takes `index.lock`).
   against the disk, so files of the other branch reload and files gone
   show `deleted on disk` ([files.md](files.md#changes-on-disk)).
 - **Head**: each refresh of a repository also runs
-  `symbolic-ref --quiet --short HEAD` and `rev-parse --verify --quiet
+  `symbolic-ref --quiet HEAD` and `rev-parse --verify --quiet
   --short=7 HEAD`: a branch with a commit is `Head::Branch`, a branch
   without one `Head::Unborn`, a commit without a branch
   `Head::Detached`. `Editor::set_git_head` keeps the newest refresh's

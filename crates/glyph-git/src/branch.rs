@@ -1,4 +1,4 @@
-use crate::ObjectId;
+use crate::{ObjectId, parse_branch};
 
 /// The short hash of `HEAD`; fails without a commit.
 pub const SHORT_HEAD_ARGS: &[&str] = &[
@@ -38,12 +38,11 @@ impl Head {
 /// `None` when the call exited 1; `None` when both did.
 #[must_use]
 pub fn parse_head_state(branch: Option<&[u8]>, short: Option<&[u8]>) -> Option<Head> {
-    let line = |out: &[u8]| {
+    let branch = branch.and_then(parse_branch);
+    let short = short.and_then(|out| {
         let text = String::from_utf8_lossy(out).trim_end().to_owned();
         (!text.is_empty()).then_some(text)
-    };
-    let branch = branch.and_then(line);
-    let short = short.and_then(line);
+    });
     match (branch, short) {
         (Some(branch), Some(_)) => Some(Head::Branch(branch)),
         (Some(branch), None) => Some(Head::Unborn(branch)),
@@ -167,11 +166,13 @@ impl SwitchTo {
 
 /// `git switch` to `to`. A tag goes by its full ref name and a commit by
 /// its full hash, neither of which can be read as an option or a branch.
+/// A local branch goes by its short name, the only one `git switch`
+/// takes, after `--end-of-options`.
 #[must_use]
 pub fn switch_args(to: &SwitchTo) -> Vec<String> {
     let mut args = vec!["switch".to_owned(), "--no-guess".to_owned()];
     match to {
-        SwitchTo::Local(name) => args.push(name.clone()),
+        SwitchTo::Local(name) => args.extend(["--end-of-options".to_owned(), name.clone()]),
         SwitchTo::Track { remote, branch } => args.extend([
             "-c".to_owned(),
             branch.clone(),
@@ -239,7 +240,7 @@ mod tests {
     #[test]
     fn head_states() {
         assert_eq!(
-            parse_head_state(Some(b"main\n"), Some(b"1a2b3c4\n")),
+            parse_head_state(Some(b"refs/heads/main\n"), Some(b"1a2b3c4\n")),
             Some(Head::Branch("main".into()))
         );
         assert_eq!(
@@ -247,8 +248,12 @@ mod tests {
             Some(Head::Detached("1a2b3c4".into()))
         );
         assert_eq!(
-            parse_head_state(Some(b"main\n"), None),
+            parse_head_state(Some(b"refs/heads/main\n"), None),
             Some(Head::Unborn("main".into()))
+        );
+        assert_eq!(
+            parse_head_state(Some(b"refs/other/x\n"), Some(b"1a2b3c4\n")),
+            Some(Head::Detached("1a2b3c4".into()))
         );
         assert_eq!(parse_head_state(None, None), None);
         assert_eq!(parse_head_state(Some(b"\n"), Some(b"")), None);
@@ -274,7 +279,11 @@ mod tests {
         let line = |to: &SwitchTo| switch_args(to).join(" ");
         assert_eq!(
             line(&SwitchTo::Local("dev".into())),
-            "switch --no-guess dev"
+            "switch --no-guess --end-of-options dev"
+        );
+        assert_eq!(
+            line(&SwitchTo::Local("-f".into())),
+            "switch --no-guess --end-of-options -f"
         );
         assert_eq!(
             line(&SwitchTo::Track {

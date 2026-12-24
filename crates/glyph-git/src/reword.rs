@@ -10,10 +10,6 @@ use crate::commit::headed;
 /// `COMMIT_EDITMSG`, which keeps the draft of the next commit.
 pub const REWORD_FILE: &str = "REWORD_EDITMSG";
 
-/// The full name of the branch `HEAD` points to; fails when it is
-/// detached.
-pub const FULL_BRANCH_ARGS: &[&str] = &["symbolic-ref", "--quiet", "HEAD"];
-
 /// Whether commits are signed; exits 1 with no output when unset.
 pub const SIGN_ARGS: &[&str] = &["config", "--type=bool", "--get", "commit.gpgSign"];
 

@@ -211,7 +211,7 @@ fn read_head(runner: &Runner, root: &Path) -> Result<Option<RewordHead>, GitErro
     let Some(out) = read_or_none(runner, root, glyph_git::HEAD_ARGS)? else {
         return Ok(None);
     };
-    let branch = read_or_none(runner, root, glyph_git::FULL_BRANCH_ARGS)?
+    let branch = read_or_none(runner, root, glyph_git::BRANCH_ARGS)?
         .map(|out| String::from_utf8_lossy(&out).trim_end().to_owned());
     Ok(glyph_git::parse_head(&out).map(|id| RewordHead { id, branch }))
 }

@@ -4,6 +4,20 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.90] - 2026-12-24 (untagged)
+
+### Security
+
+- Push, fetch and switch no longer read a branch or remote name as an
+  option. A cloned repository whose branch is named `-f` could turn the
+  first push into a force push.
+
+### Fixed
+
+- A tag named like the current branch no longer hides the branch's
+  upstream from pull and push, and the status line no longer shows
+  `heads/<branch>`.
+
 ## [0.13.89] - 2026-12-24 (untagged)
 
 ### Added
