@@ -383,4 +383,64 @@ mod tests {
         assert_eq!(clamp_scroll(30, 30, 500, 100), 79);
         assert_eq!(clamp_scroll(0, 30, 5, 1), 0);
     }
+
+    #[test]
+    fn a_closed_file_is_read_up_to_8_mib() {
+        assert_eq!(PREVIEW_BYTES, 8_388_608);
+    }
+
+    #[test]
+    fn colors_go_to_the_text_of_that_path_and_kind() {
+        let plain = || PreviewFile::Text {
+            text: Rope::from_str("fn a"),
+            syntax: None,
+        };
+        let diff = Kept::Diff { staged: true };
+        let mut cache = Cache::default();
+        cache.put(PathBuf::from("/a"), Kept::File, plain());
+        cache.put(PathBuf::from("/a"), diff.clone(), plain());
+        cache.put(PathBuf::from("/b"), Kept::File, plain());
+        assert!(cache.color(Path::new("/a"), &Kept::File, Syntax::new(Grammar::Rust)));
+        let colored = |path: &str, which: &Kept| {
+            matches!(
+                cache.get(Path::new(path), which).map(AsRef::as_ref),
+                Some(PreviewFile::Text {
+                    syntax: Some(_),
+                    ..
+                })
+            )
+        };
+        assert!(colored("/a", &Kept::File));
+        assert!(!colored("/a", &diff));
+        assert!(!colored("/b", &Kept::File));
+    }
+
+    #[test]
+    fn a_parsed_text_has_highlights() {
+        let text = Rope::from_str("fn a() {}\n");
+        let mut syntax = Syntax::new(Grammar::Rust);
+        let tree = glyph_syntax::parse(Grammar::Rust, &text, None);
+        syntax.set_tree(tree.unwrap_or_else(|| panic!("no tree")));
+        let body = |syntax| PreviewBody::Text {
+            text: &text,
+            syntax,
+            top: 0,
+            line: 0,
+            range: None,
+            diff: false,
+        };
+        let spans = body(Some(&syntax)).highlights(0..1);
+        assert_eq!(spans.first().map(|span| span.bytes.clone()), Some(0..2));
+        assert_eq!(body(None).highlights(0..1), []);
+    }
+
+    #[test]
+    fn a_text_without_a_hunk_is_told_from_its_first_line() {
+        let text = Rope::from_str("+new\n-old\n");
+        let first = first_hunk(&text);
+        assert_eq!(
+            [0, 1].map(|n| diff_line(&text, first, n)),
+            [DiffLine::Added, DiffLine::Deleted]
+        );
+    }
 }

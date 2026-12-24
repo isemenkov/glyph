@@ -5,9 +5,9 @@ use std::time::Instant;
 use crate::common::{EditorBuilder, keys};
 use glyph_core::Rope;
 use glyph_editor::{
-    Axis, Editor, FileOpsOutcome, FileRequest, FileText, History, Place, ProjectAt, RecentProjects,
-    Request, SESSION_VERSION, SavedLayout, SavedSelection, SavedView, SavedWindow, UiRequest,
-    Workspace,
+    Axis, Editor, FileOpsOutcome, FileRequest, FileText, History, Picker, PickerKind, Place,
+    ProjectAt, RecentProjects, Request, SESSION_VERSION, SavedLayout, SavedSelection, SavedView,
+    SavedWindow, UiRequest, Workspace,
 };
 
 fn editor() -> Editor {
@@ -212,4 +212,19 @@ fn a_batch_running_when_leaving_does_not_answer_for_a_later_one() {
     assert!(editor.file_ops_running());
     editor.file_ops_done(new, FileOpsOutcome::default());
     assert!(!editor.file_ops_running());
+}
+
+#[test]
+fn leaving_forgets_the_closed_picker_and_keeps_the_grep_options() {
+    let mut editor = editor();
+    keys(&mut editor, "space / A-r esc");
+    editor.leave_project();
+    keys(&mut editor, "space .");
+    assert!(editor.picker().is_none());
+    assert_eq!(editor.message(), Some("nothing to resume"));
+    keys(&mut editor, "space /");
+    let Some(PickerKind::Grep { options, .. }) = editor.picker().map(Picker::kind) else {
+        panic!("no grep");
+    };
+    assert!(options.regex);
 }

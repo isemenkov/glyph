@@ -8,10 +8,10 @@ use glyph_config::keymap;
 use glyph_config::{Key, KeyCode, Languages, Modifiers};
 use glyph_core::Rope;
 use glyph_editor::{
-    Axis, CommandEntry, DocumentId, Editor, FileRequest, FileText, Item, KeyPress, Keymap, Mode,
-    Picker, PickerId, PickerKind, Place, ProjectAt, ProjectOpen, PromptKind, RANK_CAP, Ranked,
-    ReadOnly, RecentProjects, Request, Run, SearchRequest, SessionRequest, Target, picker,
-    typed_commands,
+    Axis, CommandEntry, Diagnostic, DocumentId, Editor, FileRequest, FileText, Item, KeyPress,
+    Keymap, Mode, Picker, PickerId, PickerKind, Place, ProjectAt, ProjectOpen, PromptKind,
+    RANK_CAP, Ranked, ReadOnly, RecentProjects, Request, Run, SearchRequest, SessionRequest,
+    Severity, Target, picker, typed_commands,
 };
 
 pub(crate) const ROOT: &str = "/w";
@@ -1118,4 +1118,95 @@ fn field_filters_match_one_column() {
         .as_deref(),
         Some("unknown column %foo, columns: path")
     );
+}
+
+/// The char the go-to-line row for `query` goes to in `text`.
+fn line_row(text: &str, query: &str) -> Option<usize> {
+    let mut editor = editor();
+    open(&mut editor, "/w/a.rs", text);
+    listed(&mut editor, &["a.rs"], true);
+    type_text(&mut editor, ":");
+    type_text(&mut editor, query);
+    let (item, _) = editor.picker()?.row(0)?;
+    Some(item.target.spot()?.selection().primary().from())
+}
+
+#[test]
+fn a_line_and_column_stay_in_the_text() {
+    let text = "one\ntwenty\nthree";
+    assert_eq!(line_row(text, "2:3"), Some(6));
+    assert_eq!(line_row(text, "2:99"), Some(10));
+    assert_eq!(line_row(text, "3:99"), Some(16));
+    assert_eq!(line_row(text, "9:2"), Some(12));
+    assert_eq!(line_row("one\n", "2"), Some(0));
+    assert_eq!(line_row("", "1"), Some(0));
+    assert_eq!(line_row("", "7:7"), Some(0));
+}
+
+#[test]
+fn a_prefix_typed_before_a_query_keeps_the_query() {
+    let mut editor = editor();
+    listed(&mut editor, &["a.rs"], true);
+    type_text(&mut editor, "sav");
+    keys(&mut editor, "home");
+    type_text(&mut editor, ">");
+    assert_eq!(kind_name(&editor), "commands");
+    let picker = editor.picker().unwrap_or_else(|| panic!("no picker"));
+    assert_eq!((picker.query(), picker.cursor()), ("sav", 0));
+    assert_eq!(picker.prefix(), Some(glyph_editor::Prefix::Commands));
+}
+
+#[test]
+fn a_ranking_starts_from_the_matches_of_the_one_before() {
+    let mut editor = editor();
+    listed(&mut editor, &["ab.rs", "b.rs", "a.rs"], true);
+    let asked = |editor: &mut Editor| {
+        taken(editor)
+            .into_iter()
+            .find_map(|request| match request {
+                Request::Search(SearchRequest::RankPicker {
+                    picker,
+                    generation,
+                    query,
+                    kind,
+                    items,
+                    narrow,
+                }) => {
+                    let ranked =
+                        picker::rank_after(&items, &query, &kind, RANK_CAP, narrow.as_ref());
+                    Some((picker, generation, ranked, narrow))
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no ranking asked"))
+    };
+    type_text(&mut editor, "a");
+    let (id, generation, ranked, narrow) = asked(&mut editor);
+    assert_eq!(narrow, None);
+    let matches = ranked.narrow.clone();
+    assert!(editor.picker_ranked(id, generation, ranked));
+    type_text(&mut editor, "b");
+    assert_eq!(asked(&mut editor).3, Some(matches));
+}
+
+#[test]
+fn the_buffer_picker_counts_errors_and_warnings_apart() {
+    let mut editor = editor();
+    let doc = open(&mut editor, "/w/a.rs", "one\n");
+    let found = |severity| Diagnostic {
+        start: 0,
+        end: 1,
+        severity,
+        message: "x".to_owned(),
+        source: None,
+        code: None,
+        docs: None,
+        server: 0,
+    };
+    let list = [Severity::Error, Severity::Error, Severity::Warning].map(found);
+    editor
+        .set_diagnostics(doc, list.to_vec())
+        .unwrap_or_else(|err| panic!("{err}"));
+    keys(&mut editor, "space b");
+    assert_eq!(rows(&editor), ["a.rs  E2  W1"]);
 }

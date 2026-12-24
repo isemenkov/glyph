@@ -2068,3 +2068,13 @@ fn row_file<'a>(
         Where::Closed { path, .. } => RowFile::Path(path),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_system_clock_is_past_2020() {
+        assert!(system_now() > 1_577_836_800);
+    }
+}

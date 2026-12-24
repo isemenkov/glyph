@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use proptest::prelude::*;
 
 use super::*;
+use crate::git::tree::{ChangeFile, ChangeGroup};
 use crate::layout::Axis;
 
 fn files(labels: &[&str]) -> Items {
@@ -409,4 +410,314 @@ fn grep_keys_toggle_options_and_freeze() {
     assert_eq!(key(&mut p, "A-f"), KeyResult::Grep(GrepKey::Freeze));
     let mut files = picker(&["a"]);
     assert_eq!(key(&mut files, "A-f"), KeyResult::Other);
+}
+
+#[test]
+fn an_id_shows_as_its_number() {
+    assert_eq!(PickerId(27).to_string(), "27");
+}
+
+#[test]
+fn symbol_pickers_opened_by_a_prefix_are_titled() {
+    let titled = |kind, prefix| {
+        let mut p = Picker::new(PickerId(1), kind, Items::default(), false);
+        assert_eq!(p.title(), None);
+        p.set_prefix(Some(prefix));
+        p.title()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|part| part.text)
+            .collect::<Vec<_>>()
+    };
+    let document = DocumentId(1);
+    assert_eq!(
+        titled(PickerKind::Symbols { document }, Prefix::Outline),
+        ["Outline"]
+    );
+    assert_eq!(
+        titled(
+            PickerKind::WorkspaceSymbols { document },
+            Prefix::WorkspaceSymbols
+        ),
+        ["Workspace symbols"]
+    );
+}
+
+#[test]
+fn widths_are_those_of_the_widest_cells() {
+    let item = |path: &str| {
+        Item::new(
+            [Cell::matched("r"), Cell::matched(path)],
+            Target::Path(PathBuf::from(path)),
+        )
+    };
+    let items = [item("abc"), item("abcde"), item("a")];
+    let p = Picker::new(PickerId(1), paths(), items.into_iter().collect(), false);
+    assert_eq!(p.widths(), [1, 5]);
+}
+
+#[test]
+fn an_item_moved_last_takes_its_score_along() {
+    let mut p = picker(&["a", "b", "c", "d", "e"]);
+    p.add_front(3, 2.0);
+    p.add_front(1, 5.0);
+    p.set_last(1);
+    p.add_front(0, 3.0);
+    assert_eq!(shown(&p), ["a", "d", "c", "e", "b"]);
+}
+
+#[test]
+fn a_new_kind_or_new_rows_are_ranked_again() {
+    let mut p = picker(&["a", "b"]);
+    p.insert("a");
+    assert_eq!(p.wanted_ranking(), Some((1, "a".to_owned())));
+    p.set_kind(paths());
+    assert_eq!(p.wanted_ranking(), Some((2, "a".to_owned())));
+    p.replace_on_next_chunk();
+    p.append(Vec::new(), true);
+    assert_eq!(p.wanted_ranking(), Some((3, "a".to_owned())));
+}
+
+#[test]
+fn marks_to_restore_wait_for_the_chunk_that_has_them() {
+    let mut p = Picker::new(PickerId(1), paths(), Items::default(), true);
+    p.restore(None, vec![Target::Path(PathBuf::from("/r/b"))]);
+    p.append(files(&["a"]).iter().cloned().collect(), false);
+    assert_eq!(p.marked_count(), 0);
+    p.append(files(&["b"]).iter().cloned().collect(), true);
+    assert_eq!(marked(&p), ["b"]);
+}
+
+#[test]
+fn a_query_set_has_its_caret_where_asked() {
+    let mut p = picker(&["a"]);
+    for cursor in 0..=3 {
+        p.set_query("abc", cursor);
+        assert_eq!((p.query(), p.cursor()), ("abc", cursor));
+    }
+}
+
+#[test]
+fn walking_can_start_again() {
+    let mut p = picker(&["a"]);
+    assert!(!p.walking());
+    p.start_walking();
+    assert!(p.walking());
+    p.stop_walking();
+    assert!(!p.walking());
+}
+
+/// The header of `Changes`, the folder `src` with `b.rs`, then `a.rs`.
+fn changes() -> Picker {
+    let file = |path: &str| ChangeFile {
+        group: ChangeGroup::Changes,
+        path: PathBuf::from(path),
+        letter: "M".to_owned(),
+        old: None,
+    };
+    let tree = ChangeTree::new(PathBuf::from("/r"), BTreeSet::new());
+    let kind = PickerKind::GitStatus {
+        root: PathBuf::from("/r"),
+    };
+    let mut p = Picker::with_changes(PickerId(1), kind, tree);
+    p.change_changes(|tree| {
+        tree.set_files(&[file("a.rs"), file("src/b.rs")]);
+        None
+    });
+    p.set_height(10);
+    p
+}
+
+#[test]
+fn a_mark_folded_away_and_restored_counts_once() {
+    let mut p = changes();
+    p.select(2);
+    key(&mut p, "tab");
+    let marks = p.marked_targets();
+    assert_eq!(marks.len(), 1);
+    p.select(2);
+    key(&mut p, "A-h");
+    assert_eq!((p.len(), p.marked_count()), (3, 1));
+    p.restore(None, marks.clone());
+    assert_eq!(p.marked_count(), 1);
+    key(&mut p, "A-l");
+    assert_eq!((p.len(), p.marked_targets()), (4, marks));
+}
+
+/// What a key does: its result, the query and caret, the row selected and
+/// the rows marked.
+type Did = (KeyResult, &'static str, usize, usize, usize);
+
+/// The query `ab cde` with the caret before `e`, the third row selected.
+const START: (&str, usize, usize, usize) = ("ab cde", 5, 2, 0);
+
+const fn tells(result: KeyResult) -> Did {
+    (result, START.0, START.1, START.2, START.3)
+}
+
+const fn edits(query: &'static str, cursor: usize) -> Did {
+    (KeyResult::Done, query, cursor, START.2, START.3)
+}
+
+const fn moves(row: usize, marked: usize) -> Did {
+    (KeyResult::Done, START.0, START.1, row, marked)
+}
+
+/// The keys of every picker.
+const KEYS: &[(&str, Did)] = &[
+    ("esc", tells(KeyResult::Close)),
+    ("C-c", tells(KeyResult::Close)),
+    ("ret", tells(KeyResult::Action(ActionId::Accept))),
+    ("A-p", tells(KeyResult::TogglePreview)),
+    ("S-up", tells(KeyResult::PreviewLines(-1))),
+    ("S-down", tells(KeyResult::PreviewLines(1))),
+    ("S-pageup", tells(KeyResult::PreviewPages(-1))),
+    ("S-pagedown", tells(KeyResult::PreviewPages(1))),
+    ("C-up", tells(KeyResult::History(true))),
+    ("C-down", tells(KeyResult::History(false))),
+    ("tab", moves(3, 1)),
+    ("S-tab", moves(1, 1)),
+    ("A-a", moves(2, 5)),
+    ("down", moves(3, 0)),
+    ("C-n", moves(3, 0)),
+    ("up", moves(1, 0)),
+    ("C-p", moves(1, 0)),
+    ("pagedown", moves(4, 0)),
+    ("pageup", moves(0, 0)),
+    ("backspace", edits("ab ce", 4)),
+    ("del", edits("ab cd", 5)),
+    ("left", edits("ab cde", 4)),
+    ("right", edits("ab cde", 6)),
+    ("home", edits("ab cde", 0)),
+    ("C-a", edits("ab cde", 0)),
+    ("end", edits("ab cde", 6)),
+    ("C-e", edits("ab cde", 6)),
+    ("C-u", edits("e", 0)),
+    ("C-w", edits("ab e", 3)),
+];
+
+const FILES_KEYS: &[(&str, Did)] = &[
+    (
+        "C-v",
+        tells(KeyResult::Action(ActionId::Split(Axis::Vertical))),
+    ),
+    (
+        "C-s",
+        tells(KeyResult::Action(ActionId::Split(Axis::Horizontal))),
+    ),
+];
+
+const FROZEN_KEYS: &[(&str, Did)] = &[
+    (
+        "C-v",
+        tells(KeyResult::Action(ActionId::Split(Axis::Vertical))),
+    ),
+    (
+        "C-s",
+        tells(KeyResult::Action(ActionId::Split(Axis::Horizontal))),
+    ),
+    ("C-q", tells(KeyResult::Action(ActionId::SendToList))),
+    ("A-R", tells(KeyResult::Action(ActionId::Replace))),
+    ("A-J", tells(KeyResult::File(true))),
+    ("A-K", tells(KeyResult::File(false))),
+    ("A-f", tells(KeyResult::Grep(GrepKey::Freeze))),
+];
+
+const OPTION_KEYS: &[(&str, Did)] = &[
+    ("A-r", tells(KeyResult::Grep(GrepKey::Regex))),
+    ("A-c", tells(KeyResult::Grep(GrepKey::Case))),
+    ("A-w", tells(KeyResult::Grep(GrepKey::Word))),
+];
+
+/// Presses every key with and without each modifier: `tables` say what
+/// each does, and one in none of them is not the picker's.
+fn takes_only(kind: &PickerKind, tables: &[&[(&str, Did)]]) {
+    let named = [
+        "esc",
+        "ret",
+        "tab",
+        "up",
+        "down",
+        "left",
+        "right",
+        "home",
+        "end",
+        "pageup",
+        "pagedown",
+        "backspace",
+        "del",
+    ];
+    let chars = [
+        "a", "c", "e", "f", "h", "j", "k", "l", "n", "p", "q", "r", "s", "u", "v", "w", "H", "J",
+        "K", "L", "R",
+    ];
+    let pressed = named
+        .iter()
+        .flat_map(|key| ["", "C-", "A-", "S-"].map(|mods| format!("{mods}{key}")))
+        .chain(
+            chars
+                .iter()
+                .flat_map(|key| ["", "C-", "A-"].map(|mods| format!("{mods}{key}"))),
+        );
+    let mut seen = 0;
+    for text in pressed {
+        let mut p = Picker::new(
+            PickerId(1),
+            kind.clone(),
+            files(&["a", "b", "c", "d", "e"]),
+            false,
+        );
+        p.set_height(2);
+        p.set_query("ab cde", 5);
+        p.select(2);
+        let wanted = tables
+            .iter()
+            .flat_map(|table| table.iter())
+            .find(|(key, _)| *key == text)
+            .map(|(_, did)| *did);
+        seen += usize::from(wanted.is_some());
+        let result = key(&mut p, &text);
+        assert_eq!(
+            (
+                result,
+                p.query(),
+                p.cursor(),
+                p.selected().unwrap_or(99),
+                p.marked_count()
+            ),
+            wanted.unwrap_or_else(|| tells(KeyResult::Other)),
+            "{text}"
+        );
+    }
+    assert_eq!(seen, tables.iter().map(|table| table.len()).sum::<usize>());
+}
+
+#[test]
+fn keys_take_their_modifier_only() {
+    takes_only(&paths(), &[KEYS, FILES_KEYS]);
+}
+
+#[test]
+fn grep_keys_take_their_modifier_only_and_frozen_grep_no_option() {
+    takes_only(&grep_kind(), &[KEYS, FROZEN_KEYS, OPTION_KEYS]);
+    let frozen = PickerKind::Grep {
+        root: PathBuf::from("/r"),
+        options: GrepOptions::default(),
+        frozen: Some("x".to_owned()),
+    };
+    takes_only(&frozen, &[KEYS, FROZEN_KEYS]);
+}
+
+#[test]
+fn group_and_file_keys_need_alt() {
+    let mut p = changes();
+    let start = p.selected();
+    for text in ["j", "k", "J", "K", "C-j", "C-k"] {
+        assert_eq!(key(&mut p, text), KeyResult::Other, "{text}");
+        assert_eq!(p.selected(), start, "{text}");
+    }
+    for (text, row) in [("A-J", 2), ("A-J", 3), ("A-K", 2), ("A-j", 0), ("A-k", 0)] {
+        assert_eq!(key(&mut p, text), KeyResult::Done, "{text}");
+        assert_eq!(p.selected(), Some(row), "{text}");
+    }
 }

@@ -807,4 +807,33 @@ mod tests {
         assert_eq!(parse_line("1:y"), None);
         assert_eq!(parse_line(""), None);
     }
+
+    #[test]
+    fn leaving_a_project_keeps_the_options_alone() {
+        let options = GrepOptions {
+            regex: true,
+            ..GrepOptions::default()
+        };
+        let mut state = GrepState {
+            options,
+            files: HashSet::from([PathBuf::from("/w/a.rs")]),
+            matches: 3,
+            capped: true,
+        };
+        state.leave();
+        assert_eq!(state.options, options);
+        assert!(state.files.is_empty());
+        assert_eq!((state.matches, state.capped), (0, false));
+    }
+
+    #[test]
+    fn a_line_is_cut_past_300_chars_without_its_indentation() {
+        let cut = |chars: usize| {
+            let text = "    ".to_owned() + &"a".repeat(chars);
+            cut_line(&found(&text, 4 + chars - 2..4 + chars), None)
+        };
+        assert_eq!(cut(297), ("a".repeat(297), 295..297));
+        assert_eq!(cut(300), ("a".repeat(300), 298..300));
+        assert_eq!(cut(301), (format!("…{}", "a".repeat(300)), 299..301));
+    }
 }

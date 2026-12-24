@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.84] - 2026-12-24 (untagged)
+
+### Changed
+
+- 71 mutants the tests of the pickers, grep and replacing in files
+  missed are now caught, three are gone with redundant code, and 10 that
+  change nothing are excluded from mutation runs.
+
 ## [0.13.83] - 2026-12-24 (untagged)
 
 ### Changed

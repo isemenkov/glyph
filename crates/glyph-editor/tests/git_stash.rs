@@ -341,3 +341,30 @@ fn only_outcomes_of_a_git_that_ran_may_have_changed_files() {
         assert!(!outcome.ran(), "{outcome:?}");
     }
 }
+
+#[test]
+fn a_preview_asked_for_before_the_last_one_is_dropped() {
+    let mut editor = listed();
+    editor.set_picker_room(10, Some(6));
+    let asked = |editor: &mut Editor| {
+        editor
+            .take_requests()
+            .into_iter()
+            .find_map(|request| match request {
+                Request::File(FileRequest::PreviewStash {
+                    picker,
+                    generation,
+                    root,
+                    ..
+                }) => Some((picker, generation, root)),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no preview asked"))
+    };
+    let (_, old, _) = asked(&mut editor);
+    key(&mut editor, "down");
+    let (picker, new, root) = asked(&mut editor);
+    let file = || PreviewFile::Message("x".to_owned());
+    assert!(!editor.preview_result(picker, old, root.clone(), file()));
+    assert!(editor.preview_result(picker, new, root, file()));
+}

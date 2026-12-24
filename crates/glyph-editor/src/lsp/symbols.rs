@@ -1155,6 +1155,7 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
+    use crate::picker::tree::TreeView;
     use crate::picker::{Picker, PickerId, PickerKind};
 
     /// `name` at line `line` of a text of one-char-wide lines: its range
@@ -1598,5 +1599,23 @@ mod tests {
             }
             prop_assert_eq!(outline.matched(), (0..picker.len()).filter(|&row| !outline.is_context(row)).count());
         }
+    }
+
+    #[test]
+    fn a_target_is_the_node_of_its_symbol_and_none_past_the_last() {
+        let picker = picker(sample(), BTreeSet::new());
+        let outline = picker.outline().unwrap_or_else(|| panic!("no outline"));
+        let view = TreeView::Outline(outline.clone());
+        let spot = picker
+            .target()
+            .and_then(Target::spot)
+            .unwrap_or_else(|| panic!("no spot"));
+        let node = |symbol| {
+            view.node_of(&Target::Symbol {
+                symbol,
+                spot: spot.clone(),
+            })
+        };
+        assert_eq!([node(0), node(7), node(8)], [Some(0), Some(7), None]);
     }
 }

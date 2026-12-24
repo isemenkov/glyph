@@ -699,4 +699,15 @@ mod tests {
         assert_eq!(item(&["a", "", "b c"]).label(), "a  b c");
         assert_eq!(item(&[]).label(), "");
     }
+
+    #[test]
+    fn columns_say_how_their_cells_are_cut_and_placed() {
+        assert_eq!(Column::shrink().cut, Cut::Right);
+        assert_eq!(Column::path().cut, Cut::Left);
+        let icon = Column::inline_icon();
+        assert!(icon.icon && icon.inline);
+        assert!(!Column::inline().icon);
+        assert_eq!(Column::up_to(3).align, Align::Left);
+        assert_eq!(Column::up_to(3).right().align, Align::Right);
+    }
 }

@@ -1326,3 +1326,34 @@ fn unstaging_nothing_says_why_with_a_pattern_and_from_the_picker() {
         assert_eq!(writes(&mut editor), []);
     }
 }
+
+#[test]
+fn a_header_is_pinned_in_two_rows_and_not_in_one() {
+    let mut editor = editor();
+    opened(&mut editor, status());
+    editor.set_picker_room(2, None);
+    editor.scroll_picker(7);
+    assert_eq!(spot(&editor), (Some(8), 7, Some(5)));
+    editor.set_picker_room(1, None);
+    assert_eq!(spot(&editor).2, None);
+}
+
+#[test]
+fn a_diff_asked_for_before_the_last_one_is_dropped() {
+    let mut editor = editor();
+    opened(&mut editor, status());
+    editor.set_picker_room(20, Some(9));
+    picker_select(&mut editor, 7);
+    let (old, ..) = diff_asked(&mut editor).unwrap_or_else(|| panic!("no diff asked"));
+    picker_select(&mut editor, 8);
+    let (new, path, ..) = diff_asked(&mut editor).unwrap_or_else(|| panic!("no diff asked"));
+    let picker = editor
+        .picker()
+        .map_or_else(|| panic!("no picker"), glyph_editor::Picker::id);
+    let answer = |editor: &mut Editor, generation| {
+        let file = PreviewFile::Message("x".to_owned());
+        editor.preview_result(picker, generation, path.clone(), file)
+    };
+    assert!(!answer(&mut editor, old));
+    assert!(answer(&mut editor, new));
+}

@@ -1335,3 +1335,29 @@ fn a_failed_deep_listing_ends_it_and_says_so() {
     assert!(!explorer(&editor).is_stale());
     assert_eq!(editor.message(), Some("cannot list files: gone"));
 }
+
+#[test]
+fn an_empty_directory_previews_as_empty() {
+    let mut editor = on();
+    editor.set_picker_room(10, Some(9));
+    open_at(&mut editor, &["src/"]);
+    let (picker, generation, path) = editor
+        .take_requests()
+        .into_iter()
+        .find_map(|request| match request {
+            Request::File(FileRequest::PreviewDir {
+                picker,
+                generation,
+                path,
+                ..
+            }) => Some((picker, generation, path)),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no preview asked"));
+    let listing = PreviewFile::Listing(String::new());
+    assert!(editor.preview_result(picker, generation, path, listing));
+    assert!(matches!(
+        editor.picker_preview().map(|pane| pane.body),
+        Some(PreviewBody::Message("empty"))
+    ));
+}

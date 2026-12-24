@@ -211,7 +211,36 @@ shows their neighbours. Then the version and the changelog.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `cut_line` `:99` T | E | With exactly 300 chars left the last place to cut from is the start, so nothing is cut either way |
+| `Order::row` `:468` T, else E | E | An item among the skipped ones returned before |
+| `Picker::pinned_at` `:736`: past the last row | A header is pinned with two rows shown | The mutant is in the check of the height |
+| `Picker::jump_group` `:771` T | R: the arms for no group are gone | The first row of a git status is always a header, so there is always a group |
+| `Picker::scroll_by` `:1608` (2) T | R: `.min(self.len() - 1)` is gone | The selection is below the row count already, so the bound never moves it |
+| `Picker::change_tree` `:682`: a mark hidden by two folds | A mark folded away and restored | Two folds in a row never list a mark twice; a restore does |
+| `Picker::set_kind` `:973`, `Picker::append` `:1395`: the old ranking is refused | A new ranking is asked for | An old ranking is taken by both; see the bug in the status |
+| `Picker::settle_pending` `:1438`: a selection to restore | Marks to restore | The mutant is in the check of the marks |
+| `Picker::narrow` `:1529`, `Folds::unfold` `:345` T, else E | T; E | The request for the ranking carries the matches; there is no node past the last |
+| `GrepState::leave` `:72` through the API | In its module | Every search resets the counts, so only the options show |
+| `Folds::fold_all` `:361`, `Editor::send_picker_rows` `:1010`, `Editor::scroll_picker` `:1373` T | No new test | Tests added since the run fail with them |
+| Files of the tests | Also the modules of `grep.rs`, `pickers.rs`, `picker/item.rs` and `lsp/symbols.rs`, and `tests/` `explorer.rs`, `git_status.rs`, `git_commit_files.rs`, `git_stash.rs`; `picker_actions.rs` not | The difference shows there, or the helpers are there |
+| An entry per **E** | The entries also cover three mutants the run did not report: `/` in `step_file`, `+` in `skip_context`, `==` in `rank_after` | The same operators, equivalent for the same reason |
+| Each mutant applied by its text, then reverted | All but five behind a runtime switch in a scratch copy, the new tests once per mutant; those five, in constants, in three more builds of the copy | The working tree never held a mutant |
 
 ## Status
 
-Planned.
+Implemented in 0.13.84 (untagged), `CI` pending. All 84 mutants are
+handled: 71 T, 3 R, 10 E. With each of the 71 on, at least one test
+fails; with none on they pass. With the 10 and the 3 more the exclusions
+cover on, all tests of `glyph-editor` pass. `cargo mutants --list`
+leaves out those 13 and no others. The tests of `glyph-editor` pass and
+`make lint` is clean; the full check is left to `CI`.
+
+A bug found, not fixed here: a ranking asked for before a picker's rows
+were replaced is still taken when it arrives after. It names rows by
+their number, so until the next ranking arrives the picker can show rows
+that do not match the query.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| The late ranking over replaced rows | A behaviour change | Its own change |
+| A rerun over the touched files to confirm the kills | Mutation runs start only on approval | The next run |

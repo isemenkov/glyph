@@ -370,3 +370,74 @@ fn matches_clamped_to_one_place_of_a_shorter_document_are_both_offered() {
     keys(&mut editor, "A-d");
     assert_eq!(rows(&editor), ["a.rs  8:1  rank  score y"]);
 }
+
+/// Searches for `rank` and answers with `matches`.
+fn searched(editor: &mut Editor, matches: Vec<GrepMatch>) {
+    keys(editor, "space /");
+    let asked = search(editor, "rank");
+    answer(editor, asked, matches, true);
+}
+
+#[test]
+fn a_review_of_over_a_hundred_files_warns_that_all_open() {
+    let note = |files: usize| {
+        let mut editor = editor();
+        let matches = (0..files)
+            .map(|n| found(&format!("/w/{n}.rs"), 0, "rank", 0..4))
+            .collect();
+        searched(&mut editor, matches);
+        replace_with(&mut editor, "score");
+        editor
+            .picker()
+            .and_then(|picker| picker.note())
+            .map(str::to_owned)
+    };
+    assert_eq!(note(100).as_deref(), Some("100 in 100 files"));
+    assert_eq!(
+        note(101).as_deref(),
+        Some("101 in 101 files, applying opens them all")
+    );
+}
+
+#[test]
+fn a_search_without_matches_has_nothing_to_replace() {
+    let mut editor = editor();
+    searched(&mut editor, Vec::new());
+    keys(&mut editor, "A-R");
+    assert!(editor.prompt().is_none());
+    assert_eq!(editor.message(), Some("nothing to replace"));
+}
+
+#[test]
+fn the_prompt_counts_the_matches_and_their_files() {
+    let label = |matches| {
+        let mut editor = editor();
+        searched(&mut editor, matches);
+        keys(&mut editor, "A-R");
+        editor.prompt().map(|prompt| prompt.label().to_owned())
+    };
+    let one = vec![found(A, 0, "rank", 0..4), found(A, 1, "rank", 0..4)];
+    assert_eq!(label(one).as_deref(), Some("replace 2 in 1 file with: "));
+    let two = vec![found(A, 0, "rank", 0..4), found(B, 0, "rank", 0..4)];
+    assert_eq!(label(two).as_deref(), Some("replace 2 in 2 files with: "));
+}
+
+#[test]
+fn nothing_to_review_says_whether_matches_were_gone() {
+    let message = |line: &str, with: &str| {
+        let mut editor = editor();
+        let matches = vec![found(A, 0, line, 0..4), found(A, 1, line, 0..4)];
+        searched(&mut editor, matches);
+        replace_with(&mut editor, with);
+        assert!(editor.picker().is_none());
+        editor.message().map(str::to_owned)
+    };
+    assert_eq!(
+        message("rank", "rank").as_deref(),
+        Some("nothing to replace: the text stays the same")
+    );
+    assert_eq!(
+        message("gone", "score").as_deref(),
+        Some("nothing to replace: 2 matches not found again")
+    );
+}

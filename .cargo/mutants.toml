@@ -239,4 +239,19 @@ exclude_re = [
     'edit/words\.rs:204:45: replace \^ with & in <impl Hasher for WordHasher>::write$',
     # Selecting one place later leaves the same candidates before it.
     'edit/words\.rs:\d+:42: replace - with / in candidates$',
+    # With exactly as many chars left as fit, the last place to cut from is the start: nothing is cut either way.
+    'grep\.rs:\d+:32: replace > with >= in cut_line$',
+    # The items skipped returned before, so the item is never one of them.
+    'picker/mod\.rs:\d+:70: replace < with <= in Order::row$',
+    # The selection is always below the row count, so min never picks the other side.
+    'picker/mod\.rs:\d+:43: replace - with [+/] in Picker::(step_file|skip_context)$',
+    # At the first row shown both branches keep the scroll.
+    'picker/mod\.rs:\d+:26: replace < with <= in Picker::show_selected$',
+    # One thread or many give the same ranking; only speed differs.
+    'picker/rank\.rs:\d+:26: replace < with (<=|>|==) in rank_after$',
+    'picker/rank\.rs:\d+:16: replace <= with > in score_split$',
+    # A node's parent comes before it, so the node at `at` has no parent to move.
+    'picker/tree\.rs:\d+:18: replace > with >= in Tree::insert_children$',
+    # There is no node past the last to unfold.
+    'picker/tree\.rs:\d+:42: replace < with <= in Folds::unfold$',
 ]

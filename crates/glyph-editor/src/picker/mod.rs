@@ -763,12 +763,11 @@ impl Picker {
         }
         let current = headers
             .partition_point(|&row| row <= self.selected)
-            .checked_sub(1);
-        let next = match (current, forward) {
-            (Some(at), true) => (at + 1) % count,
-            (Some(at), false) => (at + count - 1) % count,
-            (None, true) => 0,
-            (None, false) => count - 1,
+            .saturating_sub(1);
+        let next = if forward {
+            (current + 1) % count
+        } else {
+            (current + count - 1) % count
         };
         let header = headers[next];
         self.moved();
@@ -1609,9 +1608,7 @@ impl Picker {
         if !self.is_empty() {
             self.moved();
             let top = self.scroll + usize::from(self.pinned_at(self.scroll).is_some());
-            self.selected = self
-                .selected
-                .clamp(top, (self.scroll + height - 1).min(self.len() - 1));
+            self.selected = self.selected.clamp(top, self.scroll + height - 1);
             self.skip_context(lines >= 0);
         }
     }

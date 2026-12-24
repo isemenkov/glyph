@@ -586,3 +586,28 @@ fn c_q_keeps_the_marked_matches_in_locations() {
         .unwrap_or_else(|| panic!("no panel"));
     assert_eq!((panel.title(), panel.count().as_str()), ("Grep", "2"));
 }
+
+#[test]
+fn the_search_runs_at_the_very_time_it_is_due() {
+    let mut editor = editor();
+    keys(&mut editor, "space /");
+    type_text(&mut editor, "x");
+    let due = picker(&editor)
+        .search_due()
+        .unwrap_or_else(|| panic!("no search due"));
+    editor.tick(due);
+    assert_eq!(greps(&mut editor).len(), 1);
+}
+
+#[test]
+fn a_frozen_grep_is_remembered_by_its_pattern() {
+    let mut editor = editor();
+    keys(&mut editor, "space /");
+    let asked = search(&mut editor, "rank");
+    assert!(answer(&mut editor, &asked, three(), true));
+    keys(&mut editor, "A-f");
+    type_text(&mut editor, "b.rs");
+    crate::picker::answer(&mut editor);
+    keys(&mut editor, "ret space / C-up");
+    assert_eq!(picker(&editor).query(), "rank");
+}

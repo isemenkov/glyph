@@ -551,4 +551,28 @@ mod tests {
         assert_eq!(leads[2].guides.style, CellStyle::Guides { context: false });
         assert_eq!(&*leads[2].guides.guides, [Guide::Past, Guide::Last]);
     }
+
+    #[test]
+    fn children_put_in_move_the_parents_of_later_nested_nodes() {
+        let node = |parent, depth, end| Node { parent, depth, end };
+        let mut tree = Tree::default();
+        tree.set_nodes(vec![
+            node(None, 0, 1),
+            node(None, 0, 4),
+            node(Some(1), 1, 4),
+            node(Some(2), 2, 4),
+        ]);
+        tree.insert_children(0, 2);
+        assert_eq!(
+            tree.nodes,
+            [
+                node(None, 0, 3),
+                node(Some(0), 1, 2),
+                node(Some(0), 1, 3),
+                node(None, 0, 6),
+                node(Some(3), 1, 6),
+                node(Some(4), 2, 6),
+            ]
+        );
+    }
 }

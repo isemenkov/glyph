@@ -715,3 +715,32 @@ fn a_file_of_a_commit_opens_beside_its_parents_version() {
         ]
     );
 }
+
+#[test]
+fn a_preview_asked_for_before_the_last_one_is_dropped() {
+    let mut editor = log();
+    let (seq, ..) = listed(&mut editor);
+    assert!(editor.git_commit_files(seq, Ok(files())));
+    editor.set_picker_room(10, Some(9));
+    let asked = |editor: &mut Editor| {
+        editor
+            .take_requests()
+            .into_iter()
+            .find_map(|request| match request {
+                Request::File(FileRequest::PreviewCommit {
+                    picker,
+                    generation,
+                    path,
+                    ..
+                }) => Some((picker, generation, path)),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no preview asked"))
+    };
+    let (_, old, _) = asked(&mut editor);
+    type_keys(&mut editor, "down");
+    let (picker, new, path) = asked(&mut editor);
+    let file = || PreviewFile::Message("x".to_owned());
+    assert!(!editor.preview_result(picker, old, path.clone(), file()));
+    assert!(editor.preview_result(picker, new, path, file()));
+}

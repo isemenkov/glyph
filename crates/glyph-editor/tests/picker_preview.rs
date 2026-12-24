@@ -159,9 +159,12 @@ fn without_the_preview_nothing_is_read() {
     listed(&mut editor, &["a.rs"], true);
     assert_eq!(previews(&mut editor), []);
     assert!(editor.picker_preview().is_none());
+    assert!(!editor.picker_preview_on());
     keys(&mut editor, "A-p");
+    assert!(editor.picker_preview_on());
     assert_eq!(previews(&mut editor).len(), 1);
     keys(&mut editor, "A-p");
+    assert!(!editor.picker_preview_on());
     assert!(editor.picker_preview().is_none());
     let mut narrow = crate::picker::editor();
     narrow.set_picker_room(10, None);
@@ -286,4 +289,26 @@ fn closing_the_picker_drops_the_colors_asked() {
     keys(&mut editor, "esc");
     assert!(!editor.preview_colors(picker, asked[0].1, &a, Some(rust())));
     assert!(editor.picker_preview().is_none());
+}
+
+#[test]
+fn a_picker_opened_again_reads_its_previews_again() {
+    let mut editor = roomy();
+    for _ in 0..2 {
+        let picker = listed(&mut editor, &["a.rs"], true);
+        let asked = previews(&mut editor);
+        assert_eq!(asked.len(), 1);
+        assert_eq!(shown(&editor).map(|(_, body)| body).as_deref(), Some("…"));
+        assert!(editor.preview_result(picker, asked[0].1, PathBuf::from("/w/a.rs"), text("a")));
+        keys(&mut editor, "esc");
+    }
+}
+
+#[test]
+fn room_for_a_preview_asks_for_it_once() {
+    let mut editor = editor();
+    listed(&mut editor, &["a.rs"], true);
+    assert!(!editor.set_picker_room(10, None));
+    assert!(editor.set_picker_room(10, Some(9)));
+    assert!(!editor.set_picker_room(10, Some(8)));
 }
