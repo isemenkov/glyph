@@ -111,7 +111,7 @@ push.
 
 ## Status
 
-Implemented 2026-12-24, 0.13.91 (untagged); `CI` pending.
+Implemented 2026-12-24, 0.13.91 (untagged); `CI` green on `8d6bb00`.
 
 - `ci/test.sh` passes with the new cases (298 checks); `shellcheck`,
   `actionlint`, `zizmor`, `typos`, `lychee`, `cargo deny` and `make
