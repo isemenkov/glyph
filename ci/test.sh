@@ -784,10 +784,43 @@ cmin b_c" "$(cmd_batch 1 | grep -v '^==')"
     printf '[profile.mutants]\nslow-timeout = { period = "5s" }\n' >"$work/n3.toml"
     (mutants_limit "$work/n3.toml" 2>/dev/null)
     check "mutants limit without terminate-after" 1 $?
-    cp "$work/n1.toml" "$work/n4.toml"
-    printf '\n[[profile.mutants.overrides]]\nfilter = "test(x)"\nslow-timeout = "60s"\n' >>"$work/n4.toml"
-    (mutants_limit "$work/n4.toml" 2>/dev/null)
-    check "mutants overrides refused" 1 $?
+    cat "$work/n1.toml" - >"$work/n4.toml" <<'EOF'
+
+[[profile.mutants.overrides]]
+filter = """
+binary_id(=glyph-editor::editor) & (
+    test(=grep::the_cap_shows_in_the_count)
+    | test(=grep::renamed)
+)
+"""
+priority = -100
+
+[[profile.mutants.overrides]]
+filter = 'binary_id(=glyph-core) & test(=rope::tests::kept_edges_match_fresh_ones_with_a_tree)'
+priority = -50
+
+[profile.health]
+fail-fast = false
+EOF
+    listed="glyph-editor::editor grep::the_cap_shows_in_the_count
+glyph-editor::editor grep::renamed
+glyph-core rope::tests::kept_edges_match_fresh_ones_with_a_tree"
+    check "overrides with only a priority are read" "$listed" "$(prioritized_tests "$work/n4.toml")"
+    check "mutants limit beside priorities" 20 "$(mutants_limit "$work/n4.toml")"
+    check "a listed test missing from the report" "glyph-editor::editor grep::renamed" \
+        "$(missing_tests "$fixtures/junit.xml" "$listed")"
+    check "no overrides, no listed tests" "" "$(prioritized_tests "$work/n1.toml")"
+    check "no listed tests, none missing" "" "$(missing_tests "$fixtures/junit.xml" "")"
+    sed 's/^priority = -50$/&\nslow-timeout = "60s"/' "$work/n4.toml" >"$work/n5.toml"
+    (prioritized_tests "$work/n5.toml" >/dev/null 2>&1)
+    check "an override with a time limit too refused" 1 $?
+    sed '/^priority = -50$/d' "$work/n4.toml" >"$work/n6.toml"
+    (prioritized_tests "$work/n6.toml" >/dev/null 2>&1)
+    check "an override without a priority refused" 1 $?
+    sed 's/test(=grep::renamed)/test(renamed)/' "$work/n4.toml" >"$work/n7.toml"
+    (prioritized_tests "$work/n7.toml" >/dev/null 2>&1)
+    check "an override not naming its tests in full refused" 1 $?
+    check "this repo's tests started last are read" 0 "$( (prioritized_tests "$top/.config/nextest.toml" >/dev/null) && echo 0)"
     check "this repo's mutants limit is read" 0 "$( (mutants_limit "$top/.config/nextest.toml" >/dev/null) && echo 0)"
 
     check "slow tests of pure crates" "12.262 glyph-editor::editor grep::the_cap_shows_in_the_count

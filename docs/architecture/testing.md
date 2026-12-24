@@ -274,7 +274,17 @@ tested; `docker/ci.sh` therefore runs `ci/slow-tests.sh` on the JUnit
 report of the `ci` profile and fails when a test of a pure crate ran
 longer than half that limit, naming the tests. The script reads the
 limit from `.config/nextest.toml` and the crates from
-`docker/mutants.sh`, and refuses a `mutants` profile with overrides.
+`docker/mutants.sh`.
+
+The `mutants` profile starts the `glyph-editor` tests that take over a
+second last (`priority = -100` in its overrides; change
+[328](../plans/changes/328-slow-tests-last-in-mutation-runs.md)): a
+mutant's run stops at the first failure, mostly of a short test, which
+the long ones would hold up. Other profiles keep nextest's order.
+`ci/slow-tests.sh` also fails when a listed test is not in the report,
+as after a rename, and refuses overrides that set anything but a
+priority. `make test-health` lists the slowest tests; adding one to the
+list is a config change.
 
 Jobs default to the smallest of CPUs / 4, the memory limit / 3200 MiB
 and (free `/tmp` − 2 GiB) / 1600 MiB, between 1 and 8; a `--jobs` or

@@ -12,6 +12,41 @@ path = "junit.xml"
 fail-fast = { max-fail = 1, terminate = "immediate" }
 slow-timeout = { period = "10s", terminate-after = 2 }
 
+# The tests over a second start last: a mutant's run stops at the first
+# failure, mostly of a short test.
+[[profile.mutants.overrides]]
+filter = '''
+binary_id(=glyph-editor) & (
+    test(=picker::rank::tests::narrowing_and_threads_rank_as_from_scratch)
+    | test(=code_block::tests::kept_scan_states_find_the_blocks_of_an_unbounded_scan)
+    | test(=rows::tests::rows_from_a_line_table_equal_those_from_the_rope_across_chunks)
+    | test(=search::tests::reads_match_mapping_every_edit)
+)
+'''
+priority = -100
+
+[[profile.mutants.overrides]]
+filter = '''
+binary_id(=glyph-editor::editor) & (
+    test(=keys::random_keys_keep_the_pending_input_valid)
+    | test(=code_blocks::kept_edges_match_fresh_ones_with_a_tree)
+    | test(=commands::typing_pairs_keeps_cursors_gaps)
+    | test(=commands::commands_keep_the_cursor_model)
+    | test(=commands::typing_pairs_follows_the_rules)
+    | test(=code_blocks::kept_edges_match_fresh_ones_by_indentation)
+    | test(=search::ret_selects_the_same_before_and_after_the_answer)
+    | test(=search::a_pattern_that_matches_empty_too_often_stops)
+    | test(=symbols::cancelling_the_outline_leaves_the_selection_as_it_was)
+    | test(=mouse::a_scrolled_view_shows_its_primary_cursor)
+    | test(=code_blocks::the_cursor_and_its_scroll_off_fit_the_view_with_gaps)
+    | test(=move_text::vertical_moves_permute_lines_and_undo_restores)
+    | test(=scroll::primary_cursor_stays_visible)
+    | test(=editor::views_follow_a_string_model)
+    | test(=editor::undo_to_the_root_restores_the_text)
+)
+'''
+priority = -100
+
 [profile.health]
 fail-fast = false
 status-level = "fail"

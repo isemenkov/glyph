@@ -3,6 +3,7 @@
 # longer than half the per-test limit of the nextest `mutants` profile,
 # read from a nextest JUnit report; run by docker/ci.sh after the tests.
 # A test that slow could time out in the baseline of a mutation run.
+# Fails too when the report lacks a test that profile starts last.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -27,9 +28,6 @@ seconds_of() {
 # before killing it: period times terminate-after of its slow-timeout.
 mutants_limit() {
     local config=$1 line period after seconds
-    if grep -q '^[[:space:]]*\[\[profile\.mutants\.overrides\]\]' "$config"; then
-        die "the mutants profile in $config has overrides, which this check does not apply"
-    fi
     line=$(awk '
         /^[[:space:]]*\[/ { inside = ($0 ~ /^[[:space:]]*\[profile\.mutants\][[:space:]]*$/) }
         inside && /^[[:space:]]*slow-timeout[[:space:]]*=/ { print; exit }
@@ -44,12 +42,69 @@ mutants_limit() {
     awk -v s="$seconds" -v n="$after" 'BEGIN { print s * n }'
 }
 
-# "<seconds> <binary> <test>" for every test of the crates in a JUnit
-# report that took longer than budget seconds, slowest first.
-slow_tests() {
-    local junit=$1 budget=$2
-    shift 2
-    awk -v budget="$budget" -v crates="$*" '
+# "<binary> <test>" for every test the overrides of the `mutants` profile
+# name. An override may set only a priority, as any other setting could
+# change the limit, and its filter names one binary_id(=...) and its
+# tests as test(=...).
+prioritized_tests() {
+    local config=$1
+    awk '
+        function refuse(why) {
+            print "slow-tests: an override of the mutants profile in " FILENAME " " why > "/dev/stderr"
+            failed = 1
+            exit 1
+        }
+        function finish(    rest, token, binary, n, i, list) {
+            if (!inside) return
+            rest = filter
+            while (match(rest, /(binary_id|test)\(=[^()]*\)/)) {
+                token = substr(rest, RSTART, RLENGTH)
+                rest = substr(rest, 1, RSTART - 1) substr(rest, RSTART + RLENGTH)
+                if (token ~ /^binary_id/) {
+                    if (binary != "") refuse("names two binaries")
+                    binary = substr(token, 12, length(token) - 12)
+                } else {
+                    list[++n] = substr(token, 7, length(token) - 7)
+                }
+            }
+            if (binary == "" || n == 0 || rest !~ /^[[:space:]()|&]*$/)
+                refuse("needs a filter of one binary_id(=...) and its test(=...)")
+            if (!priority) refuse("sets no priority")
+            for (i = 1; i <= n; i++) print binary, list[i]
+        }
+        quoted {
+            if (index($0, quote)) { sub(quote ".*", ""); quoted = 0 }
+            filter = filter " " $0
+            next
+        }
+        /^[[:space:]]*(#|$)/ { next }
+        /^[[:space:]]*\[/ {
+            finish()
+            inside = ($0 ~ /^[[:space:]]*\[\[profile\.mutants\.overrides\]\]/)
+            filter = ""
+            priority = 0
+            next
+        }
+        !inside { next }
+        /^[[:space:]]*priority[[:space:]]*=/ { priority = 1; next }
+        /^[[:space:]]*filter[[:space:]]*=/ {
+            sub(/^[^=]*=[[:space:]]*/, "")
+            quote = substr($0, 1, 3)
+            if (quote != "\047\047\047" && quote != "\"\"\"") quote = substr($0, 1, 1)
+            $0 = substr($0, length(quote) + 1)
+            if (index($0, quote)) sub(quote ".*", "")
+            else quoted = 1
+            filter = $0
+            next
+        }
+        { refuse("sets more than a priority: " $0) }
+        END { if (!failed) finish() }
+    ' "$config"
+}
+
+# "<seconds> <binary> <test>" for every test in a JUnit report.
+report_tests() {
+    awk '
         function attr(tag, name,    m) {
             if (match(tag, " " name "=\"[^\"]*\"")) {
                 m = substr(tag, RSTART + length(name) + 3, RLENGTH - length(name) - 4)
@@ -57,30 +112,58 @@ slow_tests() {
             }
             return ""
         }
-        BEGIN {
-            n = split(crates, list, " ")
-            for (i = 1; i <= n; i++) pure[list[i]] = 1
-            RS = "<testcase"
-        }
+        BEGIN { RS = "<testcase" }
         NR > 1 {
             tag = substr($0, 1, index($0, ">"))
             gsub(/[\n\t]/, " ", tag)
-            binary = attr(tag, "classname")
-            crate = binary
-            sub(/::.*/, "", crate)
-            time = attr(tag, "time")
-            if ((crate in pure) && time + 0 > budget + 0) print time, binary, attr(tag, "name")
+            print attr(tag, "time"), attr(tag, "classname"), attr(tag, "name")
         }
-    ' "$junit" | sort -k1,1gr
+    ' "$1"
+}
+
+# The tests of the crates in a JUnit report that took longer than budget
+# seconds, slowest first.
+slow_tests() {
+    local junit=$1 budget=$2
+    shift 2
+    report_tests "$junit" | awk -v budget="$budget" -v crates="$*" '
+        BEGIN {
+            n = split(crates, list, " ")
+            for (i = 1; i <= n; i++) pure[list[i]] = 1
+        }
+        {
+            crate = $2
+            sub(/::.*/, "", crate)
+            if ((crate in pure) && $1 + 0 > budget + 0) print
+        }
+    ' | sort -k1,1gr
+}
+
+# The lines "<binary> <test>" of names that a JUnit report has no test for.
+missing_tests() {
+    local junit=$1 names=$2
+    [ -n "$names" ] || return 0
+    report_tests "$junit" | awk -v names="$names" '
+        BEGIN { n = split(names, list, "\n") }
+        { ran[$2 " " $3] = 1 }
+        END { for (i = 1; i <= n; i++) if (!(list[i] in ran)) print list[i] }
+    '
 }
 
 main() {
     [ $# -eq 1 ] || die "usage: ci/slow-tests.sh <junit.xml>"
-    local junit=$1 crates limit budget slow
+    local junit=$1 config=$root/.config/nextest.toml crates limit budget slow last missing
     [ -f "$junit" ] || die "no JUnit report at $junit"
     read -ra crates <<<"$(sed -n 's/^crates=(\(.*\))$/\1/p' "$root/docker/mutants.sh")"
     [ ${#crates[@]} -gt 0 ] || die "no crates=(...) line in docker/mutants.sh"
-    limit=$(mutants_limit "$root/.config/nextest.toml")
+    last=$(prioritized_tests "$config")
+    missing=$(missing_tests "$junit" "$last")
+    if [ -n "$missing" ]; then
+        echo "tests the mutants profile in .config/nextest.toml gives a priority, but no such test ran:" >&2
+        awk '{ printf "  %s %s\n", $1, $2 }' <<<"$missing" >&2
+        exit 1
+    fi
+    limit=$(mutants_limit "$config")
     budget=$(awk -v l="$limit" 'BEGIN { print l / 2 }')
     slow=$(slow_tests "$junit" "$budget" "${crates[@]}")
     if [ -n "$slow" ]; then

@@ -113,7 +113,21 @@ The tests, all in `glyph-editor`:
 
 | Planned | Implemented | Why |
 |---|---|---|
+| 17 tests | 19: also `search::ret_selects_the_same_before_and_after_the_answer` (7.9 s) and `search::a_pattern_that_matches_empty_too_often_stops` (4.8 s), both integration | Newer than the measured run and over a second, which is the rule for the list |
+| All tests pass under the profile | `lsp::semantic::tests::moved_tokens_equal_those_moved_in_full` times out | Added by c9a69c3 after the measured run; takes 15 to 20 s alone on the maintainer's machine, with a limit of 20 s. Not listed: it needs a fix, in a change of its own |
 
 ## Status
 
-Planned.
+Implemented, 0.13.76 (untagged); `CI` pending.
+
+- `ci/test.sh` passes in the dev container with the new cases (214
+  checks); `make lint`'s checks, `shellcheck` and `taplo` are clean.
+- `cargo nextest run -p glyph-editor --profile mutants
+  --no-fail-fast`: the 19 listed tests are the last to start of 2 224;
+  2 223 pass, one times out (see Deviations).
+
+| Deferred | To |
+|---|---|
+| Green `CI` | The next push to `master` |
+| The slow semantic token test, which can fail `ci/slow-tests.sh` and the baseline of a mutation run | A change of its own, before the next mutation run on `master` |
+| Mean test time of caught mutants | The next approved mutation run that tests this order |
