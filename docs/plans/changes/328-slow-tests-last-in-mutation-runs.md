@@ -129,5 +129,5 @@ Implemented, 0.13.76 (untagged); `CI` pending.
 | Deferred | To |
 |---|---|
 | Green `CI` | The next push to `master` |
-| The slow semantic token test, which can fail `ci/slow-tests.sh` and the baseline of a mutation run | A change of its own, before the next mutation run on `master` |
+| The semantic token test that is slow on the maintainer's machine, where it fails the baseline of a local `make mutants`; in `CI` run 51517490566 it took 1.7 s | A change of its own, before the next local mutation run |
 | Mean test time of caught mutants | The next approved mutation run that tests this order |

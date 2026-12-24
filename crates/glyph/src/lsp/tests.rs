@@ -80,13 +80,15 @@ impl Fixture {
 
     /// The real `rust-analyzer`, checking into `target/` of the test's
     /// directory: `CARGO_TARGET_DIR` names the workspace's, whose build
-    /// lock other cargo runs hold.
+    /// lock other cargo runs hold. Errors come from `cargo check` only:
+    /// rust-analyzer 1.98 to 1.100 never withdraws its own ones once the
+    /// project is loaded.
     fn rust_analyzer(dir: TestDir) -> Self {
         Self::with_server(
             dir,
             "rust-analyzer",
             "",
-            "[language.language-server.initialization-options]\ncargo = { targetDir = \"target\" }\n",
+            "[language.language-server.initialization-options]\ncargo = { targetDir = \"target\" }\ndiagnostics = { enable = false }\n",
         )
     }
 

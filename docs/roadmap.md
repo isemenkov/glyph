@@ -368,3 +368,4 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [328](plans/changes/328-slow-tests-last-in-mutation-runs.md) | Mutation runs start the slowest tests last, so caught mutants fail sooner | implemented, `CI` pending | 0.13.76 (untagged) |
 | [329](plans/changes/329-full-mutation-runs-on-several-servers.md) | Full mutation runs split over several servers, with one summary | planned | next patch (untagged) |
 | [330](plans/changes/330-research-mutation-run-speed.md) | Research: jobs, debug information and the test wrapper in mutation runs, measured | planned | none (docs-only) |
+| [331](plans/changes/331-rust-analyzer-test-stale-error.md) | The rust-analyzer test no longer fails on an error that rust-analyzer itself never withdraws | implemented, `CI` pending | 0.13.77 (untagged) |

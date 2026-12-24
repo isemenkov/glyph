@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.77] - 2026-12-24 (untagged)
+
+### Fixed
+
+- The test of a real rust-analyzer no longer fails now and then: some
+  versions never withdraw an error of their own, so it takes the errors
+  of `cargo check` only.
+
 ## [0.13.76] - 2026-12-24 (untagged)
 
 ### Changed
