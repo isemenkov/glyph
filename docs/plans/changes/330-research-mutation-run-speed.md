@@ -87,7 +87,16 @@ local container.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| 200 or so mutants picked by name | Every 72nd mutant of `glyph-editor`, controls included (`--shard 69/72 --sharding round-robin`): 201 mutants, 6 of them controls | cargo-mutants 27.1.0 applies neither `--re` nor `--exclude-re` to its "delete field" mutants, so names cannot pick a sample; of the 72 shards this one has the most controls |
+| The settings tried with mutants of any crate | Tried with two of `glyph-config` | Its build is short; the trial checks the scripts, not the times |
+| Settings compared by the whole time | By the time without the first 24 mutants, the same ones in every setting; the whole time is given too | Each job first compiles every dependency, once: nothing in a run of thousands of mutants, minutes in one of 200 |
+| Scripts outside the repository | On a branch of their own that is deleted after the measurement, never merged | A server is only reachable through a workflow |
 
 ## Status
 
-Planned.
+Phase A done: scripts, sample and compiled wrapper ready. Phase B waits
+for its approval.
+
+The compiled wrapper sets the same limits as `docker/test-limit.sh` and
+takes 2.7 ms a call instead of 11 ms on the maintainer's machine, under
+load.
