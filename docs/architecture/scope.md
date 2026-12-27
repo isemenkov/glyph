@@ -42,14 +42,17 @@ feature priorities and phasing. Overridden there:
   [055](../plans/changes/055-phase-5-git.md)); SQL as a language
   (highlighting, indentation, folding; change
   [185](../plans/changes/185-sql-language.md)).
-- **Not:** scripting/plugin runtime, embedded AI tools, review mode
-  with line annotations for AI agents, debugger (DAP), embedded
-  terminal, theme picker with live preview, middle-click paste of the
-  primary selection (decided in change
-  [265](../plans/changes/265-ideas-not-wanted.md)), database tools.
-  Connections, consoles, result grids and schema trees were phase 6 (change
-  [078](../plans/changes/078-phase-6-databases.md)) and moved to
-  Querion, a separate application, in change
+- **Planned experiment:** working with coding agents the user has
+  installed (`agents`): reviewing what they changed and sending comments
+  back (change [339](../plans/changes/339-research-agents.md), built in
+  changes 348 to 355).
+- **Not:** scripting/plugin runtime, AI completion and chat of Glyph's
+  own, debugger (DAP), embedded terminal, theme picker with live
+  preview, middle-click paste of the primary selection (decided in
+  change [265](../plans/changes/265-ideas-not-wanted.md)), database
+  tools. Connections, consoles, result grids and schema trees were phase
+  6 (change [078](../plans/changes/078-phase-6-databases.md)) and moved
+  to Querion, a separate application, in change
   [236](../plans/changes/236-databases-to-querion.md).
 
 Settled: no scripting; both research docs agree (custom-drawn research,
