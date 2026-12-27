@@ -126,6 +126,57 @@ fn rows_follow_the_cursor_line() {
 }
 
 #[test]
+fn rows_follow_the_cursor_over_a_line_without_any() {
+    let items = vec![
+        item(4, Severity::Error, "first"),
+        item(26, Severity::Error, "last"),
+        item(32, Severity::Error, "end"),
+    ];
+    let mut editor = shown(TEXT, items);
+    let first = [(1, texts(&["    └─ first"]))];
+    let last = [(3, texts(&["    │     └─ end", "    └─ last"]))];
+    assert_eq!(blocks(&editor), first);
+    for (key, rows) in [
+        ("j", &[][..]),
+        ("j", &last[..]),
+        ("k", &[][..]),
+        ("k", &first[..]),
+    ] {
+        keys(&mut editor, key);
+        taken(&mut editor);
+        assert_eq!(blocks(&editor), rows, "{key}");
+    }
+}
+
+#[test]
+fn a_diagnostic_at_the_end_shows_on_the_last_line() {
+    let at = |marked: &str, start: usize| {
+        blocks(&shown(marked, vec![item(start, Severity::Error, "end")]))
+    };
+    assert_eq!(at("#[|]#", 0), [(1, texts(&["└─ end"]))]);
+    assert_eq!(at("#[a|]#", 1), [(1, texts(&[" └─ end"]))]);
+    assert_eq!(at("#[a|]#\n", 2), [], "it is on the line after the break");
+}
+
+#[test]
+fn the_cursor_line_shows_all_of_its_own_that_pass() {
+    let editor = shown(
+        "let a = b;\n#[l|]#et c = d;\nlet e = f;",
+        vec![
+            item(4, Severity::Error, "above"),
+            item(11, Severity::Hint, "hint"),
+            item(15, Severity::Warning, "warn"),
+            item(19, Severity::Error, "bad"),
+            item(26, Severity::Error, "below"),
+        ],
+    );
+    assert_eq!(
+        blocks(&editor),
+        [(2, texts(&["    │   └─ bad", "    └─ warn"]))]
+    );
+}
+
+#[test]
 fn other_lines_give_every_line_rows() {
     let items = vec![
         item(4, Severity::Error, "first"),
@@ -318,6 +369,14 @@ fn an_inlay_at_a_row_start_moves_the_rows_it_is_on() {
         );
         assert_eq!(wrapped(TEXT, 1, vec![inlay(0, affinity)]), moved);
     }
+}
+
+#[test]
+fn a_wrapped_cursor_line_counts_from_the_row_of_the_diagnostic() {
+    const TEXT: &str = "aaaa bbbbbb\n#[a|]#aaa bbbbbb\naaaa bbbbbb";
+    assert_eq!(wrapped(TEXT, 18, Vec::new()), [(2, texts(&[" └─ bad"]))]);
+    assert_eq!(wrapped(TEXT, 6, Vec::new()), []);
+    assert_eq!(wrapped(TEXT, 30, Vec::new()), []);
 }
 
 #[test]

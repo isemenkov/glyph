@@ -2,11 +2,13 @@
 //! 4K frame, without blocks, with 10 000 blocks of virtual rows and with
 //! four inlays on every line; drawing a 10 000-char line with 1 000
 //! swatches; building the rows of 10 000 diagnostics with every line
-//! showing them; finding the colors of a 100 000-line CSS file's shown
+//! showing them; moving the cursor and deleting a char with only the
+//! cursor's line showing its diagnostics; finding the colors of a 100 000-line CSS file's shown
 //! lines after a wheel notch and after an edit.
 
 #![allow(clippy::expect_used)]
 
+use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -14,10 +16,10 @@ use std::time::Instant;
 
 use divan::{Bencher, black_box};
 use glyph_config::Color;
-use glyph_core::Rope;
+use glyph_core::{Rope, Selection};
 use glyph_editor::{
     Affinity, Block, BlockSource, Diagnostic, Editor, FileText, Inlay, InlayContent, InlaySource,
-    InlineDiagnostics, Mode, Place, Role, Severity, VirtualRow,
+    InlineDiagnostics, Invocation, Measure, Mode, Place, Role, Severity, VirtualRow,
 };
 use glyph_render::{TextSettings, TextSystem};
 use glyph_ui::{Compositor, FrameInput, Minibuffer, Panes, TabBar, Theme, Viewport};
@@ -205,6 +207,25 @@ fn long_line_swatches_frame_4k(bencher: Bencher) {
     });
 }
 
+/// `count` warnings, spread evenly over the lines of `text`.
+fn diagnostics(text: &Rope, count: usize) -> Vec<Diagnostic> {
+    (0..count)
+        .map(|n| {
+            let start = text.line_to_char(n * (LINES / count)) + 8;
+            Diagnostic {
+                start,
+                end: start + 5,
+                severity: Severity::Warning,
+                message: format!("unused variable: `value_{n}`"),
+                source: Some("rustc".to_owned()),
+                code: Some("unused_variables".to_owned()),
+                docs: None,
+                server: 0,
+            }
+        })
+        .collect()
+}
+
 /// A new set of 10 000 diagnostics, one every tenth line, laid out on
 /// rows under their lines with `other-lines` on.
 #[divan::bench(sample_count = 50)]
@@ -218,27 +239,84 @@ fn diagnostics_rows(bencher: Bencher) {
     });
     let document = editor.focused_view().document();
     let text = editor.focused_document().text().clone();
-    let items: Vec<Diagnostic> = (0..BLOCKS)
-        .map(|n| {
-            let start = text.line_to_char(n * (LINES / BLOCKS)) + 8;
-            Diagnostic {
-                start,
-                end: start + 5,
-                severity: Severity::Warning,
-                message: format!("unused variable: `value_{n}`"),
-                source: Some("rustc".to_owned()),
-                code: Some("unused_variables".to_owned()),
-                docs: None,
-                server: 0,
-            }
-        })
-        .collect();
+    let items = diagnostics(&text, BLOCKS);
     bencher.bench_local(|| {
         editor
             .set_diagnostics(document, items.clone())
             .expect("diagnostics");
         black_box(editor.blocks(view).expect("blocks").len())
     });
+}
+
+/// How many diagnostics the document has, and whether its lines wrap.
+const CURSOR_LINE_CASES: [(usize, bool); 6] = [
+    (0, false),
+    (1_000, false),
+    (10_000, false),
+    (0, true),
+    (1_000, true),
+    (10_000, true),
+];
+
+/// The cursor on a line in the middle that has a diagnostic when there
+/// are any, the inline diagnostics as they are by default. Wrapped lines
+/// take two rows, the cursor on the second, so a row down is a line down.
+fn cursor_line_editor((count, wrap): (usize, bool)) -> Editor {
+    let mut editor = editor(false);
+    let view = editor.focused();
+    editor.set_view_size(view, 100, 200).expect("view size");
+    if wrap {
+        editor.set_measure(Measure::cells(10.0, 4));
+        editor.set_soft_wrap(true);
+        editor.set_view_width(view, 300.0).expect("view width");
+    }
+    let document = editor.focused_view().document();
+    let text = editor.focused_document().text().clone();
+    let start = text.line_to_char(LINES / 2) + 40;
+    let cursor = Selection::single(start, start + 1);
+    editor.set_selection(view, cursor).expect("selection");
+    editor
+        .set_diagnostics(document, diagnostics(&text, count))
+        .expect("diagnostics");
+    editor.take_requests();
+    editor
+}
+
+fn run(editor: &mut Editor, command: &str) -> usize {
+    editor
+        .run(command, Invocation::new(Instant::now()))
+        .expect("command");
+    editor.take_requests().len()
+}
+
+/// The cursor moved to the next line, or back.
+#[divan::bench(args = CURSOR_LINE_CASES, sample_count = 200)]
+fn diagnostics_cursor_move(bencher: Bencher, case: (usize, bool)) {
+    let mut editor = cursor_line_editor(case);
+    let mut down = false;
+    bencher.bench_local(|| {
+        down = !down;
+        let command = if down {
+            "move_line_down"
+        } else {
+            "move_line_up"
+        };
+        black_box(run(&mut editor, command))
+    });
+}
+
+/// The char under the cursor deleted, and put back untimed.
+#[divan::bench(args = CURSOR_LINE_CASES, sample_count = 100, sample_size = 1)]
+fn diagnostics_delete_char(bencher: Bencher, case: (usize, bool)) {
+    let editor = RefCell::new(cursor_line_editor(case));
+    let deleted = RefCell::new(false);
+    bencher
+        .with_inputs(|| {
+            if deleted.replace(true) {
+                run(&mut editor.borrow_mut(), "undo");
+            }
+        })
+        .bench_local_values(|()| black_box(run(&mut editor.borrow_mut(), "delete_selection")));
 }
 
 /// A 100 000-line CSS file with two colors on every line, in a view of

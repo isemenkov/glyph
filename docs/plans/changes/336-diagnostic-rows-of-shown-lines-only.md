@@ -94,10 +94,28 @@ shown lines only.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| A cursor move with 10 000 diagnostics costs at most twice one with none, wrapping off and on | Off: 1.5 times. On: 2.1 times (0.28 against 0.13 ms) | Not the diagnostics: 1 000 cost the same. Rows that come or go make `set_blocks` find the scroll position again over the shown wrapped rows, which a move without any skips |
 
 ## Status
 
-Planned 2026-12-24.
+Implemented in 0.13.95 (untagged), 2026-12-27. The 2645 tests of
+`glyph-editor` and `make lint` pass; the full check is left to `CI`.
+
+Medians in the dev container, 100 000 lines, default settings, before
+(one run; the machine was busy and another run took up to twice as
+long) and after (two runs, steady):
+
+| Diagnostics, wrapping | Cursor move, before | After | Delete a char, before | After |
+|---|---|---|---|---|
+| 0, off | 26 µs | 26 µs | 68 µs | 66 µs |
+| 1 000, off | 0.46 ms | 40 µs | 0.69 ms | 97 to 99 µs |
+| 10 000, off | 4.9 ms | 40 µs | 5.1 ms | 0.23 ms |
+| 0, on | 0.13 ms | 0.13 ms | 0.25 ms | 0.25 ms |
+| 1 000, on | 2.2 ms | 0.28 ms | 2.5 ms | 0.41 ms |
+| 10 000, on | 150 ms | 0.28 ms | 169 ms | 0.54 to 0.55 ms |
+
+`diagnostics_rows`: 31.8 ms before (another run gave
+80.9 ms), 31.6 to 32.4 ms after.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

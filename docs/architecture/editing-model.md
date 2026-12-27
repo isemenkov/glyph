@@ -322,7 +322,12 @@ commands. It builds on `glyph-core` for text and transactions,
   10 000 diagnostics on a 100 000-line file with `other-lines` on
   rebuilds the rows in about 31 ms (median, dev container; 90 ms
   before change 225, 42 to 45 ms before change
-  [303](../plans/changes/303-shared-virtual-rows.md)).
+  [303](../plans/changes/303-shared-virtual-rows.md)). With
+  `other_lines` off only the cursor's line is looked at, and a line's
+  breaks are asked for only when one of its diagnostics shows (change
+  [336](../plans/changes/336-diagnostic-rows-of-shown-lines-only.md)):
+  a move to another line with 10 000 diagnostics takes 40 µs, 0.28 ms
+  with wrapping (4.9 and 150 ms before).
 - **Inline blame** (change [277](../plans/changes/277-git-blame.md),
   module `git::blame`). `toggle_inline_blame` (`space t a`, off at
   start) shows, after the cursor line of each window's focused view

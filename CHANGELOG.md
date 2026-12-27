@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.95] - 2026-12-27 (untagged)
+
+### Changed
+
+- Moving the cursor to another line, or editing outside insert mode, no
+  longer looks at every diagnostic of the document when only the
+  cursor's line shows them: with 10 000 diagnostics a move takes 40 µs
+  instead of 4.9 ms, and 0.28 ms instead of 150 ms with soft wrapping.
+
 ## [0.13.94] - 2026-12-27 (untagged)
 
 ### Changed

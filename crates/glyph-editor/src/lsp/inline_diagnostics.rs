@@ -509,19 +509,29 @@ impl Editor {
             return;
         }
         let wrapped = wrap.and_then(|_| self.layout_of(v));
+        let looked_at = if settings.other_lines.is_some() {
+            0..text.len_lines()
+        } else {
+            cursor_line..cursor_line + 1
+        };
         let mut blocks = Vec::new();
         let mut lines = Vec::new();
-        for (line, chars, items) in by_line(text, doc.diagnostics(), 0..text.len_lines()) {
+        for (line, chars, items) in by_line(text, doc.diagnostics(), looked_at) {
             let threshold = if line == cursor_line {
                 settings.cursor_line
             } else {
                 settings.other_lines
             };
-            let start = chars.start;
-            let breaks = wrapped.as_ref().map(|rows| rows.breaks(line));
-            let placed: Vec<Placed<'_>> = items
+            let mut shown = items
                 .iter()
                 .filter(|item| passes(item.severity, threshold))
+                .peekable();
+            if shown.peek().is_none() {
+                continue;
+            }
+            let start = chars.start;
+            let breaks = wrapped.as_ref().map(|rows| rows.breaks(line));
+            let placed: Vec<Placed<'_>> = shown
                 .map(|item| {
                     let offset = item.start - start;
                     let part = breaks.as_deref().map_or(0, |breaks| {
@@ -549,9 +559,6 @@ impl Editor {
                     }
                 })
                 .collect();
-            if placed.is_empty() {
-                continue;
-            }
             lines.push(line);
             blocks.push(Block {
                 line: line + 1,
