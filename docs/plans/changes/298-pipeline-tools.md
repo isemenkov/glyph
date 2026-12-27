@@ -209,7 +209,7 @@ The `bench-check` step on head and its summary table.
 
 ## Status
 
-In progress: implemented in 0.13.71 (untagged), not fully verified.
+Done: implemented in 0.13.71 (untagged).
 
 - The seven static checks pass on the tree, together in 3.5 s on 4 CPUs.
   Each failed on a planted problem; `cargo machete` found one in
@@ -239,8 +239,14 @@ In progress: implemented in 0.13.71 (untagged), not fully verified.
 - `Coverage` ran on `92d57da` on 2026-12-27 (run 52098342270) in 9 min
   and passed: 91.8 % of the lines, the least in `glyph` with 75.2 %.
 
-`CI` is green on `d475e00`. Still to do: the `Fuzz` workflow on
-`master` (run 52098578282 on `92d57da`, started 2026-12-27).
+- `Fuzz` ran on `92d57da` on 2026-12-27 (run 52098578282) in 2 h 57 min
+  for 0.08 EUR net and passed: the eight targets, 20 minutes each on 8
+  CPUs from an empty corpus, found no crash, hang or memory overrun.
+  `syntax_edits` was still finding new coverage at the end (about 65
+  runs a second); `ssh_config`, `sftp_packet` and `core_edits` had
+  nearly stopped. The corpus is kept for the next run.
+
+`CI` is green on `d475e00`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
