@@ -333,6 +333,7 @@ done
 if [ "$aborts" -gt 0 ]; then
     echo "$aborts tests ran out of their $test_memory GiB; their mutants count as caught"
 fi
+"$due" failed-tests mutants.out || echo "the failed tests of each mutant cannot be saved in mutants.out/" >&2
 verdict=""
 if [ -e mutants.out/run.json ]; then
     verdict=$("$due" summary mutants.out | sed -n 3p)

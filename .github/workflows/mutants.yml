@@ -186,6 +186,8 @@ jobs:
           COMMIT: ${{ needs.ci-passed.outputs.commit }}
         run: |
           ci/mutants-due.sh join new earlier mutants.out
+          # An earlier run may still have its logs.
+          ci/mutants-due.sh failed-tests mutants.out
           if [ ! -d mutants.out ]; then
             echo "No mutants were tested; the step \"Mutation run\" says why." >> "$GITHUB_STEP_SUMMARY"
             exit
@@ -201,6 +203,10 @@ jobs:
         if: always()
         with:
           name: mutants.out
-          path: mutants.out/
+          path: |
+            mutants.out/
+            !mutants.out/**/log/**
+            !mutants.out/**/diff/**
+            !mutants.out/**/debug.log
           if-no-files-found: ignore
           overwrite: true

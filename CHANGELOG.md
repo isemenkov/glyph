@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.92] - 2026-12-27 (untagged)
+
+### Changed
+
+- The `Mutants` workflow keeps the logs of a run in artifacts of their
+  own, so its summary loads a few megabytes instead of 6 GB. Parts are
+  kept 14 days instead of 3, and a part no longer fails for missed
+  mutants.
+
 ## [0.13.91] - 2026-12-24 (untagged)
 
 ### Changed

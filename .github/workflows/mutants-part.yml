@@ -85,6 +85,12 @@ jobs:
           path: ${{ runner.temp }}/earlier
           run-id: ${{ inputs.resume }}
           github-token: ${{ github.token }}
+      # A resumed run checks out an earlier commit, whose scripts may lack
+      # the commands used here.
+      - name: Scripts of this workflow's commit
+        run: |
+          mkdir "$RUNNER_TEMP/now"
+          git archive "$GITHUB_SHA" ci docker | tar -x -C "$RUNNER_TEMP/now"
       - name: Mutation run
         env:
           SCOPE: ${{ inputs.scope }}
@@ -111,14 +117,39 @@ jobs:
             mv "$earlier" mutants.out
             args="$args --iterate"
           fi
-          make mutants ARGS="$args"
+          # Missed mutants fail make too, and it hides the exit code.
+          make mutants ARGS="$args" || "$RUNNER_TEMP/now/ci/mutants-due.sh" tested mutants.out
+      # docker/mutants.sh does this too, unless it was killed or is of a
+      # resumed commit from before it did.
+      - name: Failed tests of each mutant
+        if: always()
+        run: |
+          if [ -d mutants.out ]; then
+            "$RUNNER_TEMP/now/ci/mutants-due.sh" failed-tests mutants.out
+          fi
+      # What the summary and a resumed run read. The logs are gigabytes, so
+      # they are apart.
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: mutants-part-${{ inputs.index }}
-          path: mutants.out/
-          # The summary job puts them all in the artifact mutants.out.
-          retention-days: 3
+          path: |
+            mutants.out/
+            !mutants.out/**/log/**
+            !mutants.out/**/diff/**
+            !mutants.out/**/debug.log
+          retention-days: 14
+          overwrite: true
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mutants-logs-${{ inputs.index }}
+          path: |
+            mutants.out/**/log/**
+            mutants.out/**/diff/**
+            mutants.out/**/debug.log
+          retention-days: 14
           overwrite: true
           if-no-files-found: ignore
 

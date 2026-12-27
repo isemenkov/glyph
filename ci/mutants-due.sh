@@ -34,6 +34,11 @@ usage: ci/mutants-due.sh <command>
                        complete, its mutants per crate and, when it can be
                        recorded, the lines to record, as Markdown; dir may
                        hold the parts of a run, as join leaves them
+  failed-tests [dir]   save the failed tests of each mutant from the logs of
+                       the run in dir (mutants.out), which the summary then
+                       does not need, to failed-tests.txt beside them
+  tested <dir>         fail unless the run or part in dir has a verdict on
+                       each of its mutants and, a whole run, holds
   parts <n>            the parts of a new run on n servers, as JSON
   join <new> <earlier> <out>
                        move the parts of a run to out: the ones in new/*/,
@@ -372,28 +377,11 @@ broken_crates() {
     ' | sort -k 5
 }
 
-# Tests that alone caught 5 % or more of a crate's mutants in 4 or more
-# files, from the logs of the run in dir and its verdicts in a file.
-lone_tests() {
-    local dir part parts
-    local logs=()
-    parts=$(part_dirs "$1")
-    while read -r part; do
-        while read -r dir; do
-            [ ! -d "$dir/log" ] || logs+=("$dir/log")
-        done < <(run_dirs "$part")
-    done <<<"${parts:-$1}"
-    [ ${#logs[@]} -gt 0 ] || return 0
-    { grep -roE '^(\*\*\* crates/.*| +(FAIL|TIMEOUT|SIG(ABRT|SEGV|BUS|ILL|FPE|TRAP)) \[.*)' "${logs[@]}" || true; } |
+# "<mutant>\t<test>" per test that failed on a mutant, from the logs in a
+# directory.
+failed_in_logs() {
+    { LC_ALL=C grep -roE '^(\*\*\* crates/.*| +(FAIL|TIMEOUT|SIG(ABRT|SEGV|BUS|ILL|FPE|TRAP)) \[.*)' "$1" || true; } |
         awk '
-            NR == FNR {
-                split($0, field, "\t")
-                if (field[2] == "caught" && !field[3]) {
-                    crate[field[4]] = field[1]
-                    kills[field[1]]++
-                }
-                next
-            }
             {
                 i = index($0, ".log:")
                 log_file = substr($0, 1, i)
@@ -406,10 +394,58 @@ lone_tests() {
             {
                 sub(/^[^)]*\) /, "", line)
                 mutant = name[log_file]
-                if (!(mutant in crate) || (mutant, line) in seen) next
+                if (mutant == "" || (mutant, line) in seen) next
                 seen[mutant, line] = 1
-                failed[mutant]++
-                test[mutant] = line
+                printf "%s\t%s\n", mutant, line
+            }
+        '
+}
+
+# The directories of the run in dir with verdicts of their own: of each
+# part, and of the runs those resume.
+all_dirs() {
+    local part parts
+    parts=$(part_dirs "$1")
+    while read -r part; do
+        run_dirs "$part"
+    done <<<"${parts:-$1}"
+}
+
+# Saves what the summary needs of the logs, which are too big to keep with
+# the verdicts.
+save_failed_tests() {
+    local dir
+    while read -r dir; do
+        [ -d "$dir/log" ] || continue
+        failed_in_logs "$dir/log" >"$dir/failed-tests.tmp"
+        mv "$dir/failed-tests.tmp" "$dir/failed-tests.txt"
+    done < <(all_dirs "${1:-mutants.out}")
+}
+
+# Tests that alone caught 5 % or more of a crate's mutants in 4 or more
+# files, from the failed tests of the run in dir and its verdicts in a file.
+lone_tests() {
+    local dir
+    while read -r dir; do
+        if [ -f "$dir/failed-tests.txt" ]; then
+            cat "$dir/failed-tests.txt"
+        elif [ -d "$dir/log" ]; then
+            failed_in_logs "$dir/log"
+        fi
+    done < <(all_dirs "$1") |
+        awk -F '\t' '
+            NR == FNR {
+                if ($2 == "caught" && !$3) {
+                    crate[$4] = $1
+                    kills[$1]++
+                }
+                next
+            }
+            {
+                if (!($1 in crate) || ($1, $2) in seen) next
+                seen[$1, $2] = 1
+                failed[$1]++
+                test[$1] = $2
             }
             END {
                 for (mutant in failed) {
@@ -632,6 +668,22 @@ finished() {
     verdicts "$1" | awk -F '\t' '$2 == "untested" { found = 1 } END { exit found }'
 }
 
+# Missed mutants are a result, so they fail nothing here. A part's controls
+# are judged with those of the others.
+tested() {
+    [ $# -eq 1 ] || die "tested needs a directory"
+    local broken
+    if [ ! -f "$1/run.json" ] || [ ! -f "$1/all.txt" ]; then
+        die "the run left no record: it stopped before testing"
+    fi
+    finished "$1" ||
+        die "not every mutant has a verdict: the run was cut off, or the tests fail without mutations"
+    [ "$(part_of "$1")" = 0/1 ] || return 0
+    broken=$(verdicts "$1" | broken_crates)
+    [ -z "$broken" ] ||
+        die "the run does not hold: tests caught mutants known to change nothing"
+}
+
 # The commit comes from a downloaded file and a server runs its code, so
 # only a commit of head's own history is taken.
 resume_point() {
@@ -682,6 +734,8 @@ main() {
         due) cmd_due "$@" ;;
         since) cmd_since "$@" ;;
         summary) summary "$@" ;;
+        failed-tests) save_failed_tests "$@" ;;
+        tested) tested "$@" ;;
         parts) cmd_parts "$@" ;;
         join) join_parts "$@" ;;
         record-line) record_line "$@" ;;

@@ -407,6 +407,35 @@ cargo-mutants' own default would give one part all the cheap crates.
   `previously_caught.txt` instead. `ci/test.sh` checks both on a small
   workspace.
 
+### Artifacts
+
+A run on servers leaves (change
+[347](../plans/changes/347-mutation-verdicts-without-logs.md)):
+
+| Artifact | Holds | Kept |
+|---|---|---|
+| `mutants-part-<i>` | `mutants.out/` of one part without `log/`, `diff/` and `debug.log`: under 5 MB for half a full run | 14 days |
+| `mutants-logs-<i>` | Those logs, some 3 GB unpacked, for looking up one mutant; nothing reads them | 14 days |
+| `mutants.out` | All parts together, without logs; `resume` reads it | The repository's default |
+
+The summary needs one thing of the logs, the failed tests of each mutant.
+`ci/mutants-due.sh failed-tests` saves them as `failed-tests.txt` beside
+the verdicts, one `<mutant><tab><test>` per line: `docker/mutants.sh` runs
+it at the end, the workflow again before the upload, in case the script
+was killed. `summary` reads the logs only where that file is missing, as
+in runs from before change 347.
+
+When the job `summary` failed but the parts did not, run it alone again
+within the 14 days; its id is in the first command's output:
+
+```sh
+gh run view <run> --json jobs --jq '.jobs[] | select(.name == "summary").databaseId'
+gh run rerun --job <id>
+```
+
+A part that failed is not run again, as its server is gone: go on with
+the run through `resume`.
+
 ### Results
 
 `ci/mutants-due.sh summary` starts with the verdict on the run:
@@ -543,7 +572,7 @@ Locus's. Workflows in `.github/workflows/`:
 | Workflow | When | Where | What |
 |---|---|---|---|
 | `CI` (`ci.yml`) | Push to `master`, or manual on any branch; not on pull requests, so a commit pushed to a branch with a pull request and then to `master` runs once. A newer push waits for the running one | `ubicloud-standard-2`, 120 min | Checks out the whole history for the secret scan, frees the runner's preinstalled toolchains, builds the dev image with buildx (layer cache `type=gha`, scope `glyph-dev`), restores the cargo registry, git and target dir (bound through `ci/compose.yml` to `$CI_CACHE`), runs `docker/ci.sh --check`; on `master` pushes drops the workspace's own builds (`cargo clean --workspace`) and `incremental/`, so only the dependencies' builds are saved (keys `cargo-deps-…`), and prints the sizes. Old builds of bumped dependencies stay until the key prefix changes. No secrets |
-| `Mutants` (`mutants.yml`) | Manual: scope `changed` (default), `full` or `diff` (`--in-diff` against `base`), server type, `max-price` (0.05 EUR/h net), `servers` (1 to 4, default 1), `max-cost` (1.20 EUR net per run, shared evenly by its servers), `min-hours` (12, the fewest hours each server must be able to run within its share), `resume` (id of a cut-off run) | `ubuntu-slim` for the gate, the start of the servers, the cleanup and the summary, a Hetzner server per part for the run | First `ci/hetzner.sh ci-passed` checks the newest `CI` run of the commit to test, the dispatched one or, with `resume`, the one the cut-off run tested: it waits while that run is queued or in progress (up to 45 min, every 30 s) and stops the workflow before any server exists when it failed, was cancelled or never ran. With `resume` it first loads that run's artifact and reads the commit from it, so `master` may have moved on; it stops when the run cannot be resumed, its commit is not in the dispatched commit's history or its scope is not the chosen one (`ci/mutants-due.sh resume-point`), and only the [parts](#parts) without a verdict on every mutant get a server; `servers` is not read then. The job `up` then creates the servers of all parts; no part starts before every runner is online, and when one is missing all are deleted and the workflow fails with the reason (change [334](../plans/changes/334-mutation-runs-start-with-all-servers.md)). Each part runs through `mutants-part.yml`, with its own jobs to run and to delete its server, so a part that fails while testing leaves the others running; the job `cleanup` deletes servers whose part never started, as in a cancelled run. The server checks out the resumed commit and uses that commit's own scripts. Then `make mutants` with `--changed-since last` ([changed functions](#changed-functions)), nothing or `--in-diff` (mutants on changed lines only), plus `--iterate` when resuming, until done or until its share of `max-cost` is spent. The last job joins the parts, kept 3 days as `mutants-part-<i>`, into the artifact `mutants.out`, which `resume` reads; when that job failed, run it again within those days. It fails when the run does not hold; its summary says whether the run holds and is complete, with the mutants per crate and the lines to record when it can be recorded (`ci/mutants-due.sh summary`). Each part's summary gives its server type and cost |
+| `Mutants` (`mutants.yml`) | Manual: scope `changed` (default), `full` or `diff` (`--in-diff` against `base`), server type, `max-price` (0.05 EUR/h net), `servers` (1 to 4, default 1), `max-cost` (1.20 EUR net per run, shared evenly by its servers), `min-hours` (12, the fewest hours each server must be able to run within its share), `resume` (id of a cut-off run) | `ubuntu-slim` for the gate, the start of the servers, the cleanup and the summary, a Hetzner server per part for the run | First `ci/hetzner.sh ci-passed` checks the newest `CI` run of the commit to test, the dispatched one or, with `resume`, the one the cut-off run tested: it waits while that run is queued or in progress (up to 45 min, every 30 s) and stops the workflow before any server exists when it failed, was cancelled or never ran. With `resume` it first loads that run's artifact and reads the commit from it, so `master` may have moved on; it stops when the run cannot be resumed, its commit is not in the dispatched commit's history or its scope is not the chosen one (`ci/mutants-due.sh resume-point`), and only the [parts](#parts) without a verdict on every mutant get a server; `servers` is not read then. The job `up` then creates the servers of all parts; no part starts before every runner is online, and when one is missing all are deleted and the workflow fails with the reason (change [334](../plans/changes/334-mutation-runs-start-with-all-servers.md)). Each part runs through `mutants-part.yml`, with its own jobs to run and to delete its server, so a part that fails while testing leaves the others running; the job `cleanup` deletes servers whose part never started, as in a cancelled run. The server checks out the resumed commit and uses that commit's own scripts. Then `make mutants` with `--changed-since last` ([changed functions](#changed-functions)), nothing or `--in-diff` (mutants on changed lines only), plus `--iterate` when resuming, until done or until its share of `max-cost` is spent. A part fails when it was cut off, its tests fail without mutations or, a whole run, it does not hold, not for missed mutants. The last job joins the parts into the artifact `mutants.out`, which `resume` reads ([artifacts](#artifacts)). It fails when the run does not hold; its summary says whether the run holds and is complete, with the mutants per crate and the lines to record when it can be recorded (`ci/mutants-due.sh summary`). Each part's summary gives its server type and cost |
 | `Mutation run due` (`mutants-due.yml`) | Mondays 06:17 UTC, or manual | `ubuntu-slim` | `ci/mutants-due.sh due`; when due, opens or updates one issue "Mutation run due" with the scope to run. Never starts a run |
 | `Profile` (`profile.yml`) | Manual: base (empty: the commit of the last successful `Profile` run on `master`, or head's parent when there is none or it is not an ancestor of head), head (the dispatched commit), one bench or all, server type, `max-price` (0.15 EUR/h net), hours | Hetzner server with dedicated vCPUs | `ci/profile-refs.sh` resolves base and head; when they are one commit or build the same code, head alone is profiled and timed and the summary says why. Otherwise both checked out side by side on one server, each profiled with head's compose file and `docker/bench-profile.sh --hot`; then per bench `timings` four times, base, head, head, base (change [224](../plans/changes/224-profile-same-commit-and-noise.md)), `confirm` for what `candidates` lists, four runs per tree in turns (change [252](../plans/changes/252-profile-fixed-inputs-confirmed-changes.md)), and `compare`; artifact and summary below. Between timings and `confirm`, `make bench-check`'s cases run on head, and the summary ends with each against its [latency budget](render.md#profiling): the budgets are the maintainer's machine's, so a miss fails nothing |
 | `Coverage` (`coverage.yml`) | Mondays 05:47 UTC, or manual | `ubicloud-standard-2`, 120 min | [Coverage](#coverage): the report as an artifact, the table per crate in the job summary. Reads `CI`'s image cache, saves none. No secrets |

@@ -362,6 +362,72 @@ parts=[\"1/3\",\"2/3\"]" "$(point "$work/joined" "$new" full)"
     echo '     SIGABRT [   0.1s] ( 2/9) glyph-core tests::other' >>"$r/log/0.log"
     check "a mutant two tests catch does not count" "" "$(summary "$r" | grep 'tests::bad')"
 
+    # without_logs <dir>: what the artifact of the verdicts keeps.
+    without_logs() {
+        save_failed_tests "$1"
+        find "$1" -name log -prune -exec rm -r {} +
+    }
+    lone 100 5 4 >/dev/null
+    want=$(summary "$r")
+    check "the logs name a test to check" 1 "$(grep -c 'tests::bad' <<<"$want")"
+    save_failed_tests "$r"
+    check "each failed test once per mutant" 5 "$(wc -l <"$r/failed-tests.txt")"
+    without_logs "$r"
+    check "the same summary without the logs" "$want" "$(summary "$r")"
+    save_failed_tests "$r"
+    check "saving again without logs keeps the tests" "$want" "$(summary "$r")"
+
+    lone 100 5 4 >/dev/null
+    cp -r "$r" "$work/cut"
+    sed -i 1,50d "$work/cut/caught.txt"
+    rm "$work/cut/log/"[34].log
+    rm "$r/log/"[012].log
+    sed -i 51,100d "$r/caught.txt"
+    mv "$work/cut" "$r/earlier"
+    want=$(summary "$r")
+    check "a resumed run's logs count with the earlier ones" 1 "$(grep -c 'tests::bad.*5 of 100' <<<"$want")"
+    cp -r "$r" "$work/mixed"
+    without_logs "$r"
+    check "the same summary of a resumed run without the logs" "$want" "$(summary "$r")"
+    save_failed_tests "$work/mixed"
+    rm -r "$work/mixed/log" "$work/mixed/earlier/failed-tests.txt"
+    check "the same summary with an earlier run that still has its logs" "$want" "$(summary "$work/mixed")"
+
+    split 100 9 0
+    for ((i = 0; i < 6; i++)); do
+        name=$(m core f$((i % 4)) $((i * 10 + i % 4)))
+        for k in 0 1 2; do
+            if grep -Fxq "$name" "$work/new/mutants-part-$k/caught.txt"; then
+                printf '*** %s\n        FAIL [   0.1s] ( 1/9) glyph-core tests::bad\n' "$name" >"$work/new/mutants-part-$k/log/$i.log"
+            fi
+        done
+    done
+    joined
+    want=$(summary "$work/joined")
+    check "the parts' logs name a test to check" 1 "$(grep -c 'tests::bad.*6 of 100' <<<"$want")"
+    rm -r "$work/joined"
+    for k in 0 1 2; do without_logs "$work/new/mutants-part-$k"; done
+    joined
+    check "the same summary of the parts without the logs" "$want" "$(summary "$work/joined")"
+
+    ended() { (tested "$1" 2>&1); echo $?; }
+    check "a part with missed mutants passes" 0 "$(ended "$work/new/mutants-part-1")"
+    : >"$work/new/mutants-part-1/caught.txt"
+    : >"$work/new/mutants-part-1/missed.txt"
+    check "a part without a baseline fails" \
+        "mutants-due: not every mutant has a verdict: the run was cut off, or the tests fail without mutations
+1" "$(ended "$work/new/mutants-part-1")"
+    check "a run that never started fails" "mutants-due: the run left no record: it stopped before testing
+1" "$(ended "$work/none")"
+    run "$r" full 20 5 0
+    m core f0 0 >>"$r/missed.txt"
+    sed -i 1d "$r/caught.txt"
+    check "a whole run with missed mutants passes" 0 "$(ended "$r")"
+    run "$r" full 20 5 3
+    check "a whole run that does not hold fails" \
+        "mutants-due: the run does not hold: tests caught mutants known to change nothing
+1" "$(ended "$r")"
+
     check "run config keeps the Debug exclusion alone" 'exclude_re = [
     "<impl (std::)?(fmt::)?Debug for ",
 ]' "$(run_config | sed -n '/^exclude_re/,/^]/p')"
@@ -488,6 +554,14 @@ RS
     comm -23 "$work/whole.txt" "$work/shard1.txt" >mutants.out/previously_caught.txt
     check "a resumed part tests its own rest" "$(tail -n +3 "$work/shard1.txt")" "$(cargo mutants --list --iterate | sort)"
     rm -r mutants.out
+
+    # A run cut off after two verdicts, as its artifact holds it: no log/.
+    cargo mutants --list -f crates/one/src/old.rs | sort >"$work/old.txt"
+    mkdir mutants.out
+    head -n 2 "$work/old.txt" >mutants.out/caught.txt
+    env -u CARGO_TARGET_DIR cargo mutants -f crates/one/src/old.rs --iterate --jobs 2 >"$work/iterate.txt" 2>&1
+    check "a run without its logs goes on" "$(tail -n +3 "$work/old.txt")" "$(sort mutants.out/missed.txt mutants.out/unviable.txt)"
+    rm -r mutants.out mutants.out.old
 
     # chosen [min controls]: the functions and constants of the mutants that
     # cargo-mutants takes with the diff since base; the mutants of same_*

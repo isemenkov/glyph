@@ -108,10 +108,23 @@ Out of scope: which mutants run, the servers, what the summary says.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `docker/mutants.sh` writes `failed-tests.txt` | The part's workflow writes it again before the upload | A part whose money is spent is killed, maybe before the script gets there |
+| Not named | The part takes `ci/` and `docker/` of the workflow's own commit beside the checkout | A resumed part checks out the earlier commit, whose scripts lack the new commands |
+| Not named | The job `summary` leaves logs out of `mutants.out` too, after saving the failed tests of earlier parts | A run resumed from before this change still brings its logs |
+| Missed mutants no longer fail a part | Nor do timed out ones; a part cut off still fails. `ci/mutants-due.sh tested` decides by the verdicts, `make mutants` itself exits as before | A timeout is a verdict too, and `make` hides the exit code |
+| `--failed` then runs only what failed | `testing.md` names `resume` for a failed part | Its server is gone, and running the part again creates none |
 
 ## Status
 
-Planned.
+Implemented 2026-12-27, 0.13.92 (untagged); `CI` pending.
+
+- The parts of run 51617556717: 4.6 MB zipped each instead of 270 MB, and
+  the summary from them is byte for byte the one from the logs, "Tests to
+  check" included.
+- `ci/test.sh` passes with the new cases (313 checks), a run without
+  `log/` going on with `--iterate` among them.
+- The upload patterns were checked with `@actions/glob` on a made-up
+  `mutants.out/` with parts and earlier runs.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
