@@ -48,7 +48,7 @@ plans as their own view (354), modes that act unasked, ssh projects
 | Trust | Asked per folder, `no` first, remembered in the state folder | `-p` runs a project's hooks without asking |
 | Settings | The user's and the project's are loaded, as in the terminal | The agent should behave as the user knows it. Rules there can answer in Glyph's place, which the trust text says |
 | Sending | `ret` sends, `A-ret` breaks the line, in insert mode of the prompt view; fixed keys as in pickers | As the chosen mockup |
-| Ending | Interrupt, wait 2 s, close stdin, wait 2 s, then kill the group and every process descended from it | Killing the group alone left a command running |
+| Ending | Interrupt, wait 2 s, close stdin, wait 2 s, then list the processes descended from `claude`, kill its group and those | Killing the group alone left a command running. The list is made before the kill: a process whose parent died can no longer be traced to it |
 | Version | Next patch, untagged | An experiment's feature is a patch |
 
 ## Files created / modified

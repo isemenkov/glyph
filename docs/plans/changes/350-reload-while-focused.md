@@ -31,7 +31,7 @@ Out of scope: merging outside changes into unsaved text, ssh projects
 
 | Decision | Proposal | Why |
 |---|---|---|
-| Kind | Core functionality, not part of the experiment | It helps with every tool that writes files: formatters, `git` in a terminal, agents in a terminal. **To confirm: the answer in 339 covered the experiment only** |
+| Kind | Core functionality, always on, not part of the experiment `agents` | The maintainer left the choice to the recommendation (2026-12-27). It helps with every tool that writes files: formatters, `git` in a terminal, agents in a terminal |
 | Trigger | The existing watcher on the folders of open files | Also sees a command still running, which a check after each step of an agent would not |
 | What is watched | Folders, not files | Programs replace a file by renaming a new one over it |
 | Quiet time | 200 ms after the last change, as for git folders | One tool writes many files |
