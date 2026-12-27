@@ -308,6 +308,18 @@ mod tests {
     }
 
     #[test]
+    fn counts_age_only_when_their_sum_passes_10_000() {
+        let full = [visit("/a", 10_000.0, 1)];
+        assert_eq!(merge(&full, &[]), full);
+        for (count, aged) in [(9_999.0, 9_999.0), (10_000.0, 9_000.0)] {
+            let mut frecency = Frecency::default();
+            frecency.seed(vec![visit("/a", count, 1)]);
+            frecency.visit(Path::new("/b"), 1);
+            assert_eq!(frecency.score(Path::new("/a"), 1), 4.0 * aged);
+        }
+    }
+
+    #[test]
     fn the_best_paths_stay_past_the_cap() {
         let many: Vec<Visit> = (0..FRECENCY_LEN + 5)
             .map(|n| visit(&format!("/p{n:05}"), 1.0, 0))

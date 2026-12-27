@@ -175,6 +175,18 @@ mod tests {
     }
 
     #[test]
+    fn an_escaped_space_stays_in_a_filter_and_an_escaped_backslash_ends_it() {
+        assert_eq!(
+            words_of("%path:a\\ b"),
+            (String::new(), vec![(0, "a\\ b".to_owned())])
+        );
+        assert_eq!(
+            words_of("%path:a\\\\ b"),
+            ("b".to_owned(), vec![(0, "a\\\\".to_owned())])
+        );
+    }
+
+    #[test]
     fn an_unknown_column_matches_nothing_and_says_which_exist() {
         assert_eq!(words_of("a %foo:x"), ("unknown foo".to_owned(), Vec::new()));
         assert_eq!(

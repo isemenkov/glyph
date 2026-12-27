@@ -373,6 +373,15 @@ mod tests {
     }
 
     #[test]
+    fn changed_lines_that_look_like_a_header_without_a_hunk_are_changes() {
+        let text = Rope::from_str("@@ -1,2 +1,2 @@\n--- gone\n+++ came\n same\n");
+        assert_eq!(
+            [1, 2, 3].map(|n| diff_line(&text, 0, n)),
+            [DiffLine::Deleted, DiffLine::Added, DiffLine::Context]
+        );
+    }
+
+    #[test]
     fn the_line_sits_a_third_from_the_top() {
         assert_eq!(top(30, 30, 0, 100), 20);
         assert_eq!(top(5, 30, 0, 100), 0);
@@ -385,8 +394,9 @@ mod tests {
     }
 
     #[test]
-    fn a_closed_file_is_read_up_to_8_mib() {
+    fn a_closed_file_is_read_up_to_8_mib_and_parsed_up_to_1() {
         assert_eq!(PREVIEW_BYTES, 8_388_608);
+        assert_eq!(PREVIEW_PARSE_BYTES, 1_048_576);
     }
 
     #[test]

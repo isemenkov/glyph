@@ -4,6 +4,16 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.101] - 2026-12-27 (untagged)
+
+### Changed
+
+- Tests for behaviour of the explorer, file operations, visit ranking,
+  the pickers, their previews and replacing in files that the full
+  mutation run of 2026-12-24 found unchecked: 62 of its missed mutants
+  are killed by tests, one is gone with a title nothing read and 13 are
+  excluded as equivalent.
+
 ## [0.13.100] - 2026-12-27 (untagged)
 
 ### Changed

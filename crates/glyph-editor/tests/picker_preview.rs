@@ -312,3 +312,32 @@ fn room_for_a_preview_asks_for_it_once() {
     assert!(editor.set_picker_room(10, Some(9)));
     assert!(!editor.set_picker_room(10, Some(8)));
 }
+
+#[test]
+fn an_open_document_not_focused_previews_the_line_it_was_left_at() {
+    let mut editor = roomy();
+    open(&mut editor, "/w/a.rs", "one\ntwo\nthree\n");
+    keys(&mut editor, "j j");
+    open(&mut editor, "/w/b.rs", "bee\nbee\n");
+    keys(&mut editor, "j space b");
+    let title = |editor: &Editor| shown(editor).map(|(title, _)| title);
+    assert_eq!(title(&editor).as_deref(), Some("b.rs:2"));
+    keys(&mut editor, "down");
+    assert_eq!(title(&editor).as_deref(), Some("a.rs:3"));
+}
+
+#[test]
+fn a_stopped_parse_is_asked_again_while_another_file_waits_for_its_colors() {
+    let mut editor = roomy();
+    let picker = listed(&mut editor, &["a.rs", "b.rs"], true);
+    let (a, b) = (PathBuf::from("/w/a.rs"), PathBuf::from("/w/b.rs"));
+    let asked = previews(&mut editor);
+    assert!(editor.preview_result(picker, asked[0].1, a.clone(), text("fn a")));
+    assert!(!editor.preview_colors(picker, asked[0].1, &a, None));
+    keys(&mut editor, "down");
+    let asked = previews(&mut editor);
+    assert!(editor.preview_result(picker, asked[0].1, b, text("fn b")));
+    keys(&mut editor, "up");
+    let again = colors_asked(&editor.take_requests());
+    assert_eq!(again, [(picker, asked[0].1 + 1, a, "fn a".to_owned())]);
+}

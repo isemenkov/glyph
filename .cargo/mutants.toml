@@ -313,13 +313,31 @@ exclude_re = [
     'picker/mod\.rs:\d+:70: replace < with <= in Order::row$',
     # The selection is always below the row count, so min never picks the other side.
     'picker/mod\.rs:\d+:43: replace - with [+/] in Picker::(step_file|skip_context)$',
+    'picker/mod\.rs:\d+:63: replace - with [+/] in Picker::skip_context$',
+    'picker/mod\.rs:\d+:66: replace - with [+/] in Picker::jump_run$',
     # At the first row shown both branches keep the scroll.
     'picker/mod\.rs:\d+:26: replace < with <= in Picker::show_selected$',
+    'explorer\.rs:\d+:26: replace < with <= in Explorer::show_selected$',
+    # Resizing to the length there changes nothing.
+    'picker/item\.rs:\d+:21: replace < with <= in widen$',
+    # At the limit nothing is cut, and selecting one place later leaves the same items before it.
+    'picker/rank\.rs:\d+:12: replace < with <= in ranked_on$',
+    'picker/rank\.rs:\d+:44: replace - with / in ranked_on$',
     # One thread or many give the same ranking; only speed differs.
     'picker/rank\.rs:\d+:26: replace < with (<=|>|==) in rank_after$',
     'picker/rank\.rs:\d+:16: replace <= with > in score_split$',
     # A node's parent comes before it, so the node at `at` has no parent to move.
     'picker/tree\.rs:\d+:18: replace > with >= in Tree::insert_children$',
+    # The node at `at` had no children, so it is no node's parent.
+    'picker/tree\.rs:\d+:58: replace > with >= in Tree::insert_children$',
+    # Items scoring 0 go after the other front ones in item order, where they stand anyway.
+    'pickers\.rs:\d+:33: replace > with >= in Editor::picker_items_here$',
+    # With exactly as many as the limit nothing is cut, and the list is in path order already.
+    'frecency\.rs:\d+:21: replace > with >= in merge$',
+    # A path known has a count above 0: others are not read, and those aged under 1 are dropped.
+    'frecency\.rs:\d+:49: replace > with >= in Frecency::visit$',
+    # The line's rope is built again: the same one.
+    'replace match guard Arc::ptr_eq\(&kept\.0, &found\.line_text\) with false in Editor::accept_replacement$',
     # There is no node past the last to unfold.
     'picker/tree\.rs:\d+:42: replace < with <= in Folds::unfold$',
     # At the limit itself the weights are scaled by 1.

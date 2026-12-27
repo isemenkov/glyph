@@ -22,6 +22,8 @@ fn names_sort_with_numbers_as_numbers_and_case_folded() {
     assert_eq!(natural_cmp("x9y", "x10"), Ordering::Less);
     assert_eq!(natural_cmp("same", "same"), Ordering::Equal);
     assert_eq!(natural_cmp("A", "a"), Ordering::Less);
+    assert_eq!(natural_cmp("a1", "ab"), Ordering::Less);
+    assert_eq!(natural_cmp("ab", "a1"), Ordering::Greater);
 }
 
 #[test]
@@ -107,4 +109,68 @@ fn answers_for_another_explorer_are_dropped() {
 fn text_goes_nowhere_without_an_explorer() {
     let mut editor = Editor::with_builtin_commands();
     assert!(!editor.explorer_text("a"));
+}
+
+#[test]
+fn only_rankings_newer_than_the_shown_up_to_the_last_asked_are_taken() {
+    let mut editor = listed(&["a"]);
+    let explorer = opened(&mut editor);
+    explorer.generation = 3;
+    for (generation, taken) in [(4, false), (2, true), (2, false), (1, false), (3, true)] {
+        assert_eq!(
+            explorer.take_ranking(generation, Ranked::default()),
+            taken,
+            "{generation}"
+        );
+    }
+}
+
+#[test]
+fn a_ranking_not_taken_is_asked_for_again() {
+    let mut editor = listed(&["a"]);
+    let explorer = opened(&mut editor);
+    explorer.mode = ExplorerMode::Filter;
+    explorer.filter = Some(LineInput::default());
+    explorer.insert("a");
+    let wanted = explorer.wanted_ranking();
+    assert_eq!(wanted.as_ref().map(|(_, query)| query.as_str()), Some("a"));
+    assert_eq!(explorer.wanted_ranking(), None);
+    explorer.ask_again();
+    assert_eq!(explorer.wanted_ranking(), wanted);
+}
+
+#[test]
+fn a_placed_explorer_lists_only_what_it_still_waits_for() {
+    let lists = |editor: &mut Editor| {
+        editor.take_requests();
+        editor.list_placed_explorer();
+        editor
+            .take_requests()
+            .iter()
+            .filter(|request| matches!(request, Request::File(FileRequest::ListDir { .. })))
+            .count()
+    };
+    assert_eq!(lists(&mut listed(&["a"])), 0);
+    let mut waiting = Editor::with_builtin_commands();
+    waiting.open_explorer(PathBuf::from("/w"), None);
+    assert_eq!(lists(&mut waiting), 1);
+}
+
+#[test]
+fn text_goes_to_the_filter_or_the_name_typed_and_not_to_the_rows() {
+    let mut editor = listed(&["a"]);
+    assert!(!editor.explorer_text("b"));
+    let explorer = opened(&mut editor);
+    explorer.mode = ExplorerMode::Filter;
+    explorer.filter = Some(LineInput::default());
+    assert!(editor.explorer_text("b"));
+    assert!(!editor.explorer_text("\u{7}"));
+    assert_eq!(opened(&mut editor).filter(), Some("b"));
+    opened(&mut editor).clear_filter();
+    assert_eq!(editor.explorer_step(Step::Create), Ok(()));
+    assert!(editor.explorer_text("c"));
+    let typed = opened(&mut editor)
+        .edit_row()
+        .map(|edit| edit.text.to_owned());
+    assert_eq!(typed.as_deref(), Some("c"));
 }

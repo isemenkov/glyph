@@ -7,8 +7,8 @@ use glyph_core::{ChangeSet, Edit, Rope, Selection, Transaction};
 use glyph_editor::{
     ActionRow, Cell, CellStyle, Diagnostic, DocumentId, Editor, FORMAT_SAVE_WAIT, FileEdit,
     FileRequest, FileText, FormatSource, GotoKind, KeyPress, Keymap, Location, LspEdit, LspRequest,
-    Mode, PickerKind, Place, Prepared, PromptKind, Request, ServerFeatures, Severity, UiRequest,
-    Where, WorkspaceEdit,
+    Mode, PanelKind, PickerKind, Place, Prepared, PromptKind, Request, ServerFeatures, Severity,
+    UiRequest, Where, WorkspaceEdit,
 };
 
 fn features() -> ServerFeatures {
@@ -1420,6 +1420,24 @@ fn one_file_of_locations_does_not_move() {
     assert_eq!(picker_spot(&editor).0, Some(1));
     keys(&mut editor, "A-K");
     assert_eq!(picker_spot(&editor).0, Some(1));
+}
+
+#[test]
+fn places_kept_in_the_panel_take_the_title_of_their_picker() {
+    let title = |editor: &Editor| {
+        editor
+            .panel_of(PanelKind::Locations)
+            .map(|panel| panel.title().to_owned())
+    };
+    let (mut editor, _) = served(TEXT, 0);
+    let place = Location::line_only(PathBuf::from("/w/z.rs"), 3);
+    let cells = vec![Cell::new("GET", CellStyle::Dim, true)];
+    editor.open_locations("routes", vec![(cells, place)]);
+    keys(&mut editor, "C-q");
+    assert_eq!(title(&editor).as_deref(), Some("Routes"));
+    let (mut editor, _) = served(TEXT, 0);
+    keys(&mut editor, "G space j C-q");
+    assert_eq!(title(&editor).as_deref(), Some("Jumps"));
 }
 
 #[test]

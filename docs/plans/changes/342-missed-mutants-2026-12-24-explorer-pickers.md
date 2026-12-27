@@ -271,10 +271,26 @@ shows their neighbours. Then the version and the changelog.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `PickerKind::label` `:382` T | R: the arm is gone | `Picker::title` builds the title of a grep itself, so nothing read it |
+| `Editor::picker_items_here` `:754` T | E | Items scoring 0 go after the other front ones in item order, where they stand anyway |
+| `words` `:38`: an escaped backslash before a space | An escaped space in a filter | Without any escape a backslash pair ends at the space too; the pair is checked beside it |
+| `replaced` `:81`: a line with two matches | A match longer than what the query finds there | Only edits inside the match's range are looked at, so another match of the line is never one of them |
+| `Editor::queue_commit_preview` `:1846`: also the same path from another commit | Another path of the same commit | One picker shows one commit |
+| `Editor::take_picker` `:213`, `Editor::picker_ranked_here` `:784`, `Editor::forget_replacement` `:191` | Tested in their modules | A resumed grep searches again whatever was kept, a ranking is routed to the window of its picker first, and only the prompt gives an answer |
+| Files of the tests | Also `tests/` `git_commit_files.rs`, `grep.rs` and `navigation.rs`, and the modules of `lsp/hierarchy.rs`, `pickers.rs` and `replace_files.rs`; `files.rs` not | The difference shows there, or the helpers are there |
+| Every **E** mutant alone leaves the crate's tests passing | The 13 in two sets, those of one expression in different sets | They sit in independent code, and one run of the crate's tests takes minutes |
 
 ## Status
 
-Planned.
+Implemented in 0.13.101 (untagged); `CI` has not run on it yet. All 76
+mutants are handled: 62 T, 1 R, 13 E. Of the 5 **T, else E**, 2 are T
+(`needs_chars`, `queue_preview`) and 3 are E (`merge`, `Frecency::visit`,
+`insert_children`). Where the table's line and operator fit a second
+mutant (`outcome_message`, `header_names_at`), it was checked too. With
+each T mutant on, at least one new or extended test fails; with none on
+they pass. With the E mutants on, the crate's tests pass. `cargo mutants
+--list` leaves out those 13 and no others. The tests of `glyph-editor`
+pass and `make lint` is clean.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

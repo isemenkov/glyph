@@ -483,3 +483,15 @@ fn the_review_stays_while_another_edit_waits_for_its_files() {
     assert!(editor.picker().is_none());
     assert_eq!(text_of(&editor, a), "score\n");
 }
+
+#[test]
+fn the_review_counts_the_matches_not_found_again() {
+    let mut editor = editor();
+    let matches = vec![found(A, 0, "rank", 0..4), found(A, 1, "gone", 0..4)];
+    searched(&mut editor, matches);
+    replace_with(&mut editor, "score");
+    assert_eq!(
+        editor.picker().and_then(|picker| picker.note()),
+        Some("1 in 1 file, 1 skipped")
+    );
+}

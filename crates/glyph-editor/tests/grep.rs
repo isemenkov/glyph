@@ -247,8 +247,10 @@ fn marked_rows_open_their_files_and_c_v_splits() {
     assert_eq!(editor.layout().leaves().len(), views + 1);
 }
 
-#[test]
-fn a_closed_file_previews_the_match_marked() {
+/// The line and the range marked in the preview of a match of `rank` in
+/// `let rank`, found on the second line of a closed file that now reads
+/// `text`.
+fn previewed(text: &str) -> (usize, Option<std::ops::Range<usize>>) {
     let mut editor = editor();
     editor.set_picker_room(10, Some(9));
     keys(&mut editor, "space /");
@@ -274,7 +276,7 @@ fn a_closed_file_previews_the_match_marked() {
         preview.1,
         preview.2,
         PreviewFile::Text {
-            text: Rope::from_str("one\nlet rank\n"),
+            text: Rope::from_str(text),
             syntax: None,
         }
     ));
@@ -284,7 +286,18 @@ fn a_closed_file_previews_the_match_marked() {
     let PreviewBody::Text { line, range, .. } = pane.body else {
         panic!("{:?}", pane.body);
     };
-    assert_eq!((line, range), (1, Some(8..12)));
+    (line, range)
+}
+
+#[test]
+fn a_closed_file_previews_the_match_marked() {
+    assert_eq!(previewed("one\nlet rank\n"), (1, Some(8..12)));
+}
+
+#[test]
+fn a_match_no_longer_on_its_line_is_not_marked() {
+    assert_eq!(previewed("one\nlet ra"), (1, None));
+    assert_eq!(previewed("one\ntwo\nlet rank\n"), (1, None));
 }
 
 #[test]

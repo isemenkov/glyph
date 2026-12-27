@@ -744,3 +744,26 @@ fn a_preview_asked_for_before_the_last_one_is_dropped() {
     assert!(!editor.preview_result(picker, old, path.clone(), file()));
     assert!(editor.preview_result(picker, new, path, file()));
 }
+
+#[test]
+fn another_file_of_the_commit_is_read_while_the_first_is_waited_for() {
+    let mut editor = log();
+    editor.set_picker_room(10, Some(9));
+    let (seq, ..) = listed(&mut editor);
+    assert!(editor.git_commit_files(seq, Ok(files())));
+    let asked = |editor: &mut Editor| {
+        editor.set_picker_room(10, Some(9));
+        editor
+            .take_requests()
+            .into_iter()
+            .filter_map(|request| match request {
+                Request::File(FileRequest::PreviewCommit { path, .. }) => Some(path),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(asked(&mut editor), [PathBuf::from("/r/src/a.rs")]);
+    assert_eq!(asked(&mut editor), Vec::<PathBuf>::new());
+    type_keys(&mut editor, "down down");
+    assert_eq!(asked(&mut editor), [PathBuf::from("/r/new.rs")]);
+}

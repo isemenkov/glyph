@@ -575,4 +575,62 @@ mod tests {
             ]
         );
     }
+
+    /// A tree and the folds set on it, in order.
+    struct Owner {
+        tree: Tree,
+        set: Vec<(usize, bool)>,
+    }
+
+    impl Folds for Owner {
+        fn tree(&self) -> &Tree {
+            &self.tree
+        }
+
+        fn set_fold(&mut self, n: usize, folded: bool) {
+            self.set.push((n, folded));
+        }
+
+        fn forget_folds(&mut self) {}
+    }
+
+    fn owner() -> Owner {
+        Owner {
+            tree: sample(),
+            set: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_fold_is_changed_once_and_leaves_have_no_children() {
+        let mut tree = sample();
+        assert_eq!(
+            [0, 1, 2, 3, 4].map(|n| tree.has_children(n)),
+            [true, true, false, false, false]
+        );
+        assert!(tree.set_folded(1, true));
+        assert!(!tree.set_folded(1, true));
+        assert!(tree.is_folded(1));
+        assert!(!tree.set_folded(9, true));
+    }
+
+    #[test]
+    fn unfolding_past_the_last_node_or_while_searching_does_nothing() {
+        let mut owner = owner();
+        owner.unfold(1);
+        owner.unfold(9);
+        owner.tree.show_matches(&[], |_| Vec::new());
+        owner.unfold(1);
+        assert_eq!(owner.set, [(1, false)]);
+    }
+
+    #[test]
+    fn folding_all_takes_the_nodes_with_children_and_unfolding_every_one() {
+        let mut folding = owner();
+        folding.fold_all(true);
+        assert_eq!(folding.set, [(0, true), (1, true)]);
+        let mut unfolding = owner();
+        unfolding.fold_all(false);
+        assert_eq!(unfolding.set, [0, 1, 2, 3, 4].map(|n| (n, false)));
+    }
 }

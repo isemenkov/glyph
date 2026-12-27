@@ -562,3 +562,26 @@ impl Editor {
         self.load_hierarchy_roots();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use glyph_core::Selection;
+
+    use super::*;
+    use crate::edit::jump::Where;
+    use crate::picker::tree::TreeView;
+
+    #[test]
+    fn one_past_the_last_symbol_is_no_node() {
+        let document = DocumentId(1);
+        let empty = Hierarchy::new(document, HierarchyView::Incoming, Vec::new());
+        let target = Target::Symbol {
+            symbol: 0,
+            spot: Spot {
+                at: Where::Open(document),
+                selection: Selection::point(0),
+            },
+        };
+        assert_eq!(TreeView::Hierarchy(empty).node_of(&target), None);
+    }
+}

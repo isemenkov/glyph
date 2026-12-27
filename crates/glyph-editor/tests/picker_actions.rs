@@ -140,6 +140,15 @@ fn splits_stop_where_there_is_no_room_and_the_rest_are_tabs() {
 }
 
 #[test]
+fn files_that_all_fit_into_splits_give_no_message() {
+    let mut editor = editor();
+    listed(&mut editor, &["a.rs", "b.rs"], true);
+    keys(&mut editor, "A-a C-v");
+    assert_eq!(opens(&mut editor).len(), 2);
+    assert_eq!(editor.message(), None);
+}
+
+#[test]
 fn a_d_closes_unmodified_buffers_and_keeps_the_modified() {
     let mut editor = editor();
     open(&mut editor, "/w/a.rs", "a\n");
@@ -246,6 +255,17 @@ fn space_dot_resumes_a_buffer_picker_with_its_query_selection_and_marks() {
     assert_eq!(picker.marked_count(), 1);
     assert_eq!(rows(&editor).len(), 2);
     assert_eq!(picker.selected(), Some(1));
+}
+
+#[test]
+fn a_resumed_picker_has_the_prefix_it_was_opened_with() {
+    let mut editor = editor();
+    listed(&mut editor, &["a.rs"], true);
+    type_text(&mut editor, ">sav");
+    keys(&mut editor, "esc space .");
+    let picker = editor.picker().unwrap_or_else(|| panic!("not resumed"));
+    assert_eq!(picker.query(), "sav");
+    assert_eq!(picker.prefix(), Some(glyph_editor::Prefix::Commands));
 }
 
 #[test]

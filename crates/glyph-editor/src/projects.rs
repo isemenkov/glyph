@@ -295,6 +295,12 @@ mod tests {
         ProjectAt::local(PathBuf::from(root))
     }
 
+    #[test]
+    fn only_a_project_on_a_host_is_remote() {
+        assert!(!local("/w").is_remote());
+        assert!(ProjectAt::remote("host".to_owned(), PathBuf::from("/w")).is_remote());
+    }
+
     fn roots(projects: &RecentProjects) -> Vec<(String, u64)> {
         projects
             .projects

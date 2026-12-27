@@ -172,22 +172,61 @@ fn ret_on_a_file_opens_it_and_closes() {
 }
 
 #[test]
-fn a_split_opens_beside() {
+fn a_split_opens_beside_or_below() {
+    for (key, axis) in [
+        ("C-v", glyph_editor::Axis::Vertical),
+        ("C-s", glyph_editor::Axis::Horizontal),
+    ] {
+        let mut editor = on();
+        let from = editor.focused();
+        open_at(&mut editor, &["a.rs"]);
+        keys(&mut editor, key);
+        assert!(editor.explorer().is_none(), "{key}");
+        assert_eq!(
+            editor.take_requests(),
+            [Request::File(FileRequest::Open {
+                path: PathBuf::from("/w/a.rs"),
+                place: glyph_editor::Place::Split { from, axis },
+            })],
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn keys_that_close_split_or_search_deep_need_their_modifier() {
+    for key in ["c", "A-c", "s", "A-s", "C-tab", "A-tab", "S-tab"] {
+        let mut editor = on();
+        open_at(&mut editor, &["a.rs"]);
+        keys(&mut editor, key);
+        assert!(editor.explorer().is_some(), "{key}");
+        assert!(!explorer(&editor).deep(), "{key}");
+        assert_eq!(editor.take_requests(), [], "{key}");
+    }
+    for typed in ["C-c", "/ a C-c"] {
+        let mut editor = on();
+        open_at(&mut editor, &["a.rs"]);
+        keys(&mut editor, typed);
+        assert!(editor.explorer().is_none(), "{typed}");
+    }
+}
+
+#[test]
+fn a_new_entrys_row_takes_one_from_the_height() {
     let mut editor = on();
-    let from = editor.focused();
-    open_at(&mut editor, &["a.rs"]);
-    keys(&mut editor, "C-v");
-    assert!(editor.explorer().is_none());
-    assert_eq!(
-        editor.take_requests(),
-        [Request::File(FileRequest::Open {
-            path: PathBuf::from("/w/a.rs"),
-            place: glyph_editor::Place::Split {
-                from,
-                axis: glyph_editor::Axis::Vertical,
-            },
-        })]
-    );
+    open_at(&mut editor, &["a"]);
+    assert_eq!(explorer(&editor).height(), 10);
+    keys(&mut editor, "a");
+    assert_eq!(explorer(&editor).height(), 9);
+    keys(&mut editor, "esc r");
+    assert_eq!(explorer(&editor).height(), 10);
+}
+
+#[test]
+fn columns_are_as_wide_as_their_widest_cells() {
+    let mut editor = on();
+    open_at(&mut editor, &["abc", "abcdef", "a"]);
+    assert_eq!(explorer(&editor).widths().get(1), Some(&6));
 }
 
 #[test]
@@ -287,7 +326,8 @@ fn tab_searches_every_file_below_and_h_leaves() {
     editor.take_requests();
     keys(&mut editor, "h");
     assert!(!explorer(&editor).deep());
-    answer(&mut editor, &["src/", "a.rs"]);
+    let dir = answer(&mut editor, &["src/", "a.rs"]);
+    assert_eq!(dir, PathBuf::from(ROOT));
     assert_eq!(names(&editor), ["src", "a.rs"]);
 }
 
@@ -1360,4 +1400,45 @@ fn an_empty_directory_previews_as_empty() {
         editor.picker_preview().map(|pane| pane.body),
         Some(PreviewBody::Message("empty"))
     ));
+}
+
+#[test]
+fn a_directory_that_was_a_file_asks_for_no_colors() {
+    let mut editor = on();
+    editor.set_languages(glyph_config::Languages::builtin());
+    editor.set_picker_room(10, Some(9));
+    open_at(&mut editor, &["x.rs"]);
+    editor.refresh_explorer();
+    let requests = editor.take_requests();
+    let [
+        Request::File(FileRequest::ListDir {
+            explorer,
+            generation: listed,
+            ..
+        }),
+        Request::File(FileRequest::Preview {
+            picker,
+            generation,
+            path,
+            ..
+        }),
+    ] = requests.as_slice()
+    else {
+        panic!("{requests:?}");
+    };
+    let text = PreviewFile::Text {
+        text: Rope::from_str("fn a"),
+        syntax: None,
+    };
+    assert!(editor.preview_result(*picker, *generation, path.clone(), text));
+    assert!(!editor.preview_colors(*picker, *generation, path, None));
+    assert!(editor.explorer_listed(*explorer, *listed, vec![entry("x.rs/")], true));
+    editor.set_picker_room(10, Some(9));
+    let asked = editor.take_requests();
+    assert!(
+        !asked
+            .iter()
+            .any(|request| matches!(request, Request::File(FileRequest::PreviewColors { .. }))),
+        "{asked:?}"
+    );
 }

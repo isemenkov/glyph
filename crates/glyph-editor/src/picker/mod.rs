@@ -379,7 +379,6 @@ impl PickerKind {
     const fn label(&self) -> Option<&'static str> {
         Some(match self {
             Self::Commands { .. } => Prefix::Commands.label(),
-            Self::Grep { .. } => Prefix::Grep.label(),
             Self::Line { .. } => Prefix::Line.label(),
             Self::Prefixes => Prefix::Help.label(),
             Self::Symbols { .. } => Prefix::Outline.label(),

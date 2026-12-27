@@ -649,6 +649,20 @@ fn typed_commands_run_at_once_or_open_the_line_for_their_argument() {
 }
 
 #[test]
+fn moving_or_copying_the_file_starts_from_its_path() {
+    for (command, line) in [
+        (":explorer-move", "explorer-move src/a.rs"),
+        (":explorer-copy", "explorer-copy src/a.rs"),
+        (":explorer-new", "explorer-new "),
+    ] {
+        let mut editor = editor();
+        open(&mut editor, "/w/src/a.rs", "a\n");
+        pick(&mut editor, command);
+        assert_eq!(editor.prompt().map(glyph_editor::Prompt::input), Some(line));
+    }
+}
+
+#[test]
 fn commands_opening_a_prompt_or_picker_open_it() {
     let mut editor = editor();
     pick(&mut editor, "command_mode");
@@ -1062,6 +1076,7 @@ fn question_mark_lists_the_prefixes_and_ret_types_one() {
     listed(&mut editor, &["a.rs"], true);
     type_text(&mut editor, "?");
     assert_eq!(kind_name(&editor), "prefixes");
+    assert_eq!(title_text(&editor).as_deref(), Some("Prefixes"));
     assert_eq!(
         rows(&editor),
         [
@@ -1209,4 +1224,15 @@ fn the_buffer_picker_counts_errors_and_warnings_apart() {
         .unwrap_or_else(|err| panic!("{err}"));
     keys(&mut editor, "space b");
     assert_eq!(rows(&editor), ["a.rs  E2  W1"]);
+}
+
+#[test]
+fn the_wheel_says_whether_the_rows_moved() {
+    let mut editor = editor();
+    editor.set_picker_room(2, None);
+    listed(&mut editor, &["a", "b", "c"], true);
+    assert!(editor.scroll_picker(1));
+    assert!(!editor.scroll_picker(5));
+    assert!(editor.scroll_picker(-1));
+    assert!(!editor.scroll_picker(-1));
 }

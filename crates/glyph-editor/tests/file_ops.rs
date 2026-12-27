@@ -191,6 +191,7 @@ fn shift_r_puts_the_caret_at_the_end_and_the_same_name_does_nothing() {
     assert_eq!(cursor, Some(6));
     keys(&mut editor, "ret");
     assert_eq!(asked(&mut editor), []);
+    assert_eq!(message(&editor), None);
     assert_eq!(explorer(&editor).mode(), ExplorerMode::Rows);
     keys(&mut editor, "R C-u s u b / l i b . r s ret");
     let (_, ops) = renamed(&mut editor, Vec::new());
@@ -440,13 +441,9 @@ fn a_alt_marks_every_row_and_again_none() {
     assert_eq!(explorer(&editor).marked_count(), 0);
 }
 
-#[test]
-fn server_edits_land_before_the_move_and_are_counted() {
-    let mut editor = on();
-    let lib = open(&mut editor, "/w/lib.rs", "mod a;\n");
-    open_at(&mut editor, &["a.rs", "lib.rs"]);
-    keys(&mut editor, "R C-u b . r s ret");
-    let edit = WorkspaceEdit {
+/// `mod a` in lib.rs renamed to `mod b`.
+fn lib_edit() -> WorkspaceEdit {
+    WorkspaceEdit {
         token: None,
         encoding: Encoding::Utf8,
         files: vec![FileEdit {
@@ -457,8 +454,16 @@ fn server_edits_land_before_the_move_and_are_counted() {
                 text: "b".to_owned(),
             }],
         }],
-    };
-    let (op, ops) = renamed(&mut editor, vec![edit]);
+    }
+}
+
+#[test]
+fn server_edits_land_before_the_move_and_are_counted() {
+    let mut editor = on();
+    let lib = open(&mut editor, "/w/lib.rs", "mod a;\n");
+    open_at(&mut editor, &["a.rs", "lib.rs"]);
+    keys(&mut editor, "R C-u b . r s ret");
+    let (op, ops) = renamed(&mut editor, vec![lib_edit()]);
     let text = editor.document(lib).map(|doc| doc.text().to_string());
     assert_eq!(text.ok().as_deref(), Some("mod b;\n"));
     all_done(&mut editor, op, ops);
@@ -734,4 +739,106 @@ fn a_tilde_alone_is_the_home_directory() {
         assert_eq!(target.as_deref(), Some(to.as_ref()));
         editor.file_ops_done(*op, FileOpsOutcome::default());
     }
+}
+
+#[test]
+fn the_first_pasted_entry_is_selected() {
+    let mut editor = on();
+    open_at(&mut editor, &["sub/", "b.rs", "c.rs"]);
+    keys(&mut editor, "j space space y g g l");
+    answer(&mut editor, &["a.rs"]);
+    keys(&mut editor, "p");
+    let (op, ops) = batch(&mut editor);
+    all_done(&mut editor, op, ops);
+    answer(&mut editor, &["a.rs", "b.rs", "c.rs"]);
+    assert_eq!(selected_name(&editor).as_deref(), Some("b.rs"));
+}
+
+#[test]
+fn server_edits_are_taken_once_and_for_their_batch_only() {
+    let mut editor = on();
+    open_at(&mut editor, &["a.rs"]);
+    keys(&mut editor, "R C-u b . r s ret");
+    let requests = asked(&mut editor);
+    let [Request::Lsp(LspRequest::WillRenameFiles { op, .. })] = requests.as_slice() else {
+        panic!("{requests:?}");
+    };
+    editor.will_rename_result(op + 1, Vec::new());
+    assert_eq!(asked(&mut editor), []);
+    editor.will_rename_result(*op, Vec::new());
+    assert_eq!(batch(&mut editor).0, *op);
+    editor.will_rename_result(*op, Vec::new());
+    assert_eq!(asked(&mut editor), []);
+}
+
+#[test]
+fn only_a_copy_of_a_modified_file_says_to_save_first() {
+    let said = |command: &str, modified: bool| {
+        let mut editor = editor();
+        open(&mut editor, "/w/a.rs", "a");
+        if modified {
+            keys(&mut editor, "i x esc");
+        }
+        editor
+            .run_typed(command, Instant::now())
+            .unwrap_or_else(|err| panic!("{err}"));
+        let requests = asked(&mut editor);
+        let [Request::File(FileRequest::ResolveFileOps { op, ops })] = requests.as_slice() else {
+            panic!("{requests:?}");
+        };
+        editor.file_ops_resolved(*op, ops.clone());
+        if command.starts_with("explorer-move") {
+            renamed(&mut editor, Vec::new());
+        }
+        all_done(&mut editor, *op, ops.clone());
+        message(&editor).map(str::to_owned)
+    };
+    for (command, modified, expected) in [
+        ("explorer-copy b.rs", false, "copied a.rs to b.rs"),
+        (
+            "explorer-copy b.rs",
+            true,
+            "copied a.rs to b.rs, saving first is needed to copy the changes",
+        ),
+        ("explorer-move b.rs", false, "moved a.rs to b.rs"),
+        ("explorer-move b.rs", true, "moved a.rs to b.rs"),
+    ] {
+        assert_eq!(
+            said(command, modified).as_deref(),
+            Some(expected),
+            "{command}, modified: {modified}"
+        );
+    }
+}
+
+#[test]
+fn one_operation_done_of_two_is_counted() {
+    let mut editor = on();
+    open_at(&mut editor, &["sub/", "a.rs", "b.rs"]);
+    keys(&mut editor, "j space space y g g l");
+    answer(&mut editor, &[]);
+    keys(&mut editor, "p");
+    let (op, ops) = batch(&mut editor);
+    all_done(&mut editor, op, ops[..1].to_vec());
+    assert_eq!(message(&editor), Some("copied 1"));
+}
+
+#[test]
+fn a_rename_that_fails_says_nothing_of_the_files_updated() {
+    let mut editor = on();
+    open(&mut editor, "/w/lib.rs", "mod a;\n");
+    open_at(&mut editor, &["a.rs", "lib.rs"]);
+    keys(&mut editor, "R C-u b . r s ret");
+    let (op, _) = renamed(&mut editor, vec![lib_edit()]);
+    editor.file_ops_done(
+        op,
+        FileOpsOutcome {
+            failed: Some(FileOpFailure::new("permission denied")),
+            ..FileOpsOutcome::default()
+        },
+    );
+    assert_eq!(
+        message(&editor),
+        Some("cannot rename a.rs: permission denied")
+    );
 }

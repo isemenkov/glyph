@@ -2077,4 +2077,44 @@ mod tests {
     fn the_system_clock_is_past_2020() {
         assert!(system_now() > 1_577_836_800);
     }
+
+    #[test]
+    fn a_closed_grep_keeps_no_matches_to_resume() {
+        let kept = |kind: PickerKind| {
+            let mut editor = Editor::with_builtin_commands();
+            let target = Target::Path(PathBuf::from("/w/a"));
+            let items = [Item::new([Cell::matched("a")], target)];
+            assert!(
+                editor
+                    .open_picker(kind, items.into_iter().collect(), false)
+                    .is_some()
+            );
+            editor.close_picker();
+            editor.last_closed().map(|resume| resume.items.len())
+        };
+        assert_eq!(kept(PickerKind::Locations { title: "routes" }), Some(1));
+        let grep = PickerKind::Grep {
+            root: PathBuf::from("/w"),
+            options: crate::picker::GrepOptions::default(),
+            frozen: None,
+        };
+        assert_eq!(kept(grep), Some(0));
+    }
+
+    #[test]
+    fn a_ranking_for_another_picker_is_refused() {
+        let mut editor = Editor::with_builtin_commands();
+        let kind = PickerKind::Files {
+            root: PathBuf::from("/w"),
+        };
+        let id = editor
+            .open_picker(kind, Items::default(), false)
+            .unwrap_or_else(|| panic!("no picker"));
+        if let Some(picker) = &mut editor.window.picker {
+            picker.insert("a");
+        }
+        let other = PickerId(id.0 + 1);
+        assert!(!editor.picker_ranked_here(other, 1, Ranked::default()));
+        assert!(editor.picker_ranked_here(id, 1, Ranked::default()));
+    }
 }

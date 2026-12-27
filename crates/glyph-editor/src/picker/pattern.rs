@@ -136,6 +136,7 @@ mod tests {
         assert_eq!(matched("^Ab x", "Abcd"), None);
         assert_eq!(matched("a\u{301}", "BA"), None);
         assert_eq!(matched("a\u{301} ^B", "BA"), None);
+        assert_eq!(matched("^a\u{301}", "ab"), None);
     }
 
     #[test]

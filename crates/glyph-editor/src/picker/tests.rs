@@ -214,8 +214,8 @@ fn the_front_comes_first_and_the_last_last() {
         assert_eq!(p.order.row(item, 5), Some(n), "{n}");
     }
     assert_eq!(p.item_of(5), None);
-    p.set_front(vec![2, 2, 9]);
-    assert_eq!(shown(&p)[0], "c");
+    p.set_front(vec![2, 2, 5, 9]);
+    assert_eq!(shown(&p), ["c", "a", "d", "e", "b"]);
 }
 
 #[test]
@@ -309,8 +309,10 @@ fn clicks_select_and_the_wheel_scrolls() {
     p.set_height(2);
     p.select(3);
     assert_eq!((p.selected(), p.scroll()), (Some(3), 2));
-    p.select(9);
-    assert_eq!(p.selected(), Some(3));
+    for past in [5, 9] {
+        p.select(past);
+        assert_eq!(p.selected(), Some(3));
+    }
     p.scroll_by(-5);
     assert_eq!((p.selected(), p.scroll()), (Some(1), 0));
     p.scroll_by(10);
@@ -720,4 +722,85 @@ fn group_and_file_keys_need_alt() {
         assert_eq!(key(&mut p, text), KeyResult::Done, "{text}");
         assert_eq!(p.selected(), Some(row), "{text}");
     }
+}
+
+#[test]
+fn only_a_file_picker_without_a_root_takes_one() {
+    let files = |root: &str| {
+        let kind = PickerKind::Files {
+            root: PathBuf::from(root),
+        };
+        Picker::new(PickerId(1), kind, Items::default(), true)
+    };
+    for (root, taken, kept) in [("", true, "/new"), ("/r", false, "/r")] {
+        let mut p = files(root);
+        assert_eq!(p.set_files_root(Path::new("/new")), taken, "{root:?}");
+        assert_eq!(p.kind(), files(kept).kind());
+    }
+}
+
+#[test]
+fn the_height_is_the_one_set() {
+    let mut p = picker(&["a"]);
+    p.set_height(7);
+    assert_eq!(p.height(), 7);
+}
+
+#[test]
+fn marks_that_never_came_are_forgotten_when_the_items_are_done() {
+    let mut p = Picker::new(PickerId(1), paths(), Items::default(), true);
+    p.restore(None, vec![Target::Path(PathBuf::from("/r/b"))]);
+    p.append(files(&["a"]).iter().cloned().collect(), true);
+    p.append(files(&["b"]).iter().cloned().collect(), true);
+    assert_eq!(p.marked_count(), 0);
+}
+
+#[test]
+fn items_in_a_new_order_are_ranked_again() {
+    let mut p = picker(&["a", "ab"]);
+    p.insert("a");
+    assert_eq!(p.wanted_ranking(), Some((1, "a".to_owned())));
+    p.reorder_items(files(&["ab", "a"]));
+    assert_eq!(p.wanted_ranking(), Some((2, "a".to_owned())));
+}
+
+/// The header of `Changes`, then the folders `a` and `b`, a file `x` in
+/// each, with the query `x`: only the files are no context rows.
+fn two_matches() -> Picker {
+    let file = |path: &str| ChangeFile {
+        group: ChangeGroup::Changes,
+        path: PathBuf::from(path),
+        letter: "M".to_owned(),
+        old: None,
+    };
+    let mut p = changes();
+    p.change_changes(|tree| {
+        tree.set_files(&[file("a/x"), file("b/x")]);
+        None
+    });
+    p.insert("x");
+    let context: Vec<bool> = (0..p.len()).map(|n| p.is_context(n)).collect();
+    assert_eq!(context, [true, true, false, true, false]);
+    p
+}
+
+#[test]
+fn a_step_up_onto_a_context_row_goes_on_to_the_row_above_it() {
+    let mut p = two_matches();
+    p.select(4);
+    key(&mut p, "up");
+    assert_eq!(p.selected(), Some(2));
+    key(&mut p, "up");
+    assert_eq!(p.selected(), Some(4));
+}
+
+#[test]
+fn scrolling_onto_a_context_row_goes_on_the_way_it_scrolls() {
+    let mut p = two_matches();
+    p.set_height(3);
+    p.select(4);
+    p.scroll_by(-1);
+    assert_eq!((p.selected(), p.scroll()), (Some(2), 1));
+    p.scroll_by(1);
+    assert_eq!((p.selected(), p.scroll()), (Some(4), 2));
 }

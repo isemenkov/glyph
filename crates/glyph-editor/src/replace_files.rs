@@ -360,7 +360,11 @@ impl Editor {
 
 #[cfg(test)]
 mod tests {
+    use glyph_core::Selection;
+
     use super::*;
+    use crate::document::DocumentId;
+    use crate::edit::jump::{Spot, Where};
 
     fn found(text: &str, range: std::ops::Range<usize>) -> GrepMatch {
         GrepMatch {
@@ -422,5 +426,43 @@ mod tests {
             ),
             Some("f[1]".to_owned())
         );
+    }
+
+    #[test]
+    fn a_match_of_another_length_is_not_replaced() {
+        let regex = options(true, false, false);
+        assert_eq!(replace("a+", regex, &found("aab", 0..3), "x"), None);
+        assert_eq!(replace("a+", regex, &found("baa", 0..3), "x"), None);
+        let digits = found("a1 b2", 3..5);
+        assert_eq!(
+            replace(r"[a-z](\d)", regex, &digits, "<$1>"),
+            Some("<2>".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_replacement_given_up_is_not_asked_for_later() {
+        let reviewed = |given_up: bool| {
+            let mut editor = Editor::with_builtin_commands();
+            editor.pickers.replace.ask = Some(Ask {
+                root: PathBuf::from("/w"),
+                pattern: "rank".to_owned(),
+                options: options(false, false, false),
+                matches: vec![Arc::new(Located {
+                    found: found("rank", 0..4),
+                    spot: Spot {
+                        at: Where::Open(DocumentId(1)),
+                        selection: Selection::single(0, 4),
+                    },
+                })],
+            });
+            if given_up {
+                editor.forget_replacement();
+            }
+            editor.accept_replacement("score");
+            editor.picker().is_some()
+        };
+        assert!(reviewed(false));
+        assert!(!reviewed(true));
     }
 }
