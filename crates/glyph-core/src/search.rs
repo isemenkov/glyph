@@ -1162,6 +1162,10 @@ mod tests {
             prev("xxxx\naa xx", r"\s?a+", 10, 7, 9),
             Ok((Some((4, 7)), false))
         );
+        assert_eq!(
+            prev("a\nb\nc\nd\nfoo", r"\s?foo", 11, 9, 6),
+            Ok((Some((7, 11)), true))
+        );
     }
 
     #[test]
@@ -1179,6 +1183,31 @@ mod tests {
             assert_eq!(next(), Err(Stopped), "{pattern}");
             assert_eq!(prev(), Err(Stopped), "{pattern}");
         }
+    }
+
+    #[test]
+    fn a_stop_ends_the_text_at_the_furthest_chunk_read() {
+        let rope = Rope::from_str(&"x".repeat(10_000));
+        assert!(rope.chunks().count() > 3);
+        let stop = AtomicBool::new(false);
+        let mut cursor = Until {
+            inner: RopeyCursor::at(rope.slice(..), 0),
+            end: rope.len_bytes(),
+            stop: Some(&stop),
+            furthest: 0,
+        };
+        assert!(cursor.advance());
+        assert!(cursor.advance());
+        let furthest = cursor.offset();
+        assert!(cursor.backtrack());
+        assert!(cursor.backtrack());
+        assert_eq!(cursor.offset(), 0);
+        stop.store(true, Ordering::Relaxed);
+        assert!(cursor.advance());
+        assert!(cursor.advance());
+        assert_eq!(cursor.offset(), furthest);
+        assert!(!cursor.advance());
+        assert_eq!(cursor.offset(), furthest);
     }
 
     #[test]
@@ -1270,9 +1299,12 @@ mod tests {
             "x*?$",
             "(x*)*",
             "(x?)+",
+            "(x*)+?",
+            "(x*){2,}",
         ] {
             assert_eq!(kind(pattern), "own", "{pattern}");
         }
+        assert_eq!(all("a xx", "(x*)+?"), [(2, 4)]);
     }
 
     #[test]
@@ -1327,7 +1359,12 @@ mod tests {
         };
         assert_eq!(next(&near, &q), found);
         assert_eq!(next(&far, &q), Err(Stopped));
-        assert!(next(&far, &query("a|")).is_ok_and(|searched| searched.found.is_some()));
+        for pattern in ["a|", "a*"] {
+            assert!(
+                next(&far, &query(pattern)).is_ok_and(|searched| searched.found.is_some()),
+                "{pattern}"
+            );
+        }
         let all = r(0, far.len_chars());
         let text = far.slice(..);
         assert_eq!(

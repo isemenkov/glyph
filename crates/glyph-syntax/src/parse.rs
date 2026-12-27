@@ -646,6 +646,21 @@ fn c() {}
     }
 
     #[test]
+    fn a_parse_with_other_names_takes_no_old_layers() {
+        let text = Rope::from_str("<style>.a { b: c; }</style>");
+        let old = parse(Grammar::Html, &text, None);
+        let injected = |names: &LanguageNames| {
+            parse_with(Grammar::Html, &text, old.as_ref(), names).map(|tree| tree.injected())
+        };
+        let names = LanguageNames::new([("css".to_owned(), Grammar::Scss)]);
+        assert_eq!(injected(&names), Some(vec![Grammar::Scss]));
+        assert_eq!(
+            injected(&LanguageNames::default()),
+            Some(vec![Grammar::Css])
+        );
+    }
+
+    #[test]
     fn the_documents_own_tree_has_depth_zero() {
         let text = Rope::from_str("<script>a;</script>");
         let tree = parse(Grammar::Html, &text, None);

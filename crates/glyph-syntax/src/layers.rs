@@ -384,6 +384,19 @@ mod tests {
     }
 
     #[test]
+    fn a_layer_read_at_an_older_entry_skips_the_newer_copies() {
+        let text = glyph_core::Rope::from_str("<p>a</p><script>b;</script>");
+        let Some(tree) = crate::parse::parse(crate::Grammar::Html, &text, None) else {
+            panic!("no tree");
+        };
+        let mut layers = Layers::new(tree.settled());
+        layers.edit(&[edit(0, 0, 5)]);
+        let start = layers.parsed(0).extent().start;
+        assert_eq!(layers.get(0).extent().start, start + 5);
+        assert_eq!(layers.replay(0, 0).extent().start, start);
+    }
+
+    #[test]
     fn unmoved_byte_is_the_least_byte_moved_to_or_past() {
         for edit in [
             edit(5, 5, 8),

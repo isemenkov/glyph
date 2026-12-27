@@ -1954,6 +1954,24 @@ mod tests {
     }
 
     #[test]
+    fn comments_that_touch_are_a_step_each() {
+        use TextObject::Comment;
+        let source = "/* a *//* b */\n";
+        assert_eq!(
+            steps(Grammar::Rust, &format!("{source}^\n"), Comment, Seek::Prev),
+            ["/* b */", "/* a */"]
+        );
+    }
+
+    #[test]
+    fn a_chunk_is_16_kib() {
+        let text = Rope::from_str("");
+        let syntax = Syntax::new(Grammar::Rust);
+        let objects = Objects::new(&syntax, &text, TextObject::Function);
+        assert_eq!(objects.chunk, 16_384);
+    }
+
+    #[test]
     fn a_header_inside_its_definition_is_no_step() {
         let source = "unit u;\ninterface\nimplementation\nprocedure A;\nbegin\nend;\nprocedure B;\nbegin\n  ^x;\nend;\nend.\n";
         assert_eq!(

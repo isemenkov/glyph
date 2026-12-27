@@ -1249,6 +1249,149 @@ mod tests {
         assert_eq!(depths, [1, 2, 3, MAX_DEPTH]);
     }
 
+    /// Each layer's grammar and ranges, by start.
+    type Spans = Vec<(Grammar, Vec<(usize, usize)>)>;
+
+    /// The layers `queries` gives `source` after the insert, reparsed from
+    /// the old ones and parsed anew.
+    fn reparsed_with(
+        queries: fn(Grammar) -> Option<&'static Query>,
+        source: &str,
+        at: usize,
+        with: &str,
+    ) -> [Spans; 2] {
+        let names = LanguageNames::default();
+        let layers = |text: &Rope, root: Option<&tree_sitter::Tree>, old: Option<&Old<'_>>| {
+            let mut parse = Parse {
+                parser: Parser::new(),
+                text,
+                names: &names,
+                stop: None,
+                stopped: false,
+                queries,
+            };
+            let root = root
+                .cloned()
+                .or_else(|| parse.tree(Grammar::Html, &[], None));
+            let layers = root
+                .as_ref()
+                .and_then(|root| parse.layers(Grammar::Html, root, old));
+            (root, layers.unwrap_or_default())
+        };
+        let shapes = |layers: &[Arc<Layer>]| {
+            let mut shapes: Spans = layers
+                .iter()
+                .map(|layer| {
+                    let ranges = layer.ranges.iter();
+                    let bytes = ranges.map(|range| (range.start_byte, range.end_byte));
+                    (layer.grammar, bytes.collect())
+                })
+                .collect();
+            shapes.sort_by_key(|(_, ranges)| ranges[0]);
+            shapes
+        };
+        let before = Rope::from_str(source);
+        let (Some(mut old_root), old_layers) = layers(&before, None, None) else {
+            panic!("no tree");
+        };
+        let insert = ChangeSet::from_edits(source.len(), [Edit::insert(at, with)])
+            .unwrap_or_else(|err| panic!("{err}"));
+        let edits = crate::input_edits(&insert, &before, None);
+        let mut after = before.clone();
+        insert
+            .apply(&mut after)
+            .unwrap_or_else(|err| panic!("{err}"));
+        for edit in &edits {
+            old_root.edit(edit);
+        }
+        let mut moved = crate::layers::Layers::new(old_layers);
+        moved.edit(&edits);
+        let (Some(root), fresh) = layers(&after, None, None) else {
+            panic!("no tree");
+        };
+        let changed: Vec<ops::Range<usize>> = old_root
+            .changed_ranges(&root)
+            .map(|range| range.start_byte..range.end_byte)
+            .collect();
+        let settled = moved.settled();
+        let written = at.saturating_sub(1)..at + with.len() + 1;
+        let old = Old {
+            layers: &settled,
+            edits: std::slice::from_ref(&written),
+            changed: &changed,
+        };
+        let (_, reparsed) = layers(&after, Some(&root), Some(&old));
+        [shapes(&reparsed), shapes(&fresh)]
+    }
+
+    #[test]
+    fn a_new_range_goes_to_the_layer_of_its_own_combined_pattern() {
+        fn queries(grammar: Grammar) -> Option<&'static Query> {
+            static QUERY: OnceLock<Query> = OnceLock::new();
+            (grammar == Grammar::Html).then(|| {
+                QUERY.get_or_init(|| {
+                    Query::new(
+                        &grammar.language(),
+                        r#"((text) @injection.content
+                             (#set! injection.language "css") (#set! injection.combined))
+                            ((comment) @injection.content
+                             (#set! injection.language "css") (#set! injection.combined))"#,
+                    )
+                    .unwrap_or_else(|err| panic!("{err}"))
+                })
+            })
+        }
+        let source = "<p>a</p><!--b--><hr><hr>";
+        let [reparsed, fresh] = reparsed_with(queries, source, source.len(), "<!--c-->");
+        assert_eq!(
+            fresh,
+            [
+                (Grammar::Css, vec![(3, 4)]),
+                (Grammar::Css, vec![(8, 16), (24, 32)])
+            ]
+        );
+        assert_eq!(reparsed, fresh);
+    }
+
+    #[test]
+    fn a_match_an_edit_ends_uncovers_the_one_it_hid() {
+        fn queries(grammar: Grammar) -> Option<&'static Query> {
+            static QUERY: OnceLock<Query> = OnceLock::new();
+            (grammar == Grammar::Html).then(|| {
+                QUERY.get_or_init(|| {
+                    Query::new(
+                        &grammar.language(),
+                        r#"((attribute_value) @injection.content
+                             (#set! injection.language "css"))
+                            ((attribute
+                               (attribute_name) @_name
+                               (quoted_attribute_value (attribute_value) @injection.content))
+                             (#eq? @_name "data")
+                             (#set! injection.language "json"))"#,
+                    )
+                    .unwrap_or_else(|err| panic!("{err}"))
+                })
+            })
+        }
+        let source = "<p data=\"1\">a</p>";
+        let [reparsed, fresh] = reparsed_with(queries, source, 7, "x");
+        assert_eq!(fresh, [(Grammar::Css, vec![(10, 11)])]);
+        assert_eq!(reparsed, fresh);
+    }
+
+    #[test]
+    fn a_combined_layer_away_from_the_edit_is_kept_as_it_is() {
+        let at = find(PHP_PAGE, "?>", 0);
+        let (after, old, new) = edited(Grammar::Php, PHP_PAGE, at..at, " ");
+        let html = |tree: &Tree| tree.settled().into_iter().next();
+        let (Some(was), Some(is)) = (html(&old), html(&new)) else {
+            panic!("no layer");
+        };
+        assert_eq!(is.grammar, Grammar::Html);
+        assert!(Arc::ptr_eq(&was, &is));
+        assert_eq!(sexps(&new), sexps(&parsed(Grammar::Php, &after, None)));
+    }
+
     #[test]
     fn a_stop_while_layers_parse_gives_the_document_tree_alone() {
         let text = Rope::from_str("<script>a();</script>");

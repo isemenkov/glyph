@@ -2591,6 +2591,22 @@ fn semantic_tokens_without_delta_or_result_id_ask_in_full() {
 }
 
 #[test]
+fn a_failed_semantic_request_is_forgotten() {
+    let mut client = semantic(true);
+    let id = client.semantic_tokens(URI).map_or(0, |id| id.0);
+    assert_eq!(client.semantic_asked.len(), 1);
+    let events = receive(
+        &mut client,
+        &json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32603, "message": "no"}}),
+    );
+    assert!(
+        matches!(events.as_slice(), [Event::RequestFailed { .. }]),
+        "{events:?}"
+    );
+    assert!(client.semantic_asked.is_empty());
+}
+
+#[test]
 fn semantic_refresh_is_answered_and_becomes_an_event() {
     let mut client = semantic(true);
     let events = receive(

@@ -9,6 +9,10 @@ exclude_re = [
     'replace <= with > in clamped_char$',
     # BACK_WINDOW is only the first window size: a smaller one doubles more often.
     'glyph-core/src/search\.rs:\d+:\d+: replace \* with [/+]$',
+    # regex-cursor 0.1.5 never asks for it.
+    'replace <impl Cursor for Until<._>>::utf8_aware -> bool with (true|false)$',
+    # The engine takes it only for the end of a span, which is set right after.
+    'replace <impl Cursor for Until<._>>::total_bytes -> Option<usize> with None$',
     # Ranges come sorted, so `from` equals the other's `to` only when both are one point, which `==` merges.
     'selection\.rs:\d+:22: replace < with <= in Range::merges_with$',
     # A selection always has a range; is_empty exists for clippy's len_without_is_empty.
@@ -27,6 +31,14 @@ exclude_re = [
     'replace \| with \^ in path_from_uri$',
     # An empty capture fills no bytes.
     'replace < with <= in highlights$',
+    # A one-byte range gives its byte twice, and widening by it twice is widening once.
+    'highlight\.rs:\d+:30: replace < with <= in ends$',
+    # Each grammar finds its comments with one pattern, whose matches come in text order; a chunk sorts the other objects itself.
+    'object\.rs:\d+:15: replace == with != in placed_in$',
+    # The changes a parse keeps are those the same two trees give again.
+    'replace match guard \*from == old\.serial with false in changed_bytes$',
+    # A layer has no changed ranges against itself.
+    'replace match guard std::ptr::eq\(kept, layer\) with false in changed_bytes$',
     # descendant_for_byte_range only gives nodes ending after the byte, and so their parents.
     'indent\.rs:\d+:55: replace < with <= in indent_in$',
     # A header's statement holds the delimited node around the byte only when that node's closer is missing right at the byte; no indents query matches there.
@@ -85,7 +97,7 @@ exclude_re = [
     # No bound reaches GONE: tree-sitter gives it only on 32-bit overflow, and edit_range moves a bound past the edit to its new end or later.
     'inject\.rs:\d+:68: replace < with <= in Layer::edit$',
     'inject\.rs:\d+:27: replace < with <= in edit_range$',
-    'inject\.rs:\d+:47: replace && with \|\| in touched_before_new_ranges$',
+    'inject\.rs:\d+:40: replace < with <= in touched_before_new_ranges$',
     'inject\.rs:\d+:67: replace < with <= in touched_before_new_ranges$',
     # A touch over no bytes adds a change where nothing changed: tree-sitter only reads more again.
     'inject\.rs:\d+:19: replace < with <= in touched_before_new_ranges$',
@@ -98,10 +110,13 @@ exclude_re = [
     # Merging more ranges only widens the bytes searched again.
     'replace match guard range\.start <= last\.end with true in dirty$',
     'inject\.rs:\d+:39: replace <= with > in dirty$',
-    # A claim that only meets a layer's span or an empty range searched makes the search take the layer in and find it again.
+    # Ranges left apart cover the same bytes: shared ones are searched twice, and a node found again is taken once.
+    'replace match guard range\.start <= last\.end with false in dirty$',
+    # A query without patterns finds nothing, so asking it is only slower.
+    'inject\.rs:\d+:47: replace > with >= in query$',
+    # A claim that only meets a layer's span makes the search take the layer in and find it again.
     'inject\.rs:\d+:38: replace < with <= in Injections::touches$',
     'inject\.rs:\d+:65: replace < with <= in Injections::touches$',
-    'inject\.rs:\d+:36: replace \|\| with && in injections$',
     # Once the search ends, a claim touches a single layer's span exactly when one touches its ranges, and an emptied layer's span meets the edit that emptied it.
     'inject\.rs:45[67]:21: replace \|\| with && in Family<.a>::sort$',
     # Where a host no longer holds a layer, its new tree differs or its ranges do, so the bytes are searched already.
@@ -120,12 +135,12 @@ exclude_re = [
     'layers\.rs:\d+:20: replace > with >= in moved_byte$',
     # A layer starting at `below` is one of the few more `over` may give.
     'layers\.rs:\d+:64: replace < with <= in Base::over$',
-    'layers\.rs:\d+:52: replace < with <= in Inner::over$',
     # Each replays a layer from the same or an older copy: the same layer, only slower.
     'replace match guard (moved\.at == at|at == 0) with false in Inner::get$',
     'layers\.rs:268:25: replace <= with > in Inner::replay$',
     'layers\.rs:\d+:29: replace > with (<|==|>=) in Inner::replay$',
     'replace Cells::peek -> Option<&Arc<Layer>> with None$',
+    'replace % with \+ in Cells::peek$',
     # An identity change moves no symbol, and without symbols there is nothing to move.
     'breadcrumbs\.rs:\d+:36: replace \|\| with && in SymbolCache::edited$',
     # A new server forgets the request out, and an answer for an older text asks again, so marking the version asked while one is out changes nothing.
@@ -175,8 +190,6 @@ exclude_re = [
     'code_block\.rs:\d+:95: replace - with / in scan$',
     # Both scans give blocks of two or more lines, and edits move ends only past their starts.
     'replace match guard lines\.start\(\) == lines\.end\(\) with false in drawn_end$',
-    # The scan starts at the top instead of the nearest top-level line: the same blocks, only slower.
-    'replace anchor -> usize with 0$',
     # The line past the text reads as blank.
     'code_block\.rs:\d+:16: replace < with <= in indent_blocks$',
     # The flag only tells the kept rows of staged hunks from the others'; negated, it still does.

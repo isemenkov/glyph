@@ -4,6 +4,16 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.97] - 2026-12-27 (untagged)
+
+### Changed
+
+- Tests for behaviour of searches, saved histories, syntax layers and
+  semantic tokens that the full mutation run of 2026-12-24 found
+  unchecked: 22 of its missed mutants are killed by tests, two are gone
+  with a value nothing read and 11 are excluded as equivalent. Four
+  exclusions that were wrong or matched nothing are removed.
+
 ## [0.13.96] - 2026-12-27 (untagged)
 
 ### Changed

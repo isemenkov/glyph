@@ -296,6 +296,7 @@ impl History {
 
     /// The `kept` revisions under a new root, the only one that may have
     /// lost children: any other with children gets its `last_child` anew.
+    /// Depths stay as they were: reading the history back counts them anew.
     fn only(&self, root: usize, kept: &[bool]) -> Self {
         let mut ids = vec![None; self.nodes.len()];
         let mut nodes: Vec<Arc<Node>> = Vec::new();
@@ -308,7 +309,6 @@ impl History {
             let parent = ids[node.parent].unwrap_or_default();
             nodes.push(Arc::new(Node {
                 parent,
-                depth: nodes[parent].depth + 1,
                 ..Node::clone(node)
             }));
         }
@@ -499,6 +499,23 @@ mod tests {
         undone.undo(&mut text).unwrap();
         assert_eq!(text.len_chars(), 9_900);
         assert_eq!(history.to_bytes(limits(10)), None);
+    }
+
+    #[test]
+    fn revisions_that_just_fit_stay() {
+        let mut rope = Rope::new();
+        let mut history = History::new(0);
+        for n in 1..=100 {
+            append(&mut history, &mut rope, &"x".repeat(100), n);
+        }
+        let all = history.to_bytes(NO_LIMITS).unwrap().len();
+        let oldest = postcard::to_stdvec(&SavedNode::of(&history.nodes[1])).unwrap();
+        let count = |bytes| {
+            let limits = Limits { bytes, ..NO_LIMITS };
+            kept(&history, limits).unwrap().revision_count()
+        };
+        assert_eq!(count(all - oldest.len()), 100);
+        assert_eq!(count(all - oldest.len() - 1), 99);
     }
 
     #[test]

@@ -667,6 +667,29 @@ when = 1979-05-27
     }
 
     #[test]
+    fn a_python_function_is_a_method_only_directly_in_a_class() {
+        let source = "\
+class A:
+    def a(self): pass
+    if x:
+        def b(self): pass
+
+def c():
+    def d(): pass
+";
+        assert_eq!(
+            outline(Grammar::Python, source),
+            [
+                "5 A",
+                "  6 a | (self)",
+                "  12 b | (self)",
+                "12 c | ()",
+                "  12 d | ()"
+            ]
+        );
+    }
+
+    #[test]
     fn injected_layers_add_their_outline() {
         assert_eq!(
             outline(Grammar::Php, crate::fixtures::PHP_PAGE),

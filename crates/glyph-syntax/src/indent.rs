@@ -618,6 +618,17 @@ mod tests {
     }
 
     #[test]
+    fn a_header_token_of_a_node_does_not_close_it() {
+        assert_eq!(
+            indent(
+                Grammar::Pascal,
+                "type\n  T = class(TObject|)\n    A: Integer;\n  end;\n"
+            ),
+            at(1, false)
+        );
+    }
+
+    #[test]
     fn lua_keyword_blocks() {
         let lua = |marked| indent(Grammar::Lua, marked);
         assert_eq!(lua("function f()|\nend\n"), at(0, false));

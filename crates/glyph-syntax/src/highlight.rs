@@ -579,6 +579,27 @@ mod tests {
     }
 
     #[test]
+    fn a_multi_line_node_right_after_an_edit_changes_whole() {
+        assert_eq!(
+            changed_lines(Grammar::Rust, "fn a() {}/* a\nb */\n", &[(9..9, " ")]),
+            [0, 1]
+        );
+    }
+
+    #[test]
+    fn ranges_that_only_touch_do_not_overlap() {
+        assert!(!overlap(&(0..2), &(2..4)));
+        assert!(!overlap(&(2..4), &(0..2)));
+        assert!(overlap(&(0..3), &(2..4)));
+        assert!(overlap(&(2..4), &(0..3)));
+    }
+
+    #[test]
+    fn the_ends_of_a_range_are_its_first_and_last_byte() {
+        assert_eq!(ends(&(3..6)).collect::<Vec<_>>(), [3..4, 5..6]);
+    }
+
+    #[test]
     fn many_edits_apart_change_the_whole_text() {
         let source = "a;\n\n\n\n".repeat(WIDENED_RANGES + 1);
         let edits: Vec<(Range<usize>, &str)> = (0..=WIDENED_RANGES)

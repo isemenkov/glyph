@@ -211,11 +211,27 @@ shows their neighbours. Then the version and the changelog.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `History::only` `:311` `+` → `*` T, delete field `depth` T, else R | Both R: the field is gone | The cut history is only written out, and the bytes hold no depths; reading them back counts them anew |
+| `closers` `:291`: a closer of a nested node, and another capture of the same node | Only the other capture is tested | The query runs with a start depth of 0, so it matches no nested node |
+| `run` `:340`: another grammar, and other language names | Only other names are tested | Tree-sitter gives no tree when the old one is of another language |
+| `placed_in` `:375`: a comment inside another is none of its own | Not tested | The two comments that touch kill both mutants |
+| `Tree::edit` `:84`: an injected range right after an edit | A multi-line comment right after an edit is colored again | The same byte, seen in the highlights |
+| Every **E** mutant leaves the crate's tests passing | One property test failed in the first runs, with the mutants and without | It found a bug that was there before, see the deferral table; without its seed all pass |
 
 ## Status
 
-Planned.
+Implemented in 0.13.97 (untagged); `CI` has not run on it yet. All 35
+mutants are handled: 22 T, 2 R, 11 E. Of the 14 **T, else E**, 8 are T
+and 6 are E (`utf8_aware` twice, `total_bytes`, `dirty`, `placed_in`
+`:369` and `changed_bytes` `:233`). With each T mutant on, at least one
+new test fails; with none on they pass. With each E mutant on, the
+crate's tests pass. The three wrong exclusions are caught by the tests
+the plan names, and the new tests catch none of the kept exclusions
+near them. `cargo mutants --list` leaves out the 11 and no others, and
+shows the three again. The tests of the three crates pass and
+`make lint` is clean.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
 | A rerun over the touched files to confirm the kills | Mutation runs start only on approval | The next run |
+| A wrong match where two chunks of the rope meet: `aa\|a` in `éaa a éa` finds `a ` with the space. Found by `a_form_finds_what_skipping_finds`, which fails on the rare random case that hits it; also at `be0e2e5` | A bug gets its own change | Change [356](356-search-at-chunk-edges.md) |
