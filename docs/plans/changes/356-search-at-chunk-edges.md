@@ -128,11 +128,23 @@ length, one of different lengths, and a miss of each.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Literal search off unless all literals have one length | Literals of different lengths are cut to the shortest and given to the engine as a prefilter; off only without a finite set of literals. Approved by the maintainer | Off broke the bounds of the UI thread: a miss of `foo~\|ba~` took 0.57 s at 256 MiB and 8.3 ms per key of a prompt, one of `\bfoo~\|\bba~` 16 s and 247 ms, as the engine is slow with `\b`. Cut, they take 30 ms at 100 MB and up to 1.4 ms per key, as before the change |
+| The pattern's regex built from its text | Parsed once, both regexes built from the parsed pattern | The rule needs the parsed pattern; the error messages are the same |
+| `ask` listed as off, tests of on and off | Tests of the length the literals are cut to | The new rule |
+| Benches not among the files | `all_literals` in `crates/glyph-bench/benches/search.rs`, and its line in `docs/architecture/testing.md` | Phase C needs it |
+| One seed | Two: also the one the new property test found on the old code (`ss?`) | It fails without the rule |
 
 ## Status
 
-Planned.
+Implemented in 0.13.98 (untagged); `CI` has not run on it yet. The new
+tests and the plan's seed fail with the literal search left on for all
+patterns; with the rule all 223 tests of `glyph-core` pass and
+`make lint` is clean. `all_literals` over 100 MB, the fastest of six
+short alternating runs, before and after: `fn` 72 and 71 ms, `foo~|bar~`
+33 and 33, `fn|let` 76 and 80, `foo~|ba~` 31 and 30. The longest key of
+a prompt typing `missing|word` stays at 2.2 ms.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
 | A report to `regex-cursor` | Needs the maintainer's account | The maintainer |
+| `\b` in a pattern without literals to look for: a miss of `\b\w+~` takes 7.5 s at 100 MB and 310 ms per key of a prompt, before this change too | Another cause: the slow engine takes over | A change of its own |

@@ -5,13 +5,15 @@ use std::error::Error;
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use regex_cursor::engines::meta::{Cache, Regex};
+use regex_cursor::engines::meta::{Cache, Config, Regex};
 use regex_cursor::regex_automata::util::captures::Captures;
 use regex_cursor::regex_automata::util::interpolate;
+use regex_cursor::regex_automata::util::prefilter::Prefilter;
 use regex_cursor::regex_automata::util::syntax;
-use regex_cursor::regex_automata::{Match, PatternID};
+use regex_cursor::regex_automata::{Match, MatchKind, PatternID};
 use regex_cursor::{Cursor, Input, RopeyCursor};
 use regex_syntax::ast::{self, Ast, ClassSetItem};
+use regex_syntax::hir::literal::Extractor;
 use regex_syntax::hir::{Class, Hir, HirKind, Repetition};
 
 use crate::change::Edit;
@@ -158,20 +160,15 @@ impl Query {
             .crlf(true)
             .unicode(true)
             .case_insensitive(ignores_case);
-        let regex = Regex::builder()
-            .syntax(config)
-            .build(pattern)
-            .map_err(|err| {
-                let message = match err.syntax_error() {
-                    Some(regex_syntax::Error::Parse(err)) => err.kind().to_string(),
-                    Some(regex_syntax::Error::Translate(err)) => err.kind().to_string(),
-                    Some(err) => err.to_string(),
-                    None if err.size_limit().is_some() => "the pattern is too large".to_owned(),
-                    None => err.to_string(),
-                };
-                SearchError(message)
-            })?;
-        let (find, reach) = Find::new(pattern, &config);
+        let hir = syntax::parse_with(pattern, &config).map_err(|err| {
+            SearchError(match err {
+                regex_syntax::Error::Parse(err) => err.kind().to_string(),
+                regex_syntax::Error::Translate(err) => err.kind().to_string(),
+                err => err.to_string(),
+            })
+        })?;
+        let regex = compile(&hir)?;
+        let (find, reach) = Find::new(&hir);
         Ok(Self {
             pattern: pattern.to_owned(),
             find,
@@ -207,6 +204,44 @@ impl Query {
     }
 }
 
+fn compile(hir: &Hir) -> Result<Regex, SearchError> {
+    Regex::builder()
+        .configure(literal_search(hir))
+        .build_many_from_hir(&[hir])
+        .map_err(|err| {
+            SearchError(if err.size_limit().is_some() {
+                "the pattern is too large".to_owned()
+            } else {
+                err.to_string()
+            })
+        })
+}
+
+/// The literal search of `regex-cursor` 0.1.5 can find a wrong match where
+/// two chunks meet when its literals differ in length. Such literals,
+/// extracted as it does, are cut to the shortest and only say where a match
+/// can start; the engine finds the match.
+fn literal_search(hir: &Hir) -> Config {
+    let config = Regex::config();
+    let mut literals = Extractor::new().extract(hir);
+    literals.optimize_for_prefix_by_preference();
+    let shortest = literals.min_literal_len();
+    if shortest.is_some() && shortest == literals.max_literal_len() {
+        return config;
+    }
+    let config = config.auto_prefilter(false);
+    let Some(shortest) = shortest else {
+        return config;
+    };
+    literals.keep_first_bytes(shortest);
+    literals.dedup();
+    config.prefilter(
+        literals
+            .literals()
+            .and_then(|literals| Prefilter::new(MatchKind::LeftmostFirst, literals)),
+    )
+}
+
 /// What finds a query's non-empty matches, with the cache all the scans of
 /// one search share.
 struct Engine<'q> {
@@ -216,21 +251,16 @@ struct Engine<'q> {
 
 impl Find {
     /// With the reach of the matches it finds.
-    fn new(pattern: &str, config: &syntax::Config) -> (Self, Reach) {
-        let Ok(hir) = syntax::parse_with(pattern, config) else {
-            return (Self::Own, Reach::UNKNOWN);
-        };
-        let own = Reach::of(&hir);
-        if !matches_empty(&hir) {
+    fn new(hir: &Hir) -> (Self, Reach) {
+        let own = Reach::of(hir);
+        if !matches_empty(hir) {
             return (Self::Own, own);
         }
-        match non_empty(&hir, false) {
+        match non_empty(hir, false) {
             Some(form) if never_matches(&form) => (Self::Never, own),
             Some(form) => {
                 let reach = Reach::of(&form);
-                Regex::builder()
-                    .build_many_from_hir(&[form])
-                    .map_or((Self::Own, own), |regex| (Self::Form(regex), reach))
+                compile(&form).map_or((Self::Own, own), |regex| (Self::Form(regex), reach))
             }
             None => (Self::Own, own),
         }
@@ -247,11 +277,6 @@ struct Reach {
 }
 
 impl Reach {
-    const UNKNOWN: Self = Self {
-        longest: None,
-        one_line: false,
-    };
-
     fn of(hir: &Hir) -> Self {
         Self {
             longest: hir.properties().maximum_len(),
@@ -1253,7 +1278,10 @@ mod tests {
     fn looping(pattern: &str) -> Query {
         Query {
             find: Find::Own,
-            reach: Reach::UNKNOWN,
+            reach: Reach {
+                longest: None,
+                one_line: false,
+            },
             ..query(pattern)
         }
     }
@@ -1726,8 +1754,13 @@ mod tests {
         );
     }
 
+    /// The matches in the text in one piece, without the literal search.
     fn reference(text: &str, pattern: &str) -> Vec<(usize, usize)> {
-        let Ok(re) = regex_cursor::engines::meta::Regex::new(&format!("(?i){pattern}")) else {
+        let flags = if has_uppercase(pattern) { "" } else { "(?i)" };
+        let Ok(re) = Regex::builder()
+            .configure(Regex::config().auto_prefilter(false))
+            .build(&format!("{flags}{pattern}"))
+        else {
             return Vec::new();
         };
         let rope = Rope::from_str(text);
@@ -1737,6 +1770,66 @@ mod tests {
             merge(&mut out, widen(slice, m));
         }
         out.iter().map(|range| (range.from(), range.to())).collect()
+    }
+
+    #[test]
+    fn literals_of_different_lengths_match_across_chunks() {
+        let text = "éaa a éa";
+        assert!(Rope::from_str(text).chunks().count() > 1);
+        assert_eq!(all(text, "aa|a"), [(1, 3), (4, 5), (7, 8)]);
+        let rope = Rope::from_str(text);
+        let edits = replacements(rope.slice(..), &query("aa|a"), r(0, 8), "x");
+        let replaced: Vec<_> = edits.iter().map(|edit| (edit.from, edit.to)).collect();
+        assert_eq!(replaced, [(1, 3), (4, 5), (7, 8)]);
+    }
+
+    #[test]
+    fn a_match_is_the_same_with_the_edge_anywhere_in_it() {
+        for (pattern, matched) in [("ab|a", "ab"), ("Tests?", "Tests"), ("abab|b", "abab")] {
+            let mut edges = Vec::new();
+            for pad in 0..40 {
+                let text = format!("{}{matched} b{}", " ".repeat(pad), " ".repeat(40));
+                let end = pad + matched.len();
+                let mut at = 0;
+                for chunk in Rope::from_str(&text).chunks() {
+                    at += chunk.len();
+                    if (pad..end).contains(&at) {
+                        edges.push(at - pad);
+                    }
+                }
+                assert_eq!(
+                    next(&text, pattern, 0),
+                    Some((pad, end, false)),
+                    "{pattern} after {pad} spaces"
+                );
+            }
+            edges.sort_unstable();
+            edges.dedup();
+            assert_eq!(edges, Vec::from_iter(0..matched.len()), "{pattern}");
+        }
+    }
+
+    #[test]
+    fn literals_of_different_lengths_are_cut_to_the_shortest() {
+        let search = |regex: &Regex| {
+            let config = regex.get_config();
+            let cut = config.get_prefilter().map(Prefilter::max_needle_len);
+            (config.get_auto_prefilter(), cut)
+        };
+        for pattern in ["foo", "foo|bar", "a+b"] {
+            assert_eq!(search(&query(pattern).regex), (true, None), "{pattern}");
+        }
+        for (pattern, shortest) in [("aa|a", 1), ("ask", 3), ("abab|b.", 1), (r"\bfoo|\bba", 2)] {
+            let cut = search(&query(pattern).regex);
+            assert_eq!(cut, (false, Some(shortest)), "{pattern}");
+        }
+        assert_eq!(search(&query(r"\w+a").regex), (false, None));
+        let form = |pattern: &str| match query(pattern).find {
+            Find::Form(regex) => search(&regex),
+            Find::Own | Find::Never => panic!("{pattern} has no form"),
+        };
+        assert_eq!(form("foo|"), (true, None));
+        assert_eq!(form("aa|a|"), (false, Some(1)));
     }
 
     /// Patterns of which most match empty somewhere.
@@ -1886,6 +1979,30 @@ mod tests {
             if bounded.is_ok_and(|bounded| bounded.sure) {
                 prop_assert_eq!(bounded, whole);
             }
+        }
+    }
+
+    /// Alternations of short literals, some with an optional last letter.
+    fn literals() -> impl Strategy<Value = String> {
+        prop::collection::vec("[abskſ\u{212a}]{1,4}\\??", 1..4)
+            .prop_map(|branches| branches.join("|"))
+            .prop_filter("matches empty", |pattern| {
+                pattern.split('|').all(|branch| {
+                    branch.trim_end_matches('?').chars().count()
+                        > usize::from(branch.ends_with('?'))
+                })
+            })
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(10_000))]
+
+        #[test]
+        fn literals_find_what_they_find_in_one_piece(
+            pattern in literals(),
+            text in "[abskſ\u{212a} ]{0,60}",
+        ) {
+            prop_assert_eq!(all(&text, &pattern), reference(&text, &pattern));
         }
     }
 

@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.98] - 2026-12-27 (untagged)
+
+### Fixed
+
+- Searching for words of different lengths (`aa|a`, `Tests?`, or `ask`,
+  whose `s` and `k` also match longer letters) no longer finds a match
+  that is too long, too short or starts too late in rare places of a
+  text. Replacing such a match could delete a char too many.
+
 ## [0.13.97] - 2026-12-27 (untagged)
 
 ### Changed

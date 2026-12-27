@@ -206,6 +206,18 @@ end (change [314](../plans/changes/314-search-past-the-span-end.md)):
 the end of a chunk, and then overflows. A chunk starting right at the
 end stays readable, as `$` and `\b` look one char ahead.
 
+`regex-cursor` looks for the literals a match can start with before, or
+instead of, running the engine. Where two chunks meet, 0.1.5 finds a
+wrong match when these literals differ in length: `aa|a` takes `a ` in
+`a b` when the chunk starts at the `a`, `abab|b` the last `b` of `abab`
+(change [356](../plans/changes/356-search-at-chunk-edges.md)). So
+`literal_search` leaves that search on only for literals of one length
+(`foo|bar`). Others are cut to the shortest (`\bfoo|\bba` to `fo` and
+`ba`) and given as a prefilter: they say where a match can start, and
+the engine finds it. The literals are extracted as `regex-cursor` does,
+so an update of it needs a look here. A property test compares the
+matches with those in the text in one piece.
+
 A pattern that can match empty (change
 [310](../plans/changes/310-empty-matches-skipped.md)) is searched in one
 of three ways, `Find`, chosen in `Query::new` from the parsed pattern:
@@ -506,6 +518,14 @@ Search (`search` target, change 031, one run, `multi` inputs, pattern
 | `find_prev` miss (change 312) | — | 33 ms | about 0.09 s |
 | `find_all`, every `fn` | 0.59 ms | 75 ms | — (worker) |
 | `find_all`, no match | 0.29 ms | 40 ms | — (worker) |
+
+Literals of different lengths cost about what they did before change
+[356](../plans/changes/356-search-at-chunk-edges.md) (`all_literals`,
+100 MB, the fastest of six short runs each, before and after): `fn` 72
+and 71 ms, `fn|let` 76 and 80, misses of `foo~|bar~` 33 and 33 and of
+`foo~|ba~` 31 and 30; a miss of `\bfoo~|\bba~` takes 30 ms. A pattern
+without literals to look for goes through the engine alone: 0.2 s for a
+miss of `\w+~` in 100 MB, and 7.5 s with a `\b` before it.
 
 A UI-thread search over a document at the whole-file limit stays under
 the 0.5 s of change 028's scans. Before change

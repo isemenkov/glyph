@@ -107,6 +107,16 @@ fn all_miss(bencher: Bencher, input: &str) {
         .bench(|| find_all(black_box(rope.slice(..)), &q, usize::MAX, HIT_CAP));
 }
 
+/// Literals of one length and of different ones, found and not.
+#[divan::bench(args = ["fn", "fn|let", "foo~|bar~", "foo~|ba~", r"\bfoo~|\bba~"])]
+fn all_literals(bencher: Bencher, pattern: &str) {
+    let rope = rope("multi_100m");
+    let q = query(pattern);
+    bencher
+        .counter(BytesCount::new(rope.len_bytes()))
+        .bench(|| find_all(black_box(rope.slice(..)), &q, usize::MAX, HIT_CAP));
+}
+
 /// `next_miss` as the worker runs it, looking for a stop at each chunk.
 #[divan::bench(args = INPUTS)]
 fn next_miss_stoppable(bencher: Bencher, input: &str) {
