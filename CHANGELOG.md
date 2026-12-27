@@ -4,6 +4,18 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.105] - 2026-12-27 (untagged)
+
+### Fixed
+
+- A file changed by another program shows in Glyph at once, also while
+  Glyph has the focus; over ssh still on the next focus.
+- A reload with several changed places keeps the cursors between them on
+  their text.
+- `<name> changed on disk` is said once per change, not on every focus.
+- An unmodified file that was deleted and came back, as after switching
+  git branches back and forth, no longer stays modified.
+
 ## [0.13.104] - 2026-12-27 (untagged)
 
 ### Changed

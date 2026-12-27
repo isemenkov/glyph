@@ -2,8 +2,10 @@
 //! and 256 MiB (the whole-file limit): one changed line, every tenth
 //! line changed and every 37th removed, and no change; one changed
 //! line, then 10 lines on a run of 300 equal lines with one removed,
-//! whose hunk slides past the trimmed edge; and the changed words of 1000
-//! line pairs with a few words changed each.
+//! whose hunk slides past the trimmed edge; the changed words of 1000
+//! line pairs with a few words changed each; and the change set of a
+//! reload of 100 000 lines with ten changed places, by lines and as one
+//! replace.
 
 #![allow(clippy::expect_used)]
 
@@ -14,7 +16,7 @@ use std::time::Instant;
 
 use divan::Bencher;
 use glyph_core::Rope;
-use glyph_core::diff::{DIFF_DEADLINE, lines, words};
+use glyph_core::diff::{DIFF_DEADLINE, lines, replace_lines, replace_middle, words};
 
 const MIB: usize = 1024 * 1024;
 
@@ -29,6 +31,8 @@ struct Texts {
 static SMALL: LazyLock<Texts> = LazyLock::new(|| texts(MIB));
 static LARGE: LazyLock<Texts> = LazyLock::new(|| texts(256 * MIB));
 static LINE_PAIRS: LazyLock<Vec<(String, String)>> = LazyLock::new(|| line_pairs(1000));
+
+static RELOAD: LazyLock<(Rope, Rope)> = LazyLock::new(|| reload(100_000, 10));
 
 fn main() {
     divan::main();
@@ -69,6 +73,21 @@ fn texts(size: usize) -> Texts {
         run: Rope::from_str(&run),
         slid: Rope::from_str(&slid),
     }
+}
+
+fn reload(count: usize, places: usize) -> (Rope, Rope) {
+    let (mut old, mut new) = (String::new(), String::new());
+    let gap = count / places;
+    for n in 0..count {
+        let line = format!("    let value_{n:010} = compute({n});\n");
+        old.push_str(&line);
+        if n % gap == gap / 2 {
+            writeln!(new, "    let value_{n:010} = changed({n});").expect("write to a string");
+        } else {
+            new.push_str(&line);
+        }
+    }
+    (Rope::from_str(&old), Rope::from_str(&new))
 }
 
 fn line_pairs(count: u64) -> Vec<(String, String)> {
@@ -144,4 +163,16 @@ fn words_1000_lines(bencher: Bencher) {
             black_box(words(old, new, deadline));
         }
     });
+}
+
+#[divan::bench]
+fn reload_by_lines_100k(bencher: Bencher) {
+    let (old, new) = &*RELOAD;
+    bencher.bench(|| black_box(replace_lines(old, new)));
+}
+
+#[divan::bench]
+fn reload_as_one_replace_100k(bencher: Bencher) {
+    let (old, new) = &*RELOAD;
+    bencher.bench(|| black_box(replace_middle(old, new)));
 }

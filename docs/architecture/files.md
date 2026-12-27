@@ -270,24 +270,32 @@ rename a new file over the old one.
 
 ## Changes on disk
 
-On `WindowEvent::Focused(true)` one blocking job gets the document,
-version, path, stamp and a rope clone of every document with a path
-and no save running (Glyph would otherwise see its own write). It
-stats each file, reads the changed ones and computes the reload change
-against the clone (`file::diff`: common char prefix and suffix, found
-over the rope chunks byte by byte and cut on char boundaries, one
-replace of the middle). Back on the UI thread, skipping documents a
-save started on since:
+On `WindowEvent::Focused(true)`, and since change
+[350](../plans/changes/350-reload-while-focused.md) when the watcher
+([below](#watching-open-files)) sees an open file change, one blocking
+job gets the document, version, path, stamp and a rope clone of every
+document with a path and no save running (Glyph would otherwise see its
+own write); for the watcher only of the files that changed. At most one
+check runs, so an older result never comes after a newer one; those
+asked for meanwhile wait as one (`disk::Checking`). It stats each file,
+reads the changed ones and computes the reload change against the clone
+(`file::diff`: one replace per run of changed lines, without the chars
+both sides share at its ends, [core.md](core.md#diff); over
+`WHOLE_FILE_LIMIT` one replace between the common start and end). Back
+on the UI thread, skipping documents a save started on since:
 
 - Unmodified and still at that version: `Editor::reload`, message
   `<name> reloaded` (none when the text is the same, e.g. after
-  `chmod`). Cursors outside the changed region stay where they were;
-  undo brings the old text back.
-- Modified: message `<name> changed on disk`; the stamp is kept, so
-  the next save refuses.
+  `chmod`). Cursors outside the changed lines stay on their text, also
+  between two changed places; one undo step brings the old text back.
+- Modified: message `<name> changed on disk`, once per state of the
+  file (`Disk::told`); the stamp is kept, so the next save refuses.
 - Deleted: message `<name> was deleted on disk`; the document reads
-  modified and its next save creates the file.
-- Edited since the check: nothing; the next focus checks again.
+  modified and its next save creates the file. One without unsaved
+  changes until then (`Disk::gone`) takes the file once it is back, as
+  after switching to a branch without it and back: reloaded, or
+  `<name> is back on disk` with the same text.
+- Edited since the check and unmodified: checked again.
 
 A dump is read again as a dump (`ReadAs::again` of its read-only
 state), so it never flips to text on reload; only a file grown over
@@ -296,6 +304,34 @@ state), so it never flips to text on reload; only a file grown over
 The same focus gain also reads the
 `HEAD` and index text of every document in a repository again, after
 the disk check is started ([git.md](git.md#refresh)).
+
+### Watching open files
+
+Change [350](../plans/changes/350-reload-while-focused.md),
+`files/follow.rs`. One more `watch::Watcher`
+([git.md](git.md#watcher)), started with the first open file; not over
+ssh, where nothing can be watched. After every batch of input and
+answers `Followed::sync` compares the documents' paths with those
+followed. Each open file is a key that watches folders, not the file,
+since programs replace a file by renaming a new one over it:
+
+- The folder of the file, its symlinks resolved. When the file is a
+  symlink, also the folder of each file it leads to.
+- When a folder is gone, the nearest one above it that is there, for the
+  name that brings it back.
+- `watch::Filter::Only` names the paths that count, and the watcher drops
+  the rest on its task, so a build writing next to an open file never
+  wakes the UI thread.
+
+Changes of one file within 200 ms come out together. Each renews the
+file's watch (`Watcher::watch_made`, the folders looked up on the
+watcher's task), and the file is checked once the new watch is there
+(`Watcher::announce`), so nothing written in between is missed; a newly
+opened file goes the same way, for a change since it was read. A save by
+Glyph is seen too, and its stamp is the one known: nothing happens.
+`IN_Q_OVERFLOW` does this for every open file. When a watch fails, those
+files keep the check on focus; the log says so, for the system's limit
+of watches once.
 
 ## File operations
 
@@ -377,13 +413,12 @@ entry and goes on with the rest. Restoring from the trash is not done.
   the original survives the rename and a temp file may stay, reported
   on the next open of the file (above). A single close or `:quit`
   waits for it ([concurrency.md](concurrency.md)).
-- A check result for a path a document left by `:write <path>` is
-  dropped; the next focus checks the new path.
-- Only focus gain checks the disk; no `notify` watching of open
-  files. Git dirs are watched ([git.md](git.md#watcher)), work tree
-  files are not.
-- One changed region per reload: a reload with several changes moves
-  cursors between them to the end of the replaced span.
+- A program that keeps a file open while it writes, such as a log,
+  shows on focus or once it closes the file: `IN_CLOSE_WRITE` is
+  watched, not every write.
+- A folder above an open file that is renamed, or a symlink among those
+  folders that is changed, is not seen before the next focus.
+- Over ssh only focus gain checks the files.
 
 ## Crash recovery
 

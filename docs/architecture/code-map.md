@@ -95,7 +95,7 @@ marks `Git`, renames a server hears of `Lsp`. Topics:
 | Crate | Files |
 |---|---|
 | `glyph-editor` | `document.rs`, `editor/documents.rs` (open, save, close), `hex.rs`, `explorer.rs` and `explorer/`, `file_ops.rs` (create, rename, copy, move, trash), `file_icon.rs`, `path_text.rs`, `path_complete.rs`, `picker/preview.rs` |
-| `glyph` | `files.rs`, `files/file.rs` (reading, writing), `files/disk.rs` (saves, changes on disk), `files/list_dir.rs`, `files/file_op.rs`, `files/trash.rs`, `files/preview.rs`, `files/walk.rs` (file picker's listing), `files/watch.rs` |
+| `glyph` | `files.rs`, `files/file.rs` (reading, writing), `files/disk.rs` (saves, changes on disk), `files/follow.rs` (watches on open files), `files/list_dir.rs`, `files/file_op.rs`, `files/trash.rs`, `files/preview.rs`, `files/walk.rs` (file picker's listing), `files/watch.rs` |
 | `glyph-ui` | `picker.rs` (draws the explorer and previews), `icons.rs` |
 
 ## Search and pickers

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use glyph_config::snippets::is_snippet_file;
 
 use crate::config_files::{CONFIG_FILE, KEYMAP_FILE, LANGUAGES_FILE, SNIPPETS_DIR, THEMES_DIR};
-use crate::files::watch::{Dir, Spec};
+use crate::files::watch::{Dir, Filter, Spec};
 
 /// The config dir, the one key of the config watcher.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -40,7 +40,10 @@ pub(crate) fn spec(dir: &Path) -> Spec {
                 recursive: false,
             }),
     );
-    Spec { dirs, ignore }
+    Spec {
+        dirs,
+        filter: Filter::Ignore(ignore),
+    }
 }
 
 /// Anything but the config files, the `themes` and `snippets` dirs and

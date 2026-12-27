@@ -87,7 +87,27 @@ not reported as outside changes.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| The change set is built in `files/file.rs` | `diff::replace_lines` and `diff::replace_middle` in `glyph-core/src/diff.rs`; `file::diff` picks one by size | `glyph-bench` cannot reach the `glyph` binary, and the helpers were there already |
+| `disk.rs`, `file.rs`, `watch.rs`, `app.rs` | Also new `files/follow.rs`; `app/file.rs`, `outcome/file.rs`, `git.rs`, `config_watch.rs`, `benches/git_diff.rs`; docs `git.md`, `core.md`, `testing.md` | Following open files is a part of its own; the watcher's filter changed for its other two users |
+| 200 ms after the last change | 200 ms after the first, as git folders really do | A file written without a pause still shows |
+| The folders of open files | Also the folder a symlink leads to, and the nearest one above a folder that is gone | Files linked from elsewhere and folders a branch switch removes would not show |
+| Not planned | An unmodified document whose file was deleted takes it again once it is back | Seen live, a branch switch and back would leave the file modified and refuse its save |
+| Not planned | One check at a time, those asked for meanwhile wait as one | With checks this often an older result could come after a newer one |
 
 ## Status
 
-Planned, waiting for approval.
+Implemented 2026-12-27, 0.13.105 (untagged). All 720 tests of `glyph`
+and 229 of `glyph-core` pass (3 skipped), the tests of the watcher and of
+following files also eight times in a row; `make lint` is clean. The full
+check is left to `CI`, not run yet: nothing is pushed.
+
+A change shows about a quarter of a second after it is written (200 ms of
+quiet time included; whole tests, set-up counted, take 0.25 s).
+
+Diff of 100 000 lines with ten changed places, on a worker: 29 ms by
+lines, 1.4 ms as one replace as before.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| Files a program keeps open while writing, such as logs | Would need every write watched; they show on focus or once closed | A change of its own, if wanted |
+| Renamed folders and changed symlinks above an open file | Would need a watch on every folder up to the root; they show on focus | A change of its own, if wanted |

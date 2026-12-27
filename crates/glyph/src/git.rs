@@ -36,7 +36,7 @@ use glyph_git::{CHECK_ARGS, Check, DISCOVER_ARGS, Failure, Head, Operation, Rev}
 use rustix::process::{Pid, Signal, kill_process_group};
 
 use crate::activity::Loader;
-use crate::files::watch::{self, Changed, Dir, Spec, Watcher};
+use crate::files::watch::{self, Changed, Dir, Filter, Spec, Watcher};
 use crate::find::Latest;
 use crate::git::commit::read_or_none;
 use crate::git::diff::{DiffDone, DiffJob, Diffs};
@@ -839,7 +839,7 @@ fn spec(repo: &Repo) -> Spec {
     });
     Spec {
         dirs,
-        ignore: ignored,
+        filter: Filter::Ignore(ignored),
     }
 }
 

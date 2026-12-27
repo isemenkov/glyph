@@ -1237,6 +1237,11 @@ without that, the 256 MiB text against itself took 13 s. The worst
 case holds one worker for seconds while the hunks moved through edits
 stay shown, so there is no size cap.
 
+`reload_by_lines_100k` and `reload_as_one_replace_100k` (change
+[350](../plans/changes/350-reload-while-focused.md), 2026-12-27): the
+change set of a reload of 100 000 lines (5 MB) with ten changed places
+takes 29 ms by lines and 1.4 ms as one replace, on a worker.
+
 `words_1000_lines` (2026-11-14): `diff::words` of 1000 line pairs of
 about 80 chars with three words changed each takes about 3.5 ms
 (`similar` 3.2.1; 3.6 ms on 2.7.0), so the at most 50 line pairs of a
@@ -1269,7 +1274,10 @@ Watches go when the repository has no open document, git log,
 explorer, dashboard or commit message left. A watch that
 fails (`ENOSPC` past `fs.inotify.max_user_watches`, a file system
 without inotify) logs at `warn` once and that repository falls back to
-the other triggers.
+the other triggers; the system's limit is logged for the first key alone.
+The config dir ([config.md](config.md#reload)) and, since change
+[350](../plans/changes/350-reload-while-focused.md), the open files
+([files.md](files.md#watching-open-files)) have a watcher of their own.
 
 ## Missing git
 

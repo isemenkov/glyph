@@ -102,6 +102,14 @@ and a property test now holds that. Property test: the old text with
 the changes is the new one. A 10 000-line file with 100 changed lines
 diffs in about 3.4 ms (`glyph-bench`, `navigation`; 4.9 ms on 2.7.0).
 
+`diff::replace_lines(old, new)` (change
+[350](../plans/changes/350-reload-while-focused.md)): the change set of a
+reload, one replace per hunk of `diff::lines` without the chars both
+sides share at its start and end. `diff::replace_middle` is one replace
+of everything between the common start and end of the texts, for those
+over the whole-file limit. Property tests: the old text with either is
+the new one, and lines between changed places keep their positions.
+
 `diff::lines(base, current) -> Vec<LineHunk>` (change
 [060](../plans/changes/060-diff-hunks.md)): the changed lines of the
 git signs, `LineHunk { base, current }` in rope lines, sorted.

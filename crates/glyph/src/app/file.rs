@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -13,11 +13,13 @@ use log::{debug, info, warn};
 use super::ssh::Route;
 use super::{App, Ctx, Then};
 use crate::activity::{self, Group, Guard, Handle, Loader, Shown, opening};
-use crate::files::disk::{self, Disk, SaveDone, SaveJob};
+use crate::files::disk::{self, Checked, Checking, Disk, SaveDone, SaveJob, Scope};
 use crate::files::file::{self as file_io, Loaded, ReadAs, SaveError};
 use crate::files::file_op::{self, FileOpDone, FileOpJob};
+use crate::files::follow::{FileKey, Followed};
 use crate::files::list_dir::{self, DirListed, ListDir};
 use crate::files::preview::{PreviewAnswer, PreviewDone, PreviewJob, PreviewWork};
+use crate::files::watch::{Changed, Sink, Watcher};
 use crate::find::Latest;
 use crate::git::Runner;
 use crate::lsp::Groups;
@@ -56,6 +58,8 @@ struct Saves {
 #[derive(Debug)]
 pub(super) struct FileDomain {
     pub(super) disk: Disk,
+    checking: Checking,
+    followed: Followed,
     saves: Saves,
     previewer: Latest<PreviewJob>,
     /// The picker of the newest preview asked for, and its generation,
@@ -84,6 +88,8 @@ impl FileDomain {
     ) -> Self {
         Self {
             disk: Disk::default(),
+            checking: Checking::default(),
+            followed: Followed::default(),
             saves: Saves::default(),
             previewer: Latest::default(),
             preview_stop: (None, Arc::new(AtomicU64::new(0))),
@@ -385,19 +391,89 @@ impl FileDomain {
     }
 
     /// Compares the open files with the disk on a worker.
-    pub(super) fn check_files(&self, ctx: &mut Ctx<'_>) {
-        let checks = self.disk.checks(ctx.editor);
-        if checks.is_empty() {
+    pub(super) fn check_files(&mut self, ctx: &mut Ctx<'_>) {
+        self.check(ctx, Scope::All);
+    }
+
+    /// As `check_files`, those of `scope`, now or once the check running
+    /// finishes.
+    fn check(&mut self, ctx: &mut Ctx<'_>, scope: Scope) {
+        if let Some(scope) = self.checking.request(scope) {
+            self.start_check(ctx, scope);
+        }
+    }
+
+    fn start_check(&mut self, ctx: &mut Ctx<'_>, scope: Scope) {
+        let mut next = Some(scope);
+        while let Some(scope) = next.take() {
+            let checks = self.disk.checks_of(ctx.editor, &scope);
+            if checks.is_empty() {
+                next = self.checking.finished();
+                continue;
+            }
+            let backend = ctx.backend.clone();
+            let started = ctx.workers.blocking_held(
+                ctx.loader.start("checking open files"),
+                move || Outcome::File(FileOutcome::Checked(disk::check_in(&backend, checks))),
+                |_| Outcome::File(FileOutcome::Checked(Vec::new())),
+            );
+            match started {
+                Ok(()) => return,
+                Err(message) => {
+                    warn!("{message}");
+                    next = self.checking.finished();
+                }
+            }
+        }
+    }
+
+    /// Reloads what changed on disk, then starts the check waiting, with
+    /// the files whose document was edited meanwhile.
+    fn checked(&mut self, ctx: &mut Ctx<'_>, results: Vec<Checked>) {
+        let again: BTreeSet<PathBuf> = self.disk.checked(ctx.editor, results).into_iter().collect();
+        if !again.is_empty() {
+            self.checking.request(Scope::Paths(again));
+        }
+        if let Some(next) = self.checking.finished() {
+            self.start_check(ctx, next);
+        }
+        ctx.then(Then::Redraw);
+    }
+
+    /// Watches the files opened since and no longer those closed; over ssh
+    /// nothing can be watched.
+    pub(super) fn watch(&mut self, ctx: &mut Ctx<'_>) {
+        if ctx.backend.is_remote() {
             return;
         }
-        let backend = ctx.backend.clone();
-        let started = ctx.workers.blocking_held(
-            ctx.loader.start("checking open files"),
-            move || Outcome::File(FileOutcome::Checked(disk::check_in(&backend, checks))),
-            |_| Outcome::File(FileOutcome::Checked(Vec::new())),
-        );
-        if let Err(message) = started {
-            warn!("{message}");
+        let workers = ctx.workers;
+        self.followed.sync(ctx.editor, || {
+            let spawner = workers.spawner();
+            let sink: Sink<FileKey> = Arc::new(move |changed| {
+                spawner.deliver(Outcome::File(FileOutcome::Watched(changed)));
+            });
+            match Watcher::start(sink) {
+                Ok((watcher, task)) => {
+                    workers.spawn(
+                        async move {
+                            task.await;
+                            Outcome::File(FileOutcome::Watched(Changed::Stopped))
+                        },
+                        |_| Outcome::File(FileOutcome::Watched(Changed::Stopped)),
+                    );
+                    Some(watcher)
+                }
+                Err(err) => {
+                    warn!("cannot watch open files, changes on disk show on focus: {err}");
+                    None
+                }
+            }
+        });
+    }
+
+    fn watched(&mut self, ctx: &mut Ctx<'_>, changed: Changed<FileKey>) {
+        if let Some(scope) = self.followed.changed(changed) {
+            self.check(ctx, scope);
         }
     }
 }
@@ -493,10 +569,8 @@ impl App {
             }
             FileOutcome::Reread(done) => self.reread_done(done),
             FileOutcome::Saved(done) => self.saved(done),
-            FileOutcome::Checked(results) => {
-                self.file.disk.checked(&mut self.editor, results);
-                self.redraw_soon();
-            }
+            FileOutcome::Checked(results) => domain!(self.file.checked(results)),
+            FileOutcome::Watched(changed) => domain!(self.file.watched(changed)),
             FileOutcome::UndoKept(result) => domain!(self.file.undo_kept(result)),
             FileOutcome::DirListed(listed) => domain!(self, dir_listed(listed)),
             FileOutcome::PathListed { seq, entries } => {
@@ -890,8 +964,8 @@ fn resolve_file_ops(ctx: &mut Ctx<'_>, op: u64, ops: Vec<glyph_editor::FileOp>) 
     }
 }
 
-pub(super) const fn job_kind(outcome: &FileOutcome) -> JobKind {
-    match outcome {
+pub(super) const fn job_kind(outcome: &FileOutcome) -> Option<JobKind> {
+    Some(match outcome {
         FileOutcome::Opened { .. } | FileOutcome::Reread(_) => JobKind::Open,
         FileOutcome::Saved(_) => JobKind::Save,
         FileOutcome::Checked(_) => JobKind::Check,
@@ -899,7 +973,8 @@ pub(super) const fn job_kind(outcome: &FileOutcome) -> JobKind {
         FileOutcome::DirListed(_) | FileOutcome::PathListed { .. } => JobKind::ListDir,
         FileOutcome::Previewed(_) => JobKind::Preview,
         FileOutcome::FileOpsResolved { .. } | FileOutcome::FileOps(_) => JobKind::FileOps,
-    }
+        FileOutcome::Watched(_) => return None,
+    })
 }
 
 fn failure(message: String) -> Result<file_io::Stamp, SaveError> {

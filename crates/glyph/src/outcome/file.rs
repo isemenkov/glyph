@@ -6,8 +6,10 @@ use glyph_editor::{DocumentId, Place};
 use crate::files::disk::{Checked, SaveDone};
 use crate::files::file::Loaded;
 use crate::files::file_op::FileOpDone;
+use crate::files::follow::FileKey;
 use crate::files::list_dir::DirListed;
 use crate::files::preview::PreviewDone;
+use crate::files::watch::Changed;
 
 /// A document's file read again by `hex_toggle`.
 #[derive(Debug)]
@@ -38,6 +40,8 @@ pub(crate) enum FileOutcome {
     Reread(RereadDone),
     Saved(SaveDone),
     Checked(Vec<Checked>),
+    /// The watcher of the open files saw a change.
+    Watched(Changed<FileKey>),
     /// The undo histories queued were written.
     UndoKept(io::Result<()>),
     DirListed(DirListed),

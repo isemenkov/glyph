@@ -638,7 +638,7 @@ struct Wake;
 const fn job_kind(outcome: &Outcome) -> Option<JobKind> {
     match outcome {
         Outcome::Git(outcome) => git::job_kind(outcome),
-        Outcome::File(outcome) => Some(file::job_kind(outcome)),
+        Outcome::File(outcome) => file::job_kind(outcome),
         Outcome::Search(outcome) => Some(search::job_kind(outcome)),
         Outcome::Syntax(outcome) => Some(syntax::job_kind(outcome)),
         Outcome::Session(outcome) => session::job_kind(outcome),
@@ -1159,6 +1159,7 @@ impl App {
             }
         }
         domain!(self.git.watch());
+        domain!(self.file.watch());
     }
 
     fn token_done(&mut self, serial: AsyncRequestSerial, token: ActivationToken) {

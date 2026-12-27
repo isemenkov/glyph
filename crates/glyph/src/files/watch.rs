@@ -32,17 +32,36 @@ pub(crate) struct Dir {
     pub(crate) recursive: bool,
 }
 
-/// What one key watches; paths `ignore` accepts change nothing.
+/// Which paths in the watched directories change something.
+#[derive(Debug, Clone)]
+pub(crate) enum Filter {
+    /// All but those the function accepts.
+    Ignore(fn(&Path) -> bool),
+    /// These alone, and a watched directory itself once it is gone.
+    Only(BTreeSet<PathBuf>),
+}
+
+impl Filter {
+    fn takes(&self, path: &Path) -> bool {
+        match self {
+            Self::Ignore(ignore) => !ignore(path),
+            Self::Only(paths) => paths.contains(path),
+        }
+    }
+}
+
+/// What one key watches.
 #[derive(Debug, Clone)]
 pub(crate) struct Spec {
     pub(crate) dirs: Vec<Dir>,
-    pub(crate) ignore: fn(&Path) -> bool,
+    pub(crate) filter: Filter,
 }
 
 /// What comes out of the watcher.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Changed<K> {
-    /// The paths that changed under `key` within one debounce window.
+    /// The paths that changed under `key` within one debounce window; none
+    /// for `Watcher::announce`.
     Paths(K, BTreeSet<PathBuf>),
     /// The kernel dropped events: anything may have changed.
     Overflow,
@@ -50,9 +69,12 @@ pub(crate) enum Changed<K> {
     Stopped,
 }
 
+type MakeSpec = Box<dyn FnOnce() -> Spec + Send>;
+
 enum Command<K> {
-    Watch(K, Spec),
+    Watch(K, MakeSpec),
     Unwatch(K),
+    Announce(K),
 }
 
 /// The side the UI thread keeps: watches are added and removed through
@@ -89,7 +111,21 @@ impl<K: Ord + Clone + fmt::Debug + Send + 'static> Watcher<K> {
 
     /// Watches `spec` for `key`, in place of what it watched before.
     pub(crate) fn watch(&self, key: K, spec: Spec) {
-        self.commands.try_send(Command::Watch(key, spec)).ok();
+        self.watch_made(key, move || spec);
+    }
+
+    /// As `watch`, with the spec made on the watcher's task: `make` may
+    /// read the file system.
+    pub(crate) fn watch_made(&self, key: K, make: impl FnOnce() -> Spec + Send + 'static) {
+        self.commands
+            .try_send(Command::Watch(key, Box::new(make)))
+            .ok();
+    }
+
+    /// Delivers a change of `key` without paths once the watches asked for
+    /// before are there.
+    pub(crate) fn announce(&self, key: K) {
+        self.commands.try_send(Command::Announce(key)).ok();
     }
 
     pub(crate) fn unwatch(&self, key: K) {
@@ -103,6 +139,35 @@ enum Wake<K> {
     Due,
 }
 
+/// The keys whose watch failed, so each is told once, and the system's
+/// limit, which fails them all, once for all.
+struct Failures<K> {
+    keys: BTreeSet<K>,
+    limit: bool,
+}
+
+impl<K: Ord + Clone + fmt::Debug> Failures<K> {
+    const fn new() -> Self {
+        Self {
+            keys: BTreeSet::new(),
+            limit: false,
+        }
+    }
+
+    /// What to log about `key`, if anything.
+    fn failed(&mut self, key: &K, err: &io::Error) -> Option<String> {
+        let first = self.keys.insert(key.clone());
+        if err.raw_os_error() == Some(Errno::NOSPC.raw_os_error()) {
+            return (!std::mem::replace(&mut self.limit, true)).then(|| {
+                format!(
+                    "cannot watch {key:?} for changes: the limit fs.inotify.max_user_watches is reached"
+                )
+            });
+        }
+        first.then(|| format!("cannot watch {key:?} for changes: {err}"))
+    }
+}
+
 async fn run<K: Ord + Clone + fmt::Debug>(
     fd: Async<OwnedFd>,
     commands: Receiver<Command<K>>,
@@ -110,7 +175,7 @@ async fn run<K: Ord + Clone + fmt::Debug>(
 ) {
     let mut watches = Watches::default();
     let mut pending: BTreeMap<K, (Instant, BTreeSet<PathBuf>)> = BTreeMap::new();
-    let mut failed: BTreeSet<K> = BTreeSet::new();
+    let mut failures = Failures::new();
     let mut buf = vec![MaybeUninit::<u8>::uninit(); READ_BUFFER];
     loop {
         let due = pending.values().map(|(at, _)| *at).min();
@@ -128,15 +193,18 @@ async fn run<K: Ord + Clone + fmt::Debug>(
             .await;
         match wake {
             Wake::Command(None) => break,
-            Wake::Command(Some(Command::Watch(key, spec))) => {
+            Wake::Command(Some(Command::Watch(key, make))) => {
                 pending.remove(&key);
-                if let Err(err) = watches.watch(fd.get_ref().as_fd(), &key, spec) {
-                    if failed.insert(key.clone()) {
-                        warn!("cannot watch {key:?} for changes: {err}");
+                if let Err(err) = watches.watch(fd.get_ref().as_fd(), &key, make()) {
+                    if let Some(message) = failures.failed(&key, &err) {
+                        warn!("{message}");
                     }
                 } else {
-                    failed.remove(&key);
+                    failures.keys.remove(&key);
                 }
+            }
+            Wake::Command(Some(Command::Announce(key))) => {
+                sink(Changed::Paths(key, BTreeSet::new()));
             }
             Wake::Command(Some(Command::Unwatch(key))) => {
                 pending.remove(&key);
@@ -276,6 +344,10 @@ impl<K: Ord + Clone> Watches<K> {
             path: path.to_path_buf(),
             keys: BTreeMap::new(),
         });
+        // A directory renamed since has the same descriptor.
+        if watched.path != path {
+            watched.path = path.to_path_buf();
+        }
         let flag = watched.keys.entry(key.clone()).or_insert(false);
         *flag |= recursive;
         Ok(())
@@ -320,7 +392,19 @@ impl<K: Ord + Clone> Watches<K> {
                 return Seen::Overflow;
             }
             if event.flags.contains(ReadFlags::IGNORED) {
-                self.dirs.remove(&event.wd);
+                if let Some(gone) = self.dirs.remove(&event.wd) {
+                    let path = gone.path;
+                    paths.extend(
+                        gone.keys
+                            .into_keys()
+                            .filter(|key| {
+                                self.specs
+                                    .get(key)
+                                    .is_some_and(|spec| matches!(spec.filter, Filter::Only(_)))
+                            })
+                            .map(|key| (key, path.clone())),
+                    );
+                }
                 continue;
             }
             let Some(watched) = self.dirs.get(&event.wd) else {
@@ -334,20 +418,24 @@ impl<K: Ord + Clone> Watches<K> {
                 && event
                     .flags
                     .intersects(ReadFlags::CREATE | ReadFlags::MOVED_TO);
-            let keys: Vec<(K, bool)> = watched
+            let keys: Vec<(K, bool, bool)> = watched
                 .keys
                 .iter()
-                .map(|(key, &recursive)| (key.clone(), recursive))
+                .map(|(key, &recursive)| {
+                    let taken = self
+                        .specs
+                        .get(key)
+                        .is_none_or(|spec| spec.filter.takes(&path));
+                    (key, new_dir && recursive, taken)
+                })
+                .filter(|(_, tree, taken)| *tree || *taken)
+                .map(|(key, tree, taken)| (key.clone(), tree, taken))
                 .collect();
-            for (key, recursive) in keys {
-                if new_dir && recursive {
+            for (key, tree, taken) in keys {
+                if tree {
                     self.add_tree(fd, &key, &path).ok();
                 }
-                let ignored = self
-                    .specs
-                    .get(&key)
-                    .is_some_and(|spec| (spec.ignore)(&path));
-                if !ignored {
+                if taken {
                     paths.push((key, path.clone()));
                 }
             }
@@ -395,7 +483,7 @@ pub(crate) mod tests {
                     recursive: *recursive,
                 })
                 .collect(),
-            ignore: no_lock,
+            filter: Filter::Ignore(no_lock),
         }
     }
 
@@ -540,6 +628,78 @@ pub(crate) mod tests {
         write(&dir.path().join("a"), "1");
         assert!(matches!(next(&received), Some(Changed::Paths(2, _))));
         assert!(quiet(&received));
+    }
+
+    fn only(dir: &Path, name: &str) -> Spec {
+        Spec {
+            filter: Filter::Only(BTreeSet::from([dir.join(name)])),
+            ..spec(&[(dir, false)])
+        }
+    }
+
+    #[test]
+    fn only_the_named_paths_and_the_end_of_the_directory_are_changes() {
+        let dir = TestDir::new("watch-only");
+        let inner = dir.path().join("inner");
+        fs::create_dir(&inner).unwrap_or_else(|err| panic!("{err}"));
+        let (watcher, received) = started();
+        watcher.watch(1, only(&inner, "a"));
+        settle();
+        write(&inner.join("b"), "1");
+        assert!(quiet(&received));
+        write(&inner.join("a"), "1");
+        let changed = |path: &Path| Changed::Paths(1, BTreeSet::from([path.to_path_buf()]));
+        assert_eq!(next(&received), Some(changed(&inner.join("a"))));
+        fs::remove_file(inner.join("a")).unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(next(&received), Some(changed(&inner.join("a"))));
+        fs::remove_dir_all(&inner).unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(next(&received), Some(changed(&inner)));
+    }
+
+    #[test]
+    fn an_announcement_comes_out_without_paths_once_the_watch_is_there() {
+        let dir = TestDir::new("watch-announce");
+        let (watcher, received) = started();
+        let spec = only(dir.path(), "a");
+        watcher.watch_made(1, move || spec);
+        watcher.announce(1);
+        assert_eq!(next(&received), Some(Changed::Paths(1, BTreeSet::new())));
+        write(&dir.path().join("a"), "1");
+        assert!(matches!(next(&received), Some(Changed::Paths(1, paths)) if paths.len() == 1));
+    }
+
+    #[test]
+    fn a_renamed_directory_watched_again_gives_its_new_path() {
+        let dir = TestDir::new("watch-renamed");
+        let (old, new) = (dir.path().join("old"), dir.path().join("new"));
+        fs::create_dir(&old).unwrap_or_else(|err| panic!("{err}"));
+        let (watcher, received) = started();
+        watcher.watch(1, only(&old, "a"));
+        settle();
+        fs::rename(&old, &new).unwrap_or_else(|err| panic!("{err}"));
+        watcher.watch(2, only(&new, "a"));
+        settle();
+        write(&new.join("a"), "1");
+        assert_eq!(
+            next(&received),
+            Some(Changed::Paths(2, BTreeSet::from([new.join("a")])))
+        );
+    }
+
+    #[test]
+    fn the_limit_of_watches_is_told_once_and_other_failures_per_key() {
+        let mut failures = Failures::new();
+        let full = io::Error::from(Errno::NOSPC);
+        let told = failures.failed(&1, &full);
+        assert_eq!(
+            told.as_deref(),
+            Some("cannot watch 1 for changes: the limit fs.inotify.max_user_watches is reached")
+        );
+        assert_eq!(failures.failed(&2, &full), None);
+        let denied = io::Error::from(Errno::ACCESS);
+        assert!(failures.failed(&3, &denied).is_some());
+        assert_eq!(failures.failed(&3, &denied), None);
+        assert!(failures.failed(&4, &denied).is_some());
     }
 
     #[test]

@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use std::process;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use glyph_core::{ChangeSet, Edit, Rope};
+use glyph_core::{ChangeSet, Rope, diff};
 use glyph_editor::hex::{self, HEX_LIMIT};
-use glyph_editor::{Encoding, FileText, ReadOnly};
+use glyph_editor::{Encoding, FileText, ReadOnly, WHOLE_FILE_LIMIT};
 
 pub(crate) const BOM: &[u8] = b"\xEF\xBB\xBF";
 /// Bytes looked at for a byte order mark and a NUL.
@@ -252,102 +252,18 @@ pub(crate) fn regular(meta: &Metadata) -> io::Result<()> {
     }
 }
 
-/// The change from `old` to `new` as one replace of everything between
-/// their common prefix and common suffix.
+/// The change from `old` to `new`, a replace per run of changed lines;
+/// for a text over the whole-file limit one replace of everything between
+/// the first and the last change.
 pub(crate) fn diff(old: &Rope, new: &Rope) -> ChangeSet {
-    let prefix = common_prefix(old, new);
-    let longest = old.len_bytes().min(new.len_bytes()) - prefix;
-    let suffix = common_suffix(old, new).min(longest);
-    let from = old.byte_to_char(prefix);
-    let old_to = ceil_char(old, old.len_bytes() - suffix);
-    let new_to = ceil_char(new, new.len_bytes() - suffix);
-    if from == old_to && from == new_to {
-        return ChangeSet::identity(old.len_chars());
-    }
-    let text = new.slice(from..new_to).to_string();
-    ChangeSet::from_edits(old.len_chars(), [Edit::replace(from, old_to, text)])
-        .unwrap_or_else(|_| unreachable!("one edit inside the text"))
+    diff_within(old, new, WHOLE_FILE_LIMIT)
 }
 
-/// The char index at or after `byte`.
-fn ceil_char(text: &Rope, byte: usize) -> usize {
-    let char = text.byte_to_char(byte);
-    if text.char_to_byte(char) == byte {
-        char
+fn diff_within(old: &Rope, new: &Rope, limit: usize) -> ChangeSet {
+    if old.len_bytes().max(new.len_bytes()) <= limit {
+        diff::replace_lines(old, new)
     } else {
-        char + 1
-    }
-}
-
-fn common_prefix(a: &Rope, b: &Rope) -> usize {
-    let mut a = a.chunks().map(str::as_bytes);
-    let mut b = b.chunks().map(str::as_bytes);
-    let (mut x, mut y): (&[u8], &[u8]) = (&[], &[]);
-    let mut same = 0;
-    loop {
-        if x.is_empty() {
-            match a.next() {
-                Some(chunk) => x = chunk,
-                None => return same,
-            }
-            continue;
-        }
-        if y.is_empty() {
-            match b.next() {
-                Some(chunk) => y = chunk,
-                None => return same,
-            }
-            continue;
-        }
-        let len = x.len().min(y.len());
-        let equal = x[..len]
-            .iter()
-            .zip(&y[..len])
-            .take_while(|(p, q)| p == q)
-            .count();
-        same += equal;
-        if equal < len {
-            return same;
-        }
-        x = &x[len..];
-        y = &y[len..];
-    }
-}
-
-fn common_suffix(a: &Rope, b: &Rope) -> usize {
-    let (mut a, ..) = a.chunks_at_byte(a.len_bytes());
-    let (mut b, ..) = b.chunks_at_byte(b.len_bytes());
-    let (mut x, mut y): (&[u8], &[u8]) = (&[], &[]);
-    let mut same = 0;
-    loop {
-        if x.is_empty() {
-            match a.prev() {
-                Some(chunk) => x = chunk.as_bytes(),
-                None => return same,
-            }
-            continue;
-        }
-        if y.is_empty() {
-            match b.prev() {
-                Some(chunk) => y = chunk.as_bytes(),
-                None => return same,
-            }
-            continue;
-        }
-        let len = x.len().min(y.len());
-        let (xs, ys) = (&x[x.len() - len..], &y[y.len() - len..]);
-        let equal = xs
-            .iter()
-            .rev()
-            .zip(ys.iter().rev())
-            .take_while(|(p, q)| p == q)
-            .count();
-        same += equal;
-        if equal < len {
-            return same;
-        }
-        x = &x[..x.len() - len];
-        y = &y[..y.len() - len];
+        diff::replace_middle(old, new)
     }
 }
 
@@ -577,6 +493,7 @@ mod tests {
     use std::process::Command;
     use std::time::{Duration, SystemTime};
 
+    use glyph_core::Edit;
     use proptest::prelude::*;
 
     use super::*;
@@ -1057,38 +974,17 @@ mod tests {
     }
 
     #[test]
-    fn diff_of_equal_texts_is_identity() {
-        let text = Rope::from_str("abc");
-        assert!(diff(&text, &text).is_identity());
-        assert!(diff(&Rope::new(), &Rope::new()).is_identity());
-    }
-
-    #[test]
-    fn diff_replaces_the_middle() {
-        let old = Rope::from_str("one two three");
-        let new = Rope::from_str("one 2 three");
-        let changes = diff(&old, &new);
-        assert_eq!(
-            changes,
-            ChangeSet::from_edits(13, [Edit::replace(4, 7, "2")])
-                .unwrap_or_else(|err| panic!("{err}"))
-        );
-        let old = Rope::from_str("aaa");
-        let new = Rope::from_str("aa");
-        let changes = diff(&old, &new);
-        assert_eq!(
-            changes,
-            ChangeSet::from_edits(3, [Edit::delete(2, 3)]).unwrap_or_else(|err| panic!("{err}"))
-        );
-    }
-
-    #[test]
-    fn diff_cuts_on_char_boundaries() {
-        let old = Rope::from_str("aé");
-        let new = Rope::from_str("aè");
-        let changes = diff(&old, &new);
-        let expected = ChangeSet::from_edits(2, [Edit::replace(1, 2, "è")]);
-        assert_eq!(Ok(changes), expected);
+    fn diff_is_by_lines_up_to_the_limit() {
+        let old = Rope::from_str("a\nb\nc\n");
+        let new = Rope::from_str("x\nb\ny\n");
+        let set = |edits: Vec<Edit>| {
+            ChangeSet::from_edits(6, edits).unwrap_or_else(|err| panic!("{err}"))
+        };
+        let by_lines = set(vec![Edit::replace(0, 1, "x"), Edit::replace(4, 5, "y")]);
+        let whole = set(vec![Edit::replace(0, 5, "x\nb\ny")]);
+        assert_eq!(diff(&old, &new), by_lines);
+        assert_eq!(diff_within(&old, &new, 6), by_lines);
+        assert_eq!(diff_within(&old, &new, 5), whole);
     }
 
     fn piece() -> impl Strategy<Value = &'static str> {
@@ -1108,49 +1004,6 @@ mod tests {
 
     fn text() -> impl Strategy<Value = String> {
         prop::collection::vec(piece(), 0..40).prop_map(|pieces| pieces.concat())
-    }
-
-    fn big(text: &str) -> Rope {
-        let mut rope = Rope::new();
-        for _ in 0..50 {
-            let at = rope.len_chars();
-            rope.insert(at, text);
-        }
-        rope
-    }
-
-    proptest! {
-        #[test]
-        fn diff_turns_old_into_new(old in text(), new in text(), repeat in any::<bool>()) {
-            let (old, new) = if repeat {
-                (big(&old), big(&new))
-            } else {
-                (Rope::from_str(&old), Rope::from_str(&new))
-            };
-            let changes = diff(&old, &new);
-            let mut applied = old.clone();
-            prop_assert!(changes.apply(&mut applied).is_ok());
-            prop_assert_eq!(&applied, &new);
-            let old_chars: Vec<char> = old.chars().collect();
-            let new_chars: Vec<char> = new.chars().collect();
-            let prefix = old_chars.iter().zip(&new_chars).take_while(|(a, b)| a == b).count();
-            let suffix = old_chars
-                .iter()
-                .rev()
-                .zip(new_chars.iter().rev())
-                .take_while(|(a, b)| a == b)
-                .count()
-                .min(old_chars.len().min(new_chars.len()) - prefix);
-            let (old_to, new_to) = (old_chars.len() - suffix, new_chars.len() - suffix);
-            let expected = if prefix == old_to && prefix == new_to {
-                ChangeSet::identity(old_chars.len())
-            } else {
-                let text: String = new_chars[prefix..new_to].iter().collect();
-                ChangeSet::from_edits(old_chars.len(), [Edit::replace(prefix, old_to, text)])
-                    .map_err(|err| TestCaseError::fail(err.to_string()))?
-            };
-            prop_assert_eq!(changes, expected);
-        }
     }
 
     proptest! {

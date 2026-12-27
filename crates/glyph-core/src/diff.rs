@@ -125,6 +125,58 @@ pub fn lines(base: &Rope, current: &Rope) -> Vec<LineHunk> {
     }
 }
 
+/// The change from `old` to `new` as one replace per run of changed
+/// lines, each without the chars its two sides share at their start and
+/// end, so a cursor outside a changed run stays on its text.
+#[must_use]
+pub fn replace_lines(old: &Rope, new: &Rope) -> ChangeSet {
+    let chars = |text: &Rope, lines: ops::Range<usize>| {
+        text.line_to_char(lines.start)..text.line_to_char(lines.end)
+    };
+    let edits = lines(old, new)
+        .into_iter()
+        .filter_map(|hunk| replace(old, chars(old, hunk.base), new, chars(new, hunk.current)));
+    ChangeSet::from_edits(old.len_chars(), edits)
+        .unwrap_or_else(|_| unreachable!("hunks are in order"))
+}
+
+/// The change from `old` to `new` as one replace of everything between
+/// their common start and common end.
+#[must_use]
+pub fn replace_middle(old: &Rope, new: &Rope) -> ChangeSet {
+    let edit = replace(old, 0..old.len_chars(), new, 0..new.len_chars());
+    ChangeSet::from_edits(old.len_chars(), edit)
+        .unwrap_or_else(|_| unreachable!("one edit inside the text"))
+}
+
+/// The edit turning the chars `from` of `old` into the chars `to` of
+/// `new`, without what they share at both ends; `None` when equal.
+fn replace(old: &Rope, from: ops::Range<usize>, new: &Rope, to: ops::Range<usize>) -> Option<Edit> {
+    let start = from.start;
+    let (before, after) = (old.slice(from), new.slice(to));
+    let prefix = common(before.chunks(), after.chunks(), true);
+    let longest = before.len_bytes().min(after.len_bytes()) - prefix;
+    let suffix = common(ends(before), ends(after), false).min(longest);
+    let head = before.byte_to_char(prefix);
+    let before_end = ceil_char(before, before.len_bytes() - suffix);
+    let after_end = ceil_char(after, after.len_bytes() - suffix);
+    if head == before_end && head == after_end {
+        return None;
+    }
+    let text = after.slice(head..after_end).to_string();
+    Some(Edit::replace(start + head, start + before_end, text))
+}
+
+/// The char index at or after `byte`.
+fn ceil_char(text: RopeSlice<'_>, byte: usize) -> usize {
+    let char = text.byte_to_char(byte);
+    if text.char_to_byte(char) == byte {
+        char
+    } else {
+        char + 1
+    }
+}
+
 /// The lines equal at the start and at the end of two texts.
 fn equal_ends(base: RopeSlice<'_>, current: RopeSlice<'_>) -> (usize, usize) {
     let prefix = common(base.chunks(), current.chunks(), true);
@@ -334,7 +386,7 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
-    use crate::change::Operation;
+    use crate::change::{Assoc, Operation};
 
     fn applied(old: &str, new: &str) -> String {
         let mut rope = Rope::from_str(old);
@@ -918,6 +970,140 @@ mod tests {
             }
             let (base, current) = (rope_of_lines(&base), rope_of_lines(&current));
             prop_assert_eq!(lines(&base, &current), untrimmed(&base, &current));
+        }
+    }
+
+    fn set(len: usize, edits: Vec<Edit>) -> ChangeSet {
+        ChangeSet::from_edits(len, edits).unwrap_or_else(|err| panic!("{err}"))
+    }
+
+    #[test]
+    fn replacing_equal_texts_is_identity() {
+        for text in ["", "abc", "a\nb\n"] {
+            let text = Rope::from_str(text);
+            assert!(replace_lines(&text, &text).is_identity());
+            assert!(replace_middle(&text, &text).is_identity());
+        }
+    }
+
+    #[test]
+    fn one_change_is_replaced_alike_by_line_and_whole() {
+        let cases = [
+            ("one two three", "one 2 three", Edit::replace(4, 7, "2")),
+            ("aaa", "aa", Edit::delete(2, 3)),
+            ("aé", "aè", Edit::replace(1, 2, "è")),
+        ];
+        for (old, new, edit) in cases {
+            let (old, new) = (Rope::from_str(old), Rope::from_str(new));
+            let expected = set(old.len_chars(), vec![edit]);
+            assert_eq!(replace_lines(&old, &new), expected);
+            assert_eq!(replace_middle(&old, &new), expected);
+        }
+    }
+
+    #[test]
+    fn each_changed_run_of_lines_is_replaced_alone() {
+        let old = Rope::from_str("one\nkept\ntwo\nkept\nend");
+        let new = Rope::from_str("onX\nkept\nkept\nmore\nend");
+        assert_eq!(
+            replace_lines(&old, &new),
+            set(
+                21,
+                vec![
+                    Edit::replace(2, 3, "X"),
+                    Edit::delete(9, 13),
+                    Edit::insert(18, "more\n"),
+                ]
+            )
+        );
+    }
+
+    fn pieces() -> impl Strategy<Value = String> {
+        let piece = prop::sample::select(vec![
+            "a",
+            "b",
+            "\n",
+            "\r\n",
+            "\r",
+            "é",
+            "e\u{301}",
+            "\u{301}",
+            "中",
+            "👩\u{200d}💻",
+        ]);
+        proptest::collection::vec(piece, 0..40).prop_map(|pieces| pieces.concat())
+    }
+
+    /// `text` in many chunks when `repeat`.
+    fn rope_of(text: &str, repeat: bool) -> Rope {
+        let mut rope = Rope::new();
+        for _ in 0..if repeat { 50 } else { 1 } {
+            let at = rope.len_chars();
+            rope.insert(at, text);
+        }
+        rope
+    }
+
+    proptest! {
+        #[test]
+        fn replacing_turns_old_into_new(
+            old in pieces(),
+            new in pieces(),
+            repeat in any::<bool>(),
+        ) {
+            let (old, new) = (rope_of(&old, repeat), rope_of(&new, repeat));
+            let mut by_lines = old.clone();
+            prop_assert!(replace_lines(&old, &new).apply(&mut by_lines).is_ok());
+            prop_assert_eq!(&by_lines, &new);
+            let whole = replace_middle(&old, &new);
+            let mut applied = old.clone();
+            prop_assert!(whole.apply(&mut applied).is_ok());
+            prop_assert_eq!(&applied, &new);
+
+            let old: Vec<char> = old.chars().collect();
+            let new: Vec<char> = new.chars().collect();
+            let prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+            let suffix = old
+                .iter()
+                .rev()
+                .zip(new.iter().rev())
+                .take_while(|(a, b)| a == b)
+                .count()
+                .min(old.len().min(new.len()) - prefix);
+            let (old_to, new_to) = (old.len() - suffix, new.len() - suffix);
+            let expected = if prefix == old_to && prefix == new_to {
+                ChangeSet::identity(old.len())
+            } else {
+                let text: String = new[prefix..new_to].iter().collect();
+                set(old.len(), vec![Edit::replace(prefix, old_to, text)])
+            };
+            prop_assert_eq!(whole, expected);
+        }
+
+        #[test]
+        fn lines_around_several_changed_places_are_kept(
+            places in proptest::collection::vec((1usize..6, "[xyz\n]{0,8}"), 1..8),
+        ) {
+            let (mut old, mut new) = (String::new(), String::new());
+            let mut kept = Vec::new();
+            for (n, (gap, text)) in places.iter().enumerate() {
+                for line in 0..*gap {
+                    let line = format!("kept {n} {line}\n");
+                    kept.push((old.chars().count(), line.trim_end().to_owned()));
+                    old.push_str(&line);
+                    new.push_str(&line);
+                }
+                old.push_str("old\n");
+                new.push_str(text);
+                new.push('\n');
+            }
+            let (old, new) = (Rope::from_str(&old), Rope::from_str(&new));
+            let changes = replace_lines(&old, &new);
+            for (at, line) in kept {
+                let now = changes.map_pos(at + 1, Assoc::Before);
+                let len = line.chars().count();
+                prop_assert_eq!(new.slice(now - 1..now - 1 + len).to_string(), line);
+            }
         }
     }
 

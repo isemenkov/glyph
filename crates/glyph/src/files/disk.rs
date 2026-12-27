@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -86,8 +86,67 @@ pub(crate) struct Check {
     version: u64,
     path: PathBuf,
     stamp: Option<Stamp>,
+    /// The state of the file already told about, when the text has unsaved
+    /// changes.
+    told: Option<Stamp>,
     text: Rope,
     read_as: ReadAs,
+}
+
+/// The documents to compare with their files.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Scope {
+    All,
+    Paths(BTreeSet<PathBuf>),
+}
+
+impl Scope {
+    fn covers(&self, path: &Path) -> bool {
+        match self {
+            Self::All => true,
+            Self::Paths(paths) => paths.contains(path),
+        }
+    }
+
+    fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Paths(mut paths), Self::Paths(more)) => {
+                paths.extend(more);
+                Self::Paths(paths)
+            }
+            _ => Self::All,
+        }
+    }
+}
+
+/// At most one check runs, so an older result never comes after a newer
+/// one; those asked for meanwhile wait as one.
+#[derive(Debug, Default)]
+pub(crate) struct Checking {
+    running: bool,
+    waiting: Option<Scope>,
+}
+
+impl Checking {
+    /// What to check now, or `None` when it waits.
+    pub(crate) fn request(&mut self, scope: Scope) -> Option<Scope> {
+        if self.running {
+            self.waiting = Some(match self.waiting.take() {
+                Some(waiting) => waiting.and(scope),
+                None => scope,
+            });
+            return None;
+        }
+        self.running = true;
+        Some(scope)
+    }
+
+    /// After the running check finished: the waiting one to start next.
+    pub(crate) fn finished(&mut self) -> Option<Scope> {
+        let next = self.waiting.take();
+        self.running = next.is_some();
+        next
+    }
 }
 
 #[derive(Debug)]
@@ -118,6 +177,12 @@ pub(crate) struct Disk {
     stamps: BTreeMap<DocumentId, Option<Stamp>>,
     running: BTreeMap<DocumentId, u64>,
     held: BTreeMap<DocumentId, SaveJob>,
+    /// The state of the file last told about while the text had unsaved
+    /// changes.
+    told: BTreeMap<DocumentId, Stamp>,
+    /// The version of a document without unsaved changes when its file was
+    /// deleted: at that version it takes the file once it is back.
+    gone: BTreeMap<DocumentId, u64>,
 }
 
 impl Disk {
@@ -156,7 +221,7 @@ impl Disk {
                     ));
                 }
                 let document = editor.open_file(path, file, place);
-                self.stamps.insert(document, Some(stamp));
+                self.set_stamp(document, Some(stamp));
                 true
             }
             Err(err) if place == Place::Hidden => {
@@ -270,7 +335,7 @@ impl Disk {
                     if rename {
                         editor.set_path(document, path.clone()).ok();
                     }
-                    self.stamps.insert(document, Some(stamp));
+                    self.set_stamp(document, Some(stamp));
                     editor.mark_saved(document, revision).ok();
                     editor.set_message(format!("{} saved", name(&path)));
                 }
@@ -297,10 +362,12 @@ impl Disk {
         self.running.contains_key(&document)
     }
 
-    /// The stamp of the document's file after a file operation moved or
-    /// deleted it.
+    /// The stamp of the document's file as the document has it now, read,
+    /// saved, moved or deleted.
     pub(crate) fn set_stamp(&mut self, document: DocumentId, stamp: Option<Stamp>) {
         self.stamps.insert(document, stamp);
+        self.told.remove(&document);
+        self.gone.remove(&document);
     }
 
     /// Whether a save runs.
@@ -326,16 +393,24 @@ impl Disk {
         }
     }
 
-    /// Every document with a file and no save running.
+    #[cfg(test)]
     pub(crate) fn checks(&self, editor: &Editor) -> Vec<Check> {
+        self.checks_of(editor, &Scope::All)
+    }
+
+    /// Every document of `scope` with a file and no save running.
+    pub(crate) fn checks_of(&self, editor: &Editor, scope: &Scope) -> Vec<Check> {
         editor
             .documents()
             .filter(|(id, _)| !self.running.contains_key(id))
             .filter_map(|(id, doc)| {
+                let path = doc.path().filter(|path| scope.covers(path))?;
+                let told = self.told.get(&id).copied();
                 Some(Check {
                     document: id,
                     version: doc.version(),
-                    path: doc.path()?.to_path_buf(),
+                    path: path.to_path_buf(),
+                    told: told.filter(|_| doc.is_modified()),
                     stamp: self.stamps.get(&id).copied().flatten(),
                     text: doc.text().clone(),
                     read_as: ReadAs::again(doc.read_only()),
@@ -345,8 +420,12 @@ impl Disk {
     }
 
     /// Reloads unmodified documents whose file changed, unless they were
-    /// edited or a save of them started since the check; reports the rest.
-    pub(crate) fn checked(&mut self, editor: &mut Editor, results: Vec<Checked>) {
+    /// edited or a save of them started since the check; reports the rest,
+    /// each state of a file once. A document its file's deletion alone made
+    /// read as modified reloads too. The paths of those edited since, to be
+    /// checked again.
+    pub(crate) fn checked(&mut self, editor: &mut Editor, results: Vec<Checked>) -> Vec<PathBuf> {
+        let mut again = Vec::new();
         for Checked {
             document,
             version,
@@ -363,37 +442,48 @@ impl Disk {
             if doc.path() != Some(path.as_path()) {
                 continue;
             }
-            let modified = doc.is_modified();
+            let back = self.gone.get(&document) == Some(&doc.version());
+            let modified = doc.is_modified() && !back;
             match found {
                 Found::Same => {}
                 Found::Deleted => {
                     info!("{} was deleted on disk", path.display());
-                    self.stamps.insert(document, None);
+                    let unmodified = (!modified).then(|| doc.version());
+                    self.set_stamp(document, None);
+                    if let Some(version) = unmodified {
+                        self.gone.insert(document, version);
+                    }
                     editor.mark_unsaved(document).ok();
                     editor.set_message(format!("{} was deleted on disk", name(&path)));
                 }
-                Found::Changed { .. } if modified => {
-                    info!("{} changed on disk", path.display());
-                    editor.set_message(format!("{} changed on disk", name(&path)));
+                Found::Changed { loaded, .. } if modified => {
+                    if self.told.insert(document, loaded.stamp) != Some(loaded.stamp) {
+                        info!("{} changed on disk", path.display());
+                        editor.set_message(format!("{} changed on disk", name(&path)));
+                    }
                 }
                 Found::Changed { changes, loaded } => {
                     match editor.reload(document, version, &changes, &loaded.file) {
                         Ok(true) => {
-                            self.stamps.insert(document, Some(loaded.stamp));
+                            self.set_stamp(document, Some(loaded.stamp));
                             if loaded.too_large {
                                 editor.set_message(too_large(&path));
                             } else if !changes.is_identity() {
                                 info!("reloaded {}", path.display());
                                 editor.set_message(format!("{} reloaded", name(&path)));
+                            } else if back {
+                                info!("{} is back on disk", path.display());
+                                editor.set_message(format!("{} is back on disk", name(&path)));
                             }
                         }
-                        Ok(false) => {}
+                        Ok(false) => again.push(path),
                         Err(err) => warn!("cannot reload {}: {err}", path.display()),
                     }
                 }
                 Found::Failed(err) => warn!("cannot check {}: {err}", path.display()),
             }
         }
+        again
     }
 
     /// Shows the document's file read again by `hex_toggle`, unless
@@ -417,7 +507,7 @@ impl Disk {
                 match editor.replace_file(document, version, file) {
                     Ok(true) => {
                         info!("read {} again", path.display());
-                        self.stamps.insert(document, Some(stamp));
+                        self.set_stamp(document, Some(stamp));
                         editor.set_message(
                             message.unwrap_or_else(|| format!("{} as text", name(path))),
                         );
@@ -483,7 +573,7 @@ fn compare(backend: &Backend, check: &Check, stamp: io::Result<Option<Stamp>>) -
     };
     match stamp {
         Ok(None) => missing(check.stamp),
-        Ok(Some(stamp)) if Some(stamp) == check.stamp => Found::Same,
+        Ok(Some(stamp)) if [check.stamp, check.told].contains(&Some(stamp)) => Found::Same,
         Ok(Some(_)) => match backend.read(&check.path, check.read_as) {
             Ok(loaded) => Found::Changed {
                 changes: file::diff(&check.text, &loaded.file.text),
@@ -726,8 +816,87 @@ mod tests {
         let undone = s.editor.run("undo", Invocation::new(Instant::now()));
         assert_eq!(undone, Ok(()));
         assert!(!s.editor.focused_document().is_modified());
-        s.disk.checked(&mut s.editor, results);
+        let again = s.disk.checked(&mut s.editor, results);
         assert_eq!(s.text(), "a");
+        assert_eq!(again, [s.path()]);
+        s.focus();
+        assert_eq!(s.text(), "b");
+    }
+
+    #[test]
+    fn a_file_back_as_it_was_leaves_nothing_unsaved() {
+        let mut s = Setup::new("a");
+        fs::remove_file(s.path()).unwrap_or_else(|err| panic!("{err}"));
+        s.focus();
+        assert!(s.editor.focused_document().is_modified());
+        fs::write(s.path(), "a").unwrap_or_else(|err| panic!("{err}"));
+        s.focus();
+        assert_eq!(s.editor.message(), Some("a.txt is back on disk"));
+        assert!(!s.editor.focused_document().is_modified());
+        s.type_text("x");
+        let job = s.write().unwrap_or_else(|| panic!("save held"));
+        assert!(s.finish(&job).is_none());
+        assert_eq!(s.on_disk(), "xa");
+    }
+
+    #[test]
+    fn a_file_back_does_not_replace_unsaved_text() {
+        for typed_before in [true, false] {
+            let mut s = Setup::new("a");
+            if typed_before {
+                s.type_text("x");
+            }
+            fs::remove_file(s.path()).unwrap_or_else(|err| panic!("{err}"));
+            s.focus();
+            assert_eq!(s.editor.message(), Some("a.txt was deleted on disk"));
+            if !typed_before {
+                s.type_text("x");
+            }
+            fs::write(s.path(), "b").unwrap_or_else(|err| panic!("{err}"));
+            s.focus();
+            assert_eq!(s.editor.message(), Some("a.txt changed on disk"));
+            assert_eq!(s.text(), "xa");
+            assert!(s.editor.focused_document().is_modified());
+        }
+    }
+
+    #[test]
+    fn a_change_told_about_reloads_once_nothing_is_unsaved() {
+        let mut s = Setup::new("a");
+        s.type_text("x");
+        fs::write(s.path(), "b").unwrap_or_else(|err| panic!("{err}"));
+        s.focus();
+        assert_eq!(s.editor.message(), Some("a.txt changed on disk"));
+        let undone = s.editor.run("undo", Invocation::new(Instant::now()));
+        assert_eq!(undone, Ok(()));
+        s.focus();
+        assert_eq!(s.text(), "b");
+    }
+
+    #[test]
+    fn a_check_covers_the_paths_asked_for() {
+        let s = Setup::new("a");
+        let paths = |path: PathBuf| Scope::Paths(BTreeSet::from([path]));
+        let count = |scope: &Scope| s.disk.checks_of(&s.editor, scope).len();
+        assert_eq!(count(&Scope::All), 1);
+        assert_eq!(count(&paths(s.path())), 1);
+        assert_eq!(count(&paths(s.dir.path().join("b.txt"))), 0);
+    }
+
+    #[test]
+    fn checks_asked_for_while_one_runs_wait_as_one() {
+        let paths = |names: &[&str]| Scope::Paths(names.iter().map(PathBuf::from).collect());
+        let mut checking = Checking::default();
+        assert_eq!(checking.request(paths(&["a"])), Some(paths(&["a"])));
+        assert_eq!(checking.request(paths(&["b"])), None);
+        assert_eq!(checking.request(paths(&["c"])), None);
+        assert_eq!(checking.finished(), Some(paths(&["b", "c"])));
+        assert_eq!(checking.request(paths(&["d"])), None);
+        assert_eq!(checking.request(Scope::All), None);
+        assert_eq!(checking.request(paths(&["e"])), None);
+        assert_eq!(checking.finished(), Some(Scope::All));
+        assert_eq!(checking.finished(), None);
+        assert_eq!(checking.request(Scope::All), Some(Scope::All));
     }
 
     #[test]

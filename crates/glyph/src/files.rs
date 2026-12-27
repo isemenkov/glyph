@@ -1,6 +1,7 @@
 pub(crate) mod disk;
 pub(crate) mod file;
 pub(crate) mod file_op;
+pub(crate) mod follow;
 pub(crate) mod list_dir;
 pub(crate) mod preview;
 pub(crate) mod trash;

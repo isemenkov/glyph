@@ -88,14 +88,18 @@ The terminal blueprint's `tokio` is not used.
   while the window and GPU come up; nothing is drawn until it arrives,
   and a panic in it ends the app with `cannot load fonts`.
 - **File jobs** (change [021](../plans/changes/021-open-and-save.md),
-  [files.md](files.md#reading-files)): open, save and the focus check
-  are blocking jobs. Saves are serialised per document: at most one
+  [files.md](files.md#reading-files)): open, save and the check of open
+  files are blocking jobs. Saves are serialised per document: at most one
   runs, the newest later request waits and starts with the stamp the
   running one returned. A save result always records the revision it
   saved; a check result reloads only an unmodified document still at
   the checked version with no save started since, and the reload
   change is computed on the worker so a 1 GB comparison stays off the
-  UI thread.
+  UI thread. At most one check runs; those asked for meanwhile wait as
+  one. Since change [350](../plans/changes/350-reload-while-focused.md)
+  a third `watch::Watcher` task, apart from those of git and the config
+  dir, follows the open files
+  ([files.md](files.md#watching-open-files)).
 - **Remote files** (change [076](../plans/changes/076-ssh-remote.md),
   [remote.md](remote.md)): in a remote Glyph the same file jobs run
   over the process's `Backend`, still blocking jobs: every SFTP call
