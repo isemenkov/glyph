@@ -192,8 +192,18 @@ exclude_re = [
     'replace match guard lines\.start\(\) == lines\.end\(\) with false in drawn_end$',
     # The line past the text reads as blank.
     'code_block\.rs:\d+:16: replace < with <= in indent_blocks$',
+    # Views and documents of a project left never come back, so nothing kept about them matches again.
+    'replace BlameState::leave with \(\)$',
+    # The start of the line past the last one is the text's end too.
+    'git/conflict\.rs:\d+:13: replace < with <= in line_start$',
+    # The line is already kept below the count of lines.
+    'git/diff\.rs:\d+:57: replace - with [+/] in hunk_starts$',
+    # Aligning sides that did not change gives the fillers they have.
+    'git/diff_split\.rs:\d+:26: replace \|\| with && in Editor::place_fillers$',
     # The flag only tells the kept rows of staged hunks from the others'; negated, it still does.
-    'git/diff\.rs:\d+:33: replace == with != in change_blocks$',
+    'git/diff\.rs:1295:33: replace == with != in change_blocks$',
+    # The gap is two chars, and 2 * 2 is 2 + 2.
+    'git/log\.rs:\d+:66: replace \* with \+ in line_text$',
     # On the paired row itself no row is left to step, back or forth.
     'git/diff_split\.rs:\d+:12: replace < with <= in beside$',
     # A header's or folder's end is set again once the rows under it are added, and nothing reads it before.

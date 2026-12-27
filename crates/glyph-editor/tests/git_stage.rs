@@ -349,6 +349,18 @@ fn unstaging_a_new_file_entirely_removes_its_entry() {
 }
 
 #[test]
+fn an_index_text_left_empty_stays_an_entry_of_a_file_at_head() {
+    let deleted = base(Some("a\n"), Some("a\n"));
+    let mut editor = stage_editor(&deleted, "#[|]#", Encoding::Utf8);
+    run(&mut editor, STAGE, 1, Instant::now());
+    assert_eq!(writes(&mut editor), [(blob(""), false, 1)]);
+    let filled = base(Some(""), Some("x\n"));
+    let mut editor = stage_editor(&filled, "#[x|]#\n", Encoding::Utf8);
+    run(&mut editor, UNSTAGE, 1, Instant::now());
+    assert_eq!(writes(&mut editor), [(blob(""), true, 1)]);
+}
+
+#[test]
 fn nothing_to_do_says_so_and_asks_nothing() {
     let head = base(Some(HEAD), Some(HEAD));
     let cases = [

@@ -181,6 +181,24 @@ fn an_edit_before_the_answer_asks_again_for_the_new_text() {
 }
 
 #[test]
+fn a_blame_is_asked_for_once_per_text_and_only_the_newest_is_taken() {
+    let (mut editor, doc) = opened();
+    type_keys(&mut editor, "space g a");
+    let first = blames(&mut editor);
+    assert_eq!(first.len(), 1);
+    type_keys(&mut editor, "space g a");
+    assert_eq!(blames(&mut editor), Vec::new(), "on its way");
+    type_keys(&mut editor, "i z esc space g a");
+    let second = blames(&mut editor);
+    assert_eq!(second.len(), 1);
+    assert_eq!(second[0].4, "zone\ntwo\nthree\n");
+    assert!(!editor.git_blame(first[0].0, doc, Ok(read())));
+    assert_eq!(popup_text(&editor), None);
+    assert!(editor.git_blame(second[0].0, doc, Ok(read())));
+    assert!(popup_text(&editor).is_some());
+}
+
+#[test]
 fn failures_and_files_outside_a_repository_say_so() {
     let (mut editor, doc) = opened();
     type_keys(&mut editor, "space g a");
@@ -297,6 +315,16 @@ fn the_note_asks_after_the_cursor_rests_and_follows_it() {
     assert_eq!(note(&editor), Some((2, "not committed yet".to_owned())));
     type_keys(&mut editor, "space t a");
     assert_eq!(note(&editor), None);
+}
+
+#[test]
+fn the_rest_counts_from_when_the_cursor_came_however_often_it_is_looked_at() {
+    let (mut editor, _) = opened();
+    editor.set_inline_blame_shown(true);
+    let start = Instant::now();
+    editor.settle_blame(start);
+    editor.settle_blame(start + Duration::from_millis(100));
+    assert_eq!(editor.deadline(), Some(start + BLAME_REST));
 }
 
 #[test]
@@ -487,4 +515,18 @@ fn other_keys_close_the_popup_and_copy_nothing() {
     type_keys(&mut editor, "l");
     assert_eq!(popup_text(&editor), None);
     assert!(editor.registers().get('+').is_none_or(<[Rope]>::is_empty));
+}
+
+#[test]
+fn a_commit_opened_in_a_log_of_another_order_is_shown_there() {
+    use crate::git_log::{Feed, chain, cursor_line, file_load, opened as log_opened, run};
+    let (mut editor, doc) = opened();
+    let (load, graph) = log_opened(&mut editor);
+    Feed::new(graph).send(&mut editor, load, &chain(3), true);
+    run(&mut editor, "git_log_order").unwrap_or_else(|err| panic!("{err}"));
+    let (load, graph, ..) = file_load(&mut editor).unwrap_or_else(|| panic!("no reload"));
+    Feed::new(graph).send(&mut editor, load, &chain(3), true);
+    to_commit(&mut editor, doc);
+    assert_eq!(log_load(&mut editor), None);
+    assert_eq!(cursor_line(&editor), 1);
 }

@@ -509,7 +509,11 @@ mod tests {
         assert_eq!(age(now, now - 300), "5 min ago");
         assert_eq!(age(now, now - 3 * 3_600), "3 h ago");
         assert_eq!(age(now, now - 2 * 86_400), "2 d ago");
+        assert_eq!(age(now, now - 29 * 86_400), "29 d ago");
+        assert_eq!(age(now, now - 30 * 86_400), "1 mo ago");
         assert_eq!(age(now, now - 95 * 86_400), "3 mo ago");
+        assert_eq!(age(now, now - 364 * 86_400), "12 mo ago");
+        assert_eq!(age(now, now - 365 * 86_400), "1 y ago");
         assert_eq!(age(now, now - 800 * 86_400), "2 y ago");
     }
 }

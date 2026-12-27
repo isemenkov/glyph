@@ -414,7 +414,6 @@ fn map_hunks(hunks: &[Hunk], edits: &[LineEdit], last: usize) -> Vec<Hunk> {
         .into_iter()
         .map(|group| match (group.edited, group.members.start) {
             (false, member) => Hunk {
-                base: group.base,
                 current: group.current,
                 ..hunks[member].clone()
             },

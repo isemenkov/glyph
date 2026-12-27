@@ -368,3 +368,13 @@ fn a_preview_asked_for_before_the_last_one_is_dropped() {
     assert!(!editor.preview_result(picker, old, root.clone(), file()));
     assert!(editor.preview_result(picker, new, root, file()));
 }
+
+#[test]
+fn stashes_asked_for_in_a_project_left_open_nothing_in_the_next() {
+    let mut editor = editor();
+    run(&mut editor, "git_stash_list");
+    let (late, _) = asked(&mut editor);
+    editor.leave_project();
+    assert!(!editor.git_stashes(late, stashes()));
+    assert!(editor.picker().is_none());
+}

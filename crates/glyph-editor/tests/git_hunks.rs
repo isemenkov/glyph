@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use glyph_core::{ChangeSet, Edit, Rope, Selection, Transaction};
-use glyph_editor::{Base, Changes, Editor, Mode, ObjectId, Repo, Side};
+use glyph_editor::{Base, Changes, Editor, GitRequest, Mode, ObjectId, Repo, Request, Side};
 
 use crate::common::{parse, run, state};
 
@@ -363,5 +363,19 @@ fn reverting_added_lines_leaves_a_block_or_in_insert_mode_a_bar() {
         let mut editor = hunk_editor(mode, "a\nb\n", "a\nb\n", "a\n#[x|]#\nb\n");
         run(&mut editor, "git_revert_hunk", 1, Instant::now());
         assert_eq!(state(&editor), after, "{mode:?}");
+    }
+}
+
+#[test]
+fn a_bar_at_a_lines_start_stages_that_line() {
+    for (head, marked) in [("a\nb\n", "a\n#[|]#B\n"), ("b\nc\n", "#[|]#B\nc\n")] {
+        let mut editor = hunk_editor(Mode::Insert, head, head, marked);
+        run(&mut editor, "git_stage_hunk", 1, Instant::now());
+        let written = editor
+            .take_requests()
+            .iter()
+            .filter(|request| matches!(request, Request::Git(GitRequest::WriteIndex { .. })))
+            .count();
+        assert_eq!(written, 1, "{marked:?}");
     }
 }

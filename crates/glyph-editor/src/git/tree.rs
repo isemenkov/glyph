@@ -1150,4 +1150,52 @@ mod tests {
         tree.refresh("%path:readme");
         assert_eq!(names(&tree), ["readme.md"]);
     }
+
+    #[test]
+    fn letters_have_the_style_of_their_change() {
+        for (letter, style) in [
+            ("A", CellStyle::Added),
+            ("M", CellStyle::Changed),
+            ("R", CellStyle::Changed),
+            ("T", CellStyle::Changed),
+            ("C", CellStyle::Changed),
+            ("D", CellStyle::Deleted),
+            ("U", CellStyle::Deleted),
+            ("X", CellStyle::Normal),
+        ] {
+            assert_eq!(letter_style(letter, ChangeGroup::Staged), style, "{letter}");
+        }
+    }
+
+    #[test]
+    fn a_file_of_a_commit_in_another_repository_has_no_row() {
+        let file = commit_file(FileChange::Modified, "a.rs", None, Some(1));
+        let tree = commit_tree(std::slice::from_ref(&file));
+        let of = |root: &str| {
+            Target::CommitFile(Box::new(CommitFile {
+                root: PathBuf::from(root),
+                ..file.clone()
+            }))
+        };
+        assert_eq!(tree.node_of(&of("/r")), Some(0));
+        assert_eq!(tree.node_of(&of("/other")), None);
+    }
+
+    #[test]
+    fn unfolding_all_opens_a_folded_folder_that_is_away() {
+        let folder = [
+            entry(EntryKind::Changed, "M.", "src/a.rs"),
+            entry(EntryKind::Changed, "M.", "b.rs"),
+        ];
+        let mut tree = tree(&folder);
+        assert_eq!(tree.fold(1), Some(1));
+        tree.set_files(&change_files(&folder[1..]));
+        tree.fold_all(false);
+        tree.set_files(&change_files(&folder));
+        tree.refresh("");
+        assert_eq!(
+            rows(&tree),
+            ["▾ Staged 2", "├╴▾ src", "│ └╴  a.rs M", "└╴  b.rs M"]
+        );
+    }
 }

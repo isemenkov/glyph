@@ -507,3 +507,21 @@ fn a_base_tree_of_an_older_base_or_another_language_is_refused() {
     assert!(!answer(1, Grammar::Toml, 1), "another language");
     assert!(answer(1, Grammar::Rust, 1));
 }
+
+#[test]
+fn a_base_is_parsed_again_after_its_text_or_its_language_changed() {
+    let (mut editor, document) = rust_file();
+    let mut asked = |generation, grammar| {
+        if let Some(doc) = editor.documents.get_mut(&document) {
+            doc.set_grammar(Some(grammar));
+            doc.git.generation = generation;
+        }
+        editor.requests.clear();
+        editor.queue_base_parse(document, ChangesBase::Head);
+        editor.requests.len()
+    };
+    assert_eq!(asked(1, Grammar::Rust), 1);
+    assert_eq!(asked(1, Grammar::Rust), 0, "asked already");
+    assert_eq!(asked(2, Grammar::Rust), 1, "another text");
+    assert_eq!(asked(2, Grammar::Toml), 1, "another language");
+}

@@ -128,6 +128,38 @@ fn only_the_newest_answer_is_taken() {
 }
 
 #[test]
+fn a_message_asked_for_in_a_project_left_is_refused_in_the_next() {
+    let mut editor = editor();
+    run(&mut editor, "git_commit").unwrap_or_else(|err| panic!("{err}"));
+    let (late, _, _, _) = asked(&mut editor);
+    editor.leave_project();
+    assert!(!editor.git_commit_message(late, Ok(ready())));
+    run(&mut editor, "git_commit").unwrap_or_else(|err| panic!("{err}"));
+    let (new, _, _, _) = asked(&mut editor);
+    assert!(!editor.git_commit_message(late, Ok(ready())));
+    assert!(editor.git_commit_message(new, Ok(ready())));
+}
+
+#[test]
+fn the_message_file_opened_again_is_the_message_only_once_the_first_closed() {
+    let mut editor = editor();
+    let message = opened(&mut editor, "git_commit");
+    let again = |editor: &mut Editor| {
+        let text = FileText::new(Rope::from_str("\n; Committing on main\n"));
+        editor.open_file(PathBuf::from(FILE), text, Place::Tab)
+    };
+    let second = again(&mut editor);
+    assert!(editor.is_commit_message(message));
+    assert!(!editor.is_commit_message(second));
+    editor
+        .show_document(message)
+        .unwrap_or_else(|err| panic!("{err}"));
+    run(&mut editor, "buffer_close").unwrap_or_else(|err| panic!("{err}"));
+    let third = again(&mut editor);
+    assert!(editor.is_commit_message(third));
+}
+
+#[test]
 fn saving_the_message_commits_and_other_saves_do_not() {
     let mut editor = editor();
     let other = editor.open_file(
@@ -338,6 +370,20 @@ fn an_unmodified_message_takes_new_comments_and_is_saved_without_committing() {
     assert_eq!(editor.message(), Some("before"));
     editor.commit_saved(message);
     assert_eq!(commits(&mut editor).len(), 1);
+}
+
+#[test]
+fn a_message_shown_while_the_refresh_saves_stays() {
+    let mut editor = editor();
+    let message = opened(&mut editor, "git_commit");
+    editor.take_requests();
+    editor.refresh_commit_comments();
+    let (seq, _, _) = refreshed(&mut editor);
+    editor.set_message("before");
+    assert!(editor.git_commit_comments(seq, Ok(DEV.to_owned())));
+    editor.set_message("fetched");
+    editor.commit_saved(message);
+    assert_eq!(editor.message(), Some("fetched"));
 }
 
 #[test]

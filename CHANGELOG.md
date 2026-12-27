@@ -4,6 +4,17 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.100] - 2026-12-27 (untagged)
+
+### Changed
+
+- Tests for behaviour of blame, commit and reword messages, conflicts,
+  hunks, side-by-side diffs, the git log, the status picker and sync
+  questions that the full mutation run of 2026-12-24 found unchecked:
+  63 of its missed mutants are killed by tests, one is gone with a value
+  computed twice and 6 are excluded as equivalent. An exclusion no
+  longer covers a second mutant that tests catch.
+
 ## [0.13.99] - 2026-12-27 (untagged)
 
 ### Changed

@@ -518,6 +518,23 @@ fn ret_folds_a_folder_and_opens_files_and_marked_folders_as_tabs() {
         ]
     );
     assert!(editor.picker().is_none());
+    assert_eq!(editor.message(), None);
+}
+
+#[test]
+fn a_deleted_file_among_those_opened_is_named_deleted() {
+    let mut editor = editor();
+    opened(&mut editor, status());
+    picker_select(&mut editor, 7);
+    keys(&mut editor, "tab tab");
+    editor.take_requests();
+    assert_eq!(editor.message(), None);
+    keys(&mut editor, "ret");
+    assert_eq!(
+        opens(&mut editor),
+        [(PathBuf::from("/w/src/b.rs"), Place::Focused)]
+    );
+    assert_eq!(editor.message(), Some("deleted in the work tree"));
 }
 
 /// Selects row `n` of the open picker as a click does.
@@ -1272,6 +1289,20 @@ fn leaving_the_project_refuses_late_reads_and_keeps_the_folds() {
             .any(|row| row.trim_start_matches('*') == "▸ Staged 2 …"),
         "{:?}",
         rows(&editor)
+    );
+}
+
+#[test]
+fn leaving_the_project_keeps_the_row_of_its_repository() {
+    let mut editor = editor();
+    opened(&mut editor, status());
+    picker_select(&mut editor, 8);
+    keys(&mut editor, "esc");
+    editor.leave_project();
+    opened(&mut editor, status());
+    assert_eq!(
+        selected_target(&editor),
+        Some(change(ChangeGroup::Changes, "gone.rs", false))
     );
 }
 

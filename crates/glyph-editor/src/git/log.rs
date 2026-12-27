@@ -1773,6 +1773,14 @@ mod tests {
     }
 
     #[test]
+    fn a_cut_text_ends_in_an_ellipsis_when_there_is_room_for_one() {
+        assert_eq!(cut("abc", 3), "abc");
+        assert_eq!(cut("abc", 2), "a…");
+        assert_eq!(cut("abc", 1), "…");
+        assert_eq!(cut("abc", 0), "");
+    }
+
+    #[test]
     fn a_long_subject_is_cut_and_a_narrow_view_gets_no_padding() {
         let subject = "x".repeat(100);
         let (text, _) = line_text(&commit(Vec::new(), &subject), 80, 1_000_000);

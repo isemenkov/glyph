@@ -9,7 +9,7 @@ use glyph_editor::{
 };
 use glyph_git::{EntryKind, Status};
 
-use crate::common::{keys, run};
+use crate::common::{keys, run, try_keys};
 use crate::git_hunks::{base, diffed, git_on, hunk_editor};
 use crate::git_status::{entry, open_asked, opened, picker_select};
 
@@ -136,6 +136,17 @@ fn the_base_opens_left_of_the_document_which_keeps_the_focus() {
 }
 
 #[test]
+fn the_base_opens_as_high_and_wide_as_the_document() {
+    let mut editor = hunk_editor(Mode::Normal, HEAD, HEAD, "#[a|]#\n");
+    let view = editor.focused();
+    assert_eq!(editor.set_view_size(view, 20, 80), Ok(()));
+    split(&mut editor);
+    let (base, _) = pair(&editor);
+    let size = editor.view(base).map(|v| (v.height(), v.width()));
+    assert_eq!(size, Ok((20, 80)));
+}
+
+#[test]
 fn filler_rows_keep_equal_lines_side_by_side() {
     let (editor, base, view) = beside(HEAD, "a\nB\nX\nc\nd\nf\ng\nx\n");
     assert_eq!(
@@ -182,6 +193,10 @@ fn an_edit_moves_the_fillers_and_a_new_base_changes_the_text() {
     diffed(&mut editor, &text, &text);
     let _ = editor.take_requests();
     assert_eq!(document(&editor, base_view).text(), &Rope::from_str(&text));
+    assert_eq!(
+        document(&editor, base_view).read_only(),
+        Some(ReadOnly::Generated)
+    );
     assert_eq!(rows(&editor, base_view), rows(&editor, view));
 }
 
@@ -413,6 +428,29 @@ fn the_status_picker_opens_a_file_beside_the_base_of_its_row() {
 }
 
 #[test]
+fn only_a_file_not_compared_yet_needs_room_beside_it() {
+    let again = |editor: &mut Editor| {
+        let view = editor.focused();
+        assert_eq!(editor.set_view_size(view, 20, 12), Ok(()));
+        let status = Status {
+            head: true,
+            entries: vec![entry(EntryKind::Changed, "MM", "a.rs")],
+        };
+        opened(editor, status);
+        let last = editor.picker().map_or(0, glyph_editor::picker::Picker::len) - 1;
+        picker_select(editor, last);
+        try_keys(editor, "C-v")
+    };
+    let mut editor = picked("b\n", EntryKind::Changed);
+    let both = pair(&editor);
+    assert_eq!(again(&mut editor), Ok(()));
+    assert_eq!(pair(&editor), both);
+    split(&mut editor);
+    assert_eq!(documents_named(&editor, " @ "), 0);
+    assert_eq!(again(&mut editor), Err(EditorError::NoRoom));
+}
+
+#[test]
 fn an_untracked_file_opens_in_a_plain_split() {
     let editor = picked("c\n", EntryKind::Untracked);
     assert_eq!(documents_named(&editor, " @ "), 0);
@@ -514,4 +552,26 @@ fn a_view_scrolled_before_the_base_text_is_replaced_stays_in_the_old_text() {
     assert_eq!(cursor_line(&editor, base_view), 1);
     let _ = editor.take_requests();
     assert_eq!(document(&editor, base_view).text(), &Rope::from_str(&head));
+}
+
+#[test]
+fn the_cursor_beside_a_line_past_the_old_base_goes_to_the_start_of_its_last_line() {
+    let text = lines(10);
+    let (mut editor, base_view, view) = beside("x\nyy", &text);
+    sized(&mut editor, [base_view, view], 5);
+    let head = text.replace("line 8\n", "line eight\n");
+    let id = document_of(&editor, view);
+    assert!(editor.set_git_base(id, 2, Some(base(&head, &head))));
+    diffed(&mut editor, &head, &head);
+    let at = text.find("line 8").unwrap_or_default();
+    assert_eq!(
+        editor.set_selection(view, Selection::single(at, at + 1)),
+        Ok(())
+    );
+    assert_eq!(editor.scroll_view(view, 1), Ok(true));
+    assert_eq!(document(&editor, base_view).text(), "x\nyy");
+    let cursor = editor
+        .view(base_view)
+        .map(|v| v.selection().primary().from());
+    assert_eq!(cursor, Ok(2));
 }

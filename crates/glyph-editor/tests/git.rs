@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 use glyph_core::{ChangeSet, Edit, Rope, Transaction};
 use glyph_editor::{
     Base, Changes, DIFF_DEBOUNCE, DocumentId, Editor, FileText, GitRequest, HunkKind, ObjectId,
-    Place, Repo, Request, Side, Stage,
+    Place, ReadOnly, Repo, Request, Side, Stage,
 };
 
 fn on() -> Editor {
@@ -346,6 +346,18 @@ c
 }
 
 #[test]
+fn a_diff_due_now_is_asked_now() {
+    let mut editor = on();
+    let doc = with_base(&mut editor, "a\n", "a\n", "a\n");
+    assert!(answer(&mut editor));
+    type_at(&mut editor, doc, 0, "x");
+    assert_eq!(diff_requests(&mut editor).len(), 0);
+    let due = editor.deadline().unwrap_or_else(|| panic!("no deadline"));
+    editor.tick(due);
+    assert_eq!(diff_requests(&mut editor).len(), 1);
+}
+
+#[test]
 fn stale_diffs_are_dropped_by_version_and_base() {
     let mut editor = on();
     let doc = with_base(
@@ -398,4 +410,26 @@ fn stale_diffs_are_dropped_by_version_and_base() {
 
 fn base_of(text: &str) -> Base {
     base(text, text)
+}
+
+#[test]
+fn a_document_reloaded_as_a_hex_dump_is_forgotten_once() {
+    let mut editor = on();
+    let doc = opened(&mut editor, "/r/a.rs");
+    git_requests(&mut editor);
+    let version = editor
+        .document(doc)
+        .map_or_else(|err| panic!("{err}"), glyph_editor::Document::version);
+    let hex = FileText {
+        read_only: Some(ReadOnly::Hex),
+        ..FileText::new(Rope::from_str("b\n"))
+    };
+    let changes = ChangeSet::from_edits(2, vec![Edit::replace(0, 1, "b")])
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(editor.reload(doc, version, &changes, &hex), Ok(true));
+    assert_eq!(git_requests(&mut editor), [format!("forget {doc}")]);
+    editor
+        .close_document(doc)
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(git_requests(&mut editor), Vec::<String>::new());
 }

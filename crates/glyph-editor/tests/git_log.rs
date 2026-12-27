@@ -5,10 +5,10 @@ use glyph_config::keymap;
 use glyph_config::{Key, KeyCode, KeySequence};
 use glyph_core::{Range, Rope, Selection};
 use glyph_editor::{
-    BranchOutcome, ChangedFile, Commit, DocumentId, Editor, EditorError, FileChange, FileSide,
-    FileText, GitRequest, GraphRow, Invocation, KeyPress, Keymap, LOG_NAME, LogBatch, LogRow,
-    LogStart, ObjectId, PickerKind, Place, PromptKind, Ref, RefKind, RefsFor, RefsMode, RefsState,
-    Repo, Request, RowKind, SharedGraph, SwitchRef,
+    BranchOutcome, ChangedFile, Commit, CutKind, DocumentId, Editor, EditorError, FileChange,
+    FileSide, FileText, GitRequest, GraphCut, GraphRow, Invocation, KeyPress, Keymap, LOG_NAME,
+    LogBatch, LogRow, LogStart, ObjectId, PickerKind, Place, PromptKind, Ref, RefKind, RefsFor,
+    RefsMode, RefsState, Repo, Request, RowKind, SharedGraph, SwitchRef,
 };
 use glyph_git::{Details, Order, RefEntry};
 
@@ -1044,6 +1044,9 @@ fn the_view_of_a_log_has_its_rows_lanes_and_line_information() {
     assert_eq!((view.len(), view.lanes()), (2, 1));
     assert_eq!(view.graph_row(0), Some(&first));
     assert_eq!(view.graph_row(2), None);
+    assert_eq!(view.commit(0).map(|commit| &commit.id), Some(&id(2)));
+    assert_eq!(view.commit(2), None);
+    assert_eq!(editor.git_log_repo(), Some(&repo()));
     let refs = view.info(0).map(|info| info.refs.clone());
     assert_eq!(refs, Some(vec![(0..4, RefKind::Head)]));
     let scratch = editor.open_document(Rope::from("x"), None);
@@ -1083,6 +1086,38 @@ fn a_dot_alone_in_the_third_lane_makes_three_lanes() {
         .git_log_view(log_document(&editor))
         .map(|view| view.lanes());
     assert_eq!(lanes, Some(3));
+}
+
+#[test]
+fn a_line_or_a_cut_right_of_the_dot_widens_the_graph() {
+    let lanes = |change: &dyn Fn(&mut GraphRow)| {
+        let mut editor = on();
+        let (load, graph) = opened(&mut editor);
+        let mut rows = laid(&graph, &chain(2));
+        change(&mut rows[0].graph);
+        assert!(editor.git_log_batch(load, batch(rows, true)));
+        editor
+            .git_log_view(log_document(&editor))
+            .map(|view| view.lanes())
+    };
+    assert_eq!(lanes(&|row| row.segments[0].to_lane = 3), Some(4));
+    let cut = |row: &mut GraphRow| {
+        row.cuts.push(GraphCut {
+            lane: 3,
+            color: 0,
+            kind: CutKind::Down,
+            edge: row.segments[0].edge,
+        });
+    };
+    assert_eq!(lanes(&cut), Some(4));
+}
+
+#[test]
+fn the_ages_come_from_the_editors_clock() {
+    let mut editor = on();
+    editor.set_wall_clock(|| 7_200);
+    loaded(&mut editor, 1);
+    assert!(log_text(&editor).contains(" 2 h "), "{}", log_text(&editor));
 }
 
 #[test]
@@ -1211,6 +1246,54 @@ fn a_new_text_raises_the_version_and_moves_only_the_views_on_the_log() {
 }
 
 #[test]
+fn only_another_width_lays_the_lines_out_again_and_cursors_keep_their_place() {
+    let mut editor = on();
+    loaded(&mut editor, 3);
+    let log = log_document(&editor);
+    let version = |editor: &Editor| {
+        editor
+            .document(log)
+            .map_or_else(|err| panic!("{err}"), glyph_editor::Document::version)
+    };
+    let size = |editor: &mut Editor, view, rows, columns| {
+        editor
+            .set_view_size(view, rows, columns)
+            .unwrap_or_else(|err| panic!("{err}"));
+    };
+    let view = editor.focused();
+    size(&mut editor, view, 10, 80);
+    let at = editor.focused_document().text().line_to_char(1) + 1;
+    editor
+        .set_selection(view, Selection::point(at))
+        .unwrap_or_else(|err| panic!("{err}"));
+    run(&mut editor, "vsplit").unwrap_or_else(|err| panic!("{err}"));
+    let scratch = editor.open_document(Rope::from("some text"), None);
+    show(&mut editor, scratch);
+    let other = editor.focused();
+    editor
+        .set_selection(other, Selection::single(2, 4))
+        .unwrap_or_else(|err| panic!("{err}"));
+    let first = version(&editor);
+    size(&mut editor, view, 12, 80);
+    assert_eq!(version(&editor), first, "the same width");
+    size(&mut editor, view, 12, 100);
+    assert_eq!(version(&editor), first + 1);
+    let text = editor
+        .document(log)
+        .map_or_else(|err| panic!("{err}"), |doc| doc.text().clone());
+    assert_eq!(
+        editor.view(view).map(|v| v.selection().primary()),
+        Ok(Range::point(text.line_to_char(1) + 1))
+    );
+    assert_eq!(editor.focused_view().selection(), &Selection::single(2, 4));
+    editor
+        .close_view(view)
+        .unwrap_or_else(|err| panic!("{err}"));
+    size(&mut editor, other, 12, 90);
+    assert_eq!(version(&editor), first + 1, "no view shows the log");
+}
+
+#[test]
 fn more_is_asked_a_thousand_rows_past_the_last_one_shown() {
     let asks = |rows: usize| {
         let mut editor = on();
@@ -1296,6 +1379,16 @@ fn a_ref_picker_does_not_resume_without_a_log() {
     assert!(editor.git_log_refs(load, RefsFor::Picker { filter: false }, Ok(side())));
     type_keys(&mut editor, "esc");
     run(&mut editor, "buffer_close").unwrap_or_else(|err| panic!("{err}"));
+    run(&mut editor, "picker_resume").unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(editor.message(), Some("the git log is not open"));
+    assert!(editor.picker().is_none());
+    let (load, _) = opened(&mut editor);
+    let without_repo = LogBatch {
+        repo: None,
+        ..batch(Vec::new(), true)
+    };
+    assert!(editor.git_log_batch(load, without_repo));
+    editor.set_message("shown");
     run(&mut editor, "picker_resume").unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(editor.message(), Some("the git log is not open"));
     assert!(editor.picker().is_none());

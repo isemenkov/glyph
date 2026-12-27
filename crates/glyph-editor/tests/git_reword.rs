@@ -200,6 +200,55 @@ fn only_the_newest_answer_is_taken() {
 }
 
 #[test]
+fn a_message_asked_for_in_a_project_left_is_refused_in_the_next() {
+    let (mut editor, _) = log();
+    let ready = || Ok(RewordMessage::Ready(reword(3)));
+    type_keys(&mut editor, "R");
+    let (late, _, _) = asked(&mut editor);
+    editor.leave_project();
+    assert!(!editor.git_reword_message(late, ready()));
+    let (load, graph) = opened(&mut editor);
+    Feed::new(graph).send(&mut editor, load, &chain(3), true);
+    editor.take_requests();
+    type_keys(&mut editor, "R");
+    let (new, _, _) = asked(&mut editor);
+    assert!(!editor.git_reword_message(late, ready()));
+    assert!(editor.git_reword_message(new, ready()));
+}
+
+#[test]
+fn the_message_file_opened_again_is_the_message_only_once_the_first_closed() {
+    let (mut editor, _, message) = message();
+    let again = |editor: &mut Editor| {
+        let text = FileText::new(Rope::from_str("c1\n"));
+        editor.open_file(PathBuf::from(FILE), text, Place::Tab)
+    };
+    let second = again(&mut editor);
+    assert!(editor.is_reword_message(message));
+    assert!(!editor.is_reword_message(second));
+    editor
+        .show_document(message)
+        .unwrap_or_else(|err| panic!("{err}"));
+    run(&mut editor, "buffer_close").unwrap_or_else(|err| panic!("{err}"));
+    let third = again(&mut editor);
+    assert!(editor.is_reword_message(third));
+}
+
+#[test]
+fn an_outcome_is_done_when_the_commit_has_the_message() {
+    for (outcome, done) in [
+        (reworded(), true),
+        (RewordOutcome::Unchanged, true),
+        (RewordOutcome::Empty, false),
+        (RewordOutcome::Moved, false),
+        (RewordOutcome::Refused(RewordRefusal::NotOnBranch), false),
+        (RewordOutcome::Failed("bad message".to_owned()), false),
+    ] {
+        assert_eq!(outcome.done(), done, "{outcome:?}");
+    }
+}
+
+#[test]
 fn a_pushed_commit_asks_before_its_message_opens() {
     let (mut editor, _) = log();
     let ask = |editor: &mut Editor| {
@@ -382,6 +431,37 @@ fn a_log_loaded_again_before_the_outcome_finds_the_new_commit_too() {
         .with_refs(refs(13))
         .send(&mut editor, load, &rewritten(), true);
     editor.git_reworded(Path::new(FILE), reworded());
+    assert!(shows_log(&editor));
+    assert_eq!(cursor_line(&editor), 1);
+}
+
+#[test]
+fn a_log_loaded_again_before_a_head_reword_ends_finds_the_new_head() {
+    let (mut editor, load) = log();
+    type_keys(&mut editor, "R");
+    let document = answer(&mut editor);
+    editor.commit_saved(document);
+    let (load, graph) = refreshed(&mut editor, load, 13);
+    let mut commits = chain(3);
+    commits[0].id = id(13);
+    commits.insert(
+        0,
+        Commit {
+            id: id(20),
+            parents: vec![id(2)],
+            ..commits[0].clone()
+        },
+    );
+    Feed::new(graph)
+        .with_refs(refs(13))
+        .send(&mut editor, load, &commits, true);
+    editor.git_reworded(
+        Path::new(FILE),
+        RewordOutcome::Reworded {
+            subject: "Better".to_owned(),
+            moved: vec![(id(3), id(13))],
+        },
+    );
     assert!(shows_log(&editor));
     assert_eq!(cursor_line(&editor), 1);
 }

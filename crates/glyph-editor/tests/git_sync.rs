@@ -4,7 +4,7 @@ use std::time::Instant;
 use glyph_config::{Key, KeyCode, Modifiers};
 use glyph_editor::{
     Answer, Editor, EditorError, GitRequest, Invocation, KeyPress, PickerKind, PromptKind, Remote,
-    Request, SelectionTarget, StatusAt, SyncCommand, SyncOutcome,
+    Request, SelectionTarget, StatusAt, SyncCommand, SyncOutcome, WindowId,
 };
 
 use crate::picker::{ROOT, editor, open, rows};
@@ -280,6 +280,51 @@ fn a_question_taken_over_by_a_picker_comes_back() {
     assert_eq!(editor.prompt(), None);
     key(&mut editor, "esc");
     assert_eq!(prompt_kind(&editor), Some(PromptKind::Secret));
+}
+
+/// A second window made active, the question of a push shown in the
+/// first.
+fn asked_in_the_first_of_two_windows() -> (Editor, WindowId) {
+    let mut editor = editor();
+    let first = editor.active_window();
+    let job = started(&mut editor, "git_push");
+    editor.git_sync_ask(job, 1, "Password: ".to_owned());
+    assert_eq!(prompt_kind(&editor), Some(PromptKind::Secret));
+    let second = editor.new_window();
+    editor
+        .activate(second)
+        .unwrap_or_else(|err| panic!("{err}"));
+    (editor, first)
+}
+
+#[test]
+fn a_question_is_shown_in_one_window_and_moves_when_that_closes() {
+    let offer = |editor: &mut Editor| {
+        run(editor, "buffer_picker").unwrap_or_else(|err| panic!("{err}"));
+        key(editor, "esc");
+        prompt_kind(editor)
+    };
+    let (mut editor, first) = asked_in_the_first_of_two_windows();
+    assert_eq!(offer(&mut editor), None);
+    editor
+        .close_window(first)
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(offer(&mut editor), Some(PromptKind::Secret));
+}
+
+#[test]
+fn a_job_ending_drops_only_its_own_waiting_questions() {
+    let mut editor = editor();
+    let ended = started(&mut editor, "git_push");
+    let other = started(&mut editor, "git_fetch");
+    run(&mut editor, "buffer_picker").unwrap_or_else(|err| panic!("{err}"));
+    editor.git_sync_ask(ended, 1, "Username: ".to_owned());
+    editor.git_sync_ask(other, 2, "Password: ".to_owned());
+    editor.git_sync_done(ended, SyncOutcome::Cancelled);
+    key(&mut editor, "esc");
+    assert_eq!(prompt_kind(&editor), Some(PromptKind::Secret));
+    key(&mut editor, "esc");
+    assert_eq!(editor.prompt(), None);
 }
 
 #[test]

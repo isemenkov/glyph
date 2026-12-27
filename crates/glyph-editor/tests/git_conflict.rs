@@ -44,9 +44,13 @@ fn conflict_editor(marked: &str, unmerged: bool) -> Editor {
 }
 
 fn case(before: &str, command: &str, after: &str) -> Editor {
+    case_n(before, command, 1, after)
+}
+
+fn case_n(before: &str, command: &str, count: usize, after: &str) -> Editor {
     let mut editor = conflict_editor(before, true);
-    run(&mut editor, command, 1, Instant::now());
-    assert_eq!(state(&editor), after, "{command} on {before:?}");
+    run(&mut editor, command, count, Instant::now());
+    assert_eq!(state(&editor), after, "{command} x{count} on {before:?}");
     editor
 }
 
@@ -171,6 +175,34 @@ fn next_and_prev_go_between_conflicts() {
     assert!(state(&editor).starts_with("x\n#[<|]#"));
     run(&mut editor, "jump_backward", 1, Instant::now());
     assert!(state(&editor).contains("y\n#[<|]#"));
+}
+
+#[test]
+fn a_count_past_the_last_conflict_goes_to_it() {
+    case_n(
+        "#[|x]#\n<<<<<<< a\n=======\n>>>>>>> b\ny\n<<<<<<< a\n=======\n>>>>>>> b\n",
+        "git_conflict_next",
+        9,
+        "x\n<<<<<<< a\n=======\n>>>>>>> b\ny\n#[<|]#<<<<<< a\n=======\n>>>>>>> b\n",
+    );
+}
+
+#[test]
+fn an_outcome_ran_when_git_may_have_changed_the_repository() {
+    for (outcome, ran) in [
+        (OperationOutcome::Aborted(GitOperation::Merge), true),
+        (OperationOutcome::Rebased, true),
+        (OperationOutcome::RebaseStopped(1), true),
+        (OperationOutcome::RebaseHalted("edit".to_owned()), true),
+        (OperationOutcome::NotRepo, false),
+        (OperationOutcome::Nothing, false),
+        (OperationOutcome::Unsaved, false),
+        (OperationOutcome::Commit, false),
+        (OperationOutcome::Conflicted(PathBuf::from("a")), false),
+        (OperationOutcome::Failed("no".to_owned()), false),
+    ] {
+        assert_eq!(outcome.ran(), ran, "{outcome:?}");
+    }
 }
 
 #[test]
@@ -350,4 +382,13 @@ fn a_selection_ending_at_a_conflicts_start_does_not_touch_it() {
     let before = "#[a\n|]#<<<<<<< a\n1\n=======\n2\n>>>>>>> b\n";
     let editor = case(before, "git_conflict_ours", before);
     assert_eq!(editor.message(), Some("no conflict here"));
+}
+
+#[test]
+fn three_conflicts_resolved_at_once_are_each_selected() {
+    case(
+        "a\n#[<|]#<<<<<< a\n1\n=======\n2\n>>>>>>> b\nb\n#(<|)#<<<<<< a\n3\n=======\n4\n>>>>>>> b\nc\n#(<|)#<<<<<< a\n5\n=======\n6\n>>>>>>> b\nd\n",
+        "git_conflict_theirs",
+        "a\n#[2\n|]#b\n#(4\n|)#c\n#(6\n|)#d\n",
+    );
 }

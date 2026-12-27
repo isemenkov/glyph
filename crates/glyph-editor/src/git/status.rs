@@ -769,4 +769,34 @@ mod tests {
             "a"
         )));
     }
+
+    #[test]
+    fn a_tracked_path_listed_twice_is_the_later_entry() {
+        let status = Status {
+            head: true,
+            entries: vec![
+                entry(EntryKind::Changed, Some('M'), None, "a"),
+                entry(EntryKind::Changed, None, Some('D'), "a"),
+            ],
+        };
+        let rows: Vec<_> = by_path(Path::new("/r"), status)
+            .into_values()
+            .map(|e| (e.index, e.worktree))
+            .collect();
+        assert_eq!(rows, [(None, Some('D'))]);
+    }
+
+    #[test]
+    fn staging_nothing_says_so() {
+        let mut editor = Editor::new();
+        let repo = Repo {
+            root: PathBuf::from("/r"),
+            git_dir: PathBuf::from("/r/.git"),
+            common_dir: PathBuf::from("/r/.git"),
+        };
+        for (unstage, said) in [(false, "nothing to stage"), (true, "nothing to unstage")] {
+            editor.write_stage(&repo, true, &[], unstage, None);
+            assert_eq!(editor.message(), Some(said));
+        }
+    }
 }

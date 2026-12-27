@@ -238,10 +238,27 @@ shows their neighbours. Then the version and the changelog.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `BlameState::leave` `:105` T | E | Documents and views get new ids in the next project, so a popup or rest kept from the last one matches nothing |
+| `fillers` `:256` E | T | The mutant is in the loop over the hunks, not after it, and hunks with uneven stretches between them tell it apart |
+| The exclusion of `change_blocks` goes | It stays, for its line alone | It covered two mutants at column 33. The test fails with the one that compares the cache key (`:1288`); with the staged flag (`:1296`) negated, all tests pass and the reason given holds |
+| `by_path` `:133`: the first entry is kept | The later entry is kept | So the code does it |
+| `commit_message_opened` `:292`, `reword_message_opened` `:250`: opened a second time | Also opened again after the first closed | The other half of the condition |
+| `write_index` `:1200`: something is left in the index | Nothing is left, with a file at `HEAD` | Without a commit the whole file is one hunk, so unstaging leaves nothing |
+| `write_stage` `:620` through the picker | In the module | The picker runs no action without a row |
+| `git diff` touches no code besides tests and **R** | Also the hint inlay of the `diff_split` tests is a function | Two tests use it |
+| Files of the tests | `leave_project.rs` not | The tests of leaving are beside those of what is left |
 
 ## Status
 
-Planned.
+Implemented in 0.13.100 (untagged); `CI` has not run on it yet. All 70
+mutants are handled: 63 T, 1 R (`map_hunks`: the hunk's own `base` is the
+group's, checked with 20 000 random edit sequences), 6 E. The 3 **T,
+else E** are all E (`hunk_starts` twice, `place_fillers`). With each
+T mutant on, at least one new or extended test fails; with none on they
+pass. With the E mutants on, the crate's tests pass. `cargo mutants
+--list` leaves out those 6 and shows the cache key mutant of
+`change_blocks` again, nothing else. The tests of `glyph-editor` pass and
+`make lint` is clean.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

@@ -31,7 +31,8 @@ struct Sides {
     others: Vec<Filler>,
     measure: Measure,
     caches: [WrapCache; 2],
-    inlays: Inlays,
+    /// The base's and the current text's.
+    inlays: [Inlays; 2],
     cells: Option<u16>,
 }
 
@@ -45,7 +46,7 @@ impl Sides {
             others: others.to_vec(),
             measure: Measure::cells(10.0, 4),
             caches: <[WrapCache; 2]>::default(),
-            inlays: Inlays::default(),
+            inlays: <[Inlays; 2]>::default(),
             cells,
         }
     }
@@ -56,7 +57,7 @@ impl Sides {
             generation: 1,
             width: f32::from(cells) * 10.0 + 1.0,
             cache: &self.caches[n],
-            inlays: &self.inlays,
+            inlays: &self.inlays[n],
         })
     }
 
@@ -97,6 +98,8 @@ fn the_shorter_side_of_a_hunk_gets_the_missing_rows_after_it() {
 fn rows_of_other_sources_are_matched_beside_them() {
     let sides = Sides::new("a\nb\nc\n", "a\nb\nc\n", &[(1, 2), (3, 1)], None);
     assert_eq!(sides.fillers(), (vec![(1, 2), (3, 1)], vec![]));
+    let sides = Sides::new("a\nb\nc\n", "a\nb\nc\n", &[(1, 2), (2, 1)], None);
+    assert_eq!(sides.fillers(), (vec![(1, 2), (2, 1)], vec![]));
 }
 
 #[test]
@@ -118,12 +121,49 @@ fn between_hunks_only_lines_both_sides_have_are_paired() {
         Hunk::new(2..3, 4..5, Stage::Unstaged),
     ];
     assert_eq!(sides.fillers(), (vec![], vec![]));
+    let mut sides = Sides::new("a\nb\nc\nd\ne\n", "a\nb\nc\n", &[(2, 1)], None);
+    sides.hunks = vec![
+        Hunk::new(0..1, 0..1, Stage::Unstaged),
+        Hunk::new(4..5, 2..3, Stage::Unstaged),
+    ];
+    assert_eq!(sides.fillers(), (vec![(4, 1)], vec![]));
 }
 
 #[test]
 fn a_wrapped_line_beside_a_short_one_gets_its_rows_back() {
     let sides = Sides::new("a\nb\nc\n", "a\nbbb bbb bbb\nc\n", &[], Some(5));
     assert_eq!(sides.fillers(), (vec![(2, 2)], vec![]));
+}
+
+#[test]
+fn a_line_only_its_inlay_wraps_gets_its_rows_back_before_the_next_pair() {
+    let base = "a\naa\nbb\ncc\nb\n";
+    let text = "x\ny\naa\nbb\ncc\nc\n";
+    for (line, after) in [(2, 2), (3, 3), (4, 4)] {
+        let mut sides = Sides::new(base, text, &[], Some(5));
+        let pos = sides.text.line_to_char(line);
+        let len = sides.text.len_chars();
+        sides.inlays[1].set(InlaySource::Test, vec![hint(pos)], len);
+        let maps = [map(&[], &[]), map(&[], &[])];
+        let [base, current] = sides.rows(&maps);
+        assert_eq!((base.parts(line - 1), current.parts(line)), (1, 2));
+        assert_eq!(
+            fillers(&sides.hunks, &base, &current, &[line]),
+            (vec![(1, 1), (after, 1)], vec![]),
+            "line {line}"
+        );
+    }
+}
+
+fn hint(pos: usize) -> Inlay {
+    Inlay {
+        pos,
+        affinity: Affinity::Before,
+        content: InlayContent::Text {
+            text: "hint ".to_owned(),
+            role: Role::Text,
+        },
+    }
 }
 
 #[test]
@@ -219,6 +259,27 @@ fn a_wanted_split_without_room_shows_the_changes_in_the_text() {
 }
 
 #[test]
+fn a_split_wanted_for_a_document_gone_from_its_view_or_a_paired_view_does_not_open() {
+    let (mut editor, view) = diffed("a\n", "b\n");
+    let document = editor.views[&view].document;
+    let want = |editor: &mut Editor| {
+        let splits = &mut editor.git.splits;
+        splits.wanted.insert(view, (document, ChangesBase::Index));
+        editor.settle_diff_splits();
+    };
+    let other = editor.open_document(Rope::from_str("c\n"), None);
+    assert_eq!(editor.show_document(other), Ok(()));
+    want(&mut editor);
+    assert_eq!(editor.git.splits.pairs.len(), 0);
+    assert!(editor.views[&view].changes_shown.is_empty());
+    assert_eq!(editor.show_document(document), Ok(()));
+    editor.want_diff_split(view, ChangesBase::Head);
+    let first = base_view(&editor);
+    want(&mut editor);
+    assert_eq!(base_view(&editor), first);
+}
+
+#[test]
 fn leaving_the_project_drops_the_wanted_splits() {
     let (mut editor, view) = diffed("a\n", "b\n");
     let document = editor.views[&view].document;
@@ -259,16 +320,8 @@ fn only_the_view_beside_the_focused_one_follows_it() {
 fn lines_with_rows_above_and_wrapping_ones_with_inlays_are_uneven() {
     let (mut editor, view) = diffed("a\n", "a\nb\nc\nd");
     let document = editor.views[&view].document;
-    let inlay = |pos| Inlay {
-        pos,
-        affinity: Affinity::Before,
-        content: InlayContent::Text {
-            text: "hint".to_owned(),
-            role: Role::Text,
-        },
-    };
     assert_eq!(
-        editor.set_inlays(document, InlaySource::Test, vec![inlay(0), inlay(7)]),
+        editor.set_inlays(document, InlaySource::Test, vec![hint(0), hint(7)]),
         Ok(())
     );
     let doc = &editor.documents[&document];
