@@ -236,8 +236,11 @@ In progress: implemented in 0.13.71 (untagged), not fully verified.
   (4.4 to 5.7 ms of 6 ms), the three 4K cases miss (17.2 to 18.0 ms of
   13 ms).
 
-`CI` is green on `d475e00`. Still to do: the `Coverage` and `Fuzz`
-workflows on `master`.
+- `Coverage` ran on `92d57da` on 2026-12-27 (run 52098342270) in 9 min
+  and passed: 91.8 % of the lines, the least in `glyph` with 75.2 %.
+
+`CI` is green on `d475e00`. Still to do: the `Fuzz` workflow on
+`master` (run 52098578282 on `92d57da`, started 2026-12-27).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
