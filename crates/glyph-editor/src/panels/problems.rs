@@ -177,10 +177,10 @@ mod tests {
     }
 
     #[test]
-    fn an_empty_diagnostic_covers_one_grapheme() {
+    fn a_diagnostic_covers_its_text_and_an_empty_one_a_grapheme() {
         let mut editor = Editor::with_builtin_commands();
         let doc = editor.open_document(Rope::from_str("ae\u{301}b"), Some("/t/a".into()));
-        let items = vec![diagnostic(1, 1), diagnostic(3, 4)];
+        let items = vec![diagnostic(0, 4), diagnostic(1, 1), diagnostic(3, 4)];
         assert_eq!(editor.set_diagnostics(doc, items), Ok(()));
         let groups = editor.problem_groups();
         let ranges: Vec<Range> = groups[0]
@@ -188,7 +188,10 @@ mod tests {
             .iter()
             .map(|entry| entry.spot.selection.primary())
             .collect();
-        assert_eq!(ranges, [Range::new(1, 3), Range::new(3, 4)]);
+        assert_eq!(
+            ranges,
+            [Range::new(0, 4), Range::new(1, 3), Range::new(3, 4)]
+        );
     }
 
     #[test]
@@ -196,5 +199,7 @@ mod tests {
         let text = Rope::from_str("x\ne\u{301}ab\n");
         assert_eq!(column_in_line(text.slice(..), 1, 4), 1);
         assert_eq!(column_in_line(text.slice(..), 1, 5), 2);
+        let wide = Rope::from_str("x\n日e\u{301}\u{302}a\n");
+        assert_eq!(column_in_line(wide.slice(..), 1, 6), 2);
     }
 }

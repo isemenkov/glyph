@@ -96,6 +96,10 @@ fn shift_extends_the_primary_and_alt_adds_a_cursor() {
         clicked(Mode::Normal, before, 9, Unit::Word, ClickKind::Add),
         "#(o|)#ne #(t|)#wo #[three|]#"
     );
+    assert_eq!(
+        clicked(Mode::Normal, before, 0, Unit::Word, ClickKind::Add),
+        "#[one|]# #(t|)#wo three"
+    );
 }
 
 #[test]
@@ -260,6 +264,13 @@ fn the_gutter_and_the_status_line_take_clicks() {
     assert_eq!(state(&editor), "#[|one\ntwo\n]#three");
     assert_eq!(editor.click_line(view, 9, ClickKind::Replace), Ok(true));
     assert_eq!(state(&editor), "one\ntwo\n#[three|]#");
+    let mut extended = setup(Mode::Normal, "#[o|]#ne\ntwo\nthree");
+    let extended_view = extended.focused();
+    assert_eq!(
+        extended.click_line(extended_view, 9, ClickKind::Extend),
+        Ok(true)
+    );
+    assert_eq!(state(&extended), "#[one\ntwo\nt|]#hree");
     let other = editor
         .open_view(editor.focused_view().document())
         .unwrap_or_else(|err| panic!("{err}"));

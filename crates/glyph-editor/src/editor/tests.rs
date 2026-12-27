@@ -11,8 +11,10 @@ use super::*;
 use crate::command::{Context, Invocation, Scope};
 use crate::document::FileText;
 use crate::layout::{Axis, Direction};
+use crate::lsp::inlays::InlaySource;
 use crate::request::{FileRequest, Place, SyntaxRequest, UiRequest};
 use crate::rows::{Block, BlockSource, RowMap, ViewRows, VirtualRow};
+use crate::wrap::Measure;
 
 const STEP: Duration = Duration::from_millis(10);
 
@@ -1438,6 +1440,22 @@ fn a_short_line_far_into_a_text_is_highlighted() {
     assert_eq!(spans.len(), 1);
 }
 
+#[test]
+fn only_lines_over_the_limit_are_not_highlighted() {
+    for (bytes, spans) in [(4096, 1), (4097, 0), (6000, 0)] {
+        let line = format!("//{}\n", "x".repeat(bytes - 3));
+        let (mut editor, doc, _) = rust_view(&line);
+        assert!(parse_now(&mut editor));
+        let document = &editor.documents[&doc];
+        let syntax = document
+            .syntax
+            .as_ref()
+            .unwrap_or_else(|| panic!("no syntax"));
+        let found = highlight_lines(syntax, &document.rope, 0..1);
+        assert_eq!(found.len(), spans, "{bytes} bytes");
+    }
+}
+
 /// 100 lines in a view of 10 rows from `top`, the cursor on `cursor`.
 fn placed(top: usize, cursor: usize) -> (Editor, ViewId) {
     let (mut editor, doc, view, _) = two_views(&lines(100).to_string());
@@ -1450,6 +1468,34 @@ fn placed(top: usize, cursor: usize) -> (Editor, ViewId) {
     v.selection = Selection::point(at);
     v.top = Top::line(top);
     (editor, view)
+}
+
+#[test]
+fn inlays_scroll_only_a_wrapped_view_that_shows_its_cursor() {
+    for (wrap, cursor, scrolled) in [(false, 20, 20), (true, 50, 20), (true, 20, 17)] {
+        let (mut editor, view) = placed(20, cursor);
+        assert_eq!(editor.set_view_width(view, 800.0), Ok(()));
+        editor.set_measure(Measure::cells(10.0, 4));
+        editor.set_soft_wrap(wrap);
+        let doc = {
+            let v = editor
+                .views
+                .get_mut(&view)
+                .unwrap_or_else(|| panic!("no view"));
+            v.top = Top::line(20);
+            v.document
+        };
+        assert_eq!(editor.wraps(view), wrap);
+        assert_eq!(
+            editor.set_inlays(doc, InlaySource::Test, Vec::new()),
+            Ok(())
+        );
+        assert_eq!(
+            editor.view(view).map(View::anchor),
+            Ok(Top::line(scrolled)),
+            "{wrap} {cursor}"
+        );
+    }
 }
 
 #[test]

@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.103] - 2026-12-27 (untagged)
+
+### Changed
+
+- Tests for behaviour of rows, wrapping, layout, highlighting,
+  diagnostics of several servers, panels, the mouse and tags that the
+  full mutation run of 2026-12-24 found unchecked: 40 of its missed
+  mutants are killed by tests and 11 are excluded as equivalent.
+
 ## [0.13.102] - 2026-12-27 (untagged)
 
 ### Changed

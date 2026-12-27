@@ -789,6 +789,42 @@ fn a_dock_tells_what_the_last_frame_drew() {
     assert_eq!(editor.docks().get(DockSide::Bottom).drawn(), None);
     editor.set_dock_size(DockSide::Bottom, 7, 80);
     assert_eq!(editor.docks().get(DockSide::Bottom).drawn(), Some((7, 80)));
+    let height = editor
+        .panel_of(PanelKind::Problems)
+        .map(|panel| panel.list().height());
+    assert_eq!(height, Some(7));
+}
+
+#[test]
+fn a_page_moves_the_selection_by_the_rows_shown() {
+    let (mut editor, _, _) = with_problems();
+    editor.set_dock_size(DockSide::Bottom, 3, 80);
+    keys(&mut editor, "space d pagedown");
+    assert_eq!(selected(&editor, PanelKind::Problems), 3);
+    keys(&mut editor, "down pageup");
+    assert_eq!(selected(&editor, PanelKind::Problems), 1);
+}
+
+#[test]
+fn places_of_two_files_in_turns_make_two_groups() {
+    let (mut editor, a) = editor();
+    let b = open(&mut editor, "/t/b.txt", "bee\none\n");
+    for (doc, at, name) in [(a, 1, "a"), (b, 0, "b"), (a, 3, "c")] {
+        editor.show_document(doc).ok();
+        go(&mut editor, at);
+        keys(&mut editor, &format!("M {name}"));
+    }
+    keys(&mut editor, "space ' C-q");
+    assert_eq!(
+        rows(&editor, PanelKind::Locations),
+        [
+            "a.txt | 2",
+            "  one | 2:1",
+            "  three | 4:1",
+            "b.txt | 1",
+            "  bee | 1:1",
+        ]
+    );
 }
 
 #[test]

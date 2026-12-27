@@ -420,4 +420,23 @@ exclude_re = [
     'markup\.rs:\d+:19: replace < with <= in Builder<.a>::code_lines$',
     # No match lies in an empty range, so it stays empty.
     'search\.rs:\d+:35: replace < with <= in replace_in_ranges$',
+    # Past the last line no code block starts.
+    'rows\.rs:\d+:32: replace < with <= in ViewRows<.a>::gap$',
+    # A block that starts at the end has no row before it.
+    'line_blocks\.rs:\d+:50: replace < with <= in LineBlocks<T>::range$',
+    # The next line's first byte is looked up instead of carried on: the same one.
+    'line_spans\.rs:\d+:29: replace \+ with \* in LineSpans::collect$',
+    # The start of the line past the last one is the text's end too.
+    'mouse\.rs:\d+:23: replace \+ with \* in line_at$',
+    # At the same top both branches keep it.
+    'mouse\.rs:\d+:12: replace > with >= in top_within$',
+    # It only takes the slower way, which counts the same column.
+    'panels/problems\.rs:\d+:31: replace - with \+ in column_in_line$',
+    # With both sides equal the value set is the one there.
+    'view\.rs:\d+:22: replace > with >= in FollowX::followed$',
+    # The next boundary is past any position before the text's end.
+    'wrap\.rs:\d+:59: replace \+ with \* in graphemes$',
+    # A blank ends after the row's start, and a break forgets it, so it never lies at or before the start.
+    'wrap\.rs:\d+:42: replace match guard start > row with true in breaks$',
+    'wrap\.rs:\d+:(48|39): replace > with >= in breaks$',
 ]

@@ -349,3 +349,52 @@ fn cursors_that_met_forget_the_x_they_wanted() {
     run(&mut editor, "move_line_down", 2);
     assert_eq!(cursor(&editor), 7);
 }
+
+#[test]
+fn a_new_measure_and_turning_wrap_on_show_the_cursor_and_the_left_edge() {
+    let mut editor = editor_with(&"aaaa bbbb cccc dddd\n".repeat(30), 6, 20);
+    let view = editor.focused();
+    let pos = editor.focused_document().text().line_to_char(10);
+    place(&mut editor, pos);
+    editor.set_measure(Measure::cells(CELL * 4.0, 4));
+    let rows = shown(&editor);
+    assert!(
+        rows.contains(&ViewRow::Line { line: 10, part: 0 }),
+        "{rows:?}"
+    );
+    editor.set_soft_wrap(false);
+    let measured = FollowX {
+        cursor: None,
+        width: 200.0,
+        widest: 900.0,
+        cell: CELL,
+    };
+    assert_eq!(editor.follow_x(view, measured), Ok(false));
+    assert_eq!(editor.scroll_view_x(view, 50.0), Ok(true));
+    assert!(editor.focused_view().left() > 0.0);
+    editor.set_soft_wrap(true);
+    assert!(editor.focused_view().left().abs() < f32::EPSILON);
+}
+
+#[test]
+fn a_top_inside_a_line_stays_on_its_row_when_the_block_above_changes() {
+    let mut editor = editor_with(&"x ".repeat(100), 5, 10);
+    let view = editor.focused();
+    let mut set = |rows: usize| {
+        let block = Block {
+            line: 0,
+            rows: vec![VirtualRow::default(); rows].into(),
+        };
+        assert_eq!(
+            editor.set_blocks(view, BlockSource::Test, vec![block]),
+            Ok(())
+        );
+        if rows == 2 {
+            assert_eq!(editor.scroll_view(view, 6), Ok(true));
+        }
+        editor.focused_view().anchor()
+    };
+    assert_eq!(set(2), Top { line: 0, skip: 6 });
+    assert_eq!(set(5), Top { line: 0, skip: 9 });
+    assert_eq!(set(1), Top { line: 0, skip: 5 });
+}

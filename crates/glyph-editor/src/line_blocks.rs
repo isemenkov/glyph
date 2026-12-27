@@ -282,6 +282,26 @@ mod tests {
     }
 
     #[test]
+    fn lines_put_where_a_block_starts_go_into_that_block() {
+        let mut blocks = every_line(600);
+        let taken = blocks.replace(&[Replaced {
+            old: 256..257,
+            new: 3,
+        }]);
+        assert_eq!(taken, [(256, 256)]);
+        assert_eq!(lines(&blocks), [256, 258, 88]);
+    }
+
+    #[test]
+    fn a_text_without_lines_left_has_none_to_replace() {
+        let mut blocks = every_line(3);
+        assert_eq!(blocks.replace(&[Replaced { old: 0..3, new: 0 }]).len(), 3);
+        assert_eq!(lines(&blocks), Vec::<usize>::new());
+        assert_eq!(blocks.replace(&[Replaced { old: 0..0, new: 2 }]), []);
+        assert!(blocks.is_empty());
+    }
+
+    #[test]
     fn a_line_past_the_last_one_has_no_row() {
         let mut blocks = every_line(3);
         assert_eq!(blocks.row_mut(2), Some(&mut 2));

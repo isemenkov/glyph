@@ -852,6 +852,8 @@ fn edges_in(node: &Node, area: Area, gaps: Gaps, out: &mut Vec<(ViewEdge, Axis, 
 
 #[cfg(test)]
 mod tests {
+    use std::ops::Range;
+
     use proptest::prelude::*;
 
     use super::*;
@@ -920,6 +922,60 @@ mod tests {
         };
         assert_eq!(room.units(V, 10), 80);
         assert_eq!(room.units(H, 3), 48);
+    }
+
+    #[test]
+    fn gaps_that_take_the_whole_length_are_kept() {
+        let gaps = Gaps {
+            vertical: 5,
+            horizontal: 0,
+        };
+        assert_eq!(gaps.between(V, 3, 10), 5);
+        assert_eq!(gaps.between(V, 3, 9), 0);
+    }
+
+    #[test]
+    fn the_least_length_counts_cells_and_the_gaps_between_views() {
+        let wide = LayoutRoom {
+            cell: (8.0, 16.0),
+            chrome: BTreeMap::from([(v(0), (3, 5))]),
+            ..room()
+        };
+        assert_eq!(least(&leaf(0), V, &wide), 83);
+        assert_eq!(least(&leaf(0), H, &wide), 37);
+        let three = split(V, vec![leaf(0), leaf(1), leaf(2)]);
+        assert_eq!(least(&three, V, &room()), 32);
+    }
+
+    #[test]
+    fn splits_of_the_parents_axis_join_it_in_order() {
+        let shape = |children: Vec<(u32, Shape<ViewId>)>| Shape::Split(V, children);
+        let views = |ids: Range<u32>| ids.map(|n| (1, Shape::Leaf(v(n)))).collect::<Vec<_>>();
+        let mut two = views(0..2);
+        two.push((1, shape(views(2..5))));
+        two.push((1, shape(views(5..7))));
+        two.push((1, Shape::Leaf(v(7))));
+        assert_eq!(
+            Layout::from_shape(shape(two)).map(|layout| layout.root),
+            Some(split(V, (0..8).map(leaf).collect()))
+        );
+        let last = vec![(1, Shape::Leaf(v(0))), (1, shape(views(1..4)))];
+        assert_eq!(
+            Layout::from_shape(shape(last)).map(|layout| layout.root),
+            Some(split(V, (0..4).map(leaf).collect()))
+        );
+        let middle = vec![
+            (1, Shape::Leaf(v(0))),
+            (2, shape(views(1..3))),
+            (3, Shape::Leaf(v(3))),
+        ];
+        assert_eq!(
+            Layout::from_shape(shape(middle)).map(|layout| layout.root),
+            Some(weighted(
+                V,
+                vec![(1, leaf(0)), (1, leaf(1)), (1, leaf(2)), (3, leaf(3))]
+            ))
+        );
     }
 
     #[test]

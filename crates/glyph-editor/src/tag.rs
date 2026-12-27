@@ -376,6 +376,22 @@ mod tests {
     }
 
     #[test]
+    fn markup_is_skipped_up_to_its_whole_end_mark() {
+        let open = |a, b| Some(Token::Open { name: (a, b) });
+        assert_eq!(tokens("<!-- a-b <c> --><d>"), [None, open(17, 18)]);
+        assert_eq!(tokens("<![CDATA[a]<b>]]><c>"), [None, open(18, 19)]);
+        assert_eq!(tokens("<!x <a><b>"), [None, open(8, 9)]);
+        assert_eq!(tokens("<?x <a><b>"), [None, open(8, 9)]);
+    }
+
+    #[test]
+    fn spaces_in_a_tag_change_nothing() {
+        let open = |a, b| Some(Token::Open { name: (a, b) });
+        assert_eq!(tokens("<a b=  '><c>'>"), [open(1, 2)]);
+        assert_eq!(tokens("<br / ><a>"), [None, open(8, 9)]);
+    }
+
+    #[test]
     fn a_quoted_bracket_ends_no_tag() {
         assert_eq!(tokens("<a b='><c>'>"), [Some(Token::Open { name: (1, 2) })]);
     }

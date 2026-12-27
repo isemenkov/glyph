@@ -398,3 +398,27 @@ fn the_first_of_two_as_severe_shows_after_the_line() {
         }]
     );
 }
+
+#[test]
+fn a_server_replaces_only_its_own_diagnostics() {
+    let mut editor = shown(TEXT, Vec::new());
+    let doc = editor.focused_view().document();
+    let mut give = |server, items| {
+        assert_eq!(editor.set_server_diagnostics(doc, server, items), Ok(()));
+        editor
+            .focused_document()
+            .diagnostics()
+            .iter()
+            .map(|item| (item.server, item.message.clone()))
+            .collect::<Vec<_>>()
+    };
+    let kept = |server: usize, message: &str| (server, message.to_owned());
+    let one = |message| vec![item(4, Severity::Error, message)];
+    assert_eq!(give(1, one("types")), [kept(1, "types")]);
+    assert_eq!(
+        give(2, vec![item(8, Severity::Warning, "style")]),
+        [kept(1, "types"), kept(2, "style")]
+    );
+    assert_eq!(give(1, one("names")), [kept(1, "names"), kept(2, "style")]);
+    assert_eq!(give(1, Vec::new()), [kept(2, "style")]);
+}

@@ -419,6 +419,30 @@ mod tests {
     }
 
     #[test]
+    fn an_inlay_after_a_cluster_stays_with_what_follows() {
+        let after = [(5, Affinity::After, "xx")];
+        assert_eq!(with("abce\u{301}d", &after, 5), [5]);
+    }
+
+    #[test]
+    fn a_tab_beside_an_inlay_reaches_the_next_stop() {
+        use Affinity::{After, Before};
+        assert_eq!(with("\tab", &[(0, After, "x")], 6), [1]);
+        assert_eq!(with("\tab", &[(0, After, "x")], 7), Vec::<usize>::new());
+        assert_eq!(with("abc", &[(1, Before, "\t")], 6), [2]);
+        assert_eq!(with("abc", &[(1, Before, "\t")], 7), Vec::<usize>::new());
+        let measure = Measure::cells(10.0, 4);
+        assert!((inlay_width("a\tb", 0.0, &measure) - 50.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn a_row_filled_to_its_edge_after_a_break_breaks_once() {
+        let measure = Measure::new(|g| if g == "日" { 20.0 } else { 10.0 }, 40.0, 10.0);
+        let rope = Rope::from_str(" bcd日e");
+        assert_eq!(breaks(rope.slice(..), &[], 51.0, &measure), [1, 5]);
+    }
+
+    #[test]
     fn a_tab_in_an_inlay_reaches_the_next_stop() {
         let measure = Measure::new(|g| if g == "日" { 20.0 } else { 10.0 }, 40.0, 10.0);
         let two = [(0, Affinity::After, "a"), (0, Affinity::After, "\t")];

@@ -1028,6 +1028,7 @@ mod tests {
         assert_eq!(map.blocks().len(), 1);
         assert_eq!(map.block_len(3, 10), 3);
         assert_eq!(map.total(10), 13);
+        assert!(!map.is_empty());
         assert!(map.with(BlockSource::Test, Vec::new(), 2).is_empty());
     }
 
@@ -1132,6 +1133,17 @@ mod tests {
             Top { line: 1, skip: 2 }
         );
         assert_eq!(rows.last(), Top { line: 3, skip: 2 });
+    }
+
+    #[test]
+    fn rows_below_the_last_line_end_a_walk_down() {
+        let map = map(&[(2, 3)]);
+        let rope = Rope::from_str("a\nb");
+        let rows = ViewRows::new(&map, rope.slice(..), None);
+        let last = Top { line: 2, skip: 2 };
+        assert_eq!(rows.forward(Top::line(0), 9), last);
+        assert_eq!(rows.forward(Top { line: 2, skip: 1 }, 9), last);
+        assert_eq!(rows.forward(last, 1), last);
     }
 
     #[test]

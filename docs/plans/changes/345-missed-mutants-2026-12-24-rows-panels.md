@@ -240,10 +240,24 @@ shows their neighbours. Then the version and the changelog.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| A tag's test: `<!DOCTYPE html>` and `<?xml ?>` before an element | `<!x <a>` and `<?x <a>`, a `<` inside | Without a `<` inside, the mutant reads the same tokens |
+| `Editor::click_line` `:372`: a click past the last line | A `shift` click there | A plain click past the end takes the last line either way |
+| `normalize` `:785` `+` → `*`: a split in the middle | The split and its siblings of unequal weights | With equal weights the shares are not computed there |
+| `LineBlocks<T>::replace` `:54`, a run that starts where a block does | T, by the lines each block has | The values are the same; the lines go into the block before |
+| Files of the tests | Also `code_block/tests.rs`, `editor/tests.rs` and the module of `panels/problems.rs`; `tests/` `rows.rs`, `scroll.rs` and `splits.rs` not | The difference shows there, or the helpers are there |
+| Every **E** mutant alone leaves the crate's tests passing | The 11 in two sets, those of one expression in different sets | They sit in independent code, and one run of the crate's tests takes minutes |
 
 ## Status
 
-Planned.
+Implemented in 0.13.103 (untagged); `CI` has not run on it yet. All 51
+mutants are handled: 40 T, 11 E. Of the 8 **T, else E**, 4 are T
+(`Sigs::splice`, `LineBlocks<T>::replace`, `column_in_line` and `breaks`
+`:182`) and 4 are E (`ViewRows<'a>::gap` `:489`, `breaks` `:174` twice and
+`:198`). With each T mutant on, at least one new or extended test fails,
+the two of `Scan<'_>::token` `:131` by never ending; with none on they
+pass. With the E mutants on, the crate's tests pass. `cargo mutants
+--list` leaves out those 11 and no others. The tests of `glyph-editor`
+pass and `make lint` is clean.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

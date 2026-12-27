@@ -864,6 +864,8 @@ fn a_kept_scan_state_survives_a_splice_keeping_every_signature() {
     assert_eq!(sigs.held.keys().copied().collect::<Vec<_>>(), [256, 512]);
     assert!(sigs.splice(300..=300, &[10]));
     assert_eq!(sigs.held.keys().copied().collect::<Vec<_>>(), [256]);
+    assert!(sigs.splice(256..=256, &[10]));
+    assert_eq!(sigs.held.keys().copied().collect::<Vec<_>>(), [256]);
 }
 
 #[test]

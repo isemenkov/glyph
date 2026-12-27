@@ -257,6 +257,10 @@ fn a_boundary_holds_two_units_at_most_and_one_of_each_kind() {
         "/p/a.rs",
     );
     assert_eq!(gaps(&editor, 6)[5], (1, 1, 1));
+    let two_and_two =
+        "#[|m]#od m {\n    fn f() {\n        a();\n    }\n}\nfn g() { if b {\n    c();\n  }\n}\n";
+    let editor = file_editor(Mode::Normal, two_and_two, "/p/a.rs");
+    assert_eq!(gaps(&editor, 6)[5], (1, 1, 1));
 }
 
 #[test]
