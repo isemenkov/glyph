@@ -71,12 +71,22 @@ jobs:
     runs-on: [self-hosted, "glyph-ci-${{ github.run_id }}-${{ github.run_attempt }}"]
     timeout-minutes: ${{ fromJSON('{"1":50,"2":110,"3":170,"4":230}')[inputs.hours] }}
     steps:
-      # 10 minutes before the job's timeout above, to leave time for the
-      # comparison and the artifact.
-      - name: Set the time to stop confirming
+      # Recording stops 10 minutes before the job's timeout above, to leave
+      # time for the budgets, the comparison and the artifact. Confirming
+      # stops before that by what perf of head takes: 30 minutes for all
+      # benches, 5 for one.
+      - name: Set the times to stop confirming and recording
         env:
+          BENCH: ${{ inputs.bench }}
           HOURS: ${{ inputs.hours }}
-        run: echo "CONFIRM_UNTIL=$(($(date +%s) + (HOURS * 60 - 20) * 60))" >> "$GITHUB_ENV"
+        run: |
+          recording=30
+          [ -z "$BENCH" ] || recording=5
+          record_until=$(($(date +%s) + (HOURS * 60 - 20) * 60))
+          {
+            echo "RECORD_UNTIL=$record_until"
+            echo "CONFIRM_UNTIL=$((record_until - recording * 60))"
+          } >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -118,49 +128,28 @@ jobs:
           load: true
           cache-from: type=gha,scope=glyph-dev-hetzner
           cache-to: type=gha,scope=glyph-dev-hetzner,mode=max,ignore-error=true
-      - name: Profile base and head
-        env:
-          BENCH: ${{ inputs.bench }}
-          SAME: ${{ steps.refs.outputs.same }}
-        run: |
-          if [ -n "$BENCH" ]; then
-            set -- --hot "$BENCH"
-          else
-            set -- --hot --all
-          fi
-          trees="head"
-          [ "$SAME" = true ] || trees="head base"
-          # head's compose file and script for both trees, so a base from
-          # before them profiles the same way.
-          script="$GITHUB_WORKSPACE/head/docker/bench-profile.sh"
-          for tree in $trees; do
-            if ! docker compose -f head/docker-compose.yml --project-directory "$tree" -p "glyph-$tree" \
-              run --rm -T -v "$script:/usr/local/bin/bench-profile:ro" bench-profile bench-profile "$@"; then
-              if [ "$tree" = head ]; then
-                exit 1
-              fi
-              echo "::warning::profiling base failed; the comparison has head alone where base is missing"
-              echo BASE_FAILED=true >> "$GITHUB_ENV"
-            fi
-          done
       - name: Time base and head
+        id: time
         env:
           BENCH: ${{ inputs.bench }}
           SAME: ${{ steps.refs.outputs.same }}
         run: |
-          if [ -n "$BENCH" ]; then
-            benches=$BENCH
-          else
-            benches=$(cd head && docker/bench-profile.sh list)
-          fi
-          order="base head head base"
-          if [ "$SAME" = true ] || [ "${BASE_FAILED:-false}" = true ]; then
-            order="head head"
-          fi
+          # head's compose file and script for both trees, so a base from
+          # before them runs the same way.
           script="$GITHUB_WORKSPACE/head/docker/bench-profile.sh"
+          benches=$BENCH
+          [ -n "$benches" ] || benches=$(cd head && "$script" list)
+          in_base=""
+          [ "$SAME" = true ] || in_base=$(cd base && "$script" list)
           # Per bench, base and head take turns, so both run under the
           # same machine state; each tree's two runs show its spread.
           for bench in $benches; do
+            order="head head"
+            if grep -qx -e "$bench" <<< "$in_base"; then
+              order="base head head base"
+            elif [ "$SAME" = false ]; then
+              echo "$bench is new since base; timing head alone"
+            fi
             declare -A runs=([head]=0 [base]=0)
             for tree in $order; do
               runs[$tree]=$((runs[$tree] + 1))
@@ -170,25 +159,15 @@ jobs:
                 if [ "$tree" = head ]; then
                   exit 1
                 fi
-                echo "::warning::timing $bench in base failed; its table has head alone"
+                echo "::warning::timing $bench in base failed; its changes cannot be confirmed"
               fi
             done
             unset runs
           done
-      # A miss, a failed run or a head from before the table informs, it
-      # does not fail the job.
-      - name: Latency budgets of head
-        continue-on-error: true
-        run: |
-          cd head
-          { docker compose -p glyph-head run --rm -T dev \
-            env GLYPH_BENCH_BUDGET=1 cargo bench -p glyph-bench --bench typing -- full_ 2>&1 || true; } |
-            tee "$GITHUB_WORKSPACE/budgets.txt"
-          docker/bench-profile.sh budgets < "$GITHUB_WORKSPACE/budgets.txt" > "$GITHUB_WORKSPACE/budgets.md"
       - name: Confirm changes
         if: steps.refs.outputs.same == 'false'
         run: |
-          [ "${BASE_FAILED:-false}" = false ] || exit 0
+          mkdir -p base/profile
           script="$GITHUB_WORKSPACE/head/docker/bench-profile.sh"
           (cd head && docker compose -p glyph-head run --rm -T -v "$GITHUB_WORKSPACE/base/profile:/base:ro" dev \
             docker/bench-profile.sh candidates /base profile) > candidates.tsv
@@ -210,7 +189,58 @@ jobs:
               done
             done
           done
+      - name: Record head with perf
+        env:
+          BENCH: ${{ inputs.bench }}
+        run: |
+          script="$GITHUB_WORKSPACE/head/docker/bench-profile.sh"
+          benches=$BENCH
+          [ -n "$benches" ] || benches=$(cd head && "$script" list)
+          for bench in $benches; do
+            if [ "$(date +%s)" -ge "$RECORD_UNTIL" ]; then
+              echo "::warning::no time left to record $bench and the benches after it in head"
+              exit 0
+            fi
+            docker compose -f head/docker-compose.yml --project-directory head -p glyph-head \
+              run --rm -T -v "$script:/usr/local/bin/bench-profile:ro" bench-profile bench-profile --hot "$bench"
+          done
+      # Base's flamegraphs only show where a change comes from: without a
+      # confirmed one they would compare noise. A bench asked for by name
+      # is recorded in any case.
+      - name: Record base with perf
+        if: steps.refs.outputs.same == 'false'
+        env:
+          BENCH: ${{ inputs.bench }}
+        run: |
+          script="$GITHUB_WORKSPACE/head/docker/bench-profile.sh"
+          if [ -n "$BENCH" ]; then
+            benches=$(cd base && "$script" list | awk -v bench="$BENCH" '$0 == bench')
+          else
+            benches=$(cd head && docker compose -p glyph-head run --rm -T \
+              -v "$GITHUB_WORKSPACE/base/profile:/base:ro" dev docker/bench-profile.sh changed /base profile)
+          fi
+          for bench in $benches; do
+            if [ "$(date +%s)" -ge "$RECORD_UNTIL" ]; then
+              echo "::warning::no time left to record $bench and the benches after it in base"
+              exit 0
+            fi
+            docker compose -f head/docker-compose.yml --project-directory base -p glyph-base \
+              run --rm -T -v "$script:/usr/local/bin/bench-profile:ro" bench-profile bench-profile --hot "$bench" ||
+              echo "::warning::recording $bench in base failed; it has no differential flamegraph"
+          done
+      # A miss, a failed run or a head from before the table informs, it
+      # does not fail the job.
+      - name: Latency budgets of head
+        continue-on-error: true
+        run: |
+          cd head
+          { docker compose -p glyph-head run --rm -T dev \
+            env GLYPH_BENCH_BUDGET=1 cargo bench -p glyph-bench --bench typing -- full_ 2>&1 || true; } |
+            tee "$GITHUB_WORKSPACE/budgets.txt"
+          docker/bench-profile.sh budgets < "$GITHUB_WORKSPACE/budgets.txt" > "$GITHUB_WORKSPACE/budgets.md"
+      # Also when recording failed: the timings are what the run is for.
       - name: Compare
+        if: ${{ !cancelled() && steps.time.outcome == 'success' }}
         env:
           REASON: ${{ steps.refs.outputs.reason }}
         run: |

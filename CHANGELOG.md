@@ -4,6 +4,22 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.93] - 2026-12-27 (untagged)
+
+### Changed
+
+- The `Profile` workflow times the benches and confirms changes before it
+  records flamegraphs, and records the base only for benches with a
+  confirmed change, so a run no longer ends before confirming anything.
+  Benches that are new since the base are timed in head alone, without a
+  warning.
+
+### Removed
+
+- Benches of candidates settled long ago: `remap_*` and `respan_*` in
+  `typing`, and in `picker` `score_cpu_split` and every `typed_*` but
+  `typed_a_now`.
+
 ## [0.13.92] - 2026-12-27 (untagged)
 
 ### Changed

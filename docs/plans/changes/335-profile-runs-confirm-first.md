@@ -114,10 +114,15 @@ the order is right); what the benches still kept measure; starting a run.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Of the benches in `picker`, the `typed_*` candidates removed | `score_cpu_split` removed too, and `glyph-bench`'s dependencies on `nucleo-matcher` and `tree-sitter` | It timed the same candidate's copy of the ranker, not the product; nothing else used the two crates |
+| Confirming ends 40 min before the timeout | 15 min when one bench is named | One bench takes a few minutes to record; with 40, a run of 1 hour would never confirm |
+| Only `perf` of base stops when time runs out | `perf` of head too, bench by bench; neither starts in the last 10 min | A slow server would otherwise run into the timeout and lose the comparison |
+| — | `compare` runs when recording failed, and skips the differential flamegraph of an empty recording | Recording now comes after the timings, which must not be lost with it |
 
 ## Status
 
-Planned 2026-12-24.
+Implemented 2026-12-27; the `Profile` run of the definition of done waits
+for the maintainer's word (2 hours, base `e90d1fe`).
 
 | Deferred | Why | Where it would go |
 |---|---|---|

@@ -714,6 +714,7 @@ scroll/100	50000.000000" "$(divan_medians "$fixtures/divan.txt")"
     cp "$fixtures/divan-base-2.txt" "$work/cmp/base/typing.divan.2.txt"
     check "candidates" "typing	cursor_move_1080p
 typing	scroll/100" "$(cmd_candidates "$work/cmp/base" "$work/cmp/head")"
+    check "no changed bench without confirming runs" "" "$(cmd_changed "$work/cmp/base" "$work/cmp/head")"
     check "compare without confirming runs" '## Benchmarks, base against head
 
 ### Confirmed changes
@@ -749,6 +750,52 @@ No confirmed changes.
 | `scroll/10` | 4.000 µs | 5.000 µs | +25.0% (noise) | ±12.5% |
 | `scroll/100` | 40.000 µs | 50.000 µs | +25.0% | ±12.4% |' \
         "$(cmd_compare "$work/cmp/base" "$work/cmp/head" --out "$work/cmp/out")"
+
+    check "a confirmed change next to an unconfirmed one lists its bench" typing \
+        "$(cmd_changed "$work/cmp/base" "$work/cmp/head")"
+
+    # One bench per mark: base and head of both runs, ns, then the
+    # confirming runs of base and of head.
+    mkdir -p "$work/changed/base" "$work/changed/head"
+    table() {
+        local row format='%s  %-8s │ %-8s │ %-8s │ %s\n'
+        # shellcheck disable=SC2059
+        printf "$format" 'x   ' fastest slowest median mean
+        for row in "$@"; do
+            # shellcheck disable=SC2059
+            printf "$format" "├─ ${row%=*}" '1 ns' '1 ns' "${row#*=} ns" '1 ns'
+        done
+    }
+    bench_of() {
+        local name=$1 base=$2 head=$3 again_base=$4 again_head=$5 tree first again run
+        for tree in base head; do
+            first=$base again=$again_base
+            [ "$tree" = base ] || { first=$head; again=$again_head; }
+            [ -n "$first" ] || continue
+            table "a=$first" "b=$first" >"$work/changed/$tree/$name.divan.txt"
+            cp "$work/changed/$tree/$name.divan.txt" "$work/changed/$tree/$name.divan.2.txt"
+            for run in 1 2 3 4; do
+                [ -z "$again" ] || table "a=$again" "b=$again" >"$work/changed/$tree/$name.confirm.$run.txt"
+            done
+        done
+    }
+    bench_of faster 100 80 100 80
+    bench_of new "" 80 "" ""
+    bench_of same 100 100 "" ""
+    bench_of slower 100 120 100 120
+    bench_of small 100 104 "" ""
+    bench_of unconfirmed 100 120 100 101
+    bench_of untimed 100 120 "" ""
+    check "candidates of several benches" "faster slower unconfirmed untimed" \
+        "$(cmd_candidates "$work/changed/base" "$work/changed/head" | cut -f 1 | uniq | paste -sd ' ')"
+    check "benches with a confirmed change, each once" "faster
+slower" "$(cmd_changed "$work/changed/base" "$work/changed/head")"
+
+    : >"$work/cmp/base/typing.folded"
+    cp "$fixtures/stacks.folded" "$work/cmp/head/typing.folded"
+    cmd_compare "$work/cmp/base" "$work/cmp/head" --out "$work/cmp/out" >/dev/null
+    check "a recording cut off in base does not stop compare" 0 $?
+    check "and gives no differential flamegraph" "" "$(find "$work/cmp/out" -name '*.diff.svg')"
 
     check "budget table" "## Latency budgets, head
 

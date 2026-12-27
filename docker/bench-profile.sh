@@ -4,10 +4,10 @@
 # workflow. Per bench into profile/: collapsed stacks (.folded) and a
 # flamegraph (.svg), with --hot the functions with the most self time
 # (.hot.md), with --timings divan's table from a run without perf
-# (.divan.txt). timings runs divan alone, the profile workflow's second
+# (.divan.txt). timings runs divan alone, the profile workflow's first
 # pass; candidates lists what changed between two such directories,
-# confirm times those benchmarks again, and compare sets the directories
-# against each other.
+# confirm times those benchmarks again, changed lists the benches with a
+# confirmed change, and compare sets the directories against each other.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -31,6 +31,7 @@ usage: docker/bench-profile.sh [--hot] [--timings] [--keep-data] <bench> [filter
        docker/bench-profile.sh timings <bench> <out-dir> <run>
        docker/bench-profile.sh candidates <base-dir> <head-dir>
        docker/bench-profile.sh confirm <bench> <out-dir> <run> <benchmark>...
+       docker/bench-profile.sh changed <base-dir> <head-dir>
        docker/bench-profile.sh compare <base-dir> <head-dir> [--out <dir>]
        docker/bench-profile.sh budgets
        docker/bench-profile.sh list
@@ -42,7 +43,8 @@ exist; a base without timings gives head's table alone.
 candidates prints "<bench><TAB><benchmark>" for every change over twice
 the noise and over 5 %, named as in compare's tables. confirm times only
 the named benchmarks, run 1 to 4, into <bench>.confirm.<run>.txt; compare
-calls a change confirmed when those runs separate the trees.
+calls a change confirmed when those runs separate the trees. changed
+prints each bench with a confirmed change once.
 
 budgets reads the output of make bench-check on stdin and prints each
 case against its latency budget as a table.
@@ -525,6 +527,18 @@ cmd_candidates() {
     done
 }
 
+cmd_changed() {
+    [ $# -eq 2 ] || {
+        usage >&2
+        exit 2
+    }
+    local stem
+    for stem in $(stems "$2" .divan.txt); do
+        bench_rows "$1" "$2" "$stem" |
+            awk -F '\t' -v bench="$stem" '$6 == "confirmed" { found = 1 } END { if (found) print bench }'
+    done
+}
+
 cmd_compare() {
     local positional=() dest=$out/compare
     while [ $# -gt 0 ]; do
@@ -561,7 +575,9 @@ cmd_compare() {
     [ "$timed" = false ] || cat "$work/tables" >>"$report"
     [ "$timed" = true ] || printf '\nNo divan timings in head.\n' >>"$report"
     for stem in $(stems "$head" .folded); do
-        [ -f "$base/$stem.folded" ] || continue
+        if [ ! -s "$head/$stem.folded" ] || [ ! -s "$base/$stem.folded" ]; then
+            continue
+        fi
         inferno-diff-folded "$base/$stem.folded" "$head/$stem.folded" >"$dest/$stem.diff.folded"
         inferno-flamegraph --title "$stem: base to head" <"$dest/$stem.diff.folded" >"$dest/$stem.diff.svg"
         echo "$dest/$stem.diff.svg"
@@ -602,6 +618,7 @@ main() {
         timings) shift; cmd_timings "$@" ;;
         candidates) shift; cmd_candidates "$@" ;;
         confirm) shift; cmd_confirm "$@" ;;
+        changed) shift; cmd_changed "$@" ;;
         budgets) cmd_budgets ;;
         list) benches ;;
         -h | --help | help) usage ;;

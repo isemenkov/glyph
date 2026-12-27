@@ -1,7 +1,5 @@
 #![allow(clippy::expect_used)]
 
-mod research;
-
 use std::cell::{Cell, RefCell};
 use std::collections::hash_map::DefaultHasher;
 use std::env;
@@ -20,7 +18,7 @@ use divan::Bencher;
 use glyph_config::keymap::defaults;
 use glyph_config::{Key, KeyCode, KeymapFile, Languages, Modifiers};
 use glyph_core::search::{Query, find_all};
-use glyph_core::{ChangeSet, Edit, Range, Rope, Selection};
+use glyph_core::{Range, Rope, Selection};
 use glyph_editor::{
     Axis, DockSide, DocumentId, Editor, HIT_CAP, Invocation, KeyPress, Keymap, Mode, Request,
     SearchRequest, SyntaxRequest, ViewId,
@@ -29,12 +27,11 @@ use glyph_render::{
     Base, Gpu, Image, ImageDraw, Layer, OffscreenTarget, Quad, Rect, Renderer, Rgba, Scene, Shape,
     TextRun, TextSettings, TextSystem, Viewport,
 };
-use glyph_syntax::{Changed, Grammar, Syntax, Tree, highlights, input_edits, parse};
+use glyph_syntax::{Changed, Syntax, Tree, parse};
 use glyph_ui::{
     Component, Compositor, Frame, FrameInput, Hit, Lines, Minibuffer, Panes, Picker, Shaped, Size,
     TabBar, Theme, Viewport as PaneViewport,
 };
-use research::{Chunked, Pending, map_now, map_window, shift_spans};
 use wgpu::{
     Buffer, BufferDescriptor, BufferUsages, COPY_BYTES_PER_ROW_ALIGNMENT, CommandEncoderDescriptor,
     Extent3d, LoadOp, MapMode, Operations, Origin3d, PollType, RenderPassColorAttachment,
@@ -1064,7 +1061,6 @@ fn copy_4k(bencher: Bencher) {
 
 const HIT_COUNTS: [usize; 4] = [0, 1_000, 10_000, 100_000];
 const HIGHLIGHT_LINES: usize = 200;
-const WINDOW_LINES: usize = 60;
 
 /// `n` two-char hits spread evenly over `len` chars.
 fn spread_hits(len: usize, n: usize) -> Vec<Range> {
@@ -1278,96 +1274,6 @@ fn hits_worker_find_all(bencher: Bencher, pattern: &str) {
     bencher.bench(|| find_all(black_box(rope.slice(..)), &query, usize::MAX, HIT_CAP));
 }
 
-/// The document, its `hits` spread hits and one char typed where the
-/// typing bench types (line 25) or in the middle.
-fn remap_input(hits: usize, middle: bool) -> (Rope, Vec<Range>, ChangeSet, ops::Range<usize>) {
-    let rope = Rope::from_str(&document());
-    let line = if middle { rope.len_lines() / 2 } else { 25 };
-    let at = rope.line_to_char(line) + 10;
-    let changes =
-        ChangeSet::from_edits(rope.len_chars(), [Edit::insert(at, "x")]).expect("an edit");
-    let window = rope.line_to_char(line.saturating_sub(WINDOW_LINES / 2))
-        ..rope.line_to_char(line + WINDOW_LINES / 2);
-    let ranges = spread_hits(rope.len_chars(), hits);
-    (rope, ranges, changes, window)
-}
-
-fn in_window(hits: &[Range], window: &ops::Range<usize>) -> Vec<Range> {
-    research::overlapping(hits, window.clone()).to_vec()
-}
-
-/// R1 (a): every hit mapped, as the editor does now.
-#[divan::bench(args = HIT_COUNTS)]
-fn remap_a_now(bencher: Bencher, hits: usize) {
-    let (_, ranges, changes, _) = remap_input(hits, false);
-    bencher.bench(|| map_now(black_box(&ranges), &changes));
-}
-
-/// R1 (b): hits in 1024-hit chunks, those before the edit shared, those
-/// after it shifted; typed at line 25 and in the middle.
-#[divan::bench(args = HIT_COUNTS)]
-fn remap_b_chunked(bencher: Bencher, hits: usize) {
-    remap_chunked(bencher, hits, false);
-}
-
-#[divan::bench(args = HIT_COUNTS)]
-fn remap_b_chunked_middle(bencher: Bencher, hits: usize) {
-    remap_chunked(bencher, hits, true);
-}
-
-fn remap_chunked(bencher: Bencher, hits: usize, middle: bool) {
-    let (_, ranges, changes, _) = remap_input(hits, middle);
-    let chunked = Chunked::new(&ranges);
-    assert_eq!(chunked.map(&changes).ranges(), map_now(&ranges, &changes));
-    bencher.bench(|| black_box(&chunked).map(&changes));
-}
-
-/// R1 (c): only the hits of a 60-line window around the edit mapped.
-#[divan::bench(args = HIT_COUNTS)]
-fn remap_c_window(bencher: Bencher, hits: usize) {
-    let (_, ranges, changes, window) = remap_input(hits, false);
-    let all = map_now(&ranges, &changes);
-    let mapped_window = changes.map_pos(window.start, glyph_core::Assoc::Before)
-        ..changes.map_pos(window.end, glyph_core::Assoc::After);
-    assert_eq!(
-        in_window(
-            &map_window(&ranges, window.clone(), &changes),
-            &mapped_window
-        ),
-        in_window(&all, &mapped_window)
-    );
-    bencher.bench(|| map_window(black_box(&ranges), window.clone(), &changes));
-}
-
-/// R1 (d): the edit kept with the hits, the key's whole cost.
-#[divan::bench(args = HIT_COUNTS)]
-fn remap_d_pending_edit(bencher: Bencher, hits: usize) {
-    let (_, ranges, changes, _) = remap_input(hits, false);
-    let pending = Pending::new(&ranges);
-    bencher
-        .with_inputs(|| pending.clone())
-        .bench_local_refs(|pending| pending.push(&changes));
-}
-
-/// R1 (d): a frame's read of the window's hits through 1 and 8 kept
-/// edits, each one char typed after the last.
-#[divan::bench(args = HIT_COUNTS, consts = [1, 8])]
-fn remap_d_pending_read<const EDITS: usize>(bencher: Bencher, hits: usize) {
-    let (rope, ranges, _, window) = remap_input(hits, false);
-    let mut pending = Pending::new(&ranges);
-    let mut now = ranges.clone();
-    for k in 0..EDITS {
-        let len = rope.len_chars() + k;
-        let changes = ChangeSet::from_edits(len, [Edit::insert(window.start + 400 + k, "x")])
-            .expect("an edit");
-        pending.push(&changes);
-        now = map_now(&now, &changes);
-    }
-    let shown = window.start..window.end + EDITS;
-    assert_eq!(pending.overlapping(shown.clone()), in_window(&now, &shown));
-    bencher.bench(|| black_box(&pending).overlapping(shown.clone()));
-}
-
 /// The steps of R3 (a), in the order one typed char takes them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {
@@ -1461,107 +1367,6 @@ fn highlight_type_char(bencher: Bencher, step: Step) {
     bencher
         .with_inputs(|| stepped.borrow_mut().run_up_to(step))
         .bench_local_values(|()| stepped.borrow_mut().step());
-}
-
-/// The typing document as Rust with its tree, one char typed at the
-/// middle of 200 lines, the text after it and the tree edited for it.
-struct Respan {
-    rope: Rope,
-    syntax: Syntax,
-    changes: ChangeSet,
-    after: Rope,
-    edited: Syntax,
-    lines: ops::Range<usize>,
-    line: usize,
-}
-
-fn respan_input() -> Respan {
-    let rope = Rope::from_str(&document());
-    let mut syntax = Syntax::new(Grammar::Rust);
-    syntax.set_tree(parse(Grammar::Rust, &rope, None).expect("a tree"));
-    let line = (HIGHLIGHT_LINES..rope.len_lines())
-        .find(|&line| rope.line(line).len_chars() > 30)
-        .expect("a long line");
-    let at = rope.line_to_char(line) + 10;
-    let changes =
-        ChangeSet::from_edits(rope.len_chars(), [Edit::insert(at, "x")]).expect("an edit");
-    let mut after = rope.clone();
-    changes.apply(&mut after).expect("applies");
-    let mut edited = syntax.clone();
-    edited.edit(&input_edits(&changes, &rope, syntax.tree()));
-    let top = line - HIGHLIGHT_LINES / 2;
-    Respan {
-        rope,
-        syntax,
-        changes,
-        after,
-        edited,
-        lines: top..top + HIGHLIGHT_LINES,
-        line,
-    }
-}
-
-fn line_bytes(rope: &Rope, lines: ops::Range<usize>) -> ops::Range<usize> {
-    rope.line_to_byte(lines.start)..rope.line_to_byte(lines.end)
-}
-
-/// R3 (a) alone: the 200 lines queried with the edited tree.
-#[divan::bench]
-fn respan_a_all_lines(bencher: Bencher) {
-    let input = respan_input();
-    let bytes = line_bytes(&input.after, input.lines);
-    bencher.bench(|| highlights(&input.edited, &input.after, black_box(bytes.clone())));
-}
-
-/// R3 (b): only the edited line queried; the other lines keep their
-/// spans, held per line relative to its start.
-#[divan::bench]
-fn respan_b_edited_line(bencher: Bencher) {
-    let input = respan_input();
-    let bytes = line_bytes(&input.after, input.line..input.line + 1);
-    bencher.bench(|| highlights(&input.edited, &input.after, black_box(bytes.clone())));
-}
-
-/// R3 (b) after the reparse: the ranges whose syntax changed, which
-/// (b) would query again inside the 200 lines.
-#[divan::bench(sample_count = 20, sample_size = 1)]
-fn respan_b_changed_ranges(bencher: Bencher) {
-    let input = respan_input();
-    let mut parser = tree_sitter::Parser::new();
-    parser
-        .set_language(&Grammar::Rust.language())
-        .expect("the Rust grammar");
-    let mut old = parser.parse(input.rope.to_string(), None).expect("a tree");
-    for edit in input_edits(&input.changes, &input.rope, input.syntax.tree()) {
-        old.edit(&edit);
-    }
-    let new = parser
-        .parse(input.after.to_string(), Some(&old))
-        .expect("a tree");
-    let ranges: Vec<_> = old.changed_ranges(&new).collect();
-    let bytes: usize = ranges.iter().map(|r| r.end_byte - r.start_byte).sum();
-    eprintln!(
-        "changed_ranges after one char: {} ranges, {bytes} bytes",
-        ranges.len()
-    );
-    bencher.bench(|| old.changed_ranges(black_box(&new)).count());
-}
-
-/// R3 (c): the shown spans moved through the edit while the worker
-/// queries; the key's whole highlight cost.
-#[divan::bench]
-fn respan_c_shift(bencher: Bencher) {
-    let input = respan_input();
-    let spans = highlights(
-        &input.syntax,
-        &input.rope,
-        line_bytes(&input.rope, input.lines),
-    );
-    let at = input
-        .rope
-        .char_to_byte(input.rope.line_to_char(input.line) + 10);
-    eprintln!("respan_c_shift: {} spans on 200 lines", spans.len());
-    bencher.bench(|| shift_spans(black_box(&spans), at, 1));
 }
 
 /// One component's `lines` and `render` timed for the frame split.
