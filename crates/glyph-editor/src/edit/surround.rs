@@ -518,6 +518,15 @@ mod tests {
     }
 
     #[test]
+    fn any_bracket_finds_the_nearest_pair() {
+        let rope = Rope::from_str("[a,(b)]");
+        assert_eq!(
+            find(rope.slice(..), Range::new(4, 5), Kind::AnyBracket, 1),
+            Some(Ends::chars(3, 5))
+        );
+    }
+
+    #[test]
     fn an_end_alone_in_the_text_takes_its_only_line() {
         let rope = Rope::from_str(" <p> ");
         assert_eq!(removed(rope.slice(..), (1, 4)), (0, 5));

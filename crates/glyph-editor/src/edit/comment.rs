@@ -370,4 +370,9 @@ mod tests {
         assert_eq!(Markers::of(Grammar::Markdown), Some(HTML));
         assert_eq!(Markers::of(Grammar::Python), Some(HASH));
     }
+
+    #[test]
+    fn a_marker_ending_the_text_is_removed() {
+        assert_eq!(run("//", &[group(0, 0, SLASHES)]), "");
+    }
 }

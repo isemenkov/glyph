@@ -260,10 +260,27 @@ shows their neighbours. Then the version and the changelog.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `Assigned::groups` `:96` T | E | A target is left out only with an auto-jump, and then there is one group whatever the count |
+| `place_blocks` `:319` T | E | The count is cut to the lines past the last run, so no step leaves the text |
+| `build` `:416` T | E | A block holds its ranges whole, so no position lies past its end |
+| `origin_of` `:1150`: a cursor above the rows shown | Seen through a search whose preview scrolled away from where it began | The view follows the cursor everywhere else |
+| `separated_at` `:168`: `999_999` counted up | `0xfff_fff_ffff` counted up | Decimal groups are always three digits, where both signs give the same |
+| `scan` `:107`: a word that runs over two chunks | A word that ends right where a chunk does | The first is one word with the mutant too |
+| `toggle_comments` `:57`: text starting right at an injected language | Text starting right after one | At the start the mutant finds the same language |
+| `skip_transform` `:386`, `:393`: an escaped slash, a `$` in the pattern | The escaped slash with a `${1}` in the format, and a bare `$1` in the format | Without a brace in the format both ways end at the same `}` |
+| Files of the tests | `tests/` `comment.rs`, `labels.rs`, `motions.rs`, `move_text.rs`, `object_motions.rs`, `select.rs` and the modules of `edit/`; the other files of `tests/` not | The difference shows there, or the helpers are there |
+| Every **E** mutant alone leaves the crate's tests passing | The 30 in three sets, those of one expression in different sets | They sit in independent code; alone each leaves the tests of `edit/` and of the touched files passing |
 
 ## Status
 
-Planned.
+Implemented in 0.13.99 (untagged); `CI` has not run on it yet. All 89
+mutants are handled: 58 T, 1 R (`repeat_last_motion`: no repeatable
+motion reads the time), 30 E. Of the 13 **T, else E**, 7 are T and 6 are
+E (`text_end`, `next_paragraph` twice, `Block::around` three times).
+With each T mutant on, at least one new test fails; with none on they
+pass. With the E mutants on, the crate's tests pass. `cargo mutants
+--list` leaves out those 30 and no others. The tests of `glyph-editor`
+pass and `make lint` is clean.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

@@ -151,3 +151,12 @@ fn a_gap_where_a_block_comment_opens_stays_on_its_text() {
     run(&mut editor, "toggle_comments", 1, Instant::now());
     assert_eq!(state(&editor), "/* #[|]#a {} */\n");
 }
+
+#[test]
+fn a_line_right_after_an_injected_language_uses_the_outer_marker() {
+    check(
+        "/a/index.html",
+        "<script>\nlet a = 1;\n#[</script>|]#\n",
+        "<script>\nlet a = 1;\n<!-- #[</script>|]# -->\n",
+    );
+}

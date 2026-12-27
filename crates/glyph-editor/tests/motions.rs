@@ -183,7 +183,10 @@ fn paragraphs() {
     check("a\nb\n\nc\n#[d|]#\n", "[ p", "a\nb\n\n#[|c\nd]#\n");
     check("a\nb\n\n#[c|]#\nd\n", "[ p", "#[|a\nb\n\n]#c\nd\n");
     check("a\nb\n\nc\n#[d|]#\n", "2 [ p", "#[|a\nb\n\nc\nd]#\n");
+    check("a\n\nb#[c|]#d\n", "[ p", "a\n\n#[|bc]#d\n");
     check("#[a|]#b", "] p", "#[ab|]#");
+    check("a\n\n#[b|]#", "] p", "a\n\n#[b|]#");
+    check("a\n#[\n|]#", "] p", "a\n#[\n|]#");
     check_in(N, text, "v ] p", "#[a\nb\n\n|]#c\nd\n", S);
 }
 

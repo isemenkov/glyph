@@ -461,6 +461,10 @@ mod tests {
     #[test]
     fn a_selection_ending_its_line_stays_in_its_block() {
         assert_eq!(indent("a\n    ^bb^\nc\n", false), "a\n[    bb\n]c\n");
+        assert_eq!(
+            indent("a\n    b\n^    c\n^d\n", false),
+            "a\n[    b\n    c\n]d\n"
+        );
     }
 
     #[test]
@@ -491,6 +495,9 @@ mod tests {
         assert_eq!(sub("utf^8x", false), "utf[8]x");
         assert_eq!(sub("_^foo", true), "_[foo]");
         assert_eq!(sub("a ^ b", false), "a  b");
+        assert_eq!(sub("a^ b", false), "a b");
+        assert_eq!(sub("^_ a", false), "_ a");
+        assert_eq!(sub("a_^_ b", false), "a__ b");
     }
 
     #[test]
@@ -548,6 +555,7 @@ mod tests {
         assert_eq!(link("\"git+ssh://h/^r\" x"), "\"[git+ssh://h/r]\" x");
         assert_eq!(link("<http://^a>"), "<[http://a]>");
         assert_eq!(link("(^http://a)"), "([http://a])");
+        assert_eq!(link("{^http://a}"), "{[http://a]}");
         assert_eq!(link("x ^:// y"), "x :// y");
         assert_eq!(link("http://a ^b"), "http://a b");
         assert_eq!(link("a http://b c ^http://d"), "a http://b c [http://d]");
@@ -555,7 +563,7 @@ mod tests {
 
     #[test]
     fn urls_need_a_scheme_and_both_slashes() {
-        for text in ["^a:bcde", "^a:/bcde", "^a///bcde", "^://a.b"] {
+        for text in ["^a:bcde", "^a:/bcde", "^a///bcde", "^://a.b", "^http:// x"] {
             assert_eq!(link(text), text.replace('^', ""), "{text}");
         }
         assert_eq!(link("3^http://a.b"), "3[http://a.b]");

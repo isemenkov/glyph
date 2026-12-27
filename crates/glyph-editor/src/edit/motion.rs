@@ -6,7 +6,7 @@
 use glyph_core::grapheme::{next_grapheme_boundary, prev_grapheme_boundary};
 use glyph_core::{Direction, Range, RopeSlice};
 
-use crate::command::{Command, Context, Invocation, Scope};
+use crate::command::{Command, Context, Scope};
 use crate::commands::{motion, screen_row_motion, span_motion, text_row_near};
 use crate::cursor;
 use crate::document::WHOLE_FILE_LIMIT;
@@ -841,10 +841,6 @@ fn repeat_last_motion(ctx: &mut Context<'_>) -> Result<(), EditorError> {
     };
     let Some(command) = ctx.editor().registry().get(name).copied() else {
         return Ok(());
-    };
-    let invocation = Invocation {
-        now: ctx.now(),
-        ..invocation
     };
     for _ in 0..ctx.count() {
         (command.run)(&mut Context::new(ctx.editor_mut(), Some(name), invocation))?;

@@ -1248,6 +1248,15 @@ mod tests {
         assert_eq!(assigned.label(9, 2), Some('b'));
         assert_eq!(assigned.find(2, 'b'), Some(&assigned.targets()[9]));
         assert_eq!(assigned.find(2, 'c'), None);
+        assert_eq!(assigned.find_index(2, 'b'), Some(9));
+        assert_eq!(assigned.find_index(2, 'c'), None);
+    }
+
+    #[test]
+    fn without_labels_there_is_one_group() {
+        let assigned = assign(vec![target(1, 5, 11), target(1, 6, 0)], ORIGIN, &[], &[]);
+        assert!(!assigned.auto_jump());
+        assert_eq!(assigned.groups(), 1);
     }
 
     #[test]

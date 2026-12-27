@@ -684,6 +684,16 @@ mod tests {
     }
 
     #[test]
+    fn any_bracket_takes_the_innermost_pair() {
+        with("[a,(b)]", |t| {
+            assert_eq!(
+                plain(t, block(4), Object::AnyBracket, false, 4),
+                Some((4, 5))
+            );
+        });
+    }
+
+    #[test]
     fn quotes() {
         with("x \"ab\" y \"cd\"", |t| {
             assert_eq!(quoted(t, block(3), '"', false), Some((3, 5)));
@@ -709,6 +719,9 @@ mod tests {
             assert_eq!(any_quote(t, Range::new(5, 8), true), Some((2, 13)));
             assert_eq!(any_quote(t, block(16), true), Some((15, 18)));
             assert_eq!(any_quote(t, block(0), true), None);
+        });
+        with("far along \"a 'b'\"", |t| {
+            assert_eq!(any_quote(t, block(14), false), Some((14, 15)));
         });
     }
 
@@ -797,6 +810,7 @@ mod tests {
             assert_eq!(quote_ends(t, block(5), '*', 4), None);
             assert_eq!(quote_ends(t, block(4), '*', 2), Some((2, 8)));
             assert_eq!(quote_ends(t, block(6), '*', 2), Some((2, 8)));
+            assert_eq!(quote_ends(t, Range::new(4, 6), '*', 1), Some((2, 6)));
         });
     }
 }

@@ -523,6 +523,30 @@ mod tests {
     }
 
     #[test]
+    fn a_word_ending_with_a_chunk_ends_there() {
+        let mut text = String::new();
+        for n in 0..2000 {
+            write!(text, "w{n} ").unwrap_or_else(|err| panic!("{err}"));
+        }
+        let rope = Rope::from_str(&text);
+        let chunks: Vec<&str> = rope.slice(..).chunks().collect();
+        assert!(
+            chunks
+                .windows(2)
+                .any(|pair| !pair[0].ends_with(' ') && pair[1].starts_with(' '))
+        );
+        let set = scan(rope.slice(..));
+        assert_eq!(set.len(), 1990);
+        assert!((10..2000).all(|n| set.count(&format!("w{n}")) == 1));
+    }
+
+    #[test]
+    fn only_a_set_without_words_is_empty() {
+        assert!(WordSet::default().is_empty());
+        assert!(!scan(Rope::from_str("abc").slice(..)).is_empty());
+    }
+
+    #[test]
     fn the_cap_keeps_the_first_words() {
         let mut text = String::new();
         for n in 0..WORD_CAP + 10 {
@@ -585,6 +609,17 @@ mod tests {
     fn a_plain_letter_finds_an_accented_one_but_not_back() {
         assert_eq!(matching("caf\u{e9}", "cafe", 10), ["caf\u{e9}"]);
         assert_eq!(matching("cafe", "caf\u{e9}", 10), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_word_without_ascii_letters_is_found_by_plain_ones() {
+        assert_eq!(matching("ééé", "eee", 10), ["ééé"]);
+    }
+
+    #[test]
+    fn a_capital_in_the_query_matches_case() {
+        assert_eq!(matching("FOOX foox", "foo", 10), ["FOOX", "foox"]);
+        assert_eq!(matching("Foox foox", "Foo", 10), ["Foox"]);
     }
 
     #[test]

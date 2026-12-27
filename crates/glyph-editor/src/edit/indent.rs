@@ -262,6 +262,7 @@ mod tests {
         assert_eq!(step(IndentUnit::Spaces(4), "a\tb"), "   ");
         assert_eq!(step(IndentUnit::Spaces(2), ""), "  ");
         assert_eq!(step(IndentUnit::Spaces(8), "abc"), "     ");
+        assert_eq!(step(IndentUnit::Spaces(8), "\t"), "    ");
         assert_eq!(step(IndentUnit::Spaces(4), "x\nab"), "  ");
         assert_eq!(step(IndentUnit::Spaces(4), "字"), "  ");
         assert_eq!(step(IndentUnit::Spaces(4), "e\u{301}"), "   ");

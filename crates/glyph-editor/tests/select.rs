@@ -273,6 +273,7 @@ fn copy_on_the_next_and_previous_line() {
         "#(a|)#\n#(b|)#\n#(c|)#\n#[d|]#",
         N,
     );
+    check("#[ab\nc|]#d\nef", "C", "#[ab\nc|]#d\nef", N);
     check("#[a\nb|]#\nc\nd\ne", "C", "#(a\nb|)#\n#[c\nd|]#\ne", N);
     check("#[a|]#\n#(b|)#", "C", "#(a|)#\n#[b|]#", N);
     check("#[|ab]#c\nxyz", "C", "#(|ab)#c\n#[|xy]#z", N);

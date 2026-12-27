@@ -4,6 +4,16 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.99] - 2026-12-27 (untagged)
+
+### Changed
+
+- Tests for behaviour of jump labels, comments, moving text, text
+  objects, snippets and word completion that the full mutation run of
+  2026-12-24 found unchecked: 58 of its missed mutants are killed by
+  tests, one is gone with a value nothing read and 30 are excluded as
+  equivalent.
+
 ## [0.13.98] - 2026-12-27 (untagged)
 
 ### Fixed

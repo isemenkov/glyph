@@ -1453,6 +1453,29 @@ mod tests {
     }
 
     #[test]
+    fn a_transform_ends_at_its_own_brace() {
+        assert_eq!(parse("${1/a\\/b/${1}/}x", &none).text, "x");
+        assert_eq!(parse("${1/a$/$1/}x", &none).text, "x");
+    }
+
+    #[test]
+    fn an_unknown_form_in_braces_gives_no_text() {
+        assert_eq!(parse("a ${file%.*} b", &none).text, "a  b");
+    }
+
+    #[test]
+    fn uuids_are_random_with_the_variant_kept() {
+        assert_ne!(uuid()[..8], uuid()[..8]);
+        for _ in 0..64 {
+            let uuid = uuid();
+            assert!(
+                matches!(uuid.as_bytes()[19], b'8' | b'9' | b'a' | b'b'),
+                "{uuid}"
+            );
+        }
+    }
+
+    #[test]
     fn indented_lines_start_with_the_accept_line_indentation() {
         let snippet = parse("loop {\n\t${1:x}\n$0\n}", &none).indented("  ", "    ");
         assert_eq!(snippet.text, "loop {\n      x\n  \n  }");

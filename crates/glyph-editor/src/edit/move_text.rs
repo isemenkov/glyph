@@ -725,4 +725,19 @@ mod tests {
         assert_eq!(kept(Range::new(1, 0), Range::new(3, 0)), Range::new(1, 0));
         assert_eq!(kept(Range::new(0, 2), Range::new(0, 3)), Range::new(0, 3));
     }
+
+    #[test]
+    fn a_range_grows_to_whole_graphemes_in_its_direction() {
+        let old = Rope::from_str("abc");
+        let new = Rope::from_str("a\u{301}b\u{301}");
+        for (range, mapped, grown) in [
+            (Range::new(0, 2), Range::new(1, 3), Range::new(0, 4)),
+            (Range::new(2, 0), Range::new(3, 1), Range::new(4, 0)),
+        ] {
+            assert_eq!(
+                kept(old.slice(..), new.slice(..), range, mapped, Mode::Select),
+                grown
+            );
+        }
+    }
 }

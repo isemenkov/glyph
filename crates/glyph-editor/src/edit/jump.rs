@@ -528,6 +528,22 @@ mod tests {
     }
 
     #[test]
+    fn back_near_the_limit_lands_on_the_entry_it_gives() {
+        for (entries, present, oldest) in [(29, 99, 0), (30, 99, 1), (30, 5, 0)] {
+            let pushed: Vec<usize> = (0..entries).collect();
+            let mut list = list(&pushed);
+            assert_eq!(
+                list.back(at(present), 1, same),
+                Some(at(entries - 1)),
+                "{entries} entries, from {present}"
+            );
+            assert_eq!(list.entries()[list.position()], at(entries - 1));
+            assert_eq!(list.entries().len(), 30);
+            assert_eq!(lines(&list)[0], oldest);
+        }
+    }
+
+    #[test]
     fn back_with_a_count_clamps_to_the_oldest() {
         let mut list = list(&[1, 2, 3]);
         assert_eq!(list.back(at(5), 2, same), Some(at(2)));

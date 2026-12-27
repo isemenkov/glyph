@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use glyph_config::keymap;
-use glyph_core::{Range, Rope};
+use glyph_core::{ChangeSet, Edit, Range, Rope, Transaction};
 use glyph_editor::{
     Affinity, Axis, Block, BlockSource, Editor, FileText, FollowX, Inlay, InlayContent,
     InlaySource, JumpMark, Keymap, Measure, Mode, Place, Role, Top, VirtualRow,
@@ -886,4 +886,131 @@ fn search_labels_cover_the_wrapped_rows_shown_alone() {
     assert_eq!(editor.focused_view().anchor(), Top { line: 1, skip: 1 });
     keys(&mut editor, "/ a");
     assert_eq!(search_labels(&editor), [(15, Some('s'))]);
+}
+
+#[test]
+fn an_inlay_right_before_a_match_moves_it_past_the_right_edge() {
+    for hints in [[(5, "ab")], [(0, "ab")]] {
+        let mut editor = sized(Mode::Normal, "#[x|]# a1 a2 a3", 10, 7);
+        editor.set_search_labels(true);
+        keys(&mut editor, "/ a");
+        assert_eq!(search_labels(&editor), [(5, Some('s'))]);
+        keys(&mut editor, "esc");
+        hint(&mut editor, &hints);
+        keys(&mut editor, "/ a");
+        assert_eq!(search_labels(&editor), [], "{hints:?}");
+    }
+}
+
+#[test]
+fn a_letter_joined_to_the_mark_before_it_starts_no_pair() {
+    let mut editor = editor(Mode::Normal, "#[x|]# \u{600}ab ab");
+    keys(&mut editor, "g w a b");
+    assert_eq!(state(&editor), "x \u{600}ab #[a|]#b");
+    assert_eq!(labels(&editor), []);
+}
+
+#[test]
+fn a_pair_of_an_accented_letter_at_the_text_start_is_found() {
+    let mut editor = editor(Mode::Normal, "éa #[x|]#");
+    keys(&mut editor, "g w é a");
+    assert_eq!(state(&editor), "#[é|]#a x");
+}
+
+#[test]
+fn the_label_settings_are_given_back() {
+    let mut editor = editor(Mode::Normal, "#[x|]#");
+    editor.set_jump_labels(vec!['s', 'f']);
+    assert_eq!(editor.jump_labels(), ['s', 'f']);
+    editor.set_search_labels(true);
+    assert!(editor.search_labels());
+    editor.set_search_labels(false);
+    assert!(!editor.search_labels());
+}
+
+#[test]
+fn node_labels_show_only_in_their_view() {
+    let mut editor = rust_editor(Mode::Normal, CALL);
+    let first = editor.focused();
+    let second = editor.split_view(Axis::Vertical).unwrap_or(first);
+    assert_ne!(first, second);
+    assert_eq!(editor.set_view_size(second, 10, 80), Ok(()));
+    keys(&mut editor, "m n");
+    assert_eq!(node_labels(&editor).len(), 6);
+    assert_eq!(editor.jump_marks(first), []);
+}
+
+#[test]
+fn a_search_label_made_stale_by_an_edit_is_typed() {
+    let mut editor = search_editor(Mode::Normal, MATCHES);
+    keys(&mut editor, "/ a");
+    assert_eq!(search_labels(&editor)[0], (5, Some('s')));
+    let view = editor.focused();
+    let len = editor.focused_document().text().len_chars();
+    let changes =
+        ChangeSet::from_edits(len, [Edit::insert(len, "z")]).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(
+        editor.apply(view, &Transaction::new(changes), Instant::now()),
+        Ok(())
+    );
+    assert_eq!(labels(&editor), []);
+    keys(&mut editor, "s");
+    assert_eq!(typed(&editor).as_deref(), Some("as"));
+}
+
+#[test]
+fn going_back_from_a_label_in_another_view_skips_the_auto_jump() {
+    let mut editor = editor(Mode::Normal, "#[x|]# yz");
+    let first = editor.focused();
+    let second = editor.split_view(Axis::Vertical).unwrap_or(first);
+    assert_ne!(first, second);
+    let doc = editor.open_document(Rope::from_str("one\nab\nab"), None);
+    assert_eq!(editor.show_document(doc), Ok(()));
+    assert_eq!(editor.set_view_size(second, 10, 40), Ok(()));
+    let before = state(&editor);
+    assert_eq!(editor.focus(first), Ok(()));
+    keys(&mut editor, "g w a b");
+    assert_eq!(state(&editor), "one\n#[a|]#b\nab");
+    keys(&mut editor, "z");
+    assert_eq!(state(&editor), "one\nab\n#[a|]#b");
+    keys(&mut editor, "C-o");
+    assert_eq!(editor.focused(), second);
+    assert_eq!(state(&editor), before);
+}
+
+#[test]
+fn space_and_backspace_end_a_single_group() {
+    for key in ["space", "backspace"] {
+        let mut editor = editor(Mode::Normal, FIVE);
+        keys(&mut editor, "g w a b");
+        assert_eq!(labels(&editor).len(), 5);
+        keys(&mut editor, key);
+        assert_eq!(labels(&editor), [], "{key}");
+        assert_eq!(state(&editor), FIVE, "{key}");
+    }
+}
+
+#[test]
+fn search_labels_on_a_wrapped_row_go_by_its_columns() {
+    let marked = "zzzz zzzz zzzz zzzz a1zzzzz #[x|]# a2 a3 zz";
+    let mut editor = wrapped(marked, 10, 20);
+    editor.set_search_labels(true);
+    keys(&mut editor, "/ a");
+    assert_eq!(
+        state(&editor),
+        "zzzz zzzz zzzz zzzz a1zzzzz x #[a|]#2 a3 zz"
+    );
+    assert_eq!(search_labels(&editor), [(33, Some('s')), (20, Some('f'))]);
+}
+
+#[test]
+fn search_labels_far_below_the_cursor_go_from_the_first_row_shown() {
+    let mut editor = search_editor(
+        Mode::Normal,
+        &format!("#[x|]#{}a1\n\na2\n\na3\n", "\n".repeat(40)),
+    );
+    keys(&mut editor, "? a");
+    assert!(state(&editor).ends_with("a1\n\na2\n\n#[a|]#3\n"));
+    assert!(editor.focused_view().anchor().line > 0);
+    assert_eq!(search_labels(&editor), [(41, Some('s')), (45, Some('f'))]);
 }

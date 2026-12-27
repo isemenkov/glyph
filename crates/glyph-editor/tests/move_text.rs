@@ -9,6 +9,7 @@ use crate::common::{case, case_n, file_editor, keys, parse, run, setup, state};
 
 const N: Mode = Mode::Normal;
 const S: Mode = Mode::Select;
+const I: Mode = Mode::Insert;
 
 const UP: &str = "move_text_up";
 const DOWN: &str = "move_text_down";
@@ -140,6 +141,15 @@ fn closing_lines_take_one_level_less_only_for_their_own_closer() {
 }
 
 #[test]
+fn an_indented_closer_moved_up_in_its_block_keeps_its_level() {
+    rust(
+        "fn f() {\n    g(\n        a,\n        b,\n    #[)|]#;\n}\n",
+        UP,
+        "fn f() {\n    g(\n        a,\n    #[)|]#;\n        b,\n}\n",
+    );
+}
+
+#[test]
 fn indentation_stays_without_a_tree() {
     case(N, "  #[a|]#\nb\n", DOWN, "b\n  #[a|]#\n");
     rust(
@@ -232,6 +242,29 @@ fn selected_lines_indent_and_dedent_skipping_blank_ones() {
 #[test]
 fn a_selection_up_to_an_indented_line_stays_off_it() {
     case(N, "#[a\n|]##(b|)#\n", RIGHT, "#[    a\n|]#    #(b|)#\n");
+}
+
+#[test]
+fn a_gap_at_a_line_start_stays_before_the_text() {
+    case(I, "#[|]#ab\n", RIGHT, "    #[|]#ab\n");
+}
+
+#[test]
+fn ranges_moved_left_stop_at_the_one_before_on_their_line() {
+    case_n(N, "x#(ab|)# #[cd|]#\n", LEFT, 3, "#(ab|)#x#[cd|]# \n");
+    case_n(N, "x#(ab|)#\ny #[cd|]#\n", LEFT, 9, "#(ab|)#x\n#[cd|]#y \n");
+}
+
+#[test]
+fn unindenting_without_indent_leaves_the_undo_steps_alone() {
+    let mut editor = setup(N, "x#[a|]#\nb\n");
+    let now = Instant::now();
+    run(&mut editor, "delete_selection", 1, now);
+    run(&mut editor, LEFT, 1, now);
+    run(&mut editor, DOWN, 1, now);
+    assert_eq!(editor.focused_document().text().to_string(), "b\nx\n");
+    run(&mut editor, "undo", 1, now);
+    assert_eq!(editor.focused_document().text().to_string(), "x\nb\n");
 }
 
 #[test]

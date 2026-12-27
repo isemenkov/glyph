@@ -297,3 +297,14 @@ fn before_the_first_parse_the_tree_is_not_ready() {
         );
     }
 }
+
+#[test]
+fn an_object_starting_at_the_anchor_is_selected_to_its_end() {
+    check_in(
+        "/a/main.rs",
+        S,
+        "x;#[|\n]#fn a() {}\n",
+        "] f",
+        "x;#[\nfn a() {}|]#\n",
+    );
+}
