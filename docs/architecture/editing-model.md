@@ -1446,10 +1446,14 @@ cursor.
 - **Symbol cache** (`SymbolCache` on the `Document`, so linked
   windows share it): the flattened symbols as the outline's (`Symbol`
   with the tree's parent links), their source and the version they
-  were asked on. Every edit maps their ranges through its `ChangeSet`
-  (start after, end before text inserted at it, as diagnostics), so
-  the chain follows the cursor on every key; a range whose text is
-  deleted is gone from the chain.
+  were asked on. Every edit moves their ranges with the text (start
+  after, end before text inserted at it, as diagnostics), so the chain
+  follows the cursor on every key; a range whose text is deleted is
+  gone from the chain. Only the symbols reaching into the span from the
+  first edit to the last (`ChangeSet::touched`) are mapped through the
+  `ChangeSet`, those before it stay and those after it shift by the
+  change in length (change
+  [338](../plans/changes/338-symbols-moved-near-edits.md)).
 - **Asking** (`queue_breadcrumb_symbols` in `take_requests`, only
   with `set_breadcrumbs(true)`, which the binary sets unless
   `breadcrumbs = "off"`, and only for documents some view shows): the

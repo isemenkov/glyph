@@ -89,10 +89,27 @@ change 309); when symbols are asked for.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `touched` a function next to `ChangeSet` | A public method, `ChangeSet::touched` | Reads the ops it owns; the callers in `glyph-editor` need no import |
 
 ## Status
 
-Planned 2026-12-24.
+Done 2026-12-27, 0.13.104 (untagged). The tests of `glyph-core` and
+`glyph-editor` pass (3043) and `make lint` is clean. The full check is
+left to `CI`.
+
+`server_keys` `key` at 50 000 lines, the key without its requests, on
+the maintainer's machine: one run before, two after. The machine was
+under load in the runs after and "nothing" is slower there too, so
+compare symbols with "nothing" of the same run:
+
+| Key | Symbols before | Nothing before | Symbols after | Nothing after |
+|---|---|---|---|---|
+| char, first line | 831 µs | 154 µs | 210, 209 µs | 156, 166 µs |
+| char, middle | 616 µs | 142 µs | 233, 241 µs | 188, 191 µs |
+| `ret`, first line | 537 µs | 128 µs | 236, 231 µs | 193, 191 µs |
+| `ret`, middle | 563 µs | 167 µs | 270, 276 µs | 229, 226 µs |
+
+At 10 000 lines symbols add 5 to 19 µs, before 75 to 208.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

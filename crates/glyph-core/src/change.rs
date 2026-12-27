@@ -201,6 +201,29 @@ impl ChangeSet {
         })
     }
 
+    /// Where the first edit starts and the last one ends, in the text
+    /// before; `None` for an identity. A position before the start stays
+    /// and one past the end shifts by the change in length, whatever its
+    /// side.
+    #[must_use]
+    pub fn touched(&self) -> Option<(usize, usize)> {
+        let mut pos = 0;
+        let mut touched: Option<(usize, usize)> = None;
+        for op in &self.ops {
+            let start = pos;
+            match op {
+                Op::Retain(n) => {
+                    pos += n;
+                    continue;
+                }
+                Op::Delete(n) => pos += n,
+                Op::Insert { .. } => {}
+            }
+            touched = Some((touched.map_or(start, |(first, _)| first), pos));
+        }
+        touched
+    }
+
     /// # Errors
     ///
     /// `LengthMismatch` if the rope is not `len_before` chars long; the rope
@@ -734,6 +757,24 @@ mod tests {
             !ChangeSet::from_edits(4, [Edit::delete(0, 1)])
                 .unwrap()
                 .is_identity()
+        );
+    }
+
+    #[test]
+    fn touched_spans_the_first_to_the_last_edit() {
+        let touched = |edits: Vec<Edit>| ChangeSet::from_edits(10, edits).unwrap().touched();
+        assert_eq!(touched(vec![]), None);
+        assert_eq!(touched(vec![Edit::insert(0, "ab")]), Some((0, 0)));
+        assert_eq!(touched(vec![Edit::insert(10, "ab")]), Some((10, 10)));
+        assert_eq!(touched(vec![Edit::delete(3, 5)]), Some((3, 5)));
+        assert_eq!(touched(vec![Edit::replace(3, 5, "abc")]), Some((3, 5)));
+        assert_eq!(
+            touched(vec![
+                Edit::insert(2, "a"),
+                Edit::replace(4, 5, "xyz"),
+                Edit::delete(7, 9),
+            ]),
+            Some((2, 9))
         );
     }
 

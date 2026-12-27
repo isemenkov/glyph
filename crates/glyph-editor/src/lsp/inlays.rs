@@ -1,5 +1,5 @@
 use glyph_config::Color;
-use glyph_core::{Assoc, ChangeSet, Operation};
+use glyph_core::{Assoc, ChangeSet};
 
 use crate::markup::Role;
 
@@ -90,7 +90,7 @@ impl Anchored for Inlay {
 /// mapped; the ones after shift by the change in length.
 pub(crate) fn move_anchored<T: Anchored>(items: &mut Vec<T>, changes: &ChangeSet) {
     debug_assert!(items.is_sorted_by_key(|item| item.anchor().0));
-    let Some((start, end)) = touched(changes) else {
+    let Some((start, end)) = changes.touched() else {
         return;
     };
     // An item sticks to a char next to its position, so one a char away
@@ -105,25 +105,6 @@ pub(crate) fn move_anchored<T: Anchored>(items: &mut Vec<T>, changes: &ChangeSet
     }
     let kept = map_anchored(&mut items[first..last], changes);
     items.drain(first + kept..last);
-}
-
-/// The first and the last char `changes` edits, in the text before.
-fn touched(changes: &ChangeSet) -> Option<(usize, usize)> {
-    let mut pos = 0;
-    let mut touched: Option<(usize, usize)> = None;
-    for op in changes.ops() {
-        let start = pos;
-        match op {
-            Operation::Retain(n) => {
-                pos += n;
-                continue;
-            }
-            Operation::Delete(n) => pos += n,
-            Operation::Insert(_) => {}
-        }
-        touched = Some((touched.map_or(start, |(first, _)| first), pos));
-    }
-    touched
 }
 
 /// Maps every item through `changes`. Those that stay come first, sorted

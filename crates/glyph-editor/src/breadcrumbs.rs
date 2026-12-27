@@ -34,6 +34,15 @@ struct CacheAsk {
     source: SymbolSource,
 }
 
+impl Symbol {
+    /// An end before its start, as an edit over a range or a server may
+    /// leave it, becomes the start.
+    fn move_to(&mut self, range: (usize, usize), selection: (usize, usize)) {
+        self.range = (range.0, range.1.max(range.0));
+        self.selection = (selection.0, selection.1.max(selection.0));
+    }
+}
+
 /// A document's symbols as the breadcrumbs use them: flattened in
 /// document order, moved with every edit since they were asked for, and
 /// how far asking for them again is.
@@ -77,15 +86,36 @@ impl SymbolCache {
 
     /// Moves the symbols with the text `changes` makes: text inserted at
     /// a range's ends stays outside it; a range whose text is deleted is
-    /// gone.
+    /// gone. Only those the edits reach are mapped; the ones before them
+    /// stay and the ones after shift by the change in length.
     pub(crate) fn edited(&mut self, changes: &ChangeSet) {
-        if self.symbols.is_empty() || changes.is_identity() {
+        let Some((first, last)) = changes.touched() else {
             return;
+        };
+        let grown = changes.len_after().cast_signed() - changes.len_before().cast_signed();
+        let mut reached = Vec::new();
+        for (n, symbol) in self.symbols.iter_mut().enumerate() {
+            let ((start, end), (from, to)) = (symbol.range, symbol.selection);
+            let shift = if start.max(end).max(from).max(to) < first {
+                0
+            } else if start.min(end).min(from).min(to) > last {
+                grown
+            } else {
+                reached.push(n);
+                continue;
+            };
+            let moved = |pos: usize| pos.saturating_add_signed(shift);
+            symbol.move_to((moved(start), moved(end)), (moved(from), moved(to)));
         }
-        let mut positions: Vec<(usize, Assoc)> = self
-            .symbols
+        self.map_symbols(&reached, changes);
+    }
+
+    /// Maps the symbols at `reached` through `changes`.
+    fn map_symbols(&mut self, reached: &[usize], changes: &ChangeSet) {
+        let mut positions: Vec<(usize, Assoc)> = reached
             .iter()
-            .flat_map(|symbol| {
+            .flat_map(|&n| {
+                let symbol = &self.symbols[n];
                 [
                     (symbol.range.0, Assoc::After),
                     (symbol.range.1, Assoc::Before),
@@ -96,14 +126,12 @@ impl SymbolCache {
             .collect();
         changes.map_positions(&mut positions);
         let (fours, _) = positions.as_chunks::<4>();
-        for ((symbol, gone), [(start, _), (end, _), (from, _), (to, _)]) in
-            self.symbols.iter_mut().zip(&mut self.gone).zip(fours)
-        {
+        for (&n, &[(start, _), (end, _), (from, _), (to, _)]) in reached.iter().zip(fours) {
+            let symbol = &mut self.symbols[n];
             if symbol.range.0 < symbol.range.1 && end <= start {
-                *gone = true;
+                self.gone[n] = true;
             }
-            symbol.range = (*start, (*end).max(*start));
-            symbol.selection = (*from, (*to).max(*from));
+            symbol.move_to((start, end), (from, to));
         }
     }
 
@@ -521,6 +549,7 @@ fn wanted(doc: &Document) -> Option<bool> {
 #[cfg(test)]
 mod tests {
     use glyph_core::{Edit, Rope};
+    use proptest::prelude::*;
 
     use super::*;
 
@@ -604,6 +633,20 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_range_at_an_insert_moves_after_it() {
+        let text = Rope::from_str(&"x".repeat(100));
+        let mut empty = symbol("empty", (10, 10));
+        empty.selection = (10, 10);
+        let (symbols, tree) = flattened(vec![empty], text.slice(..));
+        let mut cache = SymbolCache::default();
+        cache.store(symbols, tree, SymbolSource::Lsp, 1);
+        edit(&mut cache, 10, 0, "yy");
+        assert_eq!(cache.symbols[0].range, (12, 12));
+        assert_eq!(cache.symbols[0].selection, (12, 12));
+        assert_eq!(cache.gone, [false]);
+    }
+
+    #[test]
     fn fresh_needs_the_source_and_version() {
         let cache = cache();
         assert!(cache.fresh(SymbolSource::Lsp, 1).is_some());
@@ -637,5 +680,63 @@ mod tests {
             dirs_of(Path::new("/etc/hosts"), Path::new(""), None).len(),
             2
         );
+    }
+
+    fn positions() -> impl Strategy<Value = (usize, usize)> {
+        prop_oneof![
+            4 => (0usize..=60, 0usize..12).prop_map(|(start, len)| (start, (start + len).min(60))),
+            1 => (0usize..=60, 0usize..=60),
+        ]
+    }
+
+    proptest! {
+        #[test]
+        fn moving_near_the_edits_equals_mapping_every_symbol(
+            outer in proptest::collection::vec((positions(), positions()), 0..8),
+            inner in proptest::collection::vec((positions(), positions()), 0..8),
+            rounds in proptest::collection::vec(
+                proptest::collection::vec((0usize..20, 0usize..6, "[a-z]{0,4}"), 0..5),
+                1..4,
+            ),
+        ) {
+            let node = |(range, selection)| SymbolNode {
+                selection,
+                ..symbol("s", range)
+            };
+            let mut nodes: Vec<SymbolNode> = outer.into_iter().map(node).collect();
+            let inner: Vec<SymbolNode> = inner.into_iter().map(node).collect();
+            match nodes.first_mut() {
+                Some(first) => first.children = inner,
+                None => nodes = inner,
+            }
+            let mut len = 60;
+            let text = Rope::from_str(&"x".repeat(len));
+            let (symbols, tree) = flattened(nodes, text.slice(..));
+            let mut near = SymbolCache::default();
+            near.store(symbols, tree, SymbolSource::Lsp, 1);
+            let mut all = near.clone();
+            let every: Vec<usize> = (0..all.symbols.len()).collect();
+            for spans in rounds {
+                let mut from = 0;
+                let mut edits = Vec::new();
+                for (gap, delete, insert) in spans {
+                    let start = from + gap;
+                    if start > len {
+                        break;
+                    }
+                    let end = (start + delete).min(len);
+                    edits.push(Edit::replace(start, end, insert));
+                    from = end;
+                }
+                let changes = ChangeSet::from_edits(len, edits).expect("edits");
+                len = changes.len_after();
+                near.edited(&changes);
+                if !changes.is_identity() {
+                    all.map_symbols(&every, &changes);
+                }
+                prop_assert_eq!(&near.symbols, &all.symbols);
+                prop_assert_eq!(&near.gone, &all.gone);
+            }
+        }
     }
 }
