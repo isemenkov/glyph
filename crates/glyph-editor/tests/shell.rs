@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use glyph_core::Rope;
+use glyph_core::{Rope, Selection};
 use glyph_editor::{
     Document, Editor, EditorError, FileText, Mode, Place, PromptKind, ReadOnly, Request,
     ShellAction, ShellOutput, ShellRequest,
@@ -325,4 +325,33 @@ fn repeat_keeps_the_change_before_the_command() {
 #[test]
 fn an_empty_range_after_a_line_break_takes_no_break() {
     check("a\n#[|]#", "|", &["hi\n"], "a\n#[hi|]#");
+}
+
+#[test]
+fn every_prompt_says_what_becomes_of_the_output() {
+    for (key, label) in [
+        ("|", "pipe: "),
+        ("A-|", "pipe-to: "),
+        ("!", "insert-output: "),
+        ("A-!", "append-output: "),
+    ] {
+        let mut e = editor(N, "#[ab|]#c");
+        keys(&mut e, key);
+        assert_eq!(e.prompt().map(glyph_editor::Prompt::label), Some(label));
+    }
+}
+
+#[test]
+fn two_commands_at_once_each_get_their_own_output() {
+    let mut e = editor(N, "#[ab|]# cd");
+    let (first, _) = start(&mut e, "|");
+    e.set_selection(e.focused(), Selection::single(3, 5))
+        .unwrap_or_else(|err| panic!("{err}"));
+    let (second, inputs) = start(&mut e, "A-|");
+    assert_eq!(inputs, some(&["cd"]));
+    assert_ne!(first, second);
+    e.shell_result(second, Ok(printed(&[""])), Instant::now());
+    assert_eq!(e.focused_document().text().to_string(), "ab cd");
+    e.shell_result(first, Ok(printed(&["xy"])), Instant::now());
+    assert_eq!(e.focused_document().text().to_string(), "xy cd");
 }

@@ -1,9 +1,9 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use crate::common::{EditorBuilder, run, setup};
+use crate::common::{EditorBuilder, run, setup, state};
 use glyph_config::{Key, KeyCode};
-use glyph_core::{ChangeSet, Edit, Rope};
+use glyph_core::{ChangeSet, Edit, Rope, Selection};
 use glyph_editor::{
     Editor, EditorError, Encoding, FileText, KeyPress, Mode, Place, PromptKind, ReadOnly, Request,
     SessionRequest,
@@ -126,7 +126,7 @@ fn other_keys_leave_the_offer_open() {
     let mut editor = editor();
     let before = text(&editor);
     editor.offer_recovery(&names(&["a.txt"]));
-    for other in ["x", "i", "Y", "C-y", "ret", ":"] {
+    for other in ["x", "i", "Y", "C-y", "C-n", "A-n", "c", "A-c", "ret", ":"] {
         key(&mut editor, other);
         assert_eq!(kind(&editor), Some(PromptKind::Recover), "{other}");
     }
@@ -383,4 +383,30 @@ fn the_question_takes_esc_without_a_modifier_only() {
     }
     key(&mut editor, "esc");
     assert_eq!(kind(&editor), None);
+}
+
+#[test]
+fn a_restore_onto_an_open_document_is_undone_to_its_selection() {
+    let mut editor = editor();
+    let other = editor.open_document(Rope::from_str("other"), None);
+    editor
+        .open_view(other)
+        .unwrap_or_else(|err| panic!("{err}"));
+    editor
+        .open_view(other)
+        .unwrap_or_else(|err| panic!("{err}"));
+    let path = PathBuf::from("/tmp/a.txt");
+    let file = || FileText::new(Rope::from_str("abcd"));
+    editor.open_file(path.clone(), file(), Place::Focused);
+    let view = editor.focused();
+    assert_eq!(editor.set_selection(view, Selection::single(2, 3)), Ok(()));
+    let changes =
+        ChangeSet::from_edits(4, [Edit::insert(0, "new ")]).unwrap_or_else(|err| panic!("{err}"));
+    editor
+        .restore(Some(path), file(), &changes, Encoding::Utf8)
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(editor.focused_document().version(), 1);
+    assert_eq!(state(&editor), "new ab#[c|]#d");
+    run(&mut editor, "undo", 1, Instant::now());
+    assert_eq!(state(&editor), "ab#[c|]#d");
 }

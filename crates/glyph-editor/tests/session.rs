@@ -792,3 +792,51 @@ fn opening_a_file_still_being_restored_waits_and_a_split_asks_for_it() {
         [(PathBuf::from(B), place)]
     );
 }
+
+#[test]
+fn registers_not_kept_or_too_large_do_not_come_back() {
+    let mut editor = editor();
+    let big = "x".repeat(glyph_editor::REGISTER_CAP + 1);
+    editor.seed_history(History {
+        version: SESSION_VERSION,
+        registers: BTreeMap::from([
+            ('a', vec!["kept".to_owned()]),
+            ('b', vec![big]),
+            ('+', vec!["clip".to_owned()]),
+        ]),
+        ..History::default()
+    });
+    assert!(editor.registers().get('a').is_some());
+    assert!(editor.registers().get('b').is_none());
+    assert!(editor.registers().get('+').is_none());
+}
+
+#[test]
+fn another_file_that_fails_keeps_the_jump_waiting_for_its_own() {
+    const C: &str = "/p/c.txt";
+    let ws = workspace(
+        split(
+            glyph_editor::SavedAxis::Vertical,
+            vec![
+                SavedLayout::View(SavedView {
+                    jumps: vec![spot(B, 7, 1)],
+                    jump_position: 1,
+                    ..view(A, &Selection::single(0, 1))
+                }),
+                SavedLayout::View(view(B, &Selection::point(0))),
+                SavedLayout::View(view(C, &Selection::point(0))),
+            ],
+        ),
+        0,
+    );
+    let (mut editor, _) = restore(ws);
+    answer(&mut editor, A, "a\n");
+    keys(&mut editor, "C-o");
+    editor.restore_failed(Path::new(C));
+    answer(&mut editor, B, &text(5));
+    assert_eq!(
+        path_of(&editor, editor.focused_view().document()),
+        Some(PathBuf::from(B))
+    );
+    assert_eq!(editor.focused_view().selection(), &Selection::single(7, 8));
+}

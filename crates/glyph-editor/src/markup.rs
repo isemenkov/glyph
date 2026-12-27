@@ -1103,4 +1103,63 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn a_copy_is_equal_and_another_text_is_not() {
+        let markup = md("one *two*");
+        for laid_out in [false, true] {
+            if laid_out {
+                assert_eq!(texts(&markup, 20), ["one two"]);
+            }
+            assert_eq!(markup.clone(), markup);
+            assert_eq!(markup.clone().rows(20), markup.rows(20));
+            assert_eq!(markup, md("one *two*"));
+            assert_ne!(markup, md("one two"));
+        }
+    }
+
+    #[test]
+    fn an_indent_as_wide_as_the_room_is_dropped() {
+        assert_eq!(texts(&md("> ab"), 3), ["│ a", "│ b"]);
+        assert_eq!(texts(&md("> ab"), 2), ["ab"]);
+    }
+
+    #[test]
+    fn spaces_count_between_words_and_go_at_a_rows_start() {
+        assert_eq!(texts(&Markup::plain("  a\n  b"), 9), ["a", "b"]);
+        assert_eq!(texts(&Markup::plain("a b c d"), 5), ["a b c", "d"]);
+    }
+
+    #[test]
+    fn a_cell_is_cut_at_a_grapheme_written_in_two_ways() {
+        let markup = md("| abcd&#x301;efgh |\n|---|\n");
+        assert_eq!(texts(&markup, 5), ["abc…"]);
+    }
+
+    #[test]
+    fn a_paragraph_ends_before_loose_html() {
+        assert_eq!(texts(&md("para\n\n<div>\n"), 20), ["para", "", "<div>"]);
+    }
+
+    #[test]
+    fn an_inner_list_leaves_no_gap_in_the_outer_one() {
+        assert_eq!(
+            texts(&md("- a\n  - b\n- c\n\npara\n"), 20),
+            ["• a", "  • b", "• c", "", "para"]
+        );
+    }
+
+    #[test]
+    fn every_word_of_a_line_is_colored_and_a_color_goes_on_over_lines() {
+        let colored = |row: &MarkupRow| {
+            roles(row)
+                .into_iter()
+                .map(|(text, _)| text.to_owned())
+                .collect::<Vec<_>>()
+        };
+        let rows = md("```rust\nstruct A;\n/* b\nc */ struct D;\n```").rows(40);
+        assert_eq!(colored(&rows[0]), ["struct", "A", ";"]);
+        assert_eq!(colored(&rows[1]), ["/* b"]);
+        assert_eq!(colored(&rows[2]), ["c */", "struct", "D", ";"]);
+    }
 }

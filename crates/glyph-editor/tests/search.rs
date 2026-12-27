@@ -1040,3 +1040,85 @@ fn the_last_range_left_is_primary_when_the_primary_goes() {
     search(&mut e, "K", "a");
     assert_eq!(state(&e), "#(ab|)# #[ac|]# cd");
 }
+
+#[test]
+fn a_prompt_scans_up_to_4_mib_at_once() {
+    let mut e = editor("#[x|]#");
+    let text = format!("{}far", "......\n".repeat((4 << 20) / 7 - 1));
+    e.open_file(
+        PathBuf::from("/near"),
+        FileText::new(Rope::from_str(&text)),
+        Place::Focused,
+    );
+    keys(&mut e, "/");
+    typing(&mut e, "far");
+    assert_eq!(shown(&e).0, "far");
+    assert_eq!(prompt_jobs(&mut e), []);
+}
+
+#[test]
+fn selected_text_of_the_limit_is_searched_anywhere_in_the_text() {
+    let mut e = editor("0123456789#[abc|]#");
+    e.set_scan_limit(3);
+    search(&mut e, "s", "b");
+    assert_eq!(state(&e), "0123456789a#[b|]#c");
+}
+
+#[test]
+fn replacing_keeps_the_direction_of_the_ranges() {
+    let mut e = editor("#[|abc]# #(abc|)#");
+    line(&mut e, "s/b/xx/");
+    assert_eq!(state(&e), "#[|axxc]# #(axxc|)#");
+}
+
+/// Answers the search for all hits asked for last with `ranges`.
+fn answer_hits(e: &mut Editor, ranges: Vec<Range>) {
+    let (document, version, generation) = e
+        .take_requests()
+        .into_iter()
+        .find_map(|request| match request {
+            Request::Search(SearchRequest::FindAll {
+                document,
+                version,
+                generation,
+                ..
+            }) => Some((document, version, generation)),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("nothing asked"));
+    assert!(e.search_result(document, version, generation, ranges, false));
+}
+
+fn hits_serial(e: &Editor) -> Option<u64> {
+    e.search_hits().map(glyph_editor::Hits::serial)
+}
+
+#[test]
+fn every_set_of_hits_has_a_serial_of_its_own() {
+    let mut e = editor("#[a|]# b a");
+    search(&mut e, "/", "a");
+    answer_hits(&mut e, vec![Range::new(0, 1), Range::new(4, 5)]);
+    let first = hits_serial(&e);
+    search(&mut e, "/", "b");
+    answer_hits(&mut e, vec![Range::new(2, 3)]);
+    assert!(first.is_some());
+    assert_ne!(hits_serial(&e), first);
+}
+
+#[test]
+fn an_edit_of_another_document_leaves_the_hits() {
+    let mut e = editor("#[a|]# b a");
+    let view = e.focused();
+    let other = e.open_document(Rope::from_str("other"), None);
+    let beside = e.open_view(other).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(e.focus(view), Ok(()));
+    search(&mut e, "/", "a");
+    answer_hits(&mut e, vec![Range::new(0, 1), Range::new(4, 5)]);
+    let before = hits_serial(&e);
+    let changes =
+        ChangeSet::from_edits(5, vec![Edit::insert(0, "an")]).unwrap_or_else(|err| panic!("{err}"));
+    let tx = glyph_core::Transaction::new(changes);
+    assert_eq!(e.apply(beside, &tx, Instant::now()), Ok(()));
+    assert!(before.is_some());
+    assert_eq!(hits_serial(&e), before);
+}

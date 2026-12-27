@@ -590,3 +590,15 @@ fn closing_a_document_drops_the_jump_waiting_in_its_view_only() {
     open(&mut editor, "/t/a.txt", TEXT);
     assert_eq!(line(&editor), 5);
 }
+
+#[test]
+fn opening_the_file_shown_at_its_place_pushes_no_jump() {
+    let (mut editor, doc) = editor();
+    go(&mut editor, 5);
+    editor
+        .run_typed("open /t/a.txt", Instant::now())
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(editor.focused_view().document(), doc);
+    assert_eq!(line(&editor), 5);
+    assert_eq!(jumps(&editor), Vec::<usize>::new());
+}

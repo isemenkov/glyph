@@ -955,3 +955,54 @@ fn picker_resume_runs_from_the_line() {
     typed(&mut editor, "picker-resume");
     assert_eq!(editor.message(), Some("nothing to resume"));
 }
+
+#[test]
+fn prompt_keys_with_a_modifier_they_do_not_take_do_nothing() {
+    let mut editor = scratch("#[a|]#");
+    typed(&mut editor, "log");
+    colon(&mut editor);
+    type_text(&mut editor, "l");
+    for press in [
+        "S-ret", "C-ret", "A-ret", "S-esc", "A-esc", "S-up", "C-up", "A-up",
+    ] {
+        key(&mut editor, press);
+        assert_eq!(input(&editor), ("l".to_owned(), 1), "{press}");
+    }
+    key(&mut editor, "esc");
+    colon(&mut editor);
+    key(&mut editor, "up");
+    for press in ["S-down", "C-down", "A-down"] {
+        key(&mut editor, press);
+        assert_eq!(input(&editor).0, "log", "{press}");
+    }
+    key(&mut editor, "down");
+    assert_eq!(input(&editor).0, "");
+}
+
+#[test]
+fn tab_completes_no_command_in_a_search_or_shell_prompt() {
+    for prompt in ["/", "?", "|", "!"] {
+        let mut editor = scratch("#[a|]#");
+        type_text(&mut editor, prompt);
+        type_text(&mut editor, "und");
+        for press in ["tab", "S-tab"] {
+            key(&mut editor, press);
+            assert_eq!(input(&editor), ("und".to_owned(), 3), "{prompt} {press}");
+        }
+    }
+}
+
+#[test]
+fn a_prompt_without_a_history_recalls_no_commands() {
+    let mut editor = scratch("#[a|]#");
+    typed(&mut editor, "log");
+    type_text(&mut editor, "mst");
+    assert!(matches!(
+        editor.prompt().map(Prompt::kind),
+        Some(PromptKind::SurroundTag(_))
+    ));
+    for press in ["up", "down", "tab"] {
+        key(&mut editor, press);
+        assert_eq!(input(&editor), (String::new(), 0), "{press}");
+    }
+}

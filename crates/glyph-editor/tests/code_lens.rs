@@ -397,3 +397,28 @@ fn lenses_of_an_older_text_or_with_an_ask_out_are_not_resolved() {
     keys(&mut editor, "i x esc");
     assert_eq!(sent(&mut editor).1, []);
 }
+
+#[test]
+fn a_split_keeps_its_first_row_when_some_lenses_go() {
+    let text = "x\n".repeat(100);
+    let lenses = vec![lens(74, Some("one")), lens(76, Some("two"))];
+    let (mut editor, _, _) = answered(&text, lenses);
+    let first = editor.focused();
+    at(&mut editor, 80);
+    assert_eq!(editor.scroll_view_to(first, 35), Ok(true));
+    let shown = editor.focused_view().anchor();
+    let second = editor
+        .split_view(glyph_editor::Axis::Vertical)
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(rows_in(&editor, second), rows_in(&editor, first));
+    let changes = glyph_core::ChangeSet::from_edits(200, [glyph_core::Edit::delete(74, 76)])
+        .unwrap_or_else(|err| panic!("{err}"));
+    let tx = glyph_core::Transaction::new(changes);
+    assert_eq!(editor.apply(first, &tx, Instant::now()), Ok(()));
+    sent(&mut editor);
+    assert_eq!(rows_in(&editor, second).len(), 1);
+    assert_eq!(
+        editor.view(second).map(glyph_editor::View::anchor),
+        Ok(shown)
+    );
+}

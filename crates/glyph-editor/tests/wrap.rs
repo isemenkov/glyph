@@ -3,8 +3,8 @@ use std::time::Instant;
 use crate::common::EditorBuilder;
 use glyph_core::{Range, Selection};
 use glyph_editor::{
-    Affinity, Block, BlockSource, Editor, Inlay, InlayContent, InlaySource, Invocation, Measure,
-    Role, Top, ViewRow, VirtualRow, cursor_position,
+    Affinity, Block, BlockSource, Editor, FollowX, Inlay, InlayContent, InlaySource, Invocation,
+    Measure, Role, Top, ViewRow, VirtualRow, cursor_position,
 };
 
 const CELL: f32 = 10.0;
@@ -217,6 +217,7 @@ fn horizontal_scroll_stays_off_while_wrapping() {
     let view = editor.focused();
     assert_eq!(editor.scroll_view_x(view, 50.0), Ok(false));
     assert!(editor.focused_view().left().abs() < f32::EPSILON);
+    assert_eq!(editor.follow_x(view, FollowX::default()), Ok(false));
 }
 
 #[test]

@@ -495,3 +495,24 @@ fn the_review_counts_the_matches_not_found_again() {
         Some("1 in 1 file, 1 skipped")
     );
 }
+
+#[test]
+fn another_prompt_closed_keeps_the_replacement_asked_for() {
+    let mut editor = editor();
+    rank_everywhere(&mut editor);
+    let first = editor.active_window();
+    let second = editor.new_window();
+    keys(&mut editor, "A-R");
+    type_text(&mut editor, "score");
+    assert_eq!(editor.activate(second), Ok(()));
+    keys(&mut editor, ": esc");
+    assert_eq!(editor.activate(first), Ok(()));
+    keys(&mut editor, "ret");
+    assert_eq!(
+        editor.picker().map(glyph_editor::Picker::kind),
+        Some(&PickerKind::Replace {
+            pattern: "rank".to_owned(),
+            with: "score".to_owned(),
+        })
+    );
+}

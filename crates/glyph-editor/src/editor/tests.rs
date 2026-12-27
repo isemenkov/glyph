@@ -1471,3 +1471,22 @@ fn blocks_holding_the_cursor_scroll_only_from_the_start_to_a_cursor_shown() {
         );
     }
 }
+
+#[test]
+fn nothing_drawn_is_kept_once_the_caches_are_forgotten() {
+    let (mut editor, _, view) = rust_view("fn a() {}\n");
+    assert!(parse_now(&mut editor));
+    assert_ne!(editor.highlights(view, 0..1).len(), 0);
+    assert!(editor.caches.highlighted().borrow().contains_key(&view));
+    editor.forget_view_caches();
+    assert!(editor.caches.highlighted().borrow().is_empty());
+}
+
+#[test]
+fn a_view_without_rows_shows_no_cursor() {
+    let (mut editor, _, view, _) = two_views("a\nb\n");
+    for (rows, shown) in [(0, false), (1, true)] {
+        assert_eq!(editor.set_view_size(view, rows, 80), Ok(()));
+        assert_eq!(editor.cursor_line_shown(&editor.views[&view]), shown);
+    }
+}

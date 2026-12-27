@@ -463,7 +463,6 @@ impl Editor {
             return true;
         }
         match locations.as_slice() {
-            [] if kind == GotoKind::References => self.set_message("no references found"),
             [] => self.set_message(format!("no {} found", kind.feature())),
             [one] if kind != GotoKind::References => {
                 let spot = self.location_spot(one);
@@ -618,5 +617,16 @@ mod tests {
         assert_eq!(asks.window_of(1), None);
         assert_eq!(asks.window_of(2), Some(WindowId(2)));
         assert_eq!(asks.window_of(257), Some(WindowId(1)));
+    }
+
+    #[test]
+    fn leaving_the_project_drops_a_quit_that_waited() {
+        let mut asks = Asks::default();
+        assert_eq!(asks.next_seq(WindowId(1)), 1);
+        asks.quit = Some(false);
+        asks.leave();
+        assert_eq!(asks.quit, None);
+        assert_eq!(asks.window_of(1), None);
+        assert_eq!(asks.next_seq(WindowId(1)), 2);
     }
 }

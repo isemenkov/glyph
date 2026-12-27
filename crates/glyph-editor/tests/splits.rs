@@ -400,3 +400,35 @@ fn dragging_an_edge_says_whether_it_moved() {
     assert_eq!(sizes(&editor)[0], (30, 100));
     assert!(!editor.drag_edge(edge, 30));
 }
+
+#[test]
+fn another_document_in_a_view_keeps_its_width_and_its_turn() {
+    let (mut editor, a, b, _) = three();
+    keys(&mut editor, "C-w k");
+    assert_eq!(editor.focused(), b);
+    size(&mut editor, b, 20, 90);
+    let other = editor.open_document(Rope::from_str("x\n"), None);
+    editor
+        .show_document(other)
+        .unwrap_or_else(|err| panic!("{err}"));
+    let view = editor.focused_view();
+    assert_eq!((view.height(), view.width()), (20, 90));
+    keys(&mut editor, "C-w h");
+    assert_eq!(editor.focused(), a);
+    keys(&mut editor, "C-w l");
+    assert_eq!(editor.focused(), b);
+}
+
+#[test]
+fn closing_another_view_keeps_the_preview() {
+    let (mut editor, _, a) = editor();
+    select_line(&mut editor, a, 2);
+    keys(&mut editor, "C-w v");
+    let b = editor.focused();
+    let before = selection(&editor, b);
+    keys(&mut editor, "/ s i x");
+    assert_ne!(selection(&editor, b), before);
+    assert_eq!(editor.close_view(a), Ok(()));
+    keys(&mut editor, "esc");
+    assert_eq!(selection(&editor, b), before);
+}

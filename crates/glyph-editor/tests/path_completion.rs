@@ -360,3 +360,17 @@ fn a_directory_of_hidden_entries_alone_lists_them_after_a_dot() {
     assert!(editor.completion_result(doc, completions[0], false, Vec::new(), now));
     assert_eq!(labels(&editor), [".env"]);
 }
+
+#[test]
+fn a_change_in_normal_mode_lists_no_directory() {
+    let now = Instant::now();
+    let (mut editor, _) = pathed("./src/ab\n", 6, None, true, true);
+    let view = editor.focused();
+    assert_eq!(
+        editor.set_selection(view, glyph_core::Selection::single(6, 7)),
+        Ok(())
+    );
+    keys(&mut editor, "d", now);
+    assert_eq!(text(&editor), "./src/b\n");
+    assert_eq!(listed(&mut editor), []);
+}

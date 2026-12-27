@@ -1616,3 +1616,14 @@ fn an_edit_names_unsaved_files_only_when_it_leaves_some() {
     assert_eq!(edit("x").as_deref(), Some("changed 1 file, 1 unsaved"));
     assert_eq!(edit("y").as_deref(), Some("changed 1 file"));
 }
+
+#[test]
+fn a_line_past_the_end_of_an_open_document_is_its_last_line() {
+    let (mut editor, _) = served(TEXT, 26);
+    editor.open_document(Rope::from_str("a\nbb\ncc"), Some(PathBuf::from("/w/c.rs")));
+    keys(&mut editor, "g d");
+    let (seq, _, _) = goto_asked(&mut editor);
+    let location = Location::line_only(PathBuf::from("/w/c.rs"), 3);
+    assert!(editor.goto_result(seq, Ok(vec![location]), Instant::now()));
+    assert_eq!(primary(&editor).0, 5);
+}

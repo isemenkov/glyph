@@ -361,3 +361,18 @@ fn reload_of_a_shorter_text_puts_other_views_on_its_last_line() {
     assert_eq!(editor.reload(doc, 0, &changes, &file("x\nx\n")), Ok(true));
     assert_eq!(editor.view(view).map(glyph_editor::View::top), Ok(2));
 }
+
+#[test]
+fn undoing_a_reload_brings_back_the_selection_the_view_had() {
+    let (mut editor, doc) = opened("ab#[c|]#d", file("abcd"), N);
+    let other = editor.open_document(Rope::from_str("other"), None);
+    let view = editor.focused();
+    editor
+        .open_view(other)
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(editor.focus(view), Ok(()));
+    let changes = replace(4, 0, 0, "new ");
+    assert_eq!(editor.reload(doc, 0, &changes, &file("new abcd")), Ok(true));
+    run(&mut editor, "undo", 1, Instant::now());
+    assert_eq!(state(&editor), "ab#[c|]#d");
+}

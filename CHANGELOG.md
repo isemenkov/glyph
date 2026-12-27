@@ -4,6 +4,16 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.102] - 2026-12-27 (untagged)
+
+### Changed
+
+- Tests for behaviour of prompts, views, jumps, the Markdown layout,
+  going to a place, searching, sessions, windows and shell commands that
+  the full mutation run of 2026-12-24 found unchecked: 68 of its missed
+  mutants are killed by tests, one is gone with a message written twice
+  and 15 are excluded as equivalent.
+
 ## [0.13.101] - 2026-12-27 (untagged)
 
 ### Changed

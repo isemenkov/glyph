@@ -586,4 +586,37 @@ mod tests {
         assert_eq!(LineEnding::Lf.name(), "LF");
         assert_eq!(LineEnding::Crlf.name(), "CRLF");
     }
+
+    #[test]
+    fn text_added_to_a_generated_document_raises_its_version() {
+        let mut doc = Document::new(Rope::from_str("a\n"), None);
+        doc.append_generated("b\n");
+        assert_eq!(doc.text(), "a\nb\n");
+        assert_eq!(doc.version(), 1);
+        doc.append_generated("c\n");
+        assert_eq!(doc.version(), 2);
+    }
+
+    #[test]
+    fn the_text_before_an_edit_is_kept_for_each_that_needs_it() {
+        let doc = || Document::new(Rope::from_str("a"), None);
+        assert_eq!(doc().before_edit(), None);
+        let mut parsed = doc();
+        parsed.set_grammar(Some(Grammar::Rust));
+        assert!(parsed.before_edit().is_some());
+        let mut synced = doc();
+        synced.synced = Some(Synced {
+            encoding: glyph_core::position::Encoding::Utf16,
+            pending: Vec::new(),
+        });
+        assert!(synced.before_edit().is_some());
+        let mut changed = doc();
+        changed.git.changes = Some(crate::git::diff::Changes {
+            hunks: Vec::new(),
+            unstaged: Vec::new(),
+            staged: Vec::new(),
+            version: 0,
+        });
+        assert!(changed.before_edit().is_some());
+    }
 }

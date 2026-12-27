@@ -378,3 +378,15 @@ fn stashes_asked_for_in_a_project_left_open_nothing_in_the_next() {
     assert!(!editor.git_stashes(late, stashes()));
     assert!(editor.picker().is_none());
 }
+
+#[test]
+fn a_u_in_the_message_is_a_letter() {
+    let mut editor = editor();
+    run(&mut editor, "git_stash");
+    type_text(&mut editor, "undo");
+    assert_eq!(
+        editor.prompt().map(|prompt| prompt.kind().clone()),
+        Some(PromptKind::Stash { untracked: true })
+    );
+    assert_eq!(editor.prompt().map(Prompt::input), Some("undo"));
+}

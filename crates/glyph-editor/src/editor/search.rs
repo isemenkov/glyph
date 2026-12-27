@@ -453,3 +453,32 @@ impl Editor {
         }));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_answer_is_taken_for_its_view_kind_and_pattern_only() {
+        let mut editor = Editor::new();
+        let doc = editor.open_document(Rope::from_str("a b"), None);
+        let other = editor.open_view(doc).unwrap_or_else(|err| panic!("{err}"));
+        let view = editor.open_view(doc).unwrap_or_else(|err| panic!("{err}"));
+        editor.save_place();
+        if let Some(preview) = &mut editor.window.preview {
+            preview.far = Some(FarSearch {
+                kind: SearchKind::Forward,
+                pattern: "a".to_owned(),
+                state: FarState::Answered(None),
+            });
+        }
+        let taken = |editor: &Editor, kind, pattern| editor.answered(kind, pattern).is_some();
+        assert!(taken(&editor, SearchKind::Forward, "a"));
+        assert!(!taken(&editor, SearchKind::Backward, "a"));
+        assert!(!taken(&editor, SearchKind::Forward, "b"));
+        assert_eq!(editor.focus(other), Ok(()));
+        assert!(!taken(&editor, SearchKind::Forward, "a"));
+        assert_eq!(editor.focus(view), Ok(()));
+        assert!(taken(&editor, SearchKind::Forward, "a"));
+    }
+}

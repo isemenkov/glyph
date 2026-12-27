@@ -1015,3 +1015,18 @@ fn paste_requests(editor: &mut Editor) -> usize {
         .filter(|request| matches!(request, Request::Ui(UiRequest::Paste { .. })))
         .count()
 }
+
+#[test]
+fn a_paste_of_nothing_fits_the_ranges_to_normal_mode_only() {
+    let mut editor = system(Mode::Select, "ab#[\n|]#c");
+    keys(&mut editor, "space p");
+    let seq = paste_seq(&mut editor);
+    assert_eq!(editor.mode(), N);
+    paste(&mut editor, seq, "");
+    assert_eq!(state(&editor), "a#[b|]#\nc");
+    let mut editor = system(I, "a#[|]#b");
+    keys(&mut editor, "C-r +");
+    let seq = paste_seq(&mut editor);
+    paste(&mut editor, seq, "");
+    assert_eq!(state(&editor), "a#[|]#b");
+}

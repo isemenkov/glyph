@@ -364,3 +364,24 @@ fn the_keys_of_a_finished_command_are_forgotten() {
     );
     assert_eq!(editor.pending().keys(), []);
 }
+
+#[test]
+fn the_keys_waiting_are_the_ones_typed() {
+    let editor = after(N, "#[a|]#", "g");
+    assert_eq!(editor.pending().keys(), [key("g")]);
+}
+
+#[test]
+fn zero_without_a_count_drops_the_register_named() {
+    let mut editor = after(N, "#[a|]#", "\" a");
+    assert_eq!(editor.pending().register(), Some('a'));
+    keys(&mut editor, "0");
+    assert_eq!(editor.pending().register(), None);
+}
+
+#[test]
+fn shift_ret_is_no_character_to_look_for() {
+    let editor = after(N, "#[a|]#b\nc", "f S-ret");
+    assert_eq!(state(&editor), "#[a|]#b\nc");
+    assert_eq!(pending(&editor), "");
+}

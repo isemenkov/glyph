@@ -449,3 +449,50 @@ fn the_command_line_opens_a_window() {
     assert_eq!(editor.run_typed("new-window", Instant::now()), Ok(()));
     assert_eq!(editor.windows().len(), 2);
 }
+
+#[test]
+fn a_paste_goes_to_the_window_that_waits() {
+    let mut editor = editor();
+    editor.set_clipboard_available(true);
+    let (first, window) = second(&mut editor);
+    keys(&mut editor, "space p");
+    let requests = taken(&mut editor);
+    let [Request::Ui(UiRequest::Paste { seq, target })] = requests.as_slice() else {
+        panic!("{requests:?}");
+    };
+    activate(&mut editor, first);
+    let pasted = editor.paste_result(*seq, *target, Ok("XY".to_owned()), Instant::now());
+    assert_eq!(pasted, Ok(()));
+    assert_eq!(text(&editor), "beXYta\ngamma\n");
+    activate(&mut editor, window);
+    assert_eq!(editor.waiting_paste(), None);
+}
+
+#[test]
+fn the_overlays_of_every_window_are_named() {
+    let mut editor = editor();
+    assert_eq!(editor.overlay_ids(), []);
+    open_at(&mut editor, &["a.rs"]);
+    let explorer = crate::explorer::explorer(&editor).id();
+    let window = editor.new_window();
+    activate(&mut editor, window);
+    taken(&mut editor);
+    let picker = file_picker(&mut editor);
+    let mut ids = editor.overlay_ids();
+    ids.sort_unstable();
+    assert_eq!(ids, [explorer, picker]);
+}
+
+#[test]
+fn closing_a_window_only_drawn_keeps_the_typing_where_it_was() {
+    let mut editor = editor();
+    let first = editor.active_window();
+    let drawn = editor.new_window();
+    editor.new_window();
+    keys(&mut editor, "i x");
+    assert_eq!(editor.show_window(drawn), Ok(()));
+    assert_eq!(editor.close_window(drawn), Ok(()));
+    activate(&mut editor, first);
+    keys(&mut editor, "y esc u");
+    assert_eq!(text(&editor), "beta\ngamma\n");
+}

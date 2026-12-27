@@ -1,4 +1,7 @@
-use glyph_editor::{Editor, Mode};
+use std::time::{Duration, Instant};
+
+use glyph_config::{Key, KeyCode, Modifiers};
+use glyph_editor::{Editor, KeyPress, Mode};
 
 use crate::common::{file_editor, keys, parse, state};
 
@@ -144,4 +147,20 @@ fn before_any_change_it_does_nothing() {
     let mut e = editor("#[a|]#b");
     keys(&mut e, ".");
     assert_eq!(state(&e), "#[a|]#b");
+}
+
+#[test]
+fn a_repeated_change_is_made_at_the_time_of_the_repeat() {
+    let mut e = editor("#[a|]#bcd");
+    let start = Instant::now();
+    let later = start + Duration::from_secs(60);
+    for (key, now) in [('d', start), ('.', later)] {
+        let key = Key::new(KeyCode::Char(key), Modifiers::NONE);
+        e.key(&KeyPress::new(key), now)
+            .unwrap_or_else(|err| panic!("{err}"));
+    }
+    assert_eq!(text(&e), "cd");
+    e.run_typed("earlier 30s", later)
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(text(&e), "bcd");
 }

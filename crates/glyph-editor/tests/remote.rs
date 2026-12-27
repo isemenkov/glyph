@@ -399,3 +399,28 @@ fn what_needs_the_local_project_is_refused_over_ssh_only() {
         assert_eq!(editor.message(), Some(why), "{name}");
     }
 }
+
+#[test]
+fn a_target_without_a_host_starts_nothing_and_says_nothing() {
+    for typed in ["", "ssh://", "  "] {
+        let mut editor = editor();
+        prompt_with(&mut editor, &[]);
+        key(&mut editor, "C-u");
+        type_text(&mut editor, typed);
+        key(&mut editor, "ret");
+        assert_eq!(editor.prompt(), None);
+        assert_eq!(editor.take_requests(), Vec::<Request>::new(), "{typed:?}");
+        assert_eq!(editor.message(), None, "{typed:?}");
+    }
+}
+
+#[test]
+fn the_remote_is_the_host_of_the_project() {
+    let mut editor = editor();
+    assert!(editor.remote().is_none());
+    editor.set_remote(Some(&box_target()));
+    assert_eq!(
+        editor.remote().map(|remote| remote.host.as_str()),
+        Some("box")
+    );
+}

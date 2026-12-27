@@ -176,11 +176,13 @@ fn the_active_window_comes_first() {
             saved_window("/q/1")
         ]
     );
-    let odd = Workspace {
-        active: 7,
-        ..workspace.clone()
-    };
-    assert_eq!(odd.clone().active_first(), odd);
+    for active in [3, 7] {
+        let odd = Workspace {
+            active,
+            ..workspace.clone()
+        };
+        assert_eq!(odd.clone().active_first(), odd);
+    }
 }
 
 /// Starts `explorer-new <name>` and gives the batch's id.

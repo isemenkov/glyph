@@ -285,10 +285,30 @@ shows their neighbours. Then the version and the changelog.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `Editor::goto_result_here` `:466` T | R: the arm is gone | The arm below it builds the same message from the kind's name |
+| `Location::from_units` `:225` T | E | Only a range that ends on another line gets there without its end known, and what is read past the text kept is cut off again |
+| `Builder<'a>::push` `:566` T | E | `tight` is read inside a list only, and the start of an outermost list sets it |
+| `replace_in_ranges` `:733` `<` → `<=` T | E | No match lies in an empty range, so it stays empty and has no direction |
+| `Pending::feed` `:240`: `0` runs what is bound to it | `0` after a register's name drops the register | A binding that starts with a digit is refused |
+| `char_argument` `:414`: `Alt-Enter` | `Shift-Enter` | A key with `Alt` or `Ctrl` is refused before |
+| `Editor::dispatch_key` `:265`: the completion menu | The listing of a path's directory after a change in normal mode | It is asked for at the same place and shows as a request |
+| `Asks::leave` `:310`: an answer asked for before leaving | A quit that waited, in the module | The answer is refused anyway, as its document is gone |
+| Files of the tests | Also `tests/` `code_lens.rs`, `git_stash.rs`, `path_completion.rs`, `replace_files.rs` and `wrap.rs`, `editor/tests.rs`, and the modules of `document.rs`, `editor/search.rs` and `editor/spots.rs`; `tests/` `editor.rs`, `history.rs`, `scroll.rs` and `undo_file.rs` and the module of `search.rs` not | The difference shows there, or the helpers are there |
+| Every **E** mutant alone leaves the crate's tests passing | The 15 in five sets, those of one expression in different sets | They sit in independent code, and one run of the crate's tests takes minutes |
 
 ## Status
 
-Planned.
+Implemented in 0.13.102 (untagged); `CI` has not run on it yet. All 84
+mutants are handled: 68 T, 1 R, 15 E. Of the 7 **T, else E**, 1 is T
+(`Builder<'a>::text`) and 6 are E (`wrap` `:416`, `code_lines` three
+times, `from_units` `:201` twice); the one **T, else R** is T. Where the
+table's line and operator fit a second mutant (`before_edit`,
+`Editor::prompt_key` `:467`, `Editor::show`), it was checked too. With
+each T mutant on, at least one new or extended test fails; with none on
+they pass. With the E mutants on, the crate's tests pass, and those of
+the Markdown layout and `from_units` give the same results on thousands
+of random texts. `cargo mutants --list` leaves out those 15 and no
+others. The tests of `glyph-editor` pass and `make lint` is clean.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

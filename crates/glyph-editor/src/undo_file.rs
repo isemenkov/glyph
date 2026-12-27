@@ -189,4 +189,9 @@ mod tests {
         assert_eq!(UNDO_AGE.as_secs(), 7_776_000);
         assert_eq!(UNDO_HEADER, 37);
     }
+
+    #[test]
+    fn a_history_is_kept_up_to_16_mib() {
+        assert_eq!(UNDO_BYTES, 16_777_216);
+    }
 }

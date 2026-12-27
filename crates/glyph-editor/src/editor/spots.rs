@@ -506,4 +506,18 @@ mod tests {
         assert!(!same(&closed("/a", 3, 0)));
         assert!(!same(&closed("/b", 2, 0)));
     }
+
+    #[test]
+    fn a_spot_in_a_document_that_is_gone_is_not_gone_to() {
+        let mut editor = Editor::new();
+        let shown = editor.focused_view().document;
+        let gone = editor.open_document(glyph_core::Rope::from_str("abc"), None);
+        assert_eq!(editor.close_document(gone), Ok(()));
+        let spot = Spot {
+            at: Where::Open(gone),
+            selection: Selection::point(2),
+        };
+        assert_eq!(editor.go_to_spot(spot), Ok(()));
+        assert_eq!(editor.focused_view().document, shown);
+    }
 }
