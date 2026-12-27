@@ -452,14 +452,14 @@ them and names the scope: `changed` when the last run is 14 or more days
 old, `full` when the last full run is 90 or more, each only if a pure
 crate changed since.
 
-Last run: 2026-11-30 (9c41789)
+Last run: 2026-12-24 (92d57da)
 
-Last full run: 2026-11-30 (9c41789)
+Last full run: 2026-12-24 (92d57da)
 
-Most of that run's `glyph-editor` kills (8 547 of 11 593) and up to 147
-of 724 in `glyph-syntax` are void: they came from saved seeds of failing
-property tests, so mutants missed there went unseen. The run of
-2026-12-10 was cut off and void in the same way (3 451 of 5 896 in
+Of the full run of 2026-11-30 most `glyph-editor` kills (8 547 of
+11 593) and up to 147 of 724 in `glyph-syntax` are void: they came from
+saved seeds of failing property tests, so mutants missed there went
+unseen. The run of 2026-12-10 was cut off and void in the same way (3 451 of 5 896 in
 `glyph-editor`); it is not recorded.
 
 The full run of 2026-12-22 on `e90d1fe` (run 51114372209) holds but was

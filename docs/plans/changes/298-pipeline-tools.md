@@ -231,8 +231,13 @@ In progress: implemented in 0.13.71 (untagged), not fully verified.
   programs running. Change 167 measured 12.2 ms for the 4K `type_char`
   draw. This change touches no drawing code; the cause is not known.
 
-`CI` is green on `d475e00`. Still to do: the `Coverage`, `Fuzz` and
-`Profile` workflows on `master`.
+- `Profile` ran on `87bad1f` on 2026-12-24 (run 51587877268) and printed
+  the budgets: on the Hetzner server the three 1080p cases meet theirs
+  (4.4 to 5.7 ms of 6 ms), the three 4K cases miss (17.2 to 18.0 ms of
+  13 ms).
+
+`CI` is green on `d475e00`. Still to do: the `Coverage` and `Fuzz`
+workflows on `master`.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
