@@ -10,6 +10,8 @@ set -euo pipefail
 
 # ci/mutants-due.sh reads the pure crates from this line.
 crates=(glyph-core glyph-editor glyph-config glyph-lsp glyph-remote glyph-syntax)
+[ -z "${MEASURE_CRATE:-}" ] || crates=("$MEASURE_CRATE")
+runner=${MEASURE_RUNNER:-$(cd "$(dirname "$0")" && pwd)/test-limit.sh}
 mib=1048576
 # One worker over glyph-editor (2026-11-04): memory.peak and its /tmp
 # copy with target dir, each plus 25 %.
@@ -197,7 +199,7 @@ if [ "$lists" = true ]; then
 fi
 
 isolated() {
-    GLYPH_TEST_DATA=$test_data GLYPH_TEST_TMP=$stage/tests "$here/test-limit.sh" "$@"
+    GLYPH_TEST_DATA=$test_data GLYPH_TEST_TMP=$stage/tests "$runner" "$@"
 }
 # shellcheck disable=SC2016 # the inner shell expands it
 if ! isolated sh -c 'echo x >"$TMPDIR/x"' || isolated sh -c 'echo x >"$0"' "$stage/outside" 2>/dev/null; then
@@ -263,14 +265,14 @@ fi
 threads=$((cpus / jobs > 1 ? cpus / jobs : 1))
 echo "$(gib "$free") free in $tmp; jobs: $jobs, test threads per job: $threads"
 
-command=(cargo mutants --config "$stage/mutants.toml" --shuffle "${packages[@]}" "${jobs_args[@]}" "${args[@]}" "${shard_args[@]}")
+command=(cargo mutants --config "$stage/mutants.toml" --no-shuffle "${packages[@]}" "${jobs_args[@]}" "${args[@]}" "${shard_args[@]}")
 echo "\$ ${command[*]}"
 
 before=$(stat -c %i mutants.out 2>/dev/null || true)
 # Parallel workers sharing one target dir test each other's builds: each
 # copy of the tree needs its own.
 env -u CARGO_TARGET_DIR NEXTEST_PROFILE=mutants NEXTEST_TEST_THREADS="$threads" \
-    "$runner_var=$here/test-limit.sh" GLYPH_TEST_DATA="$test_data" GLYPH_TEST_TMP="$stage/tests" \
+    "$runner_var=$runner" GLYPH_TEST_DATA="$test_data" GLYPH_TEST_TMP="$stage/tests" \
     PROPTEST_RNG_SEED="$seed" \
     "${command[@]}" &
 pid=$!

@@ -85,40 +85,15 @@ jobs:
           path: ${{ runner.temp }}/earlier
           run-id: ${{ inputs.resume }}
           github-token: ${{ github.token }}
-      - name: Mutation run
-        env:
-          SCOPE: ${{ inputs.scope }}
-          BASE: ${{ inputs.base }}
-          RESUME: ${{ inputs.resume }}
-          PART: ${{ inputs.part }}
-        run: |
-          case $SCOPE in
-            changed) args="--changed-since last" ;;
-            full) args="" ;;
-            diff)
-              git diff "origin/$BASE...HEAD" > mutants.diff
-              args="--in-diff mutants.diff"
-              ;;
-          esac
-          earlier=$RUNNER_TEMP/earlier
-          if [ "${PART#*/}" -gt 1 ]; then
-            args="$args --shard $PART"
-            earlier=$earlier/part-${PART%/*}-of-${PART#*/}
-          fi
-          # A part cut off before it tested anything has nothing to go
-          # on with.
-          if [ -n "$RESUME" ] && [ -d "$earlier" ]; then
-            mv "$earlier" mutants.out
-            args="$args --iterate"
-          fi
-          make mutants ARGS="$args"
+      - name: Measure
+        run: measure/run.sh
       - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: mutants-part-${{ inputs.index }}
-          path: mutants.out/
+          path: measure-out/
           # The summary job puts them all in the artifact mutants.out.
-          retention-days: 3
+          retention-days: 30
           overwrite: true
           if-no-files-found: ignore
 
