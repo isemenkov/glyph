@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use glyph_config::{KeymapFile, keymap};
 use glyph_core::position::Encoding;
@@ -246,6 +246,11 @@ fn a_query_matches_the_rows_loaded_and_loads_none() {
             .map(|picker| (picker.matched(), picker.total())),
         Some((1, 2))
     );
+    let names: Vec<(String, bool)> = (0..2)
+        .filter_map(|n| editor.picker()?.row(n))
+        .map(|(item, _)| (item.cells[3].text.to_string(), item.cells[3].matched))
+        .collect();
+    assert_eq!(names, [("a".to_owned(), false), ("b".to_owned(), true)]);
     keys(&mut editor, "A-l");
     assert_eq!(sent(&mut editor), []);
     keys(&mut editor, "backspace @ n o p e");
@@ -352,4 +357,19 @@ fn every_root_is_loaded_and_the_spinner_stops_with_the_last() {
     let count = editor.picker().and_then(|picker| picker.row(1));
     let count = count.map(|(item, _)| item.cells[6].text.to_string());
     assert_eq!(count.as_deref(), Some(""), "one call is not counted");
+}
+
+#[test]
+fn a_late_answer_after_the_cursor_moved_opens_nothing_and_says_so() {
+    let (mut editor, _) = served(both());
+    keys(&mut editor, "space C");
+    let seq = sent(&mut editor)[0].0;
+    at(&mut editor, 0);
+    let late = Instant::now() + Duration::from_secs(1);
+    assert!(editor.hierarchy_result(seq, Ok(vec![row("a", 0, 3, 0)]), late));
+    assert!(editor.picker().is_none());
+    assert_eq!(
+        editor.message(),
+        Some("the call hierarchy came after the cursor moved")
+    );
 }

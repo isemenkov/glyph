@@ -639,6 +639,17 @@ mod tests {
         assert!(tokens.lines.is_empty());
     }
 
+    #[test]
+    fn an_edit_that_changes_nothing_keeps_the_tokens_without_the_text_before() {
+        let rope = Rope::from_str("ab cd");
+        let mut tokens = state(&rope, vec![token(0, 2, "macro")]);
+        tokens.edited(&ChangeSet::identity(5), None, &rope);
+        assert_eq!(shown(&tokens, &rope), pairs(&[("ab", "macro")]));
+        let (changes, after) = edit(&rope, vec![Edit::insert(0, "x")]);
+        tokens.edited(&changes, None, &after);
+        assert_eq!(shown(&tokens, &after), []);
+    }
+
     type Rows = Vec<(usize, Vec<LineToken>)>;
 
     fn rows(state: &SemanticState) -> Rows {

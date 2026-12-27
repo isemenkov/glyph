@@ -4,6 +4,15 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.94] - 2026-12-27 (untagged)
+
+### Changed
+
+- Tests for behaviour of the language server features and the popups that
+  the full mutation run of 2026-12-24 found unchecked: 72 of its missed
+  mutants are killed by tests, one is gone with a redundant check and 11
+  equivalent ones are excluded.
+
 ## [0.13.93] - 2026-12-27 (untagged)
 
 ### Changed

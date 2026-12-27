@@ -275,10 +275,19 @@ shows their neighbours. Then the version and the changelog.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `Editor::sync_view_diagnostics` `:561` `\|\|` → `&&` T | R: the check of the key is gone, only the lines with rows are asked | Rows stand only where a line is listed, so with none listed the old code set no rows over no rows |
+| Files of the tests | Also `tests/` `git_blame.rs`, `git_log.rs` and `navigation.rs`; `tests/` `colors.rs`, `inlays.rs`, `lsp.rs`, `semantic_tokens.rs` and `word_completion.rs` not | The difference shows there, or the helpers are there |
+| Every **E** mutant alone leaves the crate's tests passing | The 11 on together, in three sets where one place has several | They sit in independent code, and one run of the crate's tests takes minutes |
 
 ## Status
 
-Planned.
+Implemented in 0.13.94 (untagged); `CI` has not run on it yet. All 84
+mutants are handled: 72 T, 1 R, 11 E. Of the 10 **T, else E**, 5 are T
+and 5 are E (`Shown::colors` and the 4 in `move_anchored`). With each T
+mutant on, at least one new test fails; with none on they pass. With the
+11 on, all tests of `glyph-editor` pass. `cargo mutants --list` leaves
+out those 11 and no others. The tests of `glyph-editor` pass and
+`make lint` is clean.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

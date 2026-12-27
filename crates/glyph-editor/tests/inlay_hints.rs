@@ -6,8 +6,8 @@ use glyph_config::{KeymapFile, keymap};
 use glyph_core::position::Encoding;
 use glyph_core::{Rope, Selection};
 use glyph_editor::{
-    Affinity, Doc, DocumentId, Editor, InlayHint, Keymap, LspRequest, Mode, Request, SWATCH_TEXT,
-    ServerFeatures,
+    Affinity, Diagnostic, Doc, DocumentId, Editor, InlayHint, Keymap, LspRequest, Mode, Request,
+    SWATCH_TEXT, ServerFeatures, Severity,
 };
 
 use crate::common::keys;
@@ -356,4 +356,45 @@ fn the_deadline_is_when_the_edited_text_is_asked_for() {
     let due = editor.deadline().unwrap_or_else(|| panic!("no deadline"));
     editor.tick(due);
     assert_eq!(asked(&mut editor).len(), 1);
+}
+
+#[test]
+fn an_edit_restarts_the_wait_and_waiting_does_not() {
+    let (mut editor, _) = hinting("a\n");
+    assert_eq!(asked(&mut editor).len(), 1);
+    keys(&mut editor, "i x");
+    assert_eq!(asked(&mut editor), []);
+    let first = editor.deadline();
+    assert!(first.is_some());
+    assert_eq!(asked(&mut editor), []);
+    assert_eq!(editor.deadline(), first);
+    keys(&mut editor, "y");
+    assert_eq!(asked(&mut editor), []);
+    assert!(editor.deadline() > first);
+}
+
+#[test]
+fn a_rule_parts_the_diagnostics_from_the_tooltips_without_a_server_s_hover() {
+    let (mut editor, doc) = hinting("let a = 1;\nb\n");
+    with_tooltips(&mut editor, doc);
+    keys(&mut editor, "space k");
+    let tooltips = hover_rows(&editor);
+    assert_eq!(tooltips.first().map(String::as_str), Some(": u8"));
+    let unused = Diagnostic {
+        start: 0,
+        end: 3,
+        severity: Severity::Warning,
+        message: "unused".to_owned(),
+        source: None,
+        code: None,
+        docs: None,
+        server: 0,
+    };
+    assert_eq!(editor.set_diagnostics(doc, vec![unused]), Ok(()));
+    keys(&mut editor, "space k");
+    let rows = hover_rows(&editor);
+    let rules = rows.iter().filter(|row| row.contains('─')).count();
+    assert_eq!(rows[0], "warning: unused");
+    assert_eq!(rules, 1, "{rows:?}");
+    assert!(rows.ends_with(&tooltips), "{rows:?}");
 }

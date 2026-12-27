@@ -436,6 +436,13 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_source_set_to_nothing_is_not_kept() {
+        let mut store = Inlays::default();
+        store.set(InlaySource::Test, Vec::new(), 10);
+        assert!(store.is_empty());
+    }
+
     fn all_mapped(mut items: Vec<Inlay>, changes: &ChangeSet) -> Vec<Inlay> {
         let kept = map_anchored(&mut items, changes);
         items.truncate(kept);

@@ -837,6 +837,7 @@ mod tests {
     use glyph_core::Rope;
 
     use super::*;
+    use crate::popup::CompletionSettings;
     use crate::popup::tests::{file, inserting, move_to, path_seq};
 
     fn labels(editor: &Editor) -> Vec<&str> {
@@ -883,5 +884,81 @@ mod tests {
         editor.show_path_items();
         assert_eq!(anchor(&editor), Some(5));
         assert_eq!(labels(&editor), ["b.rs"]);
+    }
+
+    #[test]
+    fn words_are_kept_from_a_menu_of_the_same_place_and_a_shorter_word_only() {
+        let now = Instant::now();
+        let word = |label: &str| CompletionItem::word(label.to_owned(), None);
+        let after = |change: &dyn Fn(&mut Menu), query: &str| {
+            let (mut editor, doc) = inserting("gamma ga\n", 8);
+            editor.set_completion_settings(CompletionSettings {
+                words: true,
+                ..CompletionSettings::default()
+            });
+            editor.ask_completion(CompletionTrigger::Invoked);
+            let seq = editor.window.popups.asking.as_ref().map(|ask| ask.seq);
+            let items = vec![CompletionItem {
+                label: "gap".to_owned(),
+                ..CompletionItem::default()
+            }];
+            assert!(editor.completion_result(doc, seq.unwrap_or(0), true, items.clone(), now));
+            editor.ask_completion(CompletionTrigger::Incomplete);
+            if let Some(menu) = &mut editor.window.popups.menu {
+                menu.set_words(query.to_owned(), vec![word("gate")]);
+                change(menu);
+            }
+            let seq = editor.window.popups.asking.as_ref().map(|ask| ask.seq);
+            assert!(editor.completion_result(doc, seq.unwrap_or(0), false, items, now));
+            let labels: Vec<String> = labels(&editor).into_iter().map(str::to_owned).collect();
+            labels
+        };
+        assert_eq!(after(&|_| {}, "g"), ["gap", "gate"]);
+        assert_eq!(after(&|_| {}, "gam"), ["gap", "gamma"]);
+        assert_eq!(
+            after(&|menu| menu.view = ViewId(u32::MAX), "g"),
+            ["gap", "gamma"]
+        );
+        assert_eq!(
+            after(&|menu| menu.document = DocumentId(u32::MAX), "g"),
+            ["gap", "gamma"]
+        );
+    }
+
+    #[test]
+    fn a_path_menu_of_another_directory_is_made_again() {
+        let now = Instant::now();
+        let (mut editor, _) = inserting("./\n", 2);
+        editor.ask_completion(CompletionTrigger::Invoked);
+        let seq = path_seq(&editor);
+        assert!(editor.path_dir_result(seq, vec![file("b.rs")], now));
+        if let Some(path) = editor
+            .window
+            .popups
+            .menu
+            .as_mut()
+            .and_then(|menu| menu.path.as_mut())
+        {
+            path.dir = "/w/src".into();
+        }
+        let token = editor.path_token_here();
+        editor.list_path(&token.unwrap_or_else(|| panic!("no path")));
+        let menu = editor.window.popups.menu.as_ref();
+        let dir = menu
+            .and_then(|menu| menu.path.as_ref())
+            .map(|path| &*path.dir);
+        assert_eq!(dir, Some(Path::new("/w")));
+    }
+
+    #[test]
+    fn a_snippet_with_backticks_stays_in_its_code_block() {
+        let snippet = CompletionItem {
+            label: "fence".to_owned(),
+            insert_text: Some("````\nx".to_owned()),
+            ..CompletionItem::default()
+        };
+        let markup = snippet_doc(&snippet, None, &Languages::default());
+        let rows: Vec<String> = markup.rows(20).iter().map(|row| row.text.clone()).collect();
+        assert_eq!(rows, ["````", "x"]);
     }
 }

@@ -598,4 +598,38 @@ mod tests {
         assert_eq!(merged(vec![5..9, 0..3, 3..4, 6..7]), [0..4, 5..9]);
         assert_eq!(merged(Vec::new()), Vec::<Range<usize>>::new());
     }
+
+    #[test]
+    fn hints_after_a_last_line_break_are_not_on_the_line_before_it() {
+        let rope = Rope::from_str("ab\n");
+        let mut state = HintState::default();
+        state.replace(
+            &ask(&rope, 0..2, 0),
+            vec![
+                hint(1, Affinity::After, "b"),
+                hint(3, Affinity::After, "end"),
+            ],
+        );
+        let mut late = ask(&rope, 0..1, 0);
+        late.since =
+            ChangeSet::from_edits(3, [Edit::insert(3, "xy")]).unwrap_or_else(|err| panic!("{err}"));
+        state.edited(&late.since);
+        state.replace(&late, Vec::new());
+        assert_eq!(shown(&state), [(5, "end")]);
+    }
+
+    #[test]
+    fn hints_or_an_ask_alone_are_held() {
+        assert!(!HintState::default().holds());
+        let asked = HintState {
+            asked: Some(0),
+            ..HintState::default()
+        };
+        assert!(asked.holds());
+        let there = HintState {
+            hints: vec![hint(0, Affinity::After, "a")],
+            ..HintState::default()
+        };
+        assert!(there.holds());
+    }
 }

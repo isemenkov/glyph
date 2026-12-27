@@ -312,6 +312,10 @@ fn an_inlay_at_a_row_start_moves_the_rows_it_is_on() {
         "it ends the row above"
     );
     for affinity in [Affinity::Before, Affinity::After] {
+        assert_eq!(
+            wrapped(TEXT, 7, vec![inlay(6, affinity)]),
+            [(1, texts(&["    └─ bad"]))]
+        );
         assert_eq!(wrapped(TEXT, 1, vec![inlay(0, affinity)]), moved);
     }
 }

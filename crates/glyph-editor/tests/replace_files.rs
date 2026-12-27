@@ -5,6 +5,8 @@ use std::time::{Duration, Instant};
 use crate::common::keys;
 use crate::picker::{editor, open, rows, type_text};
 use glyph_core::Rope;
+use glyph_core::position::Encoding;
+use glyph_editor::lsp::workspace_edit::{FileEdit, WorkspaceEdit};
 use glyph_editor::{
     DocumentId, Editor, FileRequest, FileText, GrepAnswer, GrepLine, GrepMatch, PickerId,
     PickerKind, Place, PromptKind, Request, SearchRequest,
@@ -440,4 +442,44 @@ fn nothing_to_review_says_whether_matches_were_gone() {
         message("gone", "score").as_deref(),
         Some("nothing to replace: 2 matches not found again")
     );
+}
+
+#[test]
+fn only_the_changed_line_of_two_in_a_file_is_skipped() {
+    let mut editor = editor();
+    open(&mut editor, A, "x\n");
+    let lines = vec![found(C, 0, "rank", 0..4), found(C, 1, "rank()", 0..4)];
+    searched(&mut editor, lines);
+    replace_with(&mut editor, "score");
+    keys(&mut editor, "ret");
+    let c = hidden(&mut editor, C, "rank\nrank() // changed\n");
+    assert_eq!(text_of(&editor, c), "score\nrank() // changed\n");
+    assert_eq!(
+        editor.message(),
+        Some("replaced 1 in 1 file, 1 unsaved, 1 skipped: changed since the search")
+    );
+}
+
+#[test]
+fn the_review_stays_while_another_edit_waits_for_its_files() {
+    let mut editor = editor();
+    let a = open(&mut editor, A, "rank\n");
+    searched(&mut editor, vec![found(A, 0, "rank", 0..4)]);
+    replace_with(&mut editor, "score");
+    let edit = |path: &str| WorkspaceEdit {
+        token: None,
+        encoding: Encoding::Utf8,
+        files: vec![FileEdit {
+            path: PathBuf::from(path),
+            edits: Vec::new(),
+        }],
+    };
+    editor.apply_edit(edit(C));
+    keys(&mut editor, "ret");
+    assert_eq!(editor.message(), Some("another edit is being applied"));
+    assert!(editor.picker().is_some());
+    hidden(&mut editor, C, "x\n");
+    keys(&mut editor, "ret");
+    assert!(editor.picker().is_none());
+    assert_eq!(text_of(&editor, a), "score\n");
 }

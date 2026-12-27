@@ -950,6 +950,21 @@ mod tests {
         assert_eq!(rows(&mut state, &after), [(3, "   one".to_owned())]);
     }
 
+    #[test]
+    fn only_an_edit_with_lenses_has_the_rows_built_again() {
+        let rope = Rope::from_str("a\nb\n");
+        let (insert, after) = edit(&rope, vec![Edit::insert(0, "x")]);
+        let mut none = LensState::default();
+        none.edited(&insert, None, &after);
+        assert_eq!(none.stamp, 0);
+        let mut some = state(&rope, vec![lens(2, Some("one"))]);
+        let stamp = some.stamp;
+        some.edited(&ChangeSet::identity(4), None, &rope);
+        assert_eq!(some.stamp, stamp);
+        some.edited(&insert, None, &after);
+        assert_eq!(some.stamp, stamp + 1);
+    }
+
     fn piece() -> impl Strategy<Value = String> {
         prop::sample::select(vec![
             "a", "bc", " ", "\t", "é", "\n", "\r", "\r\n", "a\n b\n", "",

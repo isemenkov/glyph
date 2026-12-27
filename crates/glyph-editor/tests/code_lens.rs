@@ -386,3 +386,14 @@ fn a_new_window_has_the_lenses_and_keeps_its_first_row_when_some_go() {
         Ok(shown)
     );
 }
+
+#[test]
+fn lenses_of_an_older_text_or_with_an_ask_out_are_not_resolved() {
+    let (mut editor, doc, _) = answered("a\nb\n", vec![lens(0, None)]);
+    editor.refresh_code_lenses(doc);
+    assert_eq!(sent(&mut editor).1, [Sent::Ask]);
+    assert_eq!(sent(&mut editor).1, []);
+    let (mut editor, ..) = answered("a\nb\n", vec![lens(2, None)]);
+    keys(&mut editor, "i x esc");
+    assert_eq!(sent(&mut editor).1, []);
+}

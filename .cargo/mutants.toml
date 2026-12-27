@@ -301,4 +301,21 @@ exclude_re = [
     'delete match arm Tag::TableCell in Builder<.a>::event$',
     # At the limit both ways give the same position.
     'navigate\.rs:\d+:56: replace > with >= in Location::from_units$',
+    # Every version raise follows an edit, so lines dropped wrongly are only scanned again.
+    'colors\.rs:\d+:55: replace == with != in ColorState::edited$',
+    # The label starts its row, so no colored span ends where the name starts.
+    'completion_style\.rs:\d+:70: replace < with <= in Shown::colors$',
+    # An item a char before the first edit, or after the last, moves the same way whether it is mapped or shifted.
+    'inlays\.rs:\d+:66: replace < with (<=|==) in move_anchored$',
+    'inlays\.rs:\d+:6[28]: replace \+ with \* in move_anchored$',
+    # At the text's end the second position is never read.
+    'inlays\.rs:141:36: replace < with <= in map_anchored$',
+    # The next boundary is past any position before the text's end.
+    'inline_diagnostics\.rs:\d+:61: replace \+ with \* in split_word$',
+    # The symbol itself is one level too high to match its children's depth.
+    'lsp/symbols\.rs:\d+:30: replace \+ with \* in Outline::find$',
+    # The end is set again once the children are added, and nothing reads it before.
+    'lsp/symbols\.rs:\d+:21: replace \+ with \* in flatten$',
+    # The line is only compared again, with the same result.
+    'replace match guard Arc::ptr_eq\(last, line\) with false in Editor::keep_unchanged$',
 ]

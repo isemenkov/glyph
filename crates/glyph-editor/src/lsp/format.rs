@@ -394,4 +394,43 @@ mod tests {
         let saves = |request: &Request| matches!(request, Request::File(FileRequest::Save { .. }));
         assert!(!editor.take_requests().iter().any(saves));
     }
+
+    #[test]
+    fn quitting_by_force_stays_forced_when_asked_again_without() {
+        for (first, second, forced) in [
+            (true, false, true),
+            (false, true, true),
+            (false, false, false),
+        ] {
+            let now = Instant::now();
+            let mut editor = Editor::with_builtin_commands();
+            let doc = editor.open_document(Rope::from_str("a"), Some(PathBuf::from("/w/a.rs")));
+            let request = editor.save_request(doc, None, false);
+            let request = request.unwrap_or_else(|err| panic!("{err}"));
+            let held = HeldSave {
+                to: None,
+                force: false,
+                request,
+                deadline: now,
+            };
+            let ask = FormatAsk {
+                seq: 1,
+                version: 0,
+                held: Some(held),
+            };
+            editor.asks.formats.insert(doc, ask);
+            editor.quit_after_saves(first);
+            editor.quit_after_saves(second);
+            editor.release_held_saves(now);
+            let quits: Vec<bool> = editor
+                .take_requests()
+                .into_iter()
+                .filter_map(|request| match request {
+                    Request::Ui(UiRequest::Quit { force }) => Some(force),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(quits, [forced], "{first} then {second}");
+        }
+    }
 }

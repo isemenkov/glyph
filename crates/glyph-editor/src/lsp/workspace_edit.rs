@@ -818,6 +818,8 @@ fn replace_message(replaced: usize, files: usize, unsaved: usize, stale: usize) 
 
 #[cfg(test)]
 mod tests {
+    use glyph_core::Rope;
+
     use super::*;
 
     #[test]
@@ -827,5 +829,24 @@ mod tests {
             replace_message(3, 2, 1, 4),
             "replaced 3 in 2 files, 1 unsaved, 4 skipped: changed since the search"
         );
+    }
+
+    #[test]
+    fn an_edit_of_a_document_no_view_shows_raises_its_version_by_one() {
+        let mut editor = Editor::with_builtin_commands();
+        let doc = editor.open_document(Rope::from_str("a"), None);
+        let mut version_after = |changes: &ChangeSet| {
+            assert_eq!(
+                editor.apply_to_document(doc, changes, Instant::now()),
+                Ok(())
+            );
+            editor.documents[&doc].version()
+        };
+        let insert = |len: usize| {
+            ChangeSet::from_edits(len, [Edit::insert(0, "x")]).unwrap_or_else(|err| panic!("{err}"))
+        };
+        assert_eq!(version_after(&ChangeSet::identity(1)), 0);
+        assert_eq!(version_after(&insert(1)), 1);
+        assert_eq!(version_after(&insert(2)), 2);
     }
 }

@@ -779,4 +779,18 @@ mod tests {
             }
         );
     }
+
+    #[test]
+    fn a_line_of_the_most_bytes_is_scanned_and_one_more_is_not() {
+        let colors = |bytes: usize| {
+            let line = format!("{:<bytes$}", "#ff0000");
+            scan_line(
+                Rope::from_str(&line).slice(..),
+                Formats::of(&[ColorFormat::Hex]),
+            )
+            .len()
+        };
+        assert_eq!(colors(4096), 1);
+        assert_eq!(colors(4097), 0);
+    }
 }

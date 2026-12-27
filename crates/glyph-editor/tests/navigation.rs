@@ -903,6 +903,15 @@ fn no_code_actions_and_stale_lists_are_said_or_dropped() {
     let (seq, _, _) = action_asked(&mut editor);
     editor.code_actions_result(seq, Ok(Vec::new()));
     assert_eq!(message(&editor), Some("no code actions here"));
+    let inline = || Ok(vec![row("Inline", false, None)]);
+    keys(&mut editor, "space a");
+    let (older, _, _) = action_asked(&mut editor);
+    keys(&mut editor, "space a");
+    let (seq, _, _) = action_asked(&mut editor);
+    assert!(!editor.code_actions_result(older, inline()));
+    assert!(editor.code_actions_result(seq, inline()));
+    assert!(!editor.code_actions_result(seq, inline()), "listed already");
+    keys(&mut editor, "esc");
     keys(&mut editor, "space a");
     let (seq, _, _) = action_asked(&mut editor);
     keys(&mut editor, "l");
@@ -1079,6 +1088,15 @@ fn format_selections_sends_each_range() {
         message(&editor),
         Some("the language server cannot format a range")
     );
+    let no_formatting = ServerFeatures {
+        formatting: false,
+        ..features()
+    };
+    let (mut editor, _) = served_with("a\n", 0, Some(no_formatting), None);
+    editor.run_typed("format", Instant::now()).ok();
+    assert_eq!(message(&editor), Some("no formatter for this file"));
+    let formats = |request: &Request| matches!(request, Request::Lsp(LspRequest::Format { .. }));
+    assert!(!editor.take_requests().iter().any(formats));
     let (mut editor, _) = served_with("a\n", 0, None, None);
     keys(&mut editor, "=");
     assert_eq!(message(&editor), Some("no language server for this file"));
@@ -1528,4 +1546,55 @@ fn a_location_in_a_renamed_document_is_found_by_its_path() {
         matches!(spot.at(), Where::Closed { path, .. } if path == Path::new(A)),
         "{spot:?}"
     );
+}
+
+#[test]
+fn a_refused_edit_closes_only_the_files_it_opened() {
+    let (mut editor, _) = served(TEXT, 0);
+    let word = || vec![lsp_edit((0, 0), (0, 1), "x")];
+    editor.apply_edit(workspace(
+        7,
+        vec![
+            file_edit("/w/b.rs", word()),
+            file_edit("/w/c.rs", word()),
+            file_edit("/w/d.rs", word()),
+        ],
+    ));
+    let hidden = |editor: &mut Editor, path: &str| {
+        editor.open_file(
+            PathBuf::from(path),
+            FileText::new(Rope::from_str("bee\n")),
+            Place::Hidden,
+        )
+    };
+    let ours = hidden(&mut editor, "/w/b.rs");
+    let not_waited_for = hidden(&mut editor, "/w/other.rs");
+    let before = editor.open_document(Rope::from_str("bee\n"), Some(PathBuf::from("/w/c.rs")));
+    assert_eq!(editor.show_document_at(before, Place::Hidden), Ok(()));
+    assert!(editor.hidden_open_failed(Path::new("/w/d.rs"), "gone"));
+    assert!(editor.document(ours).is_err());
+    assert!(editor.document(not_waited_for).is_ok());
+    assert!(editor.document(before).is_ok());
+}
+
+#[test]
+fn an_edit_without_changes_is_applied_and_says_nothing() {
+    let (mut editor, _) = served(TEXT, 0);
+    editor.apply_edit(workspace(3, Vec::new()));
+    assert_eq!(message(&editor), None);
+    assert_eq!(done(&mut editor), [(3, Ok(()))]);
+}
+
+#[test]
+fn an_edit_names_unsaved_files_only_when_it_leaves_some() {
+    let (mut editor, _) = served(TEXT, 0);
+    let path = PathBuf::from("/w/b.rs");
+    editor.open_document(Rope::from_str("bee\n"), Some(path));
+    let mut edit = |text: &str| {
+        let edits = vec![lsp_edit((0, 0), (0, 0), text)];
+        editor.apply_edit(workspace(7, vec![file_edit("/w/b.rs", edits)]));
+        message(&editor).map(str::to_owned)
+    };
+    assert_eq!(edit("x").as_deref(), Some("changed 1 file, 1 unsaved"));
+    assert_eq!(edit("y").as_deref(), Some("changed 1 file"));
 }

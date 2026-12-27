@@ -573,6 +573,8 @@ fn rust_analyzer_rules_take_names_and_fitting_details_only() {
         assert_eq!(text(6, name, "i32"), format!("{name}: i32"));
     }
     assert_eq!(text(6, "1x", "i32"), "1x");
+    assert_eq!(text(5, "len", "usize"), "len: usize");
+    assert_eq!(text(5, "a b", "u8"), "a b");
     assert_eq!(text(3, "f(…)", "unsafe extern \"C\" fn(i32)"), "f(i32)");
     assert_eq!(text(3, "f(…)", "<T> fn(i32)"), "f(…)");
     for kind in [12, 21] {
@@ -649,4 +651,12 @@ fn a_resolved_item_with_the_detail_it_had_is_not_styled_again() {
     assert_eq!(resolved(&mut editor, item.detail.as_deref()), 0);
     assert_eq!(resolved(&mut editor, None), 0);
     assert_eq!(resolved(&mut editor, Some("fn(&self)")), 1);
+}
+
+#[test]
+fn lua_rules_take_a_name_and_its_parentheses_only() {
+    let code = |label: &str| ruled(Rules::LuaLanguageServer, 3, label, "").pending();
+    assert!(code("find(s, pattern)"));
+    assert!(!code("a b(c)"));
+    assert!(!code("find(s) more"));
 }

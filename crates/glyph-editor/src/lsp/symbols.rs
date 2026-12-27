@@ -1389,6 +1389,8 @@ mod tests {
             .row(2)
             .map_or_default(|(_, indices)| indices.iter().map(|at| at.index).collect());
         assert_eq!(indices, [0, 1, 2]);
+        let matched = [0, 1, 2].map(|n| picker.row(n).map(|(item, _)| item.cells[3].matched));
+        assert_eq!(matched, [Some(false), Some(false), Some(true)]);
         query(&mut picker, "n");
         assert_eq!(picker.matched(), 3);
         assert_eq!(name(&picker), "new");
@@ -1499,6 +1501,38 @@ mod tests {
             style(&picker, 0),
             Some((CellStyle::Kind { kind: 2, dim: true }, CellStyle::Dim))
         );
+    }
+
+    #[test]
+    fn revealing_a_symbol_unfolds_every_parent() {
+        let folds = BTreeSet::from([
+            vec!["a".to_owned()],
+            vec!["a".to_owned(), "impl S".to_owned()],
+            vec!["a".to_owned(), "S".to_owned()],
+        ]);
+        let mut picker = picker(sample(), folds);
+        assert_eq!(rows(&picker), ["*▸ md a …", "  fn main"]);
+        picker.change_outline(|outline| {
+            outline.reveal(6);
+            Some(6)
+        });
+        assert_eq!(
+            rows(&picker),
+            [
+                "▾ md a",
+                "├╴▸ st S …",
+                "└╴▾ ob impl S",
+                "  ├╴  fn new",
+                "*  └╴  mt run",
+                "  fn main",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_source_is_named_in_the_status_row() {
+        let names = [SymbolSource::Lsp, SymbolSource::Syntax].map(SymbolSource::name);
+        assert_eq!(names, ["lsp", "syntax"]);
     }
 
     #[test]

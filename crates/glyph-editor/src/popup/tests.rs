@@ -142,3 +142,74 @@ fn a_listing_that_comes_off_its_path_is_not_kept() {
     assert!(editor.window.popups.listing.is_none());
     assert!(editor.popups().menu().is_none());
 }
+
+#[test]
+fn a_deletion_moves_where_the_next_edit_is() {
+    let deletions = |second: (usize, usize)| {
+        changes(
+            10,
+            vec![Edit::delete(4, 5), Edit::delete(second.0, second.1)],
+        )
+    };
+    assert!(!edits_within(&deletions((6, 8)), 3, 7));
+    assert!(edits_within(&deletions((6, 7)), 3, 7));
+}
+
+#[test]
+fn a_new_ask_starts_at_the_word_and_by_its_own_trigger() {
+    let now = Instant::now();
+    for menu_open in [true, false] {
+        let (mut editor, doc) = inserting("x.ab\n", 4);
+        editor.ask_completion(CompletionTrigger::Invoked);
+        let seq = editor.window.popups.asking.as_ref().map(|ask| ask.seq);
+        let item = CompletionItem {
+            label: "abc".to_owned(),
+            ..CompletionItem::default()
+        };
+        assert!(editor.completion_result(doc, seq.unwrap_or(0), true, vec![item], now));
+        editor.ask_completion(CompletionTrigger::Incomplete);
+        if let Some(menu) = &mut editor.window.popups.menu {
+            menu.start = 3;
+        }
+        if let Some(asking) = &mut editor.window.popups.asking {
+            asking.start = 3;
+        }
+        if !menu_open {
+            editor.window.popups.menu = None;
+        }
+        editor.ask_completion(CompletionTrigger::Character(".".to_owned()));
+        let asking = editor.window.popups.asking.as_ref();
+        assert_eq!(
+            asking.map(|ask| (ask.start, ask.invoked)),
+            Some((2, false)),
+            "a menu open: {menu_open}"
+        );
+    }
+}
+
+#[test]
+fn details_for_another_request_list_or_document_are_refused() {
+    let now = Instant::now();
+    let (mut editor, doc) = inserting("ab\n", 2);
+    let other = editor.open_document(Rope::from_str("ab\n"), None);
+    editor.ask_completion(CompletionTrigger::Invoked);
+    let list = editor.window.popups.asking.as_ref().map(|ask| ask.seq);
+    let list = list.unwrap_or(0);
+    let item = CompletionItem {
+        label: "abc".to_owned(),
+        ..CompletionItem::default()
+    };
+    assert!(editor.completion_result(doc, list, false, vec![item], now));
+    editor.ask_resolve();
+    let resolving = editor.window.popups.resolving;
+    let (seq, _, _) = resolving.unwrap_or_else(|| panic!("not asked"));
+    let answer = |editor: &mut Editor, document: DocumentId, seq: u64| {
+        editor.resolve_result_here(document, seq, Some("fn()".to_owned()), None)
+    };
+    assert!(!answer(&mut editor, doc, seq + 1));
+    assert!(!answer(&mut editor, other, seq));
+    editor.window.popups.resolving = Some((seq, list + 1, 0));
+    assert!(!answer(&mut editor, doc, seq));
+    editor.window.popups.resolving = resolving;
+    assert!(answer(&mut editor, doc, seq));
+}

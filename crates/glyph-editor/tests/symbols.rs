@@ -791,3 +791,45 @@ fn workspace_answers_are_taken_from_the_last_shown_to_the_last_asked() {
     assert!(editor.workspace_symbols_result(fourth, Err("broke".into())));
     assert_eq!(waiting(&editor), Some(false));
 }
+
+#[test]
+fn symbols_are_kept_for_the_next_outline() {
+    let (mut editor, doc) = editor(0);
+    served(&mut editor, doc, symbol_features());
+    keys(&mut editor, "space s");
+    let request = symbol_request(&mut editor);
+    assert!(answer_server(&mut editor, request.as_ref()));
+    editor.close_picker();
+    keys(&mut editor, "space s");
+    assert!(symbol_request(&mut editor).is_none());
+    assert_eq!(names(&editor), ["a", "S", "impl S", "new", "run", "main"]);
+
+    let (mut editor, doc) = editor_at("plain words\n", "/w/notes.txt", 0);
+    served(&mut editor, doc, symbol_features());
+    keys(&mut editor, "space s");
+    let request = symbol_request(&mut editor);
+    let Some(&Request::Lsp(LspRequest::DocumentSymbols { seq, .. })) = request.as_ref() else {
+        panic!("{request:?}");
+    };
+    assert!(editor.document_symbols_result(seq, Ok(Vec::new())));
+    editor.close_picker();
+    keys(&mut editor, "space s");
+    assert!(
+        symbol_request(&mut editor).is_none(),
+        "no tree may have more"
+    );
+}
+
+#[test]
+fn a_workspace_search_shows_that_it_runs() {
+    let (mut editor, doc) = editor(0);
+    served(&mut editor, doc, symbol_features());
+    keys(&mut editor, "space S");
+    let walking = |editor: &Editor| editor.picker().map(glyph_editor::Picker::walking);
+    let first = workspace_asked(&mut editor).unwrap_or_else(|| panic!("not asked"));
+    assert_eq!(walking(&editor), Some(true));
+    assert!(editor.workspace_symbols_result(first, Ok(Vec::new())));
+    assert_eq!(walking(&editor), Some(false));
+    workspace_typed(&mut editor, "r");
+    assert_eq!(walking(&editor), Some(true));
+}

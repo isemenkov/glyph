@@ -558,7 +558,7 @@ impl Editor {
                 rows: layout(&placed, v.width).into(),
             });
         }
-        let had = v.diagnostics_key.is_some() || !v.diagnostic_lines.is_empty();
+        let had = !v.diagnostic_lines.is_empty();
         let v = self.views.get_mut(&view).unwrap_or_else(|| unreachable!());
         v.diagnostics_key = Some(key);
         v.diagnostic_lines = lines;
@@ -637,6 +637,8 @@ fn toggle_inline_diagnostics(ctx: &mut Context<'_>) -> Result<(), EditorError> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use glyph_core::Rope;
     use proptest::prelude::*;
 
@@ -765,6 +767,7 @@ mod tests {
         assert_eq!(split_word("abcd", 2), ["ab", "cd"]);
         assert_eq!(split_word("abc", 2), ["ab", "c"]);
         assert_eq!(split_word("", 2), Vec::<&str>::new());
+        assert_eq!(split_word("日本", 1), ["日", "本"]);
     }
 
     #[test]
@@ -782,6 +785,7 @@ mod tests {
         assert_eq!(wrapped("aaa  bbb", 6), ["aaa", "bbb"]);
         assert_eq!(wrapped("aaa bbb ccc", 11), ["aaa bbb ccc"]);
         assert_eq!(wrapped("aaa bbb ccc", 10), ["aaa bbb", "ccc"]);
+        assert_eq!(wrapped("aaaabb c", 4), ["aaaa", "bb c"]);
     }
 
     #[test]
@@ -830,6 +834,9 @@ mod tests {
         let mut row = vec![("aaaa", Role::Text), ("\u{200b}", ERROR)];
         ellipsize(&mut row, 4);
         assert_eq!(row, [("aaa", Role::Text), ("…", ERROR)]);
+        let mut row = vec![("aaa", Role::Text), ("bbbbb", ERROR)];
+        ellipsize(&mut row, 7);
+        assert_eq!(row, [("aaa", Role::Text), ("bbb", ERROR), ("…", ERROR)]);
     }
 
     #[test]
@@ -846,6 +853,26 @@ mod tests {
         assert_eq!(editor.views[&view].diagnostic_lines, Vec::<usize>::new());
         editor.set_inline_diagnostics_shown(false);
         assert!(key(&editor).is_none());
+    }
+
+    #[test]
+    fn rows_are_set_only_when_some_come_or_go() {
+        let mut editor = Editor::with_builtin_commands();
+        let doc = editor.open_document(Rope::from_str("a\n"), None);
+        assert_eq!(editor.show_document(doc), Ok(()));
+        let view = editor.focused();
+        let mut set = |severity: Severity| {
+            let before = Arc::clone(&editor.views[&view].rows);
+            let found = vec![item(0, severity, "a")];
+            assert_eq!(editor.set_diagnostics(doc, found), Ok(()));
+            editor.sync_view_diagnostics(view);
+            let blocks = editor.blocks(view).map_or(0, <[Block]>::len);
+            (blocks, !Arc::ptr_eq(&before, &editor.views[&view].rows))
+        };
+        assert_eq!(set(Severity::Hint), (0, false));
+        assert_eq!(set(Severity::Hint), (0, false));
+        assert_eq!(set(Severity::Error), (1, true));
+        assert_eq!(set(Severity::Hint), (0, true));
     }
 
     #[test]
@@ -977,6 +1004,11 @@ mod tests {
             .map(|(line, _, _)| line)
             .collect();
         assert_eq!(lines, Vec::<usize>::new());
+        let starts = [0, 3, 5, 6].map(|start| item(start, Severity::Error, "e"));
+        let lines: Vec<(usize, usize)> = by_line(text, &starts, 0..2)
+            .map(|(line, _, items)| (line, items.len()))
+            .collect();
+        assert_eq!(lines, [(0, 1), (1, 2)]);
         let lines: Vec<usize> = by_line(text, &items, 2..9)
             .map(|(line, _, _)| line)
             .collect();

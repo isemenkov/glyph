@@ -346,3 +346,17 @@ fn a_path_menu_closes_at_another_path_of_its_directory() {
     keys(&mut editor, "end", now);
     assert!(editor.popups().menu().is_none());
 }
+
+#[test]
+fn a_directory_of_hidden_entries_alone_lists_them_after_a_dot() {
+    let now = Instant::now();
+    let (mut editor, doc) = pathed("./.\n", 3, Some(features()), false, true);
+    keys(&mut editor, "i C-x", now);
+    let (dirs, completions) = requests(&mut editor);
+    assert_eq!((dirs.len(), completions.len()), (1, 1));
+    let entries = vec![entry(".env", EntryKind::File)];
+    assert!(editor.path_dir_result(dirs[0].0, entries, now));
+    assert_eq!(labels(&editor), [".env"]);
+    assert!(editor.completion_result(doc, completions[0], false, Vec::new(), now));
+    assert_eq!(labels(&editor), [".env"]);
+}

@@ -951,6 +951,7 @@ fn answers_for_another_document_are_refused() {
     let other = other_document(&mut editor);
     let failure = || ServerFailure::from("broke".to_owned());
     let seq = commanded(&mut editor, "hover", now);
+    assert!(!editor.hover_result(other, seq, docs("docs")));
     assert!(!editor.hover_failed(other, seq, failure()));
     assert!(editor.hover_failed(doc, seq, failure()));
     keys(&mut editor, "i", now);
@@ -973,6 +974,7 @@ fn answers_with_the_number_of_another_request_are_refused() {
     let hover = commanded(&mut editor, "hover", now);
     let signature = commanded(&mut editor, "signature_help", now);
     assert!(!editor.resolve_result(doc, hover, None, docs("docs")));
+    assert!(!editor.hover_result(doc, signature, docs("docs")));
     let failure = ServerFailure::from("broke".to_owned());
     assert!(!editor.hover_failed(doc, signature, failure));
     assert!(!editor.signature_result(doc, hover, Some(helped("f()"))));
@@ -1055,4 +1057,153 @@ fn plain_items_keep_what_looks_like_snippet_syntax() {
     menu_of(&mut editor, doc, vec![price], now);
     keys(&mut editor, "tab", now);
     assert_eq!(text(&editor), "price$0 ${1:x}\n");
+}
+
+#[test]
+fn the_popup_size_is_the_one_set() {
+    let (mut editor, _) = served("\n", 0, None);
+    editor.set_popup_size(33, 7);
+    assert_eq!(editor.popups().size(), (33, 7));
+}
+
+fn scroll_and_selected(editor: &Editor) -> Option<(usize, usize)> {
+    let menu = editor.popups().menu()?;
+    Some((menu.scroll(), menu.selected()))
+}
+
+#[test]
+fn the_menu_scrolls_to_its_last_rows_and_a_step_round_goes_back_to_the_top() {
+    let now = Instant::now();
+    let (mut editor, doc) = served("it\n", 2, Some(features()));
+    keys(&mut editor, "i", now);
+    let items = (0..9).map(|n| item(&format!("item{n}"))).collect();
+    menu_of(&mut editor, doc, items, now);
+    assert!(editor.scroll_popup(100));
+    assert_eq!(scroll_and_selected(&editor), Some((3, 0)));
+    assert!(!editor.scroll_popup(1));
+    keys(&mut editor, "up", now);
+    assert_eq!(scroll_and_selected(&editor), Some((3, 8)));
+    keys(&mut editor, "down", now);
+    assert_eq!(scroll_and_selected(&editor), Some((0, 0)));
+}
+
+#[test]
+fn signatures_step_back_round_and_one_past_the_last_is_the_last() {
+    let now = Instant::now();
+    let (mut editor, doc) = served("f()\n", 2, Some(features()));
+    keys(&mut editor, "i", now);
+    let active = |editor: &Editor| {
+        editor
+            .popups()
+            .signature()
+            .map(glyph_editor::SignaturePopup::active)
+    };
+    let help = |given: Option<usize>| SignatureHelp {
+        signatures: ["f()", "f(a)", "f(a, b)"]
+            .into_iter()
+            .flat_map(|label| helped(label).signatures)
+            .collect(),
+        active_signature: given,
+        active_parameter: None,
+    };
+    let seq = commanded(&mut editor, "signature_help", now);
+    assert!(editor.signature_result(doc, seq, Some(help(None))));
+    keys(&mut editor, "A-p", now);
+    assert_eq!(active(&editor), Some(2));
+    keys(&mut editor, "A-p", now);
+    assert_eq!(active(&editor), Some(1));
+    let seq = commanded(&mut editor, "signature_help", now);
+    assert!(editor.signature_result(doc, seq, Some(help(Some(9)))));
+    assert_eq!(active(&editor), Some(2));
+}
+
+/// Another view of `doc` with the cursor at `cursor`, the focus kept.
+fn beside(editor: &mut Editor, doc: DocumentId, cursor: usize) -> ViewId {
+    let view = editor.focused();
+    let other = editor.open_view(doc).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(
+        editor.set_selection(other, Selection::point(cursor)),
+        Ok(())
+    );
+    assert_eq!(editor.focus(view), Ok(()));
+    other
+}
+
+#[test]
+fn typing_at_the_word_in_another_view_closes_the_completion() {
+    let now = Instant::now();
+    let (mut editor, doc) = served("ab\n", 2, Some(features()));
+    let other = beside(&mut editor, doc, 2);
+    let type_there = |editor: &mut Editor| {
+        let len = editor.focused_document().text().len_chars();
+        let changes = ChangeSet::from_edits(len, [Edit::insert(2, "c")])
+            .unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(editor.apply(other, &Transaction::new(changes), now), Ok(()));
+        assert_eq!(editor.set_selection(other, Selection::point(2)), Ok(()));
+    };
+    keys(&mut editor, "i", now);
+    menu_of(&mut editor, doc, vec![item("abc")], now);
+    type_there(&mut editor);
+    assert!(editor.popups().menu().is_none());
+    let seq = commanded(&mut editor, "completion", now);
+    type_there(&mut editor);
+    assert!(!editor.completion_result(doc, seq, false, vec![item("abc")], now));
+}
+
+#[test]
+fn an_edit_before_the_word_drops_the_ask_and_one_elsewhere_keeps_the_menu() {
+    let now = Instant::now();
+    let (mut editor, doc) = served("x ab\n", 4, Some(features()));
+    let view = editor.focused();
+    let other = other_document(&mut editor);
+    let elsewhere = beside(&mut editor, other, 0);
+    keys(&mut editor, "i", now);
+    menu_of(&mut editor, doc, vec![item("abc")], now);
+    insert_at_start(&mut editor, elsewhere, "y", now);
+    assert_eq!(labels(&editor), ["abc"]);
+    let seq = commanded(&mut editor, "completion", now);
+    insert_at_start(&mut editor, view, "y", now);
+    assert!(!editor.completion_result(doc, seq, false, vec![item("abc")], now));
+}
+
+#[test]
+fn a_menu_moves_with_the_text_typed_in_its_word() {
+    let now = Instant::now();
+    let (mut editor, doc) = served("x \n", 2, Some(features()));
+    keys(&mut editor, "i", now);
+    let abc = CompletionItem {
+        edit: Some(edit(2, 2, "abc")),
+        additional: vec![edit(0, 1, "yy"), edit(0, 0, "use a;")],
+        ..item("abc")
+    };
+    menu_of(&mut editor, doc, vec![abc], now);
+    typed(&mut editor, "ab", now);
+    keys(&mut editor, "tab", now);
+    assert_eq!(text(&editor), "use a;yy abc\n");
+}
+
+#[test]
+fn an_incomplete_list_keeps_the_selection_while_the_new_one_reaches_it() {
+    let now = Instant::now();
+    for (answer, selected) in [
+        (vec!["aa", "ab", "ac"], 1),
+        (vec!["aa", "ab"], 1),
+        (vec!["aa"], 0),
+    ] {
+        let (mut editor, doc) = served("\n", 0, Some(features()));
+        keys(&mut editor, "i C-x", now);
+        let seq = asked(&mut editor)[0].1;
+        let first = vec![item("aa"), item("ab"), item("ac")];
+        assert!(editor.completion_result(doc, seq, true, first, now));
+        typed(&mut editor, "a", now);
+        let seq = asked(&mut editor)[0].1;
+        keys(&mut editor, "down", now);
+        let items = answer.iter().map(|label| item(label)).collect();
+        assert!(editor.completion_result(doc, seq, false, items, now));
+        assert_eq!(
+            scroll_and_selected(&editor),
+            Some((0, selected)),
+            "{answer:?}"
+        );
+    }
 }

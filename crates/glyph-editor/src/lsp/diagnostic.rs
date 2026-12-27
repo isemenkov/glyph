@@ -472,6 +472,8 @@ mod tests {
         let empty = [linked(7, 7, Severity::Info, Some("https://empty"))];
         assert_eq!(docs_at(text, &empty, 9), Ok("https://empty"));
         assert_eq!(docs_at(text, &empty, 2), Err("no diagnostic here"));
+        let above = [linked(0, 7, Severity::Info, Some("https://above"))];
+        assert_eq!(docs_at(text, &above, 8), Err("no diagnostic here"));
         let last = [linked(11, 11, Severity::Info, Some("https://last"))];
         assert_eq!(docs_at(text, &last, 11), Ok("https://last"));
         assert_eq!(docs_at(text, &last, 20), Ok("https://last"));

@@ -939,18 +939,22 @@ fn ret_in_the_details_of_a_file_history_opens_the_file() {
         files: Vec::new(),
         more: 0,
     };
-    assert!(editor.git_log_details(load, &at, Ok((details, None))));
-    assert!(editor.popups().hover().is_some());
-    editor.take_requests();
-    type_keys(&mut editor, "ret");
-    let opened = editor
-        .take_requests()
-        .into_iter()
-        .find_map(|request| match request {
-            Request::Git(GitRequest::CommitFile { file, .. }) => Some((file.id, file.file)),
-            _ => None,
-        });
-    assert_eq!(opened, Some((at, changed)));
+    let mut opened_by = |key: &str| {
+        assert!(editor.git_log_details(load, &at, Ok((details.clone(), None))));
+        assert!(editor.popups().hover().is_some());
+        editor.take_requests();
+        type_keys(&mut editor, key);
+        assert!(editor.popups().hover().is_none());
+        editor
+            .take_requests()
+            .into_iter()
+            .find_map(|request| match request {
+                Request::Git(GitRequest::CommitFile { file, .. }) => Some((file.id, file.file)),
+                _ => None,
+            })
+    };
+    assert_eq!(opened_by("l"), None);
+    assert_eq!(opened_by("ret"), Some((at.clone(), changed)));
 }
 
 #[test]

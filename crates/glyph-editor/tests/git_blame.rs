@@ -476,3 +476,15 @@ fn a_commit_opened_over_the_log_of_one_ref_loads_every_ref() {
         Some((LogStart::Repo(repo()), None, None))
     );
 }
+
+#[test]
+fn other_keys_close_the_popup_and_copy_nothing() {
+    let (mut editor, doc) = opened();
+    type_keys(&mut editor, "space g a");
+    let seq = blames(&mut editor)[0].0;
+    editor.git_blame(seq, doc, Ok(read()));
+    assert!(popup_text(&editor).is_some());
+    type_keys(&mut editor, "l");
+    assert_eq!(popup_text(&editor), None);
+    assert!(editor.registers().get('+').is_none_or(<[Rope]>::is_empty));
+}
