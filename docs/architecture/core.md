@@ -69,9 +69,11 @@ added it). `LineTable::new(text, lines)` reads a run of lines in one
 pass over the rope's chunks from the first one: each line's char
 offsets of its start, content end and break end, its byte offsets, and
 its text without the break borrowed from its chunk when it lies in
-one (a line across chunks slices the rope). `line_of` finds a char's
-line by binary search inside the run, by the rope outside it. The
-panes and `ViewRows::with_lines` use it. Tests compare it with the
+one (a line across chunks slices the rope). It finds the breaks with
+`memchr` (change [337](../plans/changes/337-line-breaks-by-memchr.md)),
+one call per line: an iterator over the whole chunk was slower.
+`line_of` finds a char's line by binary search inside the run, by the
+rope outside it. The panes and `ViewRows::with_lines` use it. Tests compare it with the
 rope's own lookups for every text of up to four of `a`, `日`, `👍`,
 `\u{85}`, `\r`, `\n`, `\r\n` and every run of its lines, and over a
 text of many chunks.

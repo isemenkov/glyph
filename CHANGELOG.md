@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.96] - 2026-12-27 (untagged)
+
+### Changed
+
+- Drawing a frame finds the line breaks of the shown lines with vector
+  code instead of byte by byte: a scrolled 4K frame of long lines takes
+  166 µs instead of 262 µs.
+
 ## [0.13.95] - 2026-12-27 (untagged)
 
 ### Changed

@@ -78,10 +78,44 @@ shorter than 100 bytes, where the byte loop may be as good.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Files: `workspace.md`, `core.md` | Also `render.md` | Its note on `wheel_wrapped_4k` named the byte loop, now gone |
 
 ## Status
 
-Planned 2026-12-24.
+Implemented in 0.13.96 (untagged), 2026-12-27. The tests of `glyph-core`
+and `glyph-ui`, `make deny`, `cargo vet --locked` and `make lint` pass;
+the full check is left to `CI`.
+
+Phase A: a call per line is kept. `LineTable::new` over 108 lines alone,
+medians of 1 000 samples in the dev container (a temporary bench, not
+kept):
+
+| Lines | Byte loop | Call per line | Iterator over the chunk |
+|---|---|---|---|
+| Rust code | 5.3 µs | 3.0 µs | 3.2 µs |
+| 324 chars of prose | 30.0 µs | 6.4 µs | 6.6 µs |
+| Empty | 0.93 µs | 1.19 µs | 1.42 µs |
+| `  }` | 1.44 µs | 1.53 µs | 1.76 µs |
+| `  }` with `\r\n` | 1.5 µs | 2.4 µs (fastest 1.6) | 2.2 µs (fastest 2.1) |
+
+Very short lines lose up to 0.9 µs per table, under 1 % of a frame.
+
+Phase B: kept. 100 `line_at` in Rust code take 15.4 instead of 18.3 µs,
+in prose 40 instead of 57 µs, in empty lines 13.8 instead of 12.6 µs;
+`diagnostics_rows` stays the same.
+
+Frames, the fastest of three runs in turn with the old build. The
+machine was busy, so medians varied up to twofold between runs; the
+fastest times agreed within 4 % except for the first run of the old
+build:
+
+| Bench | Before | After |
+|---|---|---|
+| `wheel_wrapped_4k`, no wrapping | 262 µs | 166 µs (-37 %) |
+| `wheel_wrapped_4k`, wrapping | 588 µs | 497 µs |
+| `split_4k` 1 / 2 | 170 / 428 µs | 158 / 403 µs |
+| `cursors_4k` 1 / 10 000 | 171 / 217 µs | 159 / 204 µs |
+| `diagnostics_rows` | 30.3 ms | 30.3 ms |
 
 | Deferred | Why | Where it would go |
 |---|---|---|

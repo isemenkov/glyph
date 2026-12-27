@@ -1,5 +1,6 @@
 use std::ops;
 
+use memchr::{memchr2, memrchr2};
 use ropey::str_utils::{byte_to_line_idx, char_to_byte_idx};
 
 use crate::text::RopeSlice;
@@ -15,17 +16,13 @@ pub fn line_at(text: RopeSlice<'_>, char: usize) -> (usize, ops::Range<usize>) {
     let (chunk, chunk_byte, chunk_char, chunk_line) = text.chunk_at_char(char);
     let at = char_to_byte_idx(chunk, char - chunk_char);
     let bytes = chunk.as_bytes();
-    let is_break = |&b: &u8| b == b'\n' || b == b'\r';
     // The rope never splits a `\r\n` between chunks.
     let inside_crlf = bytes[..at].ends_with(b"\r") && bytes[at..].starts_with(b"\n");
-    let from = match bytes[..at - usize::from(inside_crlf)]
-        .iter()
-        .rposition(is_break)
-    {
+    let from = match memrchr2(b'\n', b'\r', &bytes[..at - usize::from(inside_crlf)]) {
         Some(before) => Some(before + 1),
         None => (chunk_byte == 0).then_some(0),
     };
-    let to = match bytes[at..].iter().position(is_break) {
+    let to = match memchr2(b'\n', b'\r', &bytes[at..]) {
         Some(n) if bytes[at + n..].starts_with(b"\r\n") => Some(at + n + 2),
         Some(n) => Some(at + n + 1),
         None => (chunk_byte + chunk.len() == text.len_bytes()).then_some(chunk.len()),
@@ -183,7 +180,7 @@ impl<'a> Walk<'a> {
                     return;
                 }
             }
-            while let Some(at) = rest.bytes().position(|b| b == b'\n' || b == b'\r') {
+            while let Some(at) = memchr2(b'\n', b'\r', rest.as_bytes()) {
                 self.extend(&rest[..at]);
                 let tail = &rest[at + 1..];
                 if rest.as_bytes()[at] == b'\n' {

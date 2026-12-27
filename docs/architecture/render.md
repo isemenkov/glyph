@@ -871,7 +871,7 @@ Change [029](../plans/changes/029-profiling.md) (S35).
 
 | Bench | What moves it | How to read it |
 |---|---|---|
-| `frames wheel_wrapped_4k` | Same instructions, 157 or 174 µs by binary; probably where the linker puts the line break scan of `LineTable::new` | Under about 20 µs, only with more instructions |
+| `frames wheel_wrapped_4k` | Same instructions, 157 or 174 µs by binary; probably where the linker put the byte loop of `LineTable::new`, gone since change [337](../plans/changes/337-line-breaks-by-memchr.md) | Under about 20 µs, only with more instructions |
 | `typing highlight_type_char` | The reparse, about 95 % of the former sum | By step; the UI thread's are all but `Reparse` |
 | `syntax markdown_edit_one_char` | The benches run before it in the process: median up to 1.7 times | Alone |
 | `picker preview_decode` | Another load on the same core doubles it; probably also where the linker puts std's loop | Not a measure of Glyph's code |
