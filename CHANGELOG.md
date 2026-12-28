@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.106] - 2026-12-28 (untagged)
+
+### Changed
+
+- A test of semantic tokens that took up to 19.7 s of the 20 s a mutation
+  run gives a test takes about one.
+- Mutation runs name the tests that took over half their time limit.
+
 ## [0.13.105] - 2026-12-27 (untagged)
 
 ### Fixed

@@ -4,6 +4,10 @@
 # read from a nextest JUnit report; run by docker/ci.sh after the tests.
 # A test that slow could time out in the baseline of a mutation run.
 # Fails too when the report lacks a test that profile starts last.
+# --mutants <mutants.out> names the tests over that half in the logs of a
+# mutation run instead, and never fails for them; run by
+# docker/mutants.sh. The report cannot stand for them: the crates built
+# together decide ropey's chunk size, and with it how long a test takes.
 set -euo pipefail
 shopt -s inherit_errexit
 
@@ -150,8 +154,65 @@ missing_tests() {
     '
 }
 
+# "<seconds> <binary> <test>" for the tests in the logs of a mutation run
+# that took longer than budget seconds, slowest first: without mutations,
+# or as the median over the mutants no test caught, whose tests all ran.
+slow_in_logs() {
+    local logs=$1/log budget=$2 ran=() log
+    for log in "$logs"/*.log; do
+        if [ "$log" != "$logs/baseline.log" ] && [ -f "$log" ] &&
+            grep -qE '^ +Summary \[.* passed' "$log" &&
+            ! grep -qE '^ +Summary \[.*( failed|timed out)' "$log"; then
+            ran+=("$log")
+        fi
+    done
+    {
+        if [ -f "$logs/baseline.log" ]; then
+            test_times "$logs/baseline.log" | sed 's/^/baseline /'
+        fi
+        if [ ${#ran[@]} -gt 0 ]; then
+            test_times "${ran[@]}" | sed 's/^/mutants /'
+        fi
+    } | sort -k1,1 -k3,4 -k2,2g | awk -v budget="$budget" '
+        function finish(    median) {
+            if (!n) return
+            median = times[int((n + 1) / 2)]
+            if (median > budget + 0 && median > worst[test] + 0) worst[test] = median
+        }
+        {
+            if ($1 " " $3 " " $4 != group) { finish(); n = 0 }
+            group = $1 " " $3 " " $4
+            test = $3 " " $4
+            times[++n] = $2 + 0
+        }
+        END { finish(); for (test in worst) printf "%.3f %s\n", worst[test], test }
+    ' | sort -k1,1gr
+}
+
+# "<seconds> <binary> <test>" for each test that passed or ran out of time
+# in nextest's output.
+test_times() {
+    sed -nE 's/^ +(PASS|TIMEOUT) \[ *([0-9.]+)s\] \([^)]*\) ([^ ]+) ([^ ]+)$/\2 \3 \4/p' "$@"
+}
+
+name_slow_in_logs() {
+    local out=$1 limit budget slow
+    [ -d "$out/log" ] || die "no logs in $out"
+    limit=$(mutants_limit "$root/.config/nextest.toml")
+    budget=$(awk -v l="$limit" 'BEGIN { print l / 2 }')
+    slow=$(slow_in_logs "$out" "$budget")
+    if [ -n "$slow" ]; then
+        echo "tests over $budget s, half the $limit s a test gets; over the limit no mutant can be tested:"
+        awk '{ printf "  %s s  %s %s\n", $1, $2, $3 }' <<<"$slow"
+    fi
+}
+
 main() {
-    [ $# -eq 1 ] || die "usage: ci/slow-tests.sh <junit.xml>"
+    if [ $# -eq 2 ] && [ "$1" = --mutants ]; then
+        name_slow_in_logs "$2"
+        return
+    fi
+    [ $# -eq 1 ] || die "usage: ci/slow-tests.sh <junit.xml> | --mutants <mutants.out>"
     local junit=$1 config=$root/.config/nextest.toml crates limit budget slow last missing
     [ -f "$junit" ] || die "no JUnit report at $junit"
     read -ra crates <<<"$(sed -n 's/^crates=(\(.*\))$/\1/p' "$root/docker/mutants.sh")"

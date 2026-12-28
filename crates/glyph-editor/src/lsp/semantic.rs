@@ -660,11 +660,60 @@ mod tests {
             .collect()
     }
 
+    /// The chars of each line without its break, read from the text: a
+    /// lookup in the rope for every token takes most of the test's time.
+    fn line_table(rope: &Rope) -> Vec<Range<usize>> {
+        let mut lines = Vec::new();
+        let mut first = 0;
+        let mut chars = rope.chars().enumerate().peekable();
+        while let Some((at, c)) = chars.next() {
+            let next = match c {
+                '\r' if chars.next_if(|&(_, c)| c == '\n').is_some() => at + 2,
+                '\r' | '\n' => at + 1,
+                _ => continue,
+            };
+            lines.push(first..at);
+            first = next;
+        }
+        lines.push(first..rope.len_chars());
+        lines
+    }
+
+    /// A token on every char of `lines`, of two kinds in turn.
+    fn every_char(lines: &[Range<usize>]) -> SemanticState {
+        let kinds = [kind("x"), kind("y")];
+        let rows = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, chars)| !chars.is_empty())
+            .map(|(line, chars)| {
+                let row = chars
+                    .clone()
+                    .map(|at| LineToken {
+                        start: at - chars.start,
+                        end: at + 1 - chars.start,
+                        kind: Arc::clone(&kinds[at % 2]),
+                    })
+                    .collect();
+                (line, row)
+            })
+            .collect();
+        SemanticState {
+            lines: LineBlocks::new(lines.len(), rows),
+            ..SemanticState::default()
+        }
+    }
+
     /// The rows after `changes` with every token mapped, touched or not.
-    fn moved_in_full(rows: Rows, changes: &ChangeSet, before: &Rope, after: &Rope) -> Rows {
+    fn moved_in_full(
+        rows: Rows,
+        changes: &ChangeSet,
+        before: &[Range<usize>],
+        after: &[Range<usize>],
+    ) -> Rows {
         let mut moved = Rows::new();
         for (line, row) in rows {
-            let at = before.line_to_char(line);
+            let at = before[line].start;
             for token in row {
                 let mut ends = [
                     (at + token.start, Assoc::After),
@@ -675,14 +724,14 @@ mod tests {
                 if start >= end {
                     continue;
                 }
-                let line = after.char_to_line(start);
-                if end > content_end(after, line) {
+                let line = after.partition_point(|chars| chars.start <= start) - 1;
+                let chars = &after[line];
+                if end > chars.end {
                     continue;
                 }
-                let at = after.line_to_char(line);
                 let token = LineToken {
-                    start: start - at,
-                    end: end - at,
+                    start: start - chars.start,
+                    end: end - chars.start,
                     kind: token.kind,
                 };
                 match moved.last_mut() {
@@ -712,10 +761,8 @@ mod tests {
             ),
         ) {
             let mut rope = Rope::from_str(&text.concat());
-            let words = (0..rope.len_chars())
-                .map(|at| token(at, at + 1, if at % 2 == 0 { "x" } else { "y" }))
-                .collect();
-            let mut tokens = state(&rope, words);
+            let mut lines = line_table(&rope);
+            let mut tokens = every_char(&lines);
             for step in steps {
                 let len = rope.len_chars();
                 let mut from = 0;
@@ -730,10 +777,12 @@ mod tests {
                     from = end + 1;
                 }
                 let (changes, after) = edit(&rope, edits);
-                let expected = moved_in_full(rows(&tokens), &changes, &rope, &after);
+                let lines_after = line_table(&after);
+                let expected = moved_in_full(rows(&tokens), &changes, &lines, &lines_after);
                 tokens.edited(&changes, Some(&rope), &after);
                 prop_assert_eq!(rows(&tokens), expected, "{:?} to {:?}", rope, after);
                 rope = after;
+                lines = lines_after;
             }
         }
 

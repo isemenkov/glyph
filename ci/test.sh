@@ -1400,6 +1400,40 @@ glyph-core rope::tests::kept_edges_match_fresh_ones_with_a_tree"
     check "no slow tests under a high budget" "" "$(slow_tests "$fixtures/junit.xml" 13 glyph-core glyph-editor)"
     check "a crate name is matched whole" "" "$(slow_tests "$fixtures/junit.xml" 10 glyph-edito glyph)"
 
+    # log <name> <failed> <"STATUS seconds test">...: a log of a mutation run.
+    out=$work/slow-run
+    mkdir -p "$out/log"
+    log() {
+        local file=$out/log/$1.log failed=$2 status seconds name
+        shift 2
+        printf '*** %s\n' "$file" >"$file"
+        for line in "$@"; do
+            read -r status seconds name <<<"$line"
+            printf '%12s [%8ss] (1/9) glyph-core %s\n' "$status" "$seconds" "$name" >>"$file"
+        done
+        printf '     Summary [  20.000s] 9 tests run: 8 passed%s, 0 skipped\n' "$failed" >>"$file"
+    }
+    log baseline "" "PASS 0.100 tests::fast" "PASS 10.000 tests::half"
+    check "no slow test in a run" "" "$(slow_in_logs "$out" 10)"
+    check "a run without slow tests says nothing" "" "$(main --mutants "$out")"
+    log baseline "" "PASS 0.100 tests::fast" "SLOW 10.000 tests::slow" "PASS 12.500 tests::slow"
+    check "a slow test without mutations" "12.500 glyph-core tests::slow" "$(slow_in_logs "$out" 10)"
+    check "a slow test is named and passes" "tests over 10 s, half the 20 s a test gets; over the limit no mutant can be tested:
+  12.500 s  glyph-core tests::slow
+0" "$(main --mutants "$out"; echo $?)"
+    log baseline ", 1 timed out" "TIMEOUT 20.004 tests::slow"
+    check "a test out of time without mutations" "20.004 glyph-core tests::slow" "$(slow_in_logs "$out" 10)"
+    log baseline "" "PASS 2.900 tests::slow" "PASS 0.100 tests::fast"
+    log missed1 "" "PASS 17.000 tests::slow" "PASS 0.100 tests::fast"
+    log missed2 "" "PASS 16.000 tests::slow" "PASS 15.000 tests::fast"
+    log missed3 "" "PASS 9.000 tests::slow" "PASS 0.100 tests::fast"
+    log caught ", 1 failed" "PASS 19.000 tests::fast" "FAIL 0.100 tests::other"
+    log caught2 ", 1 failed" "PASS 19.000 tests::fast" "FAIL 0.100 tests::other"
+    log caught3 ", 1 failed" "PASS 19.000 tests::fast" "FAIL 0.100 tests::other"
+    check "a test slow only beside mutants, by its median" "16.000 glyph-core tests::slow" "$(slow_in_logs "$out" 10)"
+    (main --mutants "$work/none" 2>/dev/null)
+    check "a run without logs refused" 1 $?
+
 ) || { echo "FAIL: a block stopped early"; echo fail >>"$results"; }
 
 (

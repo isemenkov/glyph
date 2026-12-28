@@ -241,7 +241,8 @@ conjunct (InCB), and NEL / U+2028 / VT / FF (no line break). The model
 uses `unicode-segmentation` over the whole string and splits lines by
 hand.
 
-Tests build `ropey` with `small_chunks` (9-byte chunks): with default
+Tests of `glyph-core` and `glyph-syntax`, and those built with them,
+have `ropey` with `small_chunks` (9-byte chunks): with default
 ~1 KB chunks short texts are a single chunk and chunk-edge code would
 never run. `\r\n` is never split across chunks (a `ropey` invariant),
 so no test builds that case. Change-set tests
@@ -275,6 +276,17 @@ report of the `ci` profile and fails when a test of a pure crate ran
 longer than half that limit, naming the tests. The script reads the
 limit from `.config/nextest.toml` and the crates from
 `docker/mutants.sh`.
+
+A test may be slow in mutation runs alone: a mutant of `glyph-editor` is
+tested with `-p glyph-editor`, where `ropey` has its normal ~1 KB chunks
+and a line or char lookup scans one. Built together with `glyph-core` or
+`glyph-syntax`, as in `CI` and in the baseline of a full run, it has the
+9-byte chunks of their tests, and a test with many lookups runs several
+times faster. After a run `docker/mutants.sh` therefore calls
+`ci/slow-tests.sh --mutants mutants.out`, which names the tests over
+half the limit in the baseline or, as the median, over the mutants no
+test caught (their logs hold every test). It fails nothing: the run is
+still valid.
 
 The `mutants` profile starts the `glyph-editor` tests that take over a
 second last (`priority = -100` in its overrides; change

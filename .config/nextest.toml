@@ -18,6 +18,7 @@ slow-timeout = { period = "10s", terminate-after = 2 }
 filter = '''
 binary_id(=glyph-editor) & (
     test(=picker::rank::tests::narrowing_and_threads_rank_as_from_scratch)
+    | test(=lsp::semantic::tests::moved_tokens_equal_those_moved_in_full)
     | test(=code_block::tests::kept_scan_states_find_the_blocks_of_an_unbounded_scan)
     | test(=rows::tests::rows_from_a_line_table_equal_those_from_the_rope_across_chunks)
     | test(=search::tests::reads_match_mapping_every_edit)
