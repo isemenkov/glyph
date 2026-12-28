@@ -159,29 +159,14 @@ risks: [docs/architecture/risks.md](docs/architecture/risks.md).
 
 ## Install
 
-Glyph runs on Wayland and needs a Vulkan driver. All routes build in
-Docker; the host needs only `make` and Docker.
-
-Arch package (`glyph-git`, built from the checked-out commit):
+Glyph runs on Wayland and needs a Vulkan driver. It installs as an Arch
+package, `glyph-git`, built in Docker from the checked-out commit; the
+build needs only `make` and Docker:
 
 ```sh
 make pkg                                      # target/pkg/glyph-git-*.pkg.tar.zst
 sudo pacman -U target/pkg/glyph-git-[0-9]*.pkg.tar.zst
-```
-
-User-local, no root (`~/.local/bin` must be on `PATH`):
-
-```sh
-make install       # ~/.local: binary, desktop entry, icon
-make uninstall
-```
-
-System-wide, `/usr/local` (`PREFIX` and `DESTDIR` work as usual):
-
-```sh
-make release                  # build as yourself, never under sudo
-sudo make install-system
-sudo make uninstall-system
+sudo pacman -R glyph-git                      # uninstall
 ```
 
 Installing over a running Glyph is safe: open windows keep the old
@@ -195,6 +180,22 @@ xdg-mime default glyph.desktop text/plain
 
 Uninstall keeps your files: config in `~/.config/glyph`, sessions,
 state and logs in `~/.local/state/glyph`.
+
+Versions up to 0.13.107 could also be installed with `make install` or
+`make install-system`. Remove such a copy, or it may start instead of
+the package:
+
+```sh
+# make install
+rm -f ~/.local/bin/{glyph,glyph-db} ~/.local/share/applications/glyph.desktop \
+  ~/.local/share/icons/hicolor/*/apps/glyph.{svg,png}
+rm -rf ~/.local/share/{doc,licenses}/glyph
+
+# make install-system
+sudo rm -f /usr/local/bin/{glyph,glyph-db} /usr/local/share/applications/glyph.desktop \
+  /usr/local/share/icons/hicolor/*/apps/glyph.{svg,png}
+sudo rm -rf /usr/local/share/{doc,licenses}/glyph
+```
 
 ## Build
 

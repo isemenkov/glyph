@@ -7,14 +7,8 @@ PROFILE := docker compose run --rm profile
 PERF_ARGS ?= -e cycles:u --user-callchains -F 999 --call-graph dwarf
 MUTANTS_MEM_PERCENT ?= 90
 
-PREFIX ?= /usr/local
-LOCAL ?= $(HOME)/.local
-BIN ?= target/install/glyph
-LICENSEDIR ?= $(PREFIX)/share/licenses/glyph
-ICON_SIZES := 16 24 32 48 64 128 256 512
-
 .DEFAULT_GOAL := help
-.PHONY: help build test lint fmt deny ci test-health bench bench-profile bench-check coverage fuzz fuzz-list deps-check hooks release install install-system install-files desktop-caches uninstall uninstall-system uninstall-files pkg mutants run profile profile-report shell gui-shell docker-build clean-target clean
+.PHONY: help build test lint fmt deny ci test-health bench bench-profile bench-check coverage fuzz fuzz-list deps-check hooks pkg mutants run profile profile-report shell gui-shell docker-build clean-target clean
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -64,54 +58,6 @@ deps-check: ## Report advisories, duplicate dependencies, crate audits (new impo
 
 hooks: ## Scan staged changes for secrets before every commit in this clone (turn off: git config --unset core.hooksPath)
 	git config core.hooksPath .githooks
-
-release: ## Release build copied to target/install/glyph
-	$(DEV) sh -c 'cargo auditable build --release --locked -p glyph \
-		&& mkdir -p target/install \
-		&& cp "$$CARGO_TARGET_DIR/release/glyph" target/install/'
-
-install: release ## Release build installed in LOCAL (~/.local) with desktop entry and icon
-	$(MAKE) --no-print-directory install-files desktop-caches PREFIX="$(LOCAL)" DESTDIR=
-
-install-system: ## Copy the release build to PREFIX (/usr/local), no build: sudo make install-system
-	$(MAKE) --no-print-directory install-files PREFIX="$(PREFIX)"
-	@if [ -z "$(DESTDIR)" ]; then $(MAKE) --no-print-directory desktop-caches PREFIX="$(PREFIX)"; fi
-
-# The binary is renamed into place, not overwritten: copying onto a running executable fails with ETXTBSY.
-install-files:
-	@test -f "$(BIN)" || { echo "$(BIN) is missing: run make release first, without sudo" >&2; exit 1; }
-	install -d "$(DESTDIR)$(PREFIX)/bin"
-	install -m 0755 "$(BIN)" "$(DESTDIR)$(PREFIX)/bin/.glyph.new"
-	mv -f "$(DESTDIR)$(PREFIX)/bin/.glyph.new" "$(DESTDIR)$(PREFIX)/bin/glyph"
-	install -Dm 0644 dist/glyph.desktop "$(DESTDIR)$(PREFIX)/share/applications/glyph.desktop"
-	install -Dm 0644 dist/icons/glyph.svg "$(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/glyph.svg"
-	for n in $(ICON_SIZES); do \
-		install -Dm 0644 dist/icons/$$n.png "$(DESTDIR)$(PREFIX)/share/icons/hicolor/$${n}x$${n}/apps/glyph.png" || exit 1; \
-	done
-	install -Dm 0644 README.md "$(DESTDIR)$(PREFIX)/share/doc/glyph/README.md"
-	install -Dm 0644 LICENSE "$(DESTDIR)$(LICENSEDIR)/LICENSE"
-	install -Dm 0644 crates/glyph-render/fonts/OFL.txt "$(DESTDIR)$(LICENSEDIR)/OFL.txt"
-
-# gtk-update-icon-cache needs the theme's index.theme, which a user prefix usually lacks; lookup works without a cache.
-desktop-caches:
-	-@command -v update-desktop-database >/dev/null && update-desktop-database -q "$(PREFIX)/share/applications" || :
-	-@command -v gtk-update-icon-cache >/dev/null && [ -f "$(PREFIX)/share/icons/hicolor/index.theme" ] \
-		&& gtk-update-icon-cache -q "$(PREFIX)/share/icons/hicolor" || :
-
-uninstall: ## Remove the install from LOCAL (~/.local); config, state, sessions and logs stay
-	$(MAKE) --no-print-directory uninstall-files desktop-caches PREFIX="$(LOCAL)" DESTDIR=
-
-uninstall-system: ## Remove the install from PREFIX (/usr/local): sudo make uninstall-system
-	$(MAKE) --no-print-directory uninstall-files PREFIX="$(PREFIX)"
-	@if [ -z "$(DESTDIR)" ]; then $(MAKE) --no-print-directory desktop-caches PREFIX="$(PREFIX)"; fi
-
-uninstall-files:
-	rm -f "$(DESTDIR)$(PREFIX)/bin/glyph" "$(DESTDIR)$(PREFIX)/bin/.glyph.new" \
-		"$(DESTDIR)$(PREFIX)/bin/glyph-db" "$(DESTDIR)$(PREFIX)/bin/.glyph-db.new" \
-		"$(DESTDIR)$(PREFIX)/share/applications/glyph.desktop" \
-		"$(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/glyph.svg"
-	for n in $(ICON_SIZES); do rm -f "$(DESTDIR)$(PREFIX)/share/icons/hicolor/$${n}x$${n}/apps/glyph.png"; done
-	rm -rf "$(DESTDIR)$(PREFIX)/share/doc/glyph" "$(DESTDIR)$(LICENSEDIR)"
 
 pkg: ## Arch package of HEAD built and checked in the Arch container, to target/pkg/
 	docker compose run --rm arch docker/arch/pkg.sh

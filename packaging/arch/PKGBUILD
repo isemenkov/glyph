@@ -47,6 +47,14 @@ check() {
 
 package() {
   cd "$_name"
-  make install-files DESTDIR="$pkgdir" PREFIX=/usr BIN=target/release/glyph \
-    LICENSEDIR="/usr/share/licenses/$pkgname"
+  install -Dm 0755 target/release/glyph "$pkgdir/usr/bin/glyph"
+  install -Dm 0644 dist/glyph.desktop "$pkgdir/usr/share/applications/glyph.desktop"
+  install -Dm 0644 dist/icons/glyph.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/glyph.svg"
+  local n
+  for n in 16 24 32 48 64 128 256 512; do
+    install -Dm 0644 "dist/icons/$n.png" "$pkgdir/usr/share/icons/hicolor/${n}x$n/apps/glyph.png"
+  done
+  install -Dm 0644 README.md "$pkgdir/usr/share/doc/glyph/README.md"
+  install -Dm 0644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm 0644 crates/glyph-render/fonts/OFL.txt "$pkgdir/usr/share/licenses/$pkgname/OFL.txt"
 }

@@ -4,6 +4,18 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.108] - 2026-12-28 (untagged)
+
+### Removed
+
+- `make install`, `make install-system`, `make uninstall`,
+  `make uninstall-system` and `make release`. Glyph installs as the Arch
+  package: `make pkg`, then the `sudo pacman -U` command it prints.
+  Remove an older copy, or it may start instead of the package:
+  `rm ~/.local/bin/glyph ~/.local/share/applications/glyph.desktop`,
+  or the same under `/usr/local` with `sudo`; the README lists every
+  file.
+
 ## [0.13.107] - 2026-12-28 (untagged)
 
 ### Changed

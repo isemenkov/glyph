@@ -396,3 +396,4 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [356](plans/changes/356-search-at-chunk-edges.md) | A search for literals of different lengths (`aa\|a`, `Tests?`) no longer finds a wrong match where two chunks of the text meet, which made replacing delete a char too many | done | 0.13.98 (untagged) |
 | [357](plans/changes/357-slow-semantic-token-test.md) | A test of semantic tokens took up to 19.7 s of the 20 s a mutation run allows, now about one; mutation runs name such tests | done | 0.13.106 (untagged) |
 | [358](plans/changes/358-more-mutation-jobs.md) | Mutation runs start a job per two CPUs instead of four, a fifth less time, and print their peak memory | done | 0.13.107 (untagged) |
+| [359](plans/changes/359-install-only-as-arch-package.md) | Glyph installs only as the Arch package (`make pkg`); `make install`, `install-system`, `uninstall` and `release` are gone | done | 0.13.108 (untagged) |

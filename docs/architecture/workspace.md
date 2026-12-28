@@ -173,30 +173,18 @@ left.
 
 ## Install and packaging
 
-Change [119](../plans/changes/119-install.md). One layout, written by
-the internal `make install-files` under `$(DESTDIR)$(PREFIX)`:
-`bin/glyph`, `share/applications/glyph.desktop`, the icon in the
-`hicolor` theme (`scalable/apps/glyph.svg`, `<N>x<N>/apps/glyph.png`
-for 16 to 512), `share/doc/glyph/README.md` and the licenses
-(`LICENSE`, the bundled font's `OFL.txt`) in `LICENSEDIR`
-(`share/licenses/glyph`, the package passes its own name).
+Changes [119](../plans/changes/119-install.md) and
+[359](../plans/changes/359-install-only-as-arch-package.md). Glyph
+installs only as the Arch package `glyph-git`; the Makefile has no
+install target. `package()` in `packaging/arch/PKGBUILD` holds the list
+of installed files, under `/usr`: `bin/glyph`,
+`share/applications/glyph.desktop`, the icon in the `hicolor` theme
+(`scalable/apps/glyph.svg`, `<N>x<N>/apps/glyph.png` for 16 to 512),
+`share/doc/glyph/README.md` and the licenses (`LICENSE`, the bundled
+font's `OFL.txt`) in `share/licenses/glyph-git`. pacman replaces the
+binary safely while Glyph runs, and its hooks update the desktop and
+icon caches.
 
-- `make release` builds `cargo auditable build --release --locked -p glyph` in
-  the dev container and copies it to `target/install/glyph`. The dev
-  image's glibc (Debian trixie, 2.41) is older than Arch's, so the
-  binary runs on the host.
-- `make install` = `release` + the layout under `LOCAL`
-  (`~/.local`) + `update-desktop-database`, and `gtk-update-icon-cache`
-  only where the theme has an `index.theme` (icon lookup works without
-  a cache). `sudo make install-system` copies only, to `PREFIX`
-  (`/usr/local`), and fails naming `make release` when the binary is
-  missing: docker under sudo would build as root.
-- The binary is written as `bin/.glyph.new` and renamed over
-  `bin/glyph`: copying onto a running executable fails with `ETXTBSY`,
-  and running windows keep the old inode.
-- `make uninstall` and `make uninstall-system` remove the layout's
-  files and Glyph's own `doc` and `licenses` directories; shared
-  directories and user data stay.
 - `dist/glyph.desktop`: `Exec=glyph -- %f` (Glyph takes one file; a
   second process joins the running window), `StartupNotify=true`
   (Glyph takes the activation token), `StartupWMClass=glyph`,
@@ -224,7 +212,8 @@ for 16 to 512), `share/doc/glyph/README.md` and the licenses
   namcap, installs the package, validates the installed desktop entry
   and checks that `glyph --bogus` exits 2 with the usage line (no
   display in the container) and that the binary has its
-  [dependency list](#supply-chain). Output in `target/pkg/`.
+  [dependency list](#supply-chain). Output in `target/pkg/`; the last
+  line is the `sudo pacman -U` command that installs it on the host.
 
 ## CI tools
 
@@ -315,7 +304,7 @@ audited and as `make deps-check` finds new imported audits. At the start
 (2026-12-23) 84 of 381 crates were fully covered by imports, 3 partly,
 294 exempt. How a bump passes: [process.md](../process.md#dependencies).
 
-Release and package builds use `cargo auditable` 0.7.8: the binary
+The package is built with Arch's `cargo auditable`: the binary
 carries its dependency list in a `.dep-v0` section, which `cargo audit
 bin`, Trivy and osv-scanner read, so an installed Glyph can be checked
 against new advisories without its source.

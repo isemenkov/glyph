@@ -43,3 +43,4 @@ if ! readelf -SW /usr/bin/glyph | grep -q ' \.dep-v0 '; then
 fi
 echo "== installed glyph carries its dependency list"
 echo "== package: target/pkg/$(basename "$pkg")"
+echo "== install it: sudo pacman -U target/pkg/$(basename "$pkg")"
