@@ -98,8 +98,11 @@ not reported as outside changes.
 
 Implemented 2026-12-27, 0.13.105 (untagged). All 720 tests of `glyph`
 and 229 of `glyph-core` pass (3 skipped), the tests of the watcher and of
-following files also eight times in a row; `make lint` is clean. The full
-check is left to `CI`, not run yet: nothing is pushed.
+following files also eight times in a row; `make lint` is clean. Pushed
+2026-12-28; `CI` (52230790149) failed at its spelling check, before any
+test ran, on words of other changes (`ba` in `core.md` and plan 356,
+`entrys` in a test name). Both are now allowed in `_typos.toml`; `CI` has
+to run again.
 
 A change shows about a quarter of a second after it is written (200 ms of
 quiet time included; whole tests, set-up counted, take 0.25 s).

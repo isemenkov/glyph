@@ -65,6 +65,39 @@ local container.
 
 ## Phase C — Results and recommendation
 
+## Results
+
+Run 52148397516 of 2026-12-27 on a `cx43`, 3 h 8 min, commit `92d57da`
+with the measuring scripts on top. Change is against the mean of the two
+measurements of the present settings:
+
+| Setting | Whole, min | Without the first 24, min | Change | Verdicts that differ |
+|---|---|---|---|---|
+| As now (2 jobs, 4 test threads) | 31.5 | 25.9 | | |
+| As now, again | 30.8 | 25.2 | | 0 |
+| 3 jobs, 2 test threads | 34.2 | 27.0 | +5.9 % | 0 |
+| 4 jobs, 2 test threads | 27.2 | 20.1 | -21.5 % | 0 |
+| No debug information | 30.3 | 24.8 | -3.0 % | 0 |
+| Compiled wrapper | 28.5 | 23.5 | -8.1 % | 0 |
+
+- The two measurements of the present settings differ by 2.7 %, under
+  the 5 % allowed.
+- Each setting: 176 caught, 15 unviable, 9 missed. Six of the missed are
+  controls; the other three (`breaks`, `Editor::restore`,
+  `HintState::holds`) were known from the full run on the same commit
+  and are handled in changes 344 to 346.
+- No process was killed by the memory limit. The peak was not recorded.
+
+| Setting | Recommendation |
+|---|---|
+| 4 jobs | Take: change [358](358-more-mutation-jobs.md) |
+| Compiled wrapper | Not taken, under 10 %. Together with 4 jobs not measured |
+| No debug information | Not taken, under 10 % |
+| 3 jobs | Not taken, slower: probably as it uses six of eight vCPUs |
+
+Also found: a test that takes 15 s of its 20 s limit, change
+[357](357-slow-semantic-token-test.md).
+
 ## Tests
 
 - Every setting gives the same verdicts as the first one.
@@ -94,9 +127,13 @@ local container.
 
 ## Status
 
-Phase A done: scripts, sample and compiled wrapper ready. Phase B waits
-for its approval; on 2026-12-24 the maintainer chose not to run it now.
+Done 2026-12-28: measured on 2026-12-27, results above.
 
 The compiled wrapper sets the same limits as `docker/test-limit.sh` and
 takes 2.7 ms a call instead of 11 ms on the maintainer's machine, under
 load.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| Deleting the branch `measure-330` | Needs the maintainer's word | By hand, once the results are accepted |
+| 4 jobs together with the compiled wrapper | Not one of the five settings | A measurement of its own, if wanted |

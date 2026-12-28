@@ -42,6 +42,7 @@ fo = "fo"
 # Possessives in test names, which hold no apostrophe.
 branchs = "branchs"
 childs = "childs"
+entrys = "entrys"
 
 [default.extend-identifiers]
 BA = "BA"
@@ -51,6 +52,10 @@ hel1 = "hel1"
 extend-glob = ["*.wgsl"]
 
 [type.wgsl.extend-words]
+ba = "ba"
+
+# Search patterns quoted in the docs.
+[type.md.extend-words]
 ba = "ba"
 
 [type.rust]

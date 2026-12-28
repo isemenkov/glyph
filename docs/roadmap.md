@@ -367,7 +367,7 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [327](plans/changes/327-mutants-of-changed-functions.md) | Mutation runs of the scope `changed` test the functions changed since the last run, not whole crates; full runs due every 90 days | done | 0.13.88 (untagged) |
 | [328](plans/changes/328-slow-tests-last-in-mutation-runs.md) | Mutation runs start the slowest tests last, so caught mutants fail sooner | done | 0.13.76 (untagged) |
 | [329](plans/changes/329-full-mutation-runs-on-several-servers.md) | Full mutation runs split over several servers, with one summary | done | 0.13.89 (untagged) |
-| [330](plans/changes/330-research-mutation-run-speed.md) | Research: jobs, debug information and the test wrapper in mutation runs, measured | prepared, the measurement waits for approval | none (docs-only) |
+| [330](plans/changes/330-research-mutation-run-speed.md) | Research: jobs, debug information and the test wrapper in mutation runs, measured: four jobs take 21.5 % less time with the same verdicts (358), the others under 10 % | done | none (docs-only) |
 | [331](plans/changes/331-rust-analyzer-test-stale-error.md) | The rust-analyzer test no longer fails on an error that rust-analyzer itself never withdraws | done | 0.13.77 (untagged) |
 | [332](plans/changes/332-far-search-test-under-the-limit.md) | The far search test takes under half the time a mutation run gives a test, which failed `CI` | done | 0.13.82 (untagged) |
 | [333](plans/changes/333-full-ref-names-in-push-and-switch.md) | Push, fetch and switch never read a branch or remote name as an option: a cloned branch `-f` can no longer force a push; a tag named like the branch no longer hides its upstream | done | 0.13.90 (untagged) |
@@ -395,3 +395,4 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [355](plans/changes/355-several-conversations.md) | **Experimental** `agents`: several conversations with their states, going to the one that waits, resuming | planned | next patch (untagged) |
 | [356](plans/changes/356-search-at-chunk-edges.md) | A search for literals of different lengths (`aa\|a`, `Tests?`) no longer finds a wrong match where two chunks of the text meet, which made replacing delete a char too many | done | 0.13.98 (untagged) |
 | [357](plans/changes/357-slow-semantic-token-test.md) | A test of semantic tokens took up to 19.7 s of the 20 s a mutation run allows, now about one; mutation runs name such tests | done | 0.13.106 (untagged) |
+| [358](plans/changes/358-more-mutation-jobs.md) | Mutation runs start a job per two CPUs instead of four, a fifth less time, and print their peak memory | planned | next patch (untagged) |
