@@ -18,7 +18,7 @@ worker_disk=$((1600 * mib))
 reserve=$((2048 * mib))
 floor=$((1024 * mib))
 max_jobs=8
-cpus_per_job=4
+cpus_per_job=2
 # Largest peak RSS of a test process without mutations (568 MiB, 2026-12-03),
 # times 2, rounded up to whole GiB: MUTANTS_TEST_MEM overrides it.
 test_memory_gib=2
@@ -31,6 +31,58 @@ gib() {
 free_bytes() {
     df -Pk -- "$1" | awk 'NR == 2 { printf "%d", $4 * 1024 }'
 }
+
+# job_count <cpus> <memory> <free disk> [jobs the user asked for]
+job_count() {
+    local cpus=$1 memory=$2 free=$3 jobs=${4:-} spare
+    if [ -n "$jobs" ]; then
+        case "$jobs" in *[!0-9]* | 0) jobs=1 ;; esac
+        echo "$jobs"
+        return
+    fi
+    spare=$((free > reserve ? free - reserve : 0))
+    jobs=$((cpus / cpus_per_job))
+    jobs=$((memory / worker_memory < jobs ? memory / worker_memory : jobs))
+    jobs=$((spare / worker_disk < jobs ? spare / worker_disk : jobs))
+    jobs=$((jobs > max_jobs ? max_jobs : jobs))
+    echo $((jobs < 1 ? 1 : jobs))
+}
+
+# The memory the kernel cannot take back. memory.peak would count the file
+# cache too, which builds fill up to the limit.
+used_memory() {
+    awk '$1 ~ /^(anon|shmem|kernel|slab_reclaimable)$/ { v[$1] = $2 }
+        END {
+            if (!("anon" in v)) exit
+            printf "%d\n", v["anon"] + v["shmem"] + v["kernel"] - v["slab_reclaimable"]
+        }' "$cgroup/memory.stat" 2>/dev/null || true
+}
+
+# sample_memory <pid> <file>: appends each new highest value while pid runs.
+sample_memory() {
+    local used peak=0
+    while kill -0 "$1" 2>/dev/null; do
+        used=$(used_memory)
+        [ -n "$used" ] || return 0
+        if [ "$used" -gt "$peak" ]; then
+            peak=$used
+            echo "$peak" >>"$2"
+        fi
+        sleep 1
+    done
+}
+
+# peak_line <file> <memory>
+peak_line() {
+    local peak
+    peak=$(tail -n 1 "$1" 2>/dev/null || true)
+    [ -n "$peak" ] || return 0
+    echo "the run used at most $(gib "$peak") of $(gib "$2") of memory, read every second, without file cache"
+}
+
+if [[ "${BASH_SOURCE[0]}" != "$0" ]]; then
+    return 0
+fi
 
 no_limit=false
 user_jobs=""
@@ -124,16 +176,8 @@ tmp=${TMPDIR:-/tmp}
 free=$(free_bytes "$tmp")
 cpus=$(nproc)
 jobs_args=()
-if [ -n "$user_jobs" ]; then
-    jobs=$user_jobs
-    case "$jobs" in '' | *[!0-9]* | 0) jobs=1 ;; esac
-else
-    spare=$((free > reserve ? free - reserve : 0))
-    jobs=$((cpus / cpus_per_job))
-    jobs=$((memory / worker_memory < jobs ? memory / worker_memory : jobs))
-    jobs=$((spare / worker_disk < jobs ? spare / worker_disk : jobs))
-    jobs=$((jobs > max_jobs ? max_jobs : jobs))
-    jobs=$((jobs < 1 ? 1 : jobs))
+jobs=$(job_count "$cpus" "$memory" "$free" "$user_jobs")
+if [ -z "$user_jobs" ]; then
     jobs_args=(--jobs "$jobs")
 fi
 
@@ -303,6 +347,8 @@ watch() {
 rm -f "$tmp/glyph-mutants-low-disk"
 watch &
 watcher=$!
+sample_memory "$pid" "$stage/memory-peak" &
+sampler=$!
 trap 'kill -INT "$pid" 2>/dev/null || true' INT TERM
 if ! keep_record; then
     echo "the run's commit, seed and controls cannot be saved in mutants.out/" >&2
@@ -311,13 +357,14 @@ fi
 
 status=0
 wait "$pid" || status=$?
-kill "$watcher" 2>/dev/null || true
-wait "$watcher" 2>/dev/null || true
+kill "$watcher" "$sampler" 2>/dev/null || true
+wait "$watcher" "$sampler" 2>/dev/null || true
 if [ -e "$tmp/glyph-mutants-low-disk" ]; then
     low_disk=true
     rm -f "$tmp/glyph-mutants-low-disk"
 fi
 
+peak_line "$stage/memory-peak" "$memory"
 kills=$(awk '$1 == "oom_kill" { print $2 }' "$cgroup/memory.events" 2>/dev/null || true)
 if [ -n "$kills" ] && [ "$kills" -gt 0 ]; then
     echo "the memory limit killed $kills processes; their mutants show as caught or unviable"

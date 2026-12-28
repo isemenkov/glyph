@@ -623,6 +623,56 @@ PY
 ) || { echo "FAIL: a block stopped early"; echo fail >>"$results"; }
 
 (
+    # Followed, its return when sourced makes shellcheck call the rest dead code.
+    # shellcheck source=/dev/null
+    source "$top/docker/mutants.sh"
+    set +e
+
+    gibs=1073741824
+    big=$((500 * gibs))
+    check "jobs on 8 CPUs and 13.7 GiB" 4 "$(job_count 8 $((137 * gibs / 10)) "$big")"
+    check "jobs held by memory" 2 "$(job_count 8 $((7 * gibs)) "$big")"
+    check "jobs on 2 CPUs" 1 "$(job_count 2 $((64 * gibs)) "$big")"
+    check "jobs on 1 CPU" 1 "$(job_count 1 $((64 * gibs)) "$big")"
+    check "at most 8 jobs" 8 "$(job_count 32 $((64 * gibs)) "$big")"
+    check "jobs held by disk" 3 "$(job_count 8 $((64 * gibs)) $((7 * gibs)))"
+    check "one job without spare disk" 1 "$(job_count 8 $((64 * gibs)) "$gibs")"
+    check "the jobs asked for" 3 "$(job_count 2 "$gibs" "$gibs" 3)"
+    check "jobs asked for that are no number" 1 "$(job_count 8 $((64 * gibs)) "$big" x)"
+
+    cgroup=$work/cgroup
+    mkdir "$cgroup"
+    sleep 30 &
+    sleeper=$!
+    sample_memory "$sleeper" "$work/peak"
+    check "no memory.stat, no peak" "0 " "$? $(peak_line "$work/peak" "$gibs")"
+    printf 'file 9\n' >"$cgroup/memory.stat"
+    check "a memory.stat without anon" "" "$(used_memory)"
+    # stat_of <anon>: a memory.stat replaced in one step.
+    stat_of() {
+        printf 'anon %s\nfile 9000000000\nkernel 700\nshmem 30\nslab_reclaimable 500\nanon_thp 5\n' "$1" >"$cgroup/new"
+        mv "$cgroup/new" "$cgroup/memory.stat"
+    }
+    stat_of 1000
+    check "memory without file cache" 1230 "$(used_memory)"
+    stat_of $((3 * gibs))
+    sample_memory "$sleeper" "$work/peak" &
+    sampler=$!
+    for _ in {1..100}; do
+        [ -s "$work/peak" ] && break
+        sleep 0.1
+    done
+    stat_of 1000
+    sleep 1.5
+    kill "$sleeper"
+    wait "$sleeper" 2>/dev/null
+    wait "$sampler"
+    check "the highest of the samples" \
+        "the run used at most 3.0 GiB of 13.7 GiB of memory, read every second, without file cache" \
+        "$(peak_line "$work/peak" $((137 * gibs / 10)))"
+) || { echo "FAIL: a block stopped early"; echo fail >>"$results"; }
+
+(
     # shellcheck source=docker/bench-profile.sh
     source "$top/docker/bench-profile.sh"
     set +e

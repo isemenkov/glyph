@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.107] - 2026-12-28 (untagged)
+
+### Changed
+
+- Mutation runs start a job per two CPUs instead of four, which took a
+  fifth less time when measured, and print the most memory they used.
+
 ## [0.13.106] - 2026-12-28 (untagged)
 
 ### Changed

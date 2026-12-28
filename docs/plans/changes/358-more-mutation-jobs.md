@@ -84,7 +84,19 @@ call with CPUs, memory and disk.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| The peak is `memory.peak` | The highest of `anon + shmem + kernel - slab_reclaimable` from `memory.stat`, read every second | `memory.peak` counts the file cache: a container with a limit of 1 GiB showed 1 GiB after writing 1.5 GB to `/tmp`, with 0.5 MiB in processes. Asked; the maintainer wants the best option |
+| Test: a cgroup without `memory.peak` | Without `memory.stat`, and one without `anon` | Follows from the above |
 
 ## Status
 
-Planned 2026-12-28, waits for approval.
+Implemented 2026-12-28, 0.13.107 (untagged).
+
+- `ci/test.sh` passes (339 checks), `make lint` is clean. The full check
+  is left to `CI`, not run yet: nothing is pushed.
+- `docker/mutants.sh` ran to its end with a stand-in for `cargo` under
+  a 13.7 GiB limit: two jobs on 4 CPUs, three with `--jobs 3`, and a
+  peak of 1.2 GiB for a process of 1.2 GiB beside 3 GB of file cache.
+- No mutation run: the next due one shows the time gained and the peak
+  with four jobs.
+
+Nothing deferred.

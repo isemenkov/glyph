@@ -298,16 +298,23 @@ as after a rename, and refuses overrides that set anything but a
 priority. `make test-health` lists the slowest tests; adding one to the
 list is a config change.
 
-Jobs default to the smallest of CPUs / 4, the memory limit / 3200 MiB
+Jobs default to the smallest of CPUs / 2, the memory limit / 3200 MiB
 and (free `/tmp` − 2 GiB) / 1600 MiB, between 1 and 8; a `--jobs` or
 `-j` in `ARGS` wins. The per-worker numbers are one `glyph-editor`
 worker's peak memory and copy size, measured 2026-11-04, plus 25 %.
 The run does not start unless every job's copy fits with 2 GiB spare,
 and is stopped with SIGINT (keeping `mutants.out/`) when `/tmp` falls
-under 1 GiB free. Afterwards it prints how many processes the memory
+under 1 GiB free. Afterwards it prints the most memory the run used
+beside the limit, how many processes the memory
 limit killed, the verdict on the run, and explains exit codes 2
 (missed), 3 (timeout) and 4 (baseline failed). It exits 0 when only
 controls were missed and 1 when the run does not hold.
+
+The memory used is read from the cgroup's `memory.stat` every second:
+`anon`, `shmem` and `kernel` without `slab_reclaimable`. A spike of under
+a second may be missed. `memory.peak` also counts the file cache, which
+builds fill up to the limit without being short of memory. Without a
+`memory.stat` nothing is printed.
 
 Each test process also runs under its own data limit (`RLIMIT_DATA`,
 2 GiB), so a mutant that loops while allocating aborts with "memory
