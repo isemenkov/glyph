@@ -55,7 +55,10 @@ another agent can give the same events.
   mode, `thinking_tokens`, `task_started`, `task_notification`) and
   thinking give no event.
 - **A line over 64 MiB** is skipped with `TooLong`. If it was a question,
-  its id is lost with it and the agent keeps waiting.
+  `TooLong` carries the id for `refuse`, read from the first 4 KiB of the
+  line: `type` and `request_id` of the outermost object, in any order, up
+  to the first value that is cut. Without both there, or with one of them
+  twice, there is no id: a guessed one could answer another question.
 - **Half a surrogate pair**, left where long output was cut, becomes
   U+FFFD; `serde_json` would refuse the whole message.
 

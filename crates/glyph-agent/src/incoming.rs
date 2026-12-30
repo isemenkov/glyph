@@ -1,7 +1,8 @@
 use std::collections::{HashMap, VecDeque};
+use std::fmt;
 
-use serde::Deserialize;
-use serde::de::Error as _;
+use serde::de::{Error as _, IgnoredAny, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer as _};
 use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 
@@ -9,7 +10,7 @@ use crate::event::{
     Action, Choice, ChoiceOption, ChoiceQuestion, End, Event, FailureKind, LimitState, Limits,
     Mode, Part, Plan, Question, Session, Span, Text, ToolCall, ToolResult, Window,
 };
-use crate::lines::Lines;
+use crate::lines::{Lines, TooLong};
 
 const PLAN: &str = "ExitPlanMode";
 const CHOICE: &str = "AskUserQuestion";
@@ -52,7 +53,9 @@ impl Reader {
         for line in self.lines.feed(bytes) {
             match line {
                 Ok(line) => self.line(line, &mut out),
-                Err(_) => out.push(Event::TooLong),
+                Err(TooLong { start }) => out.push(Event::TooLong {
+                    request: cut_request(start),
+                }),
             }
         }
         out
@@ -518,6 +521,17 @@ fn action(name: String, input: &RawValue) -> Action {
     })
 }
 
+/// The id of the request `start` begins, when both its kind and its id
+/// come before the first value that is cut.
+fn cut_request(mut start: Vec<u8>) -> Option<String> {
+    mend_surrogates(&mut start);
+    let mut head = CutHead::default();
+    // Fails at the cut; the fields before it are in `head`.
+    let _ = serde_json::Deserializer::from_slice(&start).deserialize_map(&mut head);
+    head.request_id
+        .filter(|_| head.kind.as_deref() == Some("control_request"))
+}
+
 /// Replaces halves of surrogate pairs by U+FFFD. Claude Code cuts long
 /// output by UTF-16 units and prints a half left over as an escape, which
 /// `serde_json` refuses together with the whole message.
@@ -558,6 +572,39 @@ struct Head {
     kind: String,
     subtype: Option<String>,
     request_id: Option<String>,
+}
+
+/// The fields of `Head` read so far, for a message that breaks off.
+#[derive(Default)]
+struct CutHead {
+    kind: Option<String>,
+    request_id: Option<String>,
+}
+
+impl<'de> Visitor<'de> for &mut CutHead {
+    type Value = ();
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a message")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        while let Some(name) = map.next_key::<String>()? {
+            let field = match name.as_str() {
+                "type" => &mut self.kind,
+                "request_id" => &mut self.request_id,
+                _ => {
+                    map.next_value::<IgnoredAny>()?;
+                    continue;
+                }
+            };
+            if field.replace(map.next_value()?).is_some() {
+                *self = CutHead::default();
+                return Err(A::Error::custom("a field comes twice"));
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Deserialize)]

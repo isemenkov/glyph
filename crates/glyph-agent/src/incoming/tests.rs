@@ -642,9 +642,112 @@ fn bytes_that_are_no_text_are_malformed() {
 #[test]
 fn a_line_too_long_is_skipped() {
     let mut reader = Reader::new();
-    assert_eq!(reader.feed(&vec![b' '; MAX_LINE + 1]), vec![Event::TooLong]);
+    assert_eq!(
+        reader.feed(&vec![b' '; MAX_LINE + 1]),
+        vec![Event::TooLong { request: None }]
+    );
     let next = format!("\n{}\n", assistant("a", None, &["next"]));
     assert_eq!(reader.feed(next.as_bytes()), vec![whole(0, "next")]);
+}
+
+#[test]
+fn a_question_too_long_keeps_its_id_and_the_next_message_is_read() {
+    let mut stream = br#"{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"content":""#.to_vec();
+    stream.resize(MAX_LINE, b'x');
+    stream.extend_from_slice(br#""},"tool_use_id":"t"}}"#);
+    stream.push(b'\n');
+    stream.extend_from_slice(assistant("a", None, &["next"]).as_bytes());
+    stream.push(b'\n');
+    let expected = vec![
+        Event::TooLong {
+            request: Some("r1".to_owned()),
+        },
+        whole(0, "next"),
+    ];
+    for at in [0, 45, 5000, MAX_LINE, MAX_LINE + 1] {
+        let mut reader = Reader::new();
+        let mut events = reader.feed(&stream[..at]);
+        events.extend(reader.feed(&stream[at..]));
+        assert_eq!(events, expected, "split at {at}");
+    }
+}
+
+fn cut(start: &str) -> Option<String> {
+    cut_request(start.as_bytes().to_vec())
+}
+
+#[test]
+fn every_recorded_question_cut_short_keeps_its_id() {
+    let mut questions = 0;
+    for stream in [EDIT, EDIT_WHOLE, SHELL, FAILURE, INTERRUPT, PLANNED, CHOSEN] {
+        for line in stream.lines() {
+            let message: Value = serde_json::from_str(line).unwrap();
+            let asks = message["type"] == "control_request";
+            questions += usize::from(asks);
+            let id = asks.then(|| message["request_id"].as_str().unwrap().to_owned());
+            assert_eq!(cut(&line[..line.floor_char_boundary(200)]), id, "{line}");
+        }
+    }
+    assert_eq!(questions, 10);
+}
+
+#[test]
+fn a_start_cut_at_any_byte_gives_the_id_or_none() {
+    let id = "\"r\\\"\\ud83d\\ude00\u{e9}\"";
+    for start in [
+        format!(r#"{{"type":"control_request","request_id":{id},"request":{{"a":["#),
+        format!(
+            r#" {{"n":-1.5e3,"é":[{{"request_id":"no"}}],"request_id":{id},"type":"control_request","#
+        ),
+    ] {
+        let known = if start.starts_with(' ') {
+            start.rfind(',').unwrap()
+        } else {
+            start.find(",\"request\"").unwrap()
+        };
+        for at in 0..=start.len() {
+            let expected = (at >= known).then(|| "r\"\u{1f600}\u{e9}".to_owned());
+            assert_eq!(
+                cut_request(start.as_bytes()[..at].to_vec()),
+                expected,
+                "cut at {at}"
+            );
+        }
+    }
+}
+
+#[test]
+fn only_a_request_of_its_own_gives_an_id() {
+    let request = r#"{"type":"control_request","request_id":"r"}"#;
+    let quoted = Value::from(request);
+    for start in [
+        format!(r#"{{"type":"user","message":{{"content":{quoted}}},"x"#),
+        format!(r#"{{"type":"user","message":{request},"x"#),
+        format!(r#"{{"message":{request},"type":"control_request","x"#),
+        format!(r#"{{"message":{request},"x"#),
+        format!("{{\"message\":\"{request}"),
+        format!("[{request},"),
+        format!("{quoted},"),
+        r#"{"type":"control_response","request_id":"r","x"#.to_owned(),
+        r#"{"type":"control_request","request":{"request_id":"r"},"x"#.to_owned(),
+        r#"{"type":"control_request","request_id":7,"x"#.to_owned(),
+        r#"{"type":"control_request","request_id":"r","request_id":"s","x"#.to_owned(),
+        r#"{"type":"control_request","request_id":"r","type":"user","x"#.to_owned(),
+    ] {
+        assert_eq!(cut(&start), None, "{start}");
+    }
+}
+
+#[test]
+fn an_id_past_the_start_is_not_known() {
+    let mut line = br#"{"type":"control_request","text":""#.to_vec();
+    line.resize(4096, b'x');
+    line.extend_from_slice(br#"","request_id":"r","request":""#);
+    line.resize(MAX_LINE + 1, b'x');
+    assert_eq!(
+        Reader::new().feed(&line),
+        vec![Event::TooLong { request: None }]
+    );
 }
 
 #[test]

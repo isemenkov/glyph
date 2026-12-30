@@ -398,6 +398,6 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [358](plans/changes/358-more-mutation-jobs.md) | Mutation runs start a job per two CPUs instead of four, a fifth less time, and print their peak memory | done | 0.13.107 (untagged) |
 | [359](plans/changes/359-install-only-as-arch-package.md) | Glyph installs only as the Arch package (`make pkg`); `make install`, `install-system`, `uninstall` and `release` are gone | done | 0.13.108 (untagged) |
 | [360](plans/changes/360-failed-turns-recorded.md) | `glyph-agent`: failed logins on recordings; the error no longer comes a second time as an answer | done | 0.13.110 (untagged) |
-| [361](plans/changes/361-answer-overlong-questions.md) | `glyph-agent`: a question over 64 MiB keeps its id, so it can be refused instead of leaving the agent waiting | planned | next patch (untagged) |
+| [361](plans/changes/361-answer-overlong-questions.md) | `glyph-agent`: a question over 64 MiB keeps its id, so it can be refused instead of leaving the agent waiting | done | 0.13.111 (untagged) |
 | [362](plans/changes/362-text-taken-back.md) | `glyph-agent`: text and calls the agent takes back after a refused answer are named, so they do not show twice | planned | next patch (untagged) |
 | [363](plans/changes/363-allow-from-now-on.md) | **Experimental** `agents`: allow a command from now on with a rule Claude Code offers, shown whole; needs 349 | planned | next patch (untagged) |

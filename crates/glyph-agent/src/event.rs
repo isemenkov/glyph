@@ -39,7 +39,10 @@ pub enum Event {
         request: Option<String>,
     },
     /// A message over `MAX_LINE` was skipped.
-    TooLong,
+    TooLong {
+        /// The agent waits for `refuse` with this id.
+        request: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

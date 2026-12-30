@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.111] - 2026-12-30 (untagged)
+
+### Fixed
+
+- `glyph-agent`: a question over 64 MiB, which is skipped, keeps its id,
+  so that it can be refused instead of leaving the agent waiting.
+
 ## [0.13.110] - 2026-12-30 (untagged)
 
 ### Fixed

@@ -77,7 +77,17 @@ From that start alone, any cut in it allowed.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| - | `type` or `request_id` twice in the start: no id | Which one counts would be a guess; a shorter message like that gives no id either |
+| - | `docs/architecture/testing.md` names the new tests | It lists what the tests of the crate cover |
 
 ## Status
 
-Planned, waiting for approval.
+Implemented 2026-12-30, 0.13.111 (untagged). All 48 tests of
+`glyph-agent` pass, `make lint` is clean and `agent_messages` ran for a
+minute without a crash. Its inputs stay far below 64 MiB, so it does not
+reach the new code; the tests that cut the start at every byte do. The
+full check is left to `CI`, which has not run on it.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| Sending the refusal | Out of scope: nothing uses the crate yet | [349](349-agent-conversation.md) |
