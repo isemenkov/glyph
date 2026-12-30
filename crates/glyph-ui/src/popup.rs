@@ -533,6 +533,7 @@ impl Component for Popup {
             hover,
             menu,
             cursor,
+            comment: _,
         } = frame.places;
         let mut draw = |part: &Part,
                         at: Rect,

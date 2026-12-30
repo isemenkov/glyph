@@ -5,8 +5,8 @@ use std::rc::Rc;
 use glyph_core::grapheme::prev_grapheme_boundary;
 use glyph_core::line_table::LineTable;
 use glyph_editor::{
-    Area, Axis, BreadcrumbPart, DocumentId, Editor, Focus, FollowX, Gaps, LayoutRoom, RowMap, Top,
-    View, ViewEdge, ViewId, ViewRow,
+    Area, Axis, BreadcrumbPart, CommentBox, DocumentId, Editor, Focus, FollowX, Gaps, LayoutRoom,
+    RowMap, Top, View, ViewEdge, ViewId, ViewRow,
 };
 use glyph_render::{Layer, Rect, TextSystem};
 
@@ -864,6 +864,33 @@ impl Component for Panes {
             .max(drawn.text.x);
         let y = *drawn.ys.get(n)?;
         (y < drawn.text.y + drawn.text.height).then(|| Rect::new(x, y, cell, drawn.line_height))
+    }
+
+    #[allow(clippy::cast_precision_loss)]
+    fn comment_place(&self, editor: &Editor, shown: &CommentBox) -> Option<(Rect, Rect)> {
+        let drawn = self.drawn(shown.view)?;
+        if !drawn.current(editor) {
+            return None;
+        }
+        let rows = shown.index..shown.index + shown.height();
+        let (n, index) = drawn
+            .shown
+            .iter()
+            .enumerate()
+            .find_map(|(n, &(row, ..))| match row {
+                ViewRow::Virtual { line, index } if line == shown.line && rows.contains(&index) => {
+                    Some((n, index))
+                }
+                _ => None,
+            })?;
+        let above = (index - shown.index) as f32 * drawn.line_height;
+        let first = Rect::new(
+            drawn.text.x,
+            drawn.ys.get(n)? - above,
+            drawn.text.width,
+            drawn.line_height,
+        );
+        Some((first, drawn.text))
     }
 
     fn text_area(&self, view: ViewId) -> Option<Rect> {

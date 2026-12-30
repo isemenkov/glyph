@@ -1,6 +1,6 @@
 use std::fmt;
 
-use glyph_editor::{DockSide, Editor, FollowX, LayoutRoom, ViewId};
+use glyph_editor::{CommentBox, DockSide, Editor, FollowX, LayoutRoom, ViewId};
 use glyph_render::{ImageId, Layer, Quad, Rect, Rgba, TextSystem};
 
 use crate::hit::Hit;
@@ -73,6 +73,9 @@ pub struct Places {
     pub hover: Option<Rect>,
     pub menu: Option<Rect>,
     pub cursor: Option<Rect>,
+    /// The first row kept free for the box of a comment, whole also when
+    /// it is out of view, and the text area it lies in.
+    pub comment: Option<(Rect, Rect)>,
 }
 
 /// What every component sees of the frame being built.
@@ -182,6 +185,12 @@ pub trait Component: fmt::Debug {
         _view: ViewId,
         _pos: usize,
     ) -> Option<Rect> {
+        None
+    }
+
+    /// The first row of `shown` in its view, from any of its rows drawn in
+    /// this frame, and the view's text area.
+    fn comment_place(&self, _editor: &Editor, _shown: &CommentBox) -> Option<(Rect, Rect)> {
         None
     }
 

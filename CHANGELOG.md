@@ -4,6 +4,20 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.114] - 2026-12-30 (untagged)
+
+### Added
+
+- **Experimental:** `agents`, comments for Claude. `exp_agents_comment`
+  writes one on the selected lines, `exp_agents_ask` a question,
+  `exp_agents_comment_file` one on the file; also on lines of an answer
+  and on removed lines in the side-by-side diff. They show under their
+  lines and in the Comments panel (`exp_agents_comments`), follow the text
+  through changes, and say so when their line is gone.
+  `exp_agents_comment_next`, `_prev`, `_edit` and `_delete` go through
+  them. `exp_agents_send` sends them all at once and marks the changes you
+  opened as reviewed. Those not sent are kept over a restart.
+
 ## [0.13.113] - 2026-12-30 (untagged)
 
 ### Added

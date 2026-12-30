@@ -94,6 +94,22 @@ impl Editor {
         let len = doc.rope.len_chars();
         let text = doc.rope.to_string();
         let text = text.trim_end();
+        self.tell_agent_text(text);
+        self.window.popups.close_completion();
+        self.seal_focused();
+        let changes = ChangeSet::from_edits(len, [Edit::delete(0, len)])?;
+        let tx = Transaction::new(changes).with_selection(Selection::point(0));
+        self.apply(self.window.focused, &tx, now)?;
+        self.seal_focused();
+        Ok(())
+    }
+
+    /// Sends the text, shown in the conversation; it starts a turn, or
+    /// waits for the end of the one under way.
+    pub(super) fn tell_agent_text(&mut self, text: &str) {
+        let Some(open) = &mut self.agents.open else {
+            return;
+        };
         let starts = open.state == State::Ready;
         if starts {
             open.state = State::Working;
@@ -102,21 +118,13 @@ impl Editor {
             .transcript
             .push(Key::Note, false, conversation::quoted(text));
         self.write_conversation(Some(change), true);
-        let message = glyph_agent::prompt(text);
         if starts {
             let waits = self.save_before_prompt();
             if let Some(open) = &mut self.agents.open {
                 open.waits = waits;
             }
         }
-        self.tell_agent(message);
-        self.window.popups.close_completion();
-        self.seal_focused();
-        let changes = ChangeSet::from_edits(len, [Edit::delete(0, len)])?;
-        let tx = Transaction::new(changes).with_selection(Selection::point(0));
-        self.apply(self.window.focused, &tx, now)?;
-        self.seal_focused();
-        Ok(())
+        self.tell_agent(glyph_agent::prompt(text));
     }
 
     /// A question came: it opens when the user is at the conversation and

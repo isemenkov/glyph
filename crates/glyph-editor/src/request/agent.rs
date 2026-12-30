@@ -2,6 +2,7 @@ use std::path::PathBuf;
 
 use glyph_git::ObjectId;
 
+use crate::agent::comments::SavedComment;
 use crate::agent::review::{ReviewAsk, ReviewFile};
 
 /// The coding agent of a conversation.
@@ -38,4 +39,13 @@ pub enum AgentRequest {
     },
     /// Delete the saved states.
     ForgetSnapshots,
+    /// Read the comments not sent yet of the project at `root`; the answer
+    /// goes to `Editor::agent_comments`.
+    ReadComments { root: PathBuf },
+    /// Keep these comments of the project at `root` in place of those kept
+    /// before.
+    KeepComments {
+        root: PathBuf,
+        comments: Vec<SavedComment>,
+    },
 }

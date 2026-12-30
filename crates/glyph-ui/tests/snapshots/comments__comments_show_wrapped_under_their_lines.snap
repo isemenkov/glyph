@@ -1,0 +1,49 @@
+---
+source: crates/glyph-ui/tests/comments.rs
+expression: commented().snapshot(true)
+---
+view top 0 skip 0
+background #1e1f22ff
+layer 0
+layer 1
+  base #1e1f22ff
+  base 70.80 4.00 349.20 20.00 #26282eff
+  under 0.00 0.00 70.80 272.00 #1e1f22ff
+  under 0.00 4.00 70.80 20.00 #26282eff
+  under 70.80 4.00 8.40 20.00 #5a5d63ff
+  under 0.00 272.00 420.00 24.00 #2b2d30ff
+  shape line 75.50,44.50 75.50,63.50 w1.0 #7a7e85ff
+  shape line 75.50,64.50 75.50,83.50 w1.0 #7a7e85ff
+  shape line 75.50,84.50 75.50,103.50 w1.0 #7a7e85ff
+  shape line 75.50,144.50 75.50,163.50 w1.0 #7a7e85ff
+  shape line 75.50,164.50 75.50,183.50 w1.0 #7a7e85ff
+  text 0..1 at 24.80 4.00 clip 0.00 0.00 70.80 272.00 #a1a3abff
+    0 "  1"
+  text 1..2 at 24.80 24.00 clip 0.00 0.00 70.80 272.00 #4b5059ff
+    1 "  2"
+  text 2..4 at 24.80 104.00 clip 0.00 0.00 70.80 272.00 #4b5059ff
+    2 "  3"
+    3 "  4"
+  text 4..5 at 24.80 184.00 clip 0.00 0.00 70.80 272.00 #4b5059ff
+    4 "  5"
+  text 5..15 at 70.80 4.00 clip 70.80 0.00 349.20 272.00 #bcbec4ff
+    0 "fn main() {"
+    1 "    let tries = 3;"
+    2 "  1  change · not sent"
+      2..11 #7a7e85ff
+      11..23 #6f737aff
+    2 "  Take the count from the settings"
+    2 "  rather than from a literal here."
+    2 "    send(tries);"
+    3 "}"
+    4 "  2  question · not sent"
+      2..13 #7a7e85ff
+      13..25 #6f737aff
+    4 "  Why?"
+    4 ""
+  text 15..16 at 8.00 274.00 clip 0.00 272.00 420.00 24.00 #9da0a8ff
+    0 "NOR  net  a.txt"
+  text 16..17 at 294.40 274.00 clip 0.00 272.00 420.00 24.00 #9da0a8ff
+    1 "1:1  UTF-8  LF"
+layer 2
+layer 3

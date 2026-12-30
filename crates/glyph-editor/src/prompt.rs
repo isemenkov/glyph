@@ -5,6 +5,7 @@ use std::time::Instant;
 
 use glyph_git::{ObjectId, Repo};
 
+use crate::agent::comments::CommentKind;
 use crate::line::{self, LineInput};
 use crate::shell::ShellAction;
 
@@ -123,6 +124,13 @@ pub enum PromptKind {
     AgentQuestion { id: String, since: Instant },
     /// Why the agent's request with this id is refused.
     AgentRefusal { id: String },
+    /// A comment for the agent, of any number of lines, written in its box
+    /// in the text; with `dropping`, whether to drop it.
+    AgentComment {
+        comment: u64,
+        kind: CommentKind,
+        dropping: bool,
+    },
     /// An answer git or ssh asks for during a push, pull or fetch: a
     /// username or a host-key `yes/no`.
     Answer,
@@ -150,6 +158,7 @@ impl PromptKind {
             | Self::AgentRefusal { .. }
             | Self::Answer
             | Self::Secret => true,
+            Self::AgentComment { dropping, .. } => !*dropping,
             Self::Quit { .. }
             | Self::Recover
             | Self::FileQuestion
@@ -170,6 +179,17 @@ impl PromptKind {
         matches!(
             self,
             Self::AgentTrust | Self::AgentQuestion { .. } | Self::AgentRefusal { .. }
+        )
+    }
+
+    /// Whether it takes the text of a comment.
+    pub(crate) const fn is_comment_text(&self) -> bool {
+        matches!(
+            self,
+            Self::AgentComment {
+                dropping: false,
+                ..
+            }
         )
     }
 
@@ -301,7 +321,11 @@ impl Prompt {
     /// `text` made one line, then inserted: one trailing line break is
     /// cut, other line breaks and tabs become a space each, other
     /// control characters are dropped.
+    ///
+    /// A comment keeps its line breaks, and a tab becomes four spaces.
     pub(crate) fn insert_pasted(&mut self, text: &str) {
+        let lines = matches!(self.kind, PromptKind::AgentComment { .. });
+        let (line_break, tab) = if lines { ("\n", "    ") } else { (" ", " ") };
         let text = text
             .strip_suffix("\r\n")
             .or_else(|| text.strip_suffix(['\n', '\r']))
@@ -312,9 +336,10 @@ impl Prompt {
             match c {
                 '\r' => {
                     chars.next_if_eq(&'\n');
-                    one_line.push(' ');
+                    one_line.push_str(line_break);
                 }
-                '\n' | '\t' => one_line.push(' '),
+                '\n' => one_line.push_str(line_break),
+                '\t' => one_line.push_str(tab),
                 c if c.is_control() => {}
                 c => one_line.push(c),
             }
@@ -350,6 +375,11 @@ impl Prompt {
 
     pub(crate) fn end(&mut self) {
         self.line.end();
+        self.edited();
+    }
+
+    pub(crate) fn set_cursor(&mut self, chars: usize) {
+        self.line.go_to(chars);
         self.edited();
     }
 

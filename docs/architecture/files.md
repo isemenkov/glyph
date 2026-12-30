@@ -590,6 +590,15 @@ restore and history merge, pure); the recent projects since change
   folder when the conversation is closed and when it quits. It holds the
   folder's `lock` meanwhile; a folder with a free lock, left by a crash,
   goes when the next conversation saves its first state.
+- **Comments for an agent** not sent yet
+  ([agents.md](agents.md#comments)): `<state dir>/agent-comments/<key>.json`,
+  one file per project, `key` as for its workspace, `{"version": 1,
+  "root": …, "comments": […]}`, gone with the last comment. Written when a
+  comment changes and when a file with one is saved or closed, on a
+  worker, and by the quit when that did not run yet. Read once, when the
+  project is entered with the experiment on. A file that cannot be read is
+  told and never written over. Two Glyphs in one project do not see each
+  other's comments; the last one to write wins.
 - **Recent projects**, one for every project: `<state dir>/projects.json`,
   `{"version": 1, "projects": [{"root": …, "last-used": …}]}`, newest
   first, each project once, at most 50, `last-used` in Unix seconds.

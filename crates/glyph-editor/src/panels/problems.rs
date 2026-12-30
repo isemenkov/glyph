@@ -71,10 +71,10 @@ impl Editor {
                     detail: origin.join(" "),
                     right: format!("{}:{}", line + 1, column + 1),
                     severity: Some(item.severity),
-                    spot: Spot {
+                    spot: Some(Spot {
                         at: Where::Open(id),
                         selection: Selection::single(item.start, end.max(item.start)),
-                    },
+                    }),
                 }
             })
             .collect();
@@ -186,7 +186,7 @@ mod tests {
         let ranges: Vec<Range> = groups[0]
             .entries
             .iter()
-            .map(|entry| entry.spot.selection.primary())
+            .filter_map(|entry| Some(entry.spot.as_ref()?.selection.primary()))
             .collect();
         assert_eq!(
             ranges,

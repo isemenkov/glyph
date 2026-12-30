@@ -85,7 +85,7 @@ impl Editor {
                 detail: String::new(),
                 right: format!("{}:{}", line + 1, column + 1),
                 severity: None,
-                spot: place.spot.clone(),
+                spot: Some(place.spot.clone()),
             };
             if let Some(group) = groups.last_mut().filter(|group| group.key == key) {
                 group.entries.push(entry);

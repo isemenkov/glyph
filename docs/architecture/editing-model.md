@@ -374,6 +374,8 @@ commands. It builds on `glyph-core` for text and transactions,
   `BlockSource::Diagnostics` for the [inline diagnostics](#editor-state)
   (change [136](../plans/changes/136-inline-diagnostics.md)), ordered
   before `GitRequest::Diff` so its rows touch their line,
+  `BlockSource::Comments` for the comments for an agent on the line above
+  ([agents.md](agents.md#comments)),
   `BlockSource::GitDiff` for the inline changes (change
   [065](../plans/changes/065-inline-changes.md),
   [git.md](git.md#inline-changes)), `BlockSource::DiffSplit` for the
@@ -731,7 +733,8 @@ active, open, size }`, `size` in columns for the side docks (12–200)
 and rows for the bottom one (3–100). A panel lives in exactly one
 dock, placed by its kind's `[panels]` key ([config.md](config.md));
 a dock without panels is never drawn. Two panels exist: Problems and
-Locations, both in the bottom dock by default.
+Locations, both in the bottom dock by default, and with the experiment
+`agents` Comments ([agents.md](agents.md#comments)), always there.
 
 - **Focus.** `Editor::focused_on()` is `Focus::View(id)` or
   `Focus::Panel(id)`; `focused()` stays the last focused view, so every
@@ -2183,7 +2186,11 @@ and `:exp_…` alike. The default keymap binds no `exp_` command.
 left out of completion and the palette). Current: `exp_snippets_next`,
 `exp_snippets_prev`, `exp_snippets_end` (experiment `snippets`,
 [popups](#popups)), `exp_agents_new`, `exp_agents_stop`,
-`exp_agents_review` and `exp_agents_reviewed` (experiment `agents`,
+`exp_agents_review`, `exp_agents_reviewed`, `exp_agents_comment`,
+`exp_agents_ask`, `exp_agents_comment_file`, `exp_agents_comment_edit`,
+`exp_agents_comment_delete`, `exp_agents_comment_next`,
+`exp_agents_comment_prev`, `exp_agents_comments` and `exp_agents_send`
+(experiment `agents`,
 [agents.md](agents.md#in-the-editor)).
 
 ### Hex and ssh commands
@@ -2464,7 +2471,8 @@ register Glyph does not hold is read through the
 [clipboard wait](#registers), keys typed meanwhile going in after the
 text; `esc` gives up the paste and leaves the prompt open. A pattern
 prompt previews the new pattern; history browsing and completion
-restart, as after typing. A `Secret` line is reserved
+restart, as after typing. The box of a comment for an agent
+(`AgentComment`) keeps line breaks and makes a tab four spaces. A `Secret` line is reserved
 (`SECRET_ROOM`) and, when text outgrows it, moves into a buffer twice
 the size needed, the old one wiped; the cleaned copy of the paste is
 wiped too. No size limit beyond the clipboard read's 256 MiB cap.

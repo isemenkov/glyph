@@ -1,6 +1,6 @@
 use glyph_core::RopeSlice;
 use glyph_core::grapheme::snap_to_grapheme_prev;
-use glyph_editor::Editor;
+use glyph_editor::{Editor, PromptKind};
 use glyph_render::{ColorSpan, Face, Layer, Rect, TextRun, TextSystem};
 
 use crate::component::{Component, Frame, Size, clipped, is_empty, push_clipped};
@@ -17,7 +17,7 @@ const GAP: &str = "  ";
 /// One row under the status bar: the open prompt, its label, input and a
 /// bar caret, or else the message, or else the diagnostic under the
 /// primary cursor. A line wider than the row scrolls left to keep the
-/// caret in view. A secret prompt draws a lock before its label and,
+/// caret in view. A comment has its own box, so the message shows then. A secret prompt draws a lock before its label and,
 /// as a terminal does, nothing of what is typed: the caret stays after
 /// the label. With linked windows the right end shows the windows icon
 /// and this window's number of the count. Left of it, while background
@@ -44,11 +44,11 @@ impl Minibuffer {
                 let caret = text.chars().count();
                 (text, Some(caret))
             }
-            Some(prompt) => (
+            Some(prompt) if !matches!(prompt.kind(), PromptKind::AgentComment { .. }) => (
                 format!("{}{}", prompt.label(), prompt.input()),
                 Some(prompt.label().chars().count() + prompt.cursor()),
             ),
-            None => (
+            _ => (
                 editor.message().map_or_else(
                     || {
                         editor

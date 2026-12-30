@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 
 use glyph_agent::Event;
 use glyph_editor::{
-    AgentEnd, AgentRequest, CommitText, Editor, ObjectId, ReviewFile, ReviewList, Snapshot,
+    AgentEnd, AgentRequest, CommitText, Editor, ObjectId, ReviewFile, ReviewList, SavedComment,
+    Snapshot,
 };
 use log::{info, warn};
 use smol::channel::{self, Receiver, Sender};
@@ -18,9 +19,11 @@ use crate::git::snapshot::Store;
 use crate::lsp::Groups;
 use crate::paths::Paths;
 use crate::workers::{self, Workers};
+use store::CommentStore;
 use task::Task;
 
 pub(crate) mod processes;
+mod store;
 mod task;
 mod trust;
 
@@ -64,6 +67,12 @@ pub(crate) enum AgentDone {
         seq: u64,
         result: Result<ObjectId, String>,
     },
+    /// The comments kept for the project at `root`.
+    Comments {
+        root: PathBuf,
+        result: Result<Vec<SavedComment>, String>,
+    },
+    CommentsKept(Result<(), String>),
 }
 
 /// An agent running. Dropping it ends the agent.
@@ -83,6 +92,8 @@ pub(crate) struct AgentFiles {
     trusted: Option<PathBuf>,
     /// The folder of the projects' states saved for reviews.
     snapshots: Option<PathBuf>,
+    /// The folder of the comments not sent yet.
+    comments: Option<PathBuf>,
 }
 
 impl AgentFiles {
@@ -90,6 +101,7 @@ impl AgentFiles {
         Self {
             trusted: Some(paths.trusted_folders_file()),
             snapshots: Some(paths.snapshots_dir()),
+            comments: Some(paths.agent_comments_dir()),
         }
     }
 }
@@ -104,12 +116,14 @@ pub(crate) struct Agents {
     ending: Vec<Receiver<()>>,
     /// The project's states saved for the conversation.
     store: Store,
+    comments: CommentStore,
 }
 
 impl Agents {
     pub(crate) fn new(groups: Groups, files: AgentFiles) -> Self {
         Self {
             store: Store::new(files.snapshots, Runner::new(groups.clone())),
+            comments: CommentStore::new(files.comments),
             groups,
             program: PathBuf::from(PROGRAM),
             trusted: files.trusted,
@@ -214,6 +228,53 @@ impl Agents {
                     warn!("{message}");
                 }
             }
+            AgentRequest::ReadComments { root } => self.read_comments(editor, workers, root),
+            AgentRequest::KeepComments { root, comments } => {
+                self.keep_comments(editor, workers, root, comments);
+            }
+        }
+    }
+
+    fn read_comments<T>(&self, editor: &mut Editor, workers: &Workers<T>, root: PathBuf)
+    where
+        T: From<AgentDone> + Send + 'static,
+    {
+        let store = self.comments.clone();
+        let (failed, unstarted) = (root.clone(), root.clone());
+        let started = workers.blocking(
+            move || {
+                let result = store.read(&root);
+                T::from(AgentDone::Comments { root, result })
+            },
+            move |message| {
+                T::from(AgentDone::Comments {
+                    root: failed,
+                    result: Err(message),
+                })
+            },
+        );
+        if let Err(message) = started {
+            editor.agent_comments(&unstarted, Err(message));
+        }
+    }
+
+    fn keep_comments<T>(
+        &self,
+        editor: &mut Editor,
+        workers: &Workers<T>,
+        root: PathBuf,
+        comments: Vec<SavedComment>,
+    ) where
+        T: From<AgentDone> + Send + 'static,
+    {
+        self.comments.keep(root.clone(), comments);
+        let store = self.comments.clone();
+        let started = workers.blocking(
+            move || T::from(AgentDone::CommentsKept(store.write(&root))),
+            |message| T::from(AgentDone::CommentsKept(Err(message))),
+        );
+        if let Err(message) = started {
+            editor.set_message(message);
         }
     }
 
@@ -290,7 +351,7 @@ impl Agents {
                 });
                 editor.agent_trust(&root, trusted);
             }
-            AgentDone::Kept(Ok(())) => {}
+            AgentDone::Kept(Ok(())) | AgentDone::CommentsKept(Ok(())) => {}
             AgentDone::Kept(Err(message)) => {
                 warn!("cannot keep the trusted folder: {message}");
                 editor.set_message(format!("cannot remember that you trust this: {message}"));
@@ -318,12 +379,24 @@ impl Agents {
             AgentDone::Marked { seq, result } => {
                 editor.agent_reviewed(seq, result);
             }
+            AgentDone::Comments { root, result } => {
+                if let Err(message) = &result {
+                    warn!("cannot read the comments kept: {message}");
+                }
+                editor.agent_comments(&root, result);
+            }
+            AgentDone::CommentsKept(Err(message)) => {
+                warn!("cannot keep the comments: {message}");
+                editor.set_message(format!("cannot keep the comments: {message}"));
+            }
         }
     }
 
-    /// Ends every agent and waits for them, at most `QUIT_WAIT`; what is
-    /// left then goes with the process groups.
+    /// Writes the comments not written yet, ends every agent and waits for
+    /// them, at most `QUIT_WAIT`; what is left then goes with the process
+    /// groups.
     pub(crate) fn stop(&mut self) {
+        self.comments.finish();
         let running: Vec<u64> = self.running.keys().copied().collect();
         for conversation in running {
             self.end(conversation);

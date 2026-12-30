@@ -9,11 +9,11 @@ use glyph_editor::{
 
 use super::*;
 
-fn id(n: usize) -> ObjectId {
+pub(super) fn id(n: usize) -> ObjectId {
     ObjectId::parse(&format!("{n:040x}")).unwrap_or_else(|| panic!("{n}"))
 }
 
-fn snapshot(n: usize) -> Snapshot {
+pub(super) fn snapshot(n: usize) -> Snapshot {
     Snapshot {
         tree: id(n),
         large: Vec::new(),
@@ -21,7 +21,7 @@ fn snapshot(n: usize) -> Snapshot {
     }
 }
 
-fn changed(change: FileChange, path: &str) -> ChangedFile {
+pub(super) fn changed(change: FileChange, path: &str) -> ChangedFile {
     let side = || Some(FileSide { blob: Some(id(90)) });
     ChangedFile {
         change,
@@ -50,7 +50,7 @@ fn list(ask: &ReviewAsk, to: usize, files: Vec<ChangedFile>) -> ReviewList {
     }
 }
 
-fn base(text: &str) -> CommitText {
+pub(super) fn base(text: &str) -> CommitText {
     CommitText {
         text: Some(Rope::from_str("new\n")),
         base: Some(Base {
@@ -65,7 +65,7 @@ fn base(text: &str) -> CommitText {
 
 impl Talk {
     /// A prompt sent, its state saved as tree `n`, and insert mode left.
-    fn prompted(&mut self, n: usize) {
+    pub(super) fn prompted(&mut self, n: usize) {
         self.keys("esc i h i ret");
         let step = self.saving();
         self.editor.agent_snapshot(step, Ok(snapshot(n)));
@@ -74,13 +74,13 @@ impl Talk {
     }
 
     /// The turn done, the state after it saved as tree `n`.
-    fn answered(&mut self, n: usize) {
+    pub(super) fn answered(&mut self, n: usize) {
         self.event(Event::End(End::Done));
         let step = self.saving();
         self.editor.agent_snapshot(step, Ok(snapshot(n)));
     }
 
-    fn saving(&mut self) -> u64 {
+    pub(super) fn saving(&mut self) -> u64 {
         match self.requests().as_slice() {
             [AgentRequest::Snapshot { step, root }] => {
                 assert_eq!(root, Path::new(ROOT));
@@ -102,7 +102,7 @@ impl Talk {
     }
 
     /// The review listed with `files`, the files now saved as tree `to`.
-    fn reviews(&mut self, to: usize, files: Vec<ChangedFile>) -> ReviewAsk {
+    pub(super) fn reviews(&mut self, to: usize, files: Vec<ChangedFile>) -> ReviewAsk {
         self.command("exp_agents_review");
         let ask = self.asked();
         let list = list(&ask, to, files);
@@ -128,7 +128,7 @@ impl Talk {
     }
 
     /// The row chosen, its texts read as `read`.
-    fn opens(&mut self, read: Result<CommitText, String>) -> ReviewFile {
+    pub(super) fn opens(&mut self, read: Result<CommitText, String>) -> ReviewFile {
         self.keys("ret");
         match self.requests().pop() {
             Some(AgentRequest::ReviewFile { seq, file }) => {
@@ -144,7 +144,7 @@ impl Talk {
     }
 
     /// Answers the opening of `path`; the document.
-    fn file_read(&mut self, path: &str) -> DocumentId {
+    pub(super) fn file_read(&mut self, path: &str) -> DocumentId {
         let path = Path::new(ROOT).join(path);
         let asked = self.editor.take_requests().into_iter().any(|request| {
             matches!(request, Request::File(FileRequest::Open { path: asked, .. }) if asked == path)

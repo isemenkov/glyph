@@ -14,6 +14,7 @@ use glyph_remote::Target;
 
 use crate::common::{EditorBuilder, run};
 
+mod comments;
 mod review;
 
 const ROOT: &str = "/w";

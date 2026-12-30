@@ -17,7 +17,7 @@ use glyph_render::{
     Drawn, Gpu, Rect, Renderer, Rgba, TextSettings, TextSystem, Viewport, WindowSurface,
 };
 use glyph_ui::{
-    Bar, BreadcrumbsMode, Compositor, DashboardBox, DockPane, FrameInput, HBar, Hit,
+    Bar, BreadcrumbsMode, CommentBox, Compositor, DashboardBox, DockPane, FrameInput, HBar, Hit,
     LineNumbers as UiLineNumbers, Minibuffer, Options, Panes, Picker as PickerBox, Popup,
     TabBar as TabBarBox, TabBarMode, Theme, Viewport as PaneViewport,
 };
@@ -602,6 +602,7 @@ fn new_compositor(theme: Theme) -> Compositor {
     compositor.push(Box::new(DockPane::new(DockSide::Bottom)));
     compositor.push(Box::new(DashboardBox::new()));
     compositor.push(Box::new(Minibuffer::new()));
+    compositor.push(Box::new(CommentBox::new()));
     compositor.push(Box::new(Popup::new()));
     compositor.push(Box::new(PickerBox::new()));
     compositor
@@ -623,6 +624,9 @@ const fn ime_prompt(kind: &PromptKind) -> bool {
         | PromptKind::Stash { .. }
         | PromptKind::SshTarget
         | PromptKind::AgentRefusal { .. }
+        | PromptKind::AgentComment {
+            dropping: false, ..
+        }
         | PromptKind::Answer => true,
         PromptKind::Quit { .. }
         | PromptKind::Recover
@@ -634,6 +638,7 @@ const fn ime_prompt(kind: &PromptKind) -> bool {
         | PromptKind::BranchDelete { .. }
         | PromptKind::AgentTrust
         | PromptKind::AgentQuestion { .. }
+        | PromptKind::AgentComment { dropping: true, .. }
         | PromptKind::Secret => false,
     }
 }

@@ -534,20 +534,21 @@ impl Editor {
             return Ok(self.explorer_text(text));
         }
         if let Some(prompt) = &mut self.window.prompt {
-            let line = matches!(
-                prompt.kind(),
-                PromptKind::Command
-                    | PromptKind::Search(_)
-                    | PromptKind::Shell(_)
-                    | PromptKind::SurroundTag(_)
-                    | PromptKind::Rename
-                    | PromptKind::ReplaceFiles
-                    | PromptKind::Branch
-                    | PromptKind::SshTarget
-                    | PromptKind::AgentRefusal { .. }
-                    | PromptKind::Answer
-                    | PromptKind::Secret
-            );
+            let line = prompt.kind().is_comment_text()
+                || matches!(
+                    prompt.kind(),
+                    PromptKind::Command
+                        | PromptKind::Search(_)
+                        | PromptKind::Shell(_)
+                        | PromptKind::SurroundTag(_)
+                        | PromptKind::Rename
+                        | PromptKind::ReplaceFiles
+                        | PromptKind::Branch
+                        | PromptKind::SshTarget
+                        | PromptKind::AgentRefusal { .. }
+                        | PromptKind::Answer
+                        | PromptKind::Secret
+                );
             let typed = line && printable(Some(text)).is_some();
             if typed {
                 let before = prompt.input().to_owned();

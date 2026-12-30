@@ -114,7 +114,33 @@ Comments not sent across restarts.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Message as in A5, wording unchanged | The same head and entries of lines and removed lines; more forms for what A5 does not name: `, the whole file`; `, the line is gone, was line N`; `your answer`, `an answer in an earlier conversation`; a changed text as `It was written on:` and `The text there now:`; `This text is there more than once; with the lines around it:` | A3 asks for these cases; the run by hand has to cover them |
+| `exp_agents_send` sends every comment not sent | Refused while a file with a comment has unsaved changes | The agent reads the disk; lines and quotes would not fit it |
+| Next and previous, edit, delete without names | `exp_agents_comment_next`, `_prev`, `_edit`, `_delete`, and `exp_agents_comments` for the list | Commands need names |
+| Queued while the agent works | Also `not sent` again when the agent ends before it came to them | They would be lost |
+| Not planned | Comments sent leave with the next ones sent; numbers go on through a conversation | Answers are given by number, and a file would fill with old rows |
+| Not planned | The Comments panel is always in the bottom dock, without a config key | Its side is part of the experiment |
+| Not planned | A line still in the file, commented on in the base view, is commented on in the file's own view, which takes the focus | It is no removed line |
+| Not planned | A box closed by another prompt or a closed window keeps its text | Nothing written is dropped without asking |
+| Not planned | Comments kept that cannot be read are told, never written over, and new ones not kept in that run | They could be saved by hand |
+| Finding a line by its text | A text without a letter or digit is not looked for | A lone brace is everywhere |
+| Files as listed | Also new `agent/place.rs`, `agent/comment_box.rs` in `glyph-editor`; `agent.rs`, `agent/prompt.rs`, `agent/review.rs`, `editor.rs`, `editor/documents.rs`, `input.rs`, `prompt.rs`, `spots.rs`, `file_ops.rs`, `git/diff_split.rs`, `lib.rs`, `line.rs`, `prompt.rs`, `request/agent.rs`, `view.rs`, `window.rs`; in `glyph` `agent.rs`, `app.rs`, `app/agent.rs`, `paths.rs`; `docs/architecture/files.md`; no `commands.rs`: commands are in `agent/` | Wiring, and where the commands of the experiment are |
 
 ## Status
 
-Planned, waiting for approval.
+Implemented 2026-12-30, 0.13.114 (untagged), except for the run by hand.
+Every row of the table in A3, the box, the list, sending, queueing and
+keeping are tested without a window; the message of ten comments against
+its whole text; a comment written, kept, read after a restart and sent to
+a scripted agent. The tests of `glyph-editor`, `glyph-ui` and `glyph`
+pass, `make lint` is clean. Not tried in the window or with the real
+`claude`. The full check is left to `CI`, which has not run on it.
+
+The four weeks that decide the experiment start with the run by hand; its
+date goes here.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| The run by hand: ten real comments to the real `claude` | Needs the maintainer's comments and plan | Here, before the four weeks start |
+| Comments on a plan | Out of scope | [354](354-agent-plans.md) |
+| Answers shown at their comment, comments by an agent | Out of scope | None planned |

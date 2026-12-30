@@ -197,8 +197,16 @@ impl Compositor {
     /// Where the components before `upto` drew the popups' anchors.
     fn places(&self, editor: &Editor, text: &TextSystem, upto: usize) -> Places {
         let popups = editor.popups();
+        let comment = editor.comment_box().and_then(|shown| {
+            self.components[..upto]
+                .iter()
+                .find_map(|component| component.comment_place(editor, &shown))
+        });
         if !popups.is_open() {
-            return Places::default();
+            return Places {
+                comment,
+                ..Places::default()
+            };
         }
         let view = editor.focused();
         let ask = |pos: usize| {
@@ -227,6 +235,7 @@ impl Compositor {
                 .filter(|signature| signature.view() == view)
                 .and(cursor)
                 .and_then(ask),
+            comment,
         }
     }
 

@@ -76,6 +76,12 @@ impl LineInput {
         self.cursor = next_grapheme_boundary(self.slice(), self.cursor);
     }
 
+    /// Moves the cursor to a char, to the start of its cluster.
+    pub(crate) fn go_to(&mut self, chars: usize) {
+        let chars = chars.min(self.len_chars());
+        self.cursor = snap_to_grapheme_prev(self.slice(), chars);
+    }
+
     pub(crate) const fn home(&mut self) {
         self.cursor = 0;
     }

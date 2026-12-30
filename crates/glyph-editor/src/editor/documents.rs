@@ -136,6 +136,9 @@ impl Editor {
     /// `UnknownDocument`.
     pub fn set_path(&mut self, document: DocumentId, path: PathBuf) -> Result<(), EditorError> {
         let moved = self.document_mut(document)?.path.replace(path.clone()) != Some(path);
+        if let Some(path) = self.documents[&document].path.clone() {
+            self.comments_follow_document(document, &path);
+        }
         self.pick_language(document);
         self.reopen_spots(document);
         if moved {
@@ -456,6 +459,7 @@ impl Editor {
         }
         if let Some(path) = self.documents[&document].path().map(Path::to_path_buf) {
             self.note_own_change(&path);
+            self.comments_on_disk(document);
             self.refresh_explorer_for(&path);
             self.refresh_explorer_git_for(&path);
         }

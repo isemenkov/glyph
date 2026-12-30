@@ -489,6 +489,22 @@ With the experiment `agents`
 An open question takes no answer in its first 0.3 s, counted again from
 each key pressed meanwhile.
 
+### Comment for an agent
+
+In the box `exp_agents_comment`, `exp_agents_ask`,
+`exp_agents_comment_file` and `exp_agents_comment_edit` open (experiment
+`agents`, [agents.md](architecture/agents.md#comments)). The other keys
+are those of every [prompt](architecture/editing-model.md#prompt).
+
+| Keys | What it does |
+|---|---|
+| `ret` | Keep the comment |
+| `A-ret` | Break the line |
+| `tab` | Switch between change and question |
+| `up` / `down` | The row above / below |
+| `home` / `C-a`, `end` / `C-e`, `C-u` | Start or end of the row; delete to the start of the line |
+| `esc`, `C-c` | Drop what was written; asks first when there is any, `y` drops it |
+
 ### Text objects and surround
 
 The character after `m i` or `m a` names the object, the one after

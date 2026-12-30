@@ -52,7 +52,9 @@ pub(crate) fn shown(request: &AgentRequest) -> Shown {
         | AgentRequest::Send { .. }
         | AgentRequest::End { .. }
         | AgentRequest::Snapshot { .. }
-        | AgentRequest::ForgetSnapshots => Shown::Nothing,
+        | AgentRequest::ForgetSnapshots
+        | AgentRequest::ReadComments { .. }
+        | AgentRequest::KeepComments { .. } => Shown::Nothing,
     }
 }
 

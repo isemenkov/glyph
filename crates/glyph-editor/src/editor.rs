@@ -498,6 +498,7 @@ impl Editor {
         if self.has_agent() && !self.experiment(crate::agent::EXPERIMENT) {
             self.close_agent();
         }
+        self.in_every_window(Self::place_panels);
     }
 
     /// Whether the experiment `name` is on.
@@ -530,6 +531,7 @@ impl Editor {
         self.sync_change_blocks();
         self.sync_diagnostic_blocks();
         self.sync_lens_blocks();
+        self.sync_comments();
         self.queue_document_colors();
         self.queue_semantic_tokens();
         self.queue_inlay_hints();

@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use glyph_agent::{Action, End, Event, FailureKind, LimitState, Mode as AgentMode, Part, Text};
+use glyph_config::Experiments;
 use glyph_core::{Assoc, ChangeSet, Edit, Rope, Selection};
 
 use crate::command::{Command, Context, Scope};
@@ -20,15 +21,29 @@ use crate::request::{AgentRequest, Request};
 use crate::rows::Top;
 use crate::view::ViewId;
 
+pub(crate) mod comment_box;
+pub(crate) mod comments;
 mod conversation;
+mod message;
+mod place;
 mod prompt;
 pub(crate) mod review;
 
+use comments::Comments;
 use conversation::{Change, Key, Transcript};
 use review::Review;
 
 /// The experiment that turns the conversation on.
 pub const EXPERIMENT: &str = "agents";
+
+/// Whether `experiments` knows the experiment and has it on.
+pub(crate) fn is_on(experiments: &Experiments) -> bool {
+    experiments
+        .known()
+        .iter()
+        .any(|known| known.name == EXPERIMENT)
+        && experiments.is_on(EXPERIMENT)
+}
 
 const NAME: &str = "Claude";
 const PROMPT_NAME: &str = "prompt to Claude";
@@ -41,7 +56,7 @@ const UNREADABLE: &str = "Glyph cannot read this request, so it was refused.";
 const NO_CHOICES: &str =
     "Glyph cannot show a choice yet. Ask in plain text and end the turn to wait for the answer.";
 
-pub(crate) const BUILTIN: [Command; 4] = [
+pub(crate) const BUILTIN: [Command; 13] = [
     Command {
         name: "exp_agents_new",
         doc: "Start a conversation with Claude in the project, or go to the open one.",
@@ -64,6 +79,60 @@ pub(crate) const BUILTIN: [Command; 4] = [
         name: "exp_agents_reviewed",
         doc: "Mark the changes you opened from the review as reviewed; files not opened stay.",
         run: review::reviewed,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "exp_agents_comment",
+        doc: "Write a comment for Claude on the selected lines, or on lines of its answer.",
+        run: comment_box::comment,
+        scope: Scope::Text,
+    },
+    Command {
+        name: "exp_agents_ask",
+        doc: "Ask Claude about the selected lines, nothing is changed for a question.",
+        run: comment_box::ask,
+        scope: Scope::Text,
+    },
+    Command {
+        name: "exp_agents_comment_file",
+        doc: "Write a comment for Claude on the whole file.",
+        run: comment_box::comment_file,
+        scope: Scope::Text,
+    },
+    Command {
+        name: "exp_agents_comment_edit",
+        doc: "Edit the comment at the cursor, or the one selected in the list.",
+        run: comment_box::edit,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "exp_agents_comment_delete",
+        doc: "Delete the comment at the cursor, or the one selected in the list.",
+        run: comments::delete,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "exp_agents_comment_next",
+        doc: "Go to the next comment, wrapping.",
+        run: comments::next,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "exp_agents_comment_prev",
+        doc: "Go to the previous comment, wrapping.",
+        run: comments::previous,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "exp_agents_comments",
+        doc: "Show the comments for Claude in a panel.",
+        run: comments::list,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "exp_agents_send",
+        doc: "Send Claude every comment not sent yet, and mark the changes you opened as reviewed.",
+        run: comments::send,
         scope: Scope::Global,
     },
 ];
@@ -148,6 +217,7 @@ pub(crate) struct Agents {
     /// When a key was pressed last.
     last_key: Option<Instant>,
     review: Option<Review>,
+    pub(crate) comments: Comments,
     /// States of the project asked to be saved so far.
     steps: u64,
     /// Other questions of reviews asked so far.
@@ -231,6 +301,7 @@ impl Editor {
         {
             return;
         }
+        self.agents.comments.conversation_over();
         self.agents.serial += 1;
         let id = self.agents.serial;
         let before = self.agents.open.take();
@@ -588,6 +659,7 @@ impl Editor {
 
     fn agent_turn_ended(&mut self, end: End) {
         self.withdraw_questions();
+        self.agents.comments.turn_ended();
         self.save_after_answer();
         let resets = self.agents.open.as_mut().and_then(|open| {
             open.state = State::Ready;
@@ -625,6 +697,7 @@ impl Editor {
         }
         let worked = matches!(open.state, State::Working | State::Stopping);
         open.state = State::Ended;
+        self.agents.comments.agent_gone();
         if worked {
             self.save_after_answer();
         }
@@ -753,6 +826,7 @@ impl Editor {
                 conversation: open.id,
             }));
         }
+        self.agents.comments.conversation_over();
         self.end_review();
         for window in self.all_windows_mut() {
             window.prompt.take_if(|prompt| prompt.kind().is_of_agent());

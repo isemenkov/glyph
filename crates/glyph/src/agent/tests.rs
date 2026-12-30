@@ -3,7 +3,8 @@ use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
 use glyph_config::{EXPERIMENTS, Experiments, KeySequence};
-use glyph_editor::{Invocation, KeyPress, PromptKind, Request};
+use glyph_core::Rope;
+use glyph_editor::{FileText, Invocation, KeyPress, Place, PromptKind, Request};
 
 use super::*;
 use crate::git::tests::git;
@@ -64,6 +65,7 @@ impl Fixture {
             AgentFiles {
                 trusted: Some(trusted),
                 snapshots: Some(dir.path().join("state/snapshots")),
+                comments: Some(dir.path().join("state/comments")),
             },
         );
         agents.program = program;
@@ -525,4 +527,43 @@ fn a_review_shows_every_answer_since_the_last_one() {
         fs::read_dir(&states)
             .is_ok_and(|entries| entries.flatten().all(|entry| !entry.path().is_dir()))
     });
+}
+
+#[test]
+fn a_comment_not_sent_reaches_the_agent_after_a_restart() {
+    let script = "while read -r line; do echo \"$line\" >> got; done\n";
+    let mut fixture = Fixture::new(script);
+    let project = fixture.dir.path().join("project");
+    let comments = fixture.dir.path().join("state/comments");
+    let kept = || fs::read_dir(&comments).map_or(0, Iterator::count);
+    let open = |fixture: &mut Fixture| {
+        let text = FileText::new(Rope::from_str("one\ntwo\n"));
+        fixture
+            .editor
+            .open_file(project.join("a.txt"), text, Place::Focused);
+    };
+    open(&mut fixture);
+    fixture.step();
+    fixture.command("exp_agents_ask");
+    fixture.send("Why one?");
+    fixture.until("the comment is not kept", |_| kept() == 1);
+    fixture.agents.stop();
+
+    let mut experiments = Experiments::none(EXPERIMENTS);
+    experiments.set("agents", true);
+    fixture.editor = Editor::with_builtin_commands();
+    fixture.editor.set_experiments(experiments);
+    fixture
+        .editor
+        .set_directories(project.clone(), project.clone());
+    fixture.open();
+    fixture.until("the trust question", Fixture::asked_trust);
+    fixture.keys("y esc");
+    fixture.command("exp_agents_send");
+    fixture.until("nothing sent", |f| {
+        f.file("got").contains("1. question, a.txt line 1")
+    });
+    assert!(fixture.file("got").contains("Why one?"));
+    fixture.until("the comment sent is still kept", |_| kept() == 0);
+    fixture.agents.stop();
 }

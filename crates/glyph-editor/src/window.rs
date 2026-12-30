@@ -89,6 +89,7 @@ pub(crate) struct WindowState {
     pub(crate) git_log: Option<GitLog>,
     pub(crate) problems_built: u64,
     pub(crate) locations_built: u64,
+    pub(crate) comments_built: u64,
     /// The labels of a label jump while they are shown.
     pub(crate) labels: Option<Labels>,
     /// The tabstops of the snippet being filled in.
@@ -140,6 +141,7 @@ impl WindowState {
             git_log: None,
             problems_built: 0,
             locations_built: 0,
+            comments_built: 0,
             labels: None,
             snippet: None,
             recording: Recording::default(),

@@ -128,6 +128,8 @@ pub enum BlockSource {
     Test,
     /// The diagnostics of the line above, first so they touch it.
     Diagnostics,
+    /// The comments for an agent on the line above.
+    Comments,
     /// The lines at `HEAD` of the changed hunks, with the inline changes
     /// shown.
     GitDiff,

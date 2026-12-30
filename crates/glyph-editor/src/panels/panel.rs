@@ -28,10 +28,12 @@ pub enum PanelKind {
     Problems,
     /// A kept list of places sent from a picker.
     Locations,
+    /// The comments for an agent, with its experiment on.
+    Comments,
 }
 
 impl PanelKind {
-    pub const ALL: [Self; 2] = [Self::Problems, Self::Locations];
+    pub const ALL: [Self; 3] = [Self::Problems, Self::Locations, Self::Comments];
 
     /// The name in the session and the config.
     #[must_use]
@@ -39,6 +41,7 @@ impl PanelKind {
         match self {
             Self::Problems => "problems",
             Self::Locations => "locations",
+            Self::Comments => "comments",
         }
     }
 
@@ -52,6 +55,7 @@ impl PanelKind {
         match self {
             Self::Problems => "Problems",
             Self::Locations => "Locations",
+            Self::Comments => "Comments",
         }
     }
 
@@ -59,6 +63,7 @@ impl PanelKind {
         match self {
             Self::Problems => "No problems in open files",
             Self::Locations => "No locations",
+            Self::Comments => "No comments",
         }
     }
 }
@@ -83,7 +88,8 @@ pub(crate) struct Entry {
     pub(crate) detail: String,
     pub(crate) right: String,
     pub(crate) severity: Option<Severity>,
-    pub(crate) spot: Spot,
+    /// `None` for one whose place is gone.
+    pub(crate) spot: Option<Spot>,
 }
 
 /// What a row stands for.
@@ -318,7 +324,7 @@ impl PanelList {
     #[must_use]
     pub fn selected_spot(&self) -> Option<&Spot> {
         match *self.rows.get(self.selected)? {
-            At::Entry(g, e) => Some(&self.groups[g].entries[e].spot),
+            At::Entry(g, e) => self.groups[g].entries[e].spot.as_ref(),
             At::Group(_) | At::Empty => None,
         }
     }
@@ -557,7 +563,10 @@ impl PanelList {
                         Cell::matched(entry.label.as_str()),
                         Cell::matched(group.label.as_str()),
                     ],
-                    crate::picker::Target::Spot(entry.spot.clone()),
+                    entry.spot.clone().map_or_else(
+                        || crate::picker::Target::Path(std::path::PathBuf::new()),
+                        crate::picker::Target::Spot,
+                    ),
                 ));
             }
         }
@@ -675,6 +684,8 @@ pub struct Panel {
     pub(crate) kind: PanelKind,
     pub(crate) title: String,
     pub(crate) list: PanelList,
+    /// What the tab of Comments shows after the title.
+    pub(crate) note: String,
 }
 
 impl Panel {
@@ -684,6 +695,7 @@ impl Panel {
             kind,
             title: kind.title().to_owned(),
             list: PanelList::new(kind),
+            note: String::new(),
         }
     }
 
@@ -708,7 +720,8 @@ impl Panel {
     }
 
     /// What its tab shows after the title: errors and warnings for
-    /// Problems, the item count for Locations; empty for none.
+    /// Problems, the item count for Locations, how many were sent for
+    /// Comments; empty for none.
     #[must_use]
     pub fn count(&self) -> String {
         match self.kind {
@@ -720,6 +733,7 @@ impl Panel {
                 0 => String::new(),
                 n => n.to_string(),
             },
+            PanelKind::Comments => self.note.clone(),
         }
     }
 }
@@ -752,10 +766,10 @@ mod tests {
             detail: String::new(),
             right: String::new(),
             severity: Some(Severity::Error),
-            spot: Spot {
+            spot: Some(Spot {
                 at: Where::Open(DocumentId(0)),
                 selection: Selection::point(0),
-            },
+            }),
         }
     }
 

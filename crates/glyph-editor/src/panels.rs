@@ -66,6 +66,7 @@ impl PanelSettings {
         match kind {
             PanelKind::Problems => self.problems,
             PanelKind::Locations => self.locations,
+            PanelKind::Comments => DockSide::Bottom,
         }
     }
 }
@@ -229,12 +230,15 @@ impl Editor {
         self.in_every_window(Self::place_panels);
     }
 
-    /// Puts each panel in the dock its kind is set to.
+    /// Puts each panel in the dock its kind is set to; Comments only while
+    /// its experiment is on.
     pub(crate) fn place_panels(&mut self) {
+        let comments = self.experiments_have_comments();
         let placed: Vec<(PanelId, DockSide)> = self
             .window
             .panels
             .values()
+            .filter(|panel| comments || panel.kind != PanelKind::Comments)
             .map(|panel| (panel.id, self.settings.panel_settings().side(panel.kind)))
             .collect();
         for (id, side) in placed {
@@ -245,6 +249,15 @@ impl Editor {
                 self.window.docks.get_mut(from).remove(id);
             }
             self.window.docks.get_mut(side).add(id);
+        }
+        if !comments
+            && let Some(id) = self.panel_id(PanelKind::Comments)
+            && let Some(side) = self.window.docks.side_of(id)
+        {
+            self.window.docks.get_mut(side).remove(id);
+            if self.window.panel_focus == Some(id) {
+                self.leave_panel();
+            }
         }
         if let Some(id) = self.window.panel_focus
             && !self
@@ -301,6 +314,25 @@ impl Editor {
                 panel.list.set_groups(groups);
             }
         }
+        if self.window.comments_built != self.agents.comments.serial
+            && let Some(id) = self.panel_id(PanelKind::Comments)
+        {
+            self.window.comments_built = self.agents.comments.serial;
+            let groups = self
+                .comment_groups()
+                .into_iter()
+                .map(std::sync::Arc::new)
+                .collect();
+            let note = self.comment_note();
+            if let Some(panel) = self.window.panels.get_mut(&id) {
+                panel.list.set_groups(groups);
+                panel.note = note;
+            }
+        }
+    }
+
+    fn experiments_have_comments(&self) -> bool {
+        crate::agent::is_on(self.settings.experiments())
     }
 
     /// Gives a panel the keys. The view keeps its place and draws

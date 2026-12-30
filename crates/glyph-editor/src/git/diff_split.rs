@@ -468,6 +468,12 @@ impl Editor {
         self.git.splits.of(view).map(|pair| (pair.view, pair.base))
     }
 
+    /// The base text shown beside the view of the document.
+    pub(crate) fn base_beside(&self, view: ViewId) -> Option<DocumentId> {
+        let pair = self.git.splits.of(view)?;
+        (pair.view == view).then_some(pair.base_document)
+    }
+
     /// Ends the side-by-side diff `view` is in, if any.
     pub(crate) fn close_diff_split(&mut self, view: ViewId) {
         if let Some(n) = self
@@ -746,7 +752,15 @@ impl Editor {
         let base_rows = ViewRows::new(&base_map, base_doc.rope.slice(..), self.wrap_of(base));
         let rows = ViewRows::new(&map, doc.rope.slice(..), self.wrap_of(view));
         let hunks = doc.changes_against(pair.base)?.shown(pair.base);
-        let uneven = uneven_lines(doc, &map, rows.wraps());
+        let mut uneven = uneven_lines(doc, &map, rows.wraps());
+        uneven.extend(
+            base_map
+                .blocks()
+                .iter()
+                .filter_map(|block| beside_unchanged(hunks, block.line)),
+        );
+        uneven.sort_unstable();
+        uneven.dedup();
         Some(fillers(hunks, &base_rows, &rows, &uneven))
     }
 
@@ -960,6 +974,17 @@ fn uneven_lines(doc: &Document, map: &Arc<RowMap>, wraps: bool) -> Vec<usize> {
     lines.sort_unstable();
     lines.dedup();
     lines
+}
+
+/// The line beside a line of the base that did not change.
+fn beside_unchanged(hunks: &[Hunk], line: usize) -> Option<usize> {
+    let next = hunks.partition_point(|hunk| hunk.base.end <= line);
+    if hunks.get(next).is_some_and(|hunk| hunk.base.start <= line) {
+        return None;
+    }
+    Some(next.checked_sub(1).map_or(line, |last| {
+        hunks[last].current.end + (line - hunks[last].base.end)
+    }))
 }
 
 /// Opens or closes the base text beside the focused view's document.

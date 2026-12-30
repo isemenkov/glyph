@@ -1,0 +1,76 @@
+---
+source: crates/glyph-ui/tests/comments.rs
+expression: case.snapshot(true)
+---
+view top 0 skip 0
+background #1e1f22ff
+layer 0
+layer 1
+  base #1e1f22ff
+  base 70.80 4.00 349.20 20.00 #26282eff
+  under 0.00 0.00 70.80 272.00 #1e1f22ff
+  under 0.00 4.00 70.80 20.00 #26282eff
+  under 70.80 4.00 8.40 20.00 #5a5d63ff
+  under 0.00 272.00 420.00 24.00 #2b2d30ff
+  shape line 75.50,124.50 75.50,143.50 w1.0 #7a7e85ff
+  shape line 75.50,144.50 75.50,163.50 w1.0 #7a7e85ff
+  shape line 75.50,164.50 75.50,183.50 w1.0 #7a7e85ff
+  shape line 75.50,224.50 75.50,243.50 w1.0 #7a7e85ff
+  shape line 75.50,244.50 75.50,263.50 w1.0 #7a7e85ff
+  text 0..1 at 24.80 4.00 clip 0.00 0.00 70.80 272.00 #a1a3abff
+    0 "  1"
+  text 1..2 at 24.80 104.00 clip 0.00 0.00 70.80 272.00 #4b5059ff
+    1 "  2"
+  text 2..4 at 24.80 184.00 clip 0.00 0.00 70.80 272.00 #4b5059ff
+    2 "  3"
+    3 "  4"
+  text 4..5 at 24.80 264.00 clip 0.00 0.00 70.80 272.00 #4b5059ff
+    4 "  5"
+  text 5..19 at 70.80 4.00 clip 70.80 0.00 349.20 272.00 #bcbec4ff
+    0 "fn main() {"
+    1 ""
+    1 ""
+    1 ""
+    1 ""
+    1 "    let tries = 3;"
+    2 "  1  change · not sent"
+      2..11 #7a7e85ff
+      11..23 #6f737aff
+    2 "  Take the count from the settings"
+    2 "  rather than from a literal here."
+    2 "    send(tries);"
+    3 "}"
+    4 "  2  question · not sent"
+      2..13 #7a7e85ff
+      13..25 #6f737aff
+    4 "  Why?"
+    4 ""
+  text 19..20 at 8.00 274.00 clip 0.00 272.00 420.00 24.00 #9da0a8ff
+    0 "NOR  net  a.txt"
+  text 20..21 at 294.40 274.00 clip 0.00 272.00 420.00 24.00 #9da0a8ff
+    1 "1:1  UTF-8  LF"
+  over 412.00 0.00 6.00 252.57 #ffffff4d
+layer 2
+layer 3
+  under 78.80 24.00 328.40 80.00 #43454aff
+  under 70.80 32.00 8.00 64.00 #43454aff
+  under 407.20 32.00 8.00 64.00 #43454aff
+  under 70.80 24.00 8.00 8.00 #43454aff corner tl square 70.80 24.00 8.00 8.00 outside #00000000
+  under 407.20 24.00 8.00 8.00 #43454aff corner tr square 407.20 24.00 8.00 8.00 outside #00000000
+  under 70.80 96.00 8.00 8.00 #43454aff corner bl square 70.80 96.00 8.00 8.00 outside #00000000
+  under 407.20 96.00 8.00 8.00 #43454aff corner br square 407.20 96.00 8.00 8.00 outside #00000000
+  under 78.80 25.00 328.40 78.00 #2b2d30ff
+  under 71.80 32.00 7.00 64.00 #2b2d30ff
+  under 407.20 32.00 7.00 64.00 #2b2d30ff
+  under 71.80 25.00 7.00 7.00 #2b2d30ff corner tl square 71.80 25.00 7.00 7.00 outside #00000000
+  under 407.20 25.00 7.00 7.00 #2b2d30ff corner tr square 407.20 25.00 7.00 7.00 outside #00000000
+  under 71.80 96.00 7.00 7.00 #2b2d30ff corner bl square 71.80 96.00 7.00 7.00 outside #00000000
+  under 407.20 96.00 7.00 7.00 #2b2d30ff corner br square 407.20 96.00 7.00 7.00 outside #00000000
+  text 21..25 at 87.60 24.00 clip 71.80 25.00 342.40 78.00 #bcbec4ff
+    0 "comment · question"
+      0..19 #6f737aff
+    1 "Is this the only place where the "
+    2 "count of the tries is given?"
+    3 "ret keep · A-ret new line · tab change · esc drop"
+      0..52 #6f737aff
+  over 322.80 64.00 2.00 20.00 #5a5d63ff

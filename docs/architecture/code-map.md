@@ -95,10 +95,10 @@ Domain `Agent`, experiment `agents`. Topic: [agents.md](agents.md).
 | Crate | Files |
 |---|---|
 | `glyph-agent` | All of it: `event.rs` (Glyph's own events), `incoming.rs` (Claude Code's messages to events), `outgoing.rs` (prompts, answers, interrupt), `lines.rs` |
-| `glyph-editor` | `agent.rs` (commands, state, events to text, documents), `agent/conversation.rs` (the text of a conversation, questions shown whole), `agent/prompt.rs` (prompt keys, questions, answers, trust), `agent/review.rs` (the project's saved states, the review of what changed) |
-| `glyph` | `agent.rs` (the `Agents` struct), `agent/task.rs` (one agent's process), `agent/processes.rs` (what it started), `agent/trust.rs` (trusted folders), `app/agent.rs`, `git/snapshot.rs` (saves and compares the project's states) |
+| `glyph-editor` | `agent.rs` (commands, state, events to text, documents), `agent/conversation.rs` (the text of a conversation, questions shown whole), `agent/prompt.rs` (prompt keys, questions, answers, trust), `agent/review.rs` (the project's saved states, the review of what changed), `agent/comments.rs` (comments, their list, sending), `agent/place.rs` (lines followed through changes), `agent/comment_box.rs` (writing one, its rows), `agent/message.rs` (the message of the comments) |
+| `glyph` | `agent.rs` (the `Agents` struct), `agent/task.rs` (one agent's process), `agent/processes.rs` (what it started), `agent/trust.rs` (trusted folders), `agent/store.rs` (comments not sent), `app/agent.rs`, `git/snapshot.rs` (saves and compares the project's states) |
 | `glyph-git` | `snapshot.rs` (the calls that save a state) |
-| `glyph-ui` | `status_bar.rs` (state and keys of the prompt) |
+| `glyph-ui` | `status_bar.rs` (state and keys of the prompt), `comment_box.rs` (the box of a comment) |
 
 ## Files
 

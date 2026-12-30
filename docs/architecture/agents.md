@@ -88,6 +88,65 @@ files over 10 MB and unreadable ones are left out and named. Prompts sent
 during a turn save no state: their answer starts where the turn before
 ended. Filters of the project run as for `git add`.
 
+## Comments
+
+`agent/comments.rs`, change
+[352](../plans/changes/352-comments-to-the-agent.md). Comments are
+collected while reading and sent together. Each is a **change** or a
+**question**; the kind is chosen and shown, never guessed from the text.
+
+- **Writing**: `exp_agents_comment` and `exp_agents_ask` take the selected
+  lines, `exp_agents_comment_file` the file. They work on a file, on the
+  conversation, on the last text of a deleted file opened from a review,
+  and in the base view of a [side-by-side diff](git.md#side-by-side-diff):
+  a removed line there is commented on as removed, a line still there in
+  the file's own view. Generated texts and files without a name are
+  refused.
+- **The box** (`agent/comment_box.rs`) opens under the lines; its keys are
+  in [keymap.md](../keymap.md#comment-for-an-agent). When something else
+  closes it (another prompt, a closed window), what was typed is kept.
+- **Showing**: rows under the lines (`BlockSource::Comments`), those on
+  the file or on lines that are gone above the first line. The Comments
+  panel (`exp_agents_comments`, bottom dock, there with the experiment
+  only) lists them all by file. `exp_agents_comment_next`, `_prev`,
+  `_edit` and `_delete` work at the cursor and on the panel's row.
+- **Sending**: `exp_agents_send` sends every comment not sent as one
+  message (`agent/message.rs`) and marks the files opened in a review as
+  reviewed. During a turn they are queued, and `not sent` again if the
+  agent ends before it came to them. Files with unsaved changes have to be
+  saved first: the agent reads the disk. Comments sent stay until the next
+  ones are sent or the conversation closes; numbers go on through it.
+- **Keeping**: comments not sent survive a restart
+  ([files.md](files.md)).
+
+**Places** (`agent/place.rs`). A comment keeps its lines, the text it was
+written on and the text there now. It is followed or lost, never put on a
+guess:
+
+| What happens | The comment |
+|---|---|
+| Lines added or removed elsewhere | Moves with its lines |
+| Its line edited | Stays, `changed since`; the message quotes both texts |
+| Its lines replaced by as many | Stays on the line with the same position among them, up to 20 lines |
+| Its lines deleted | On the file, `line is gone`, the quote kept |
+| The same text, as written on or as last there, comes with that change or a later one, once, within 200 lines (moved, undone) | Goes there |
+| The file closed and opened, or changed meanwhile | On the same line if the text is the same, else on the only place near it with the text, else gone |
+| The file renamed in Glyph, or as a review lists it | Goes along; an open document stays where it is |
+| The file deleted | In the list only |
+
+A text without a letter or digit, such as a lone brace, is looked for
+nowhere: it is everywhere.
+
+**The message** says what the numbers and kinds mean, then one entry per
+comment: number, kind, path and lines, the quoted text (`> `), the
+comment. All lines of an entry are set in, so that no text can pass for
+another entry. A quote over 20 lines keeps its first and last five; one
+that is in the file more than once is followed by the lines around it. The
+head and the entries of lines and removed lines passed three runs of ten
+comments (change
+[339](../plans/changes/339-research-agents.md)); those of files, answers,
+lines that are gone, changed and repeated texts were not in them.
+
 ## Trust
 
 `claude -p` runs the hooks of a project without asking, so Glyph asks

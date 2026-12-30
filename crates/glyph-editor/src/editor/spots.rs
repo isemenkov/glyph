@@ -76,6 +76,7 @@ impl Editor {
     /// Turns the spots on the document into spots on `path` at their
     /// line and column in `text`; without a path they go.
     pub(super) fn close_spots(&mut self, id: DocumentId, path: Option<&Path>, text: RopeSlice<'_>) {
+        self.comments_closed(id, path);
         for view in self.views.values_mut() {
             view.jumps.retain_map(|spot| spot.close(id, path, text));
         }
@@ -100,6 +101,7 @@ impl Editor {
 
     /// Points the spots on the document's path at it again.
     pub(super) fn reopen_spots(&mut self, id: DocumentId) {
+        self.comments_opened(id);
         let Self {
             documents,
             views,
@@ -132,6 +134,7 @@ impl Editor {
             return;
         }
         self.map_inserting(document, changes);
+        self.map_comments(document, changes);
         if let Some((selection, _)) = self
             .documents
             .get_mut(&document)

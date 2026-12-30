@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use glyph_core::{Revision, Selection};
 
+use crate::agent::comment_box::CommentsKey;
 use crate::document::DocumentId;
 use crate::edit::jump::JumpList;
 use crate::git::diff::{ChangesBase, ChangesKey};
@@ -63,6 +64,8 @@ pub struct View {
     /// What the view's code lens rows were last built from; `None`
     /// without lenses.
     pub(crate) lens_key: Option<LensKey>,
+    /// What the view's comment rows were last built from.
+    pub(crate) comments_key: Option<CommentsKey>,
     /// Logical pixels of text scrolled off the left edge.
     pub(crate) left: f32,
     /// Whether the next `Editor::follow_x` moves `left` to the primary
@@ -143,6 +146,7 @@ impl View {
             diagnostics_key: None,
             diagnostic_lines: Vec::new(),
             lens_key: None,
+            comments_key: None,
             left: 0.0,
             follow: true,
             measured: FollowX::default(),

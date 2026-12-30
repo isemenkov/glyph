@@ -279,7 +279,17 @@ pub(super) struct Review {
     opening: BTreeMap<PathBuf, (Base, &'static str)>,
     listing: Option<Listing>,
     reading: Option<(u64, WindowId)>,
-    marking: Option<(u64, BTreeMap<PathBuf, Opened>)>,
+    marking: Option<Marking>,
+    /// The documents holding what deleted files held.
+    deleted: BTreeSet<DocumentId>,
+}
+
+#[derive(Debug)]
+struct Marking {
+    seq: u64,
+    files: BTreeMap<PathBuf, Opened>,
+    /// What the message says before how many files were marked.
+    said: Option<String>,
 }
 
 /// A saved state, its step, and whether it is later than the one wanted.
@@ -307,6 +317,7 @@ impl Review {
             listing: None,
             reading: None,
             marking: None,
+            deleted: BTreeSet::new(),
         }
     }
 
@@ -384,7 +395,7 @@ pub(super) fn review(ctx: &mut Context<'_>) -> Result<(), EditorError> {
 
 #[expect(clippy::unnecessary_wraps, reason = "a command")]
 pub(super) fn reviewed(ctx: &mut Context<'_>) -> Result<(), EditorError> {
-    ctx.editor_mut().mark_reviewed();
+    ctx.editor_mut().mark_reviewed(None);
     Ok(())
 }
 
@@ -620,6 +631,16 @@ impl Editor {
                 return;
             }
         };
+        let renamed: BTreeMap<PathBuf, PathBuf> = list
+            .files
+            .iter()
+            .filter(|file| file.change == FileChange::Renamed)
+            .filter_map(|file| {
+                let old = file.old.as_ref()?;
+                Some((list.root.join(old), list.root.join(&file.path)))
+            })
+            .collect();
+        self.comments_renamed(|path| renamed.get(path).cloned());
         let Some(review) = &mut self.agents.review else {
             return;
         };
@@ -764,6 +785,7 @@ impl Editor {
             path: file.file.path.clone(),
         };
         if let Some(document) = self.commit_document(&at) {
+            self.note_deleted(document);
             self.show_document(document).ok();
             return;
         }
@@ -773,8 +795,36 @@ impl Editor {
             doc.generated = Some(title);
             doc.commit_file = Some(at);
         }
+        self.note_deleted(document);
         self.pick_language(document);
         self.show_document(document).ok();
+    }
+
+    fn note_deleted(&mut self, document: DocumentId) {
+        if let Some(review) = &mut self.agents.review {
+            review.deleted.insert(document);
+        }
+    }
+
+    /// The path of the deleted file whose last text the document holds.
+    pub(super) fn deleted_path(&self, document: DocumentId) -> Option<PathBuf> {
+        let review = self.agents.review.as_ref()?;
+        if !review.deleted.contains(&document) {
+            return None;
+        }
+        let at = self.documents.get(&document)?.commit_file.as_ref()?;
+        Some(at.root.join(&at.path))
+    }
+
+    /// Marks what was opened, if there is any, as the comments on it are
+    /// sent; `said` starts the message.
+    pub(super) fn mark_shown_reviewed(&mut self, said: String) {
+        let shown = self.agents.review.as_ref().is_some_and(|review| {
+            review.opened.values().any(|opened| !opened.partly) && review.reviewed().is_ok()
+        });
+        if shown {
+            self.mark_reviewed(Some(said));
+        }
     }
 
     /// Opens the file with its changes against the review's state, or
@@ -852,7 +902,7 @@ impl Editor {
 
     /// Marks what was opened in a review, as it was listed then, as
     /// reviewed.
-    fn mark_reviewed(&mut self) {
+    fn mark_reviewed(&mut self, said: Option<String>) {
         let seq = self.agents.next_ask();
         let Some(review) = &mut self.agents.review else {
             self.set_message(NO_CONVERSATION);
@@ -886,7 +936,11 @@ impl Editor {
             paths.push(path.clone());
             paths.extend(opened.old.clone());
         }
-        review.marking = Some((seq, whole));
+        review.marking = Some(Marking {
+            seq,
+            files: whole,
+            said,
+        });
         let request = AgentRequest::Reviewed {
             seq,
             root: review.root.clone(),
@@ -902,13 +956,15 @@ impl Editor {
         let Some(review) = &mut self.agents.review else {
             return false;
         };
-        let Some((_, files)) = review.marking.take_if(|(asked, _)| *asked == seq) else {
+        let Some(marking) = review.marking.take_if(|marking| marking.seq == seq) else {
             return false;
         };
+        let files = marking.files;
+        let said = marking.said.map_or_default(|said| format!("{said}, "));
         let tree = match result {
             Ok(tree) => tree,
             Err(message) => {
-                self.set_message(format!("cannot mark as reviewed: {message}"));
+                self.set_message(format!("{said}cannot mark as reviewed: {message}"));
                 return true;
             }
         };
@@ -940,8 +996,8 @@ impl Editor {
             }
         }
         let reviewed = match files.len() {
-            1 => "1 file reviewed".to_owned(),
-            n => format!("{n} files reviewed"),
+            1 => format!("{said}1 file reviewed"),
+            n => format!("{said}{n} files reviewed"),
         };
         self.set_message(match partly {
             0 => reviewed,

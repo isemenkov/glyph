@@ -640,6 +640,7 @@ impl Editor {
                 *path = new;
             }
         }
+        self.comments_moved(|path| rewrite(path, from, to));
         moved
     }
 

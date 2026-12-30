@@ -1,0 +1,71 @@
+---
+source: crates/glyph-ui/tests/comments.rs
+expression: case.snapshot(true)
+---
+view top 0 skip 0
+background #1e1f22ff
+layer 0
+layer 1
+  under 0.00 0.00 70.80 60.00 #1e1f22ff
+  under 70.80 4.00 8.40 20.00 #43454aff
+  under 0.00 60.00 420.00 24.00 #2b2d30ff
+  shape line 75.50,44.50 75.50,59.50 w1.0 #7a7e85ff
+  text 0..2 at 24.80 4.00 clip 0.00 0.00 70.80 60.00 #4b5059ff
+    0 "  1"
+    1 "  2"
+  text 2..5 at 70.80 4.00 clip 70.80 0.00 349.20 60.00 #bcbec4ff
+    0 "fn main() {"
+    1 "    let tries = 3;"
+    2 "  1  change · not sent"
+      2..11 #7a7e85ff
+      11..23 #6f737aff
+  text 5..6 at 8.00 62.00 clip 0.00 60.00 420.00 24.00 #6f737aff
+    0 "a.txt"
+  text 6..7 at 386.80 62.00 clip 0.00 60.00 420.00 24.00 #6f737aff
+    1 "1:1"
+  over 412.00 0.00 6.00 40.00 #ffffff26
+layer 2
+layer 3
+layer 4
+layer 5
+layer 6
+  under 8.00 84.00 404.00 212.00 #43454aff
+  under 0.00 92.00 8.00 204.00 #43454aff
+  under 412.00 92.00 8.00 204.00 #43454aff
+  under 0.00 84.00 8.00 8.00 #43454aff corner tl square 0.00 84.00 8.00 8.00 outside #00000000
+  under 412.00 84.00 8.00 8.00 #43454aff corner tr square 412.00 84.00 8.00 8.00 outside #00000000
+  under 8.00 85.00 404.00 210.00 #2b2d30ff
+  under 1.00 92.00 7.00 203.00 #2b2d30ff
+  under 412.00 92.00 7.00 203.00 #2b2d30ff
+  under 1.00 85.00 7.00 7.00 #2b2d30ff corner tl square 1.00 85.00 7.00 7.00 outside #00000000
+  under 412.00 85.00 7.00 7.00 #2b2d30ff corner tr square 412.00 85.00 7.00 7.00 outside #00000000
+  under 8.00 85.00 404.00 24.00 #2b2d30ff
+  under 1.00 92.00 7.00 17.00 #2b2d30ff
+  under 412.00 92.00 7.00 17.00 #2b2d30ff
+  under 1.00 85.00 7.00 7.00 #2b2d30ff corner tl square 1.00 85.00 7.00 7.00 outside #00000000
+  under 412.00 85.00 7.00 7.00 #2b2d30ff corner tr square 412.00 85.00 7.00 7.00 outside #00000000
+  under 177.40 85.00 176.40 24.00 #2b2d30ff
+  under 177.40 107.00 176.40 2.00 #a1a3abff
+  under 8.00 109.00 404.00 24.00 #214283ff
+  under 1.00 109.00 7.00 24.00 #214283ff
+  under 412.00 109.00 7.00 24.00 #214283ff
+  text 7..8 at 9.40 87.00 clip 1.00 85.00 84.00 24.00 #6f737aff
+    0 "Problems"
+  text 8..9 at 93.40 87.00 clip 85.00 85.00 92.40 24.00 #6f737aff
+    1 "Locations"
+  text 9..10 at 185.80 87.00 clip 177.40 85.00 176.40 24.00 #9da0a8ff
+    2 "Comments 2 not sent"
+  text 10..11 at 9.40 111.00 clip 1.00 109.00 418.00 186.00 #bcbec4ff
+    3 "▾ a.txt"
+      0..4 #6f737aff
+  text 11..12 at 402.20 111.00 clip 1.00 109.00 418.00 186.00 #6f737aff
+    4 "2"
+  text 12..13 at 9.40 135.00 clip 1.00 109.00 418.00 186.00 #bcbec4ff
+    5 "  change    Take the count from the settings…"
+  text 13..14 at 402.20 135.00 clip 1.00 109.00 418.00 186.00 #6f737aff
+    6 "2"
+  text 14..15 at 9.40 159.00 clip 1.00 109.00 418.00 186.00 #bcbec4ff
+    7 "  question  Why?  not sent"
+      18..26 #6f737aff
+  text 15..16 at 402.20 159.00 clip 1.00 109.00 418.00 186.00 #6f737aff
+    8 "4"

@@ -311,7 +311,11 @@ unless `breadcrumbs = "off"`, the gutter and text below it; an area
 without room for that row, one text row and the status line has no
 breadcrumbs, the status line keeping its place. The status line of
 an agent's prompt shows the agent's state and the prompt's keys in place
-of the file ([agents.md](agents.md#in-the-editor)). The picker overlay is
+of the file ([agents.md](agents.md#in-the-editor)). The box a comment is
+written in ([agents.md](agents.md#comments)) is a component of its own,
+`CommentBox`, over rows the pane keeps free: `Panes` tells where they are
+(`Component::comment_place`), the editor scrolls them into view. The
+picker overlay is
 centered over the whole fill area, status lines included. Each pane
 shapes its own visible lines.
 

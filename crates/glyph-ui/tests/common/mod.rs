@@ -16,8 +16,8 @@ use glyph_render::{
     CornerAt, ImageId, Quad, Rect, Rgba, Scene, Shape, ShapedLine, TextSettings, TextSystem,
 };
 use glyph_ui::{
-    Compositor, DashboardBox, DockPane, FrameInput, Hit, Minibuffer, Options, Panes, Picker, Popup,
-    TabBar, Theme, Viewport,
+    CommentBox, Compositor, DashboardBox, DockPane, FrameInput, Hit, Minibuffer, Options, Panes,
+    Picker, Popup, TabBar, Theme, Viewport,
 };
 
 #[allow(dead_code)]
@@ -609,6 +609,16 @@ impl Case {
     /// Draws for a window of `scale` physical pixels per logical one.
     pub(crate) const fn scaled(mut self, scale: f32) -> Self {
         self.scale = scale;
+        self
+    }
+}
+
+/// Only the comment tests use these.
+#[allow(dead_code)]
+impl Case {
+    /// Adds the box of a comment over the panes.
+    pub(crate) fn with_comment_box(mut self) -> Self {
+        self.compositor.push(Box::new(CommentBox::new()));
         self
     }
 }

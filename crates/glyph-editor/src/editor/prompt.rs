@@ -268,6 +268,9 @@ impl Editor {
                 self.agent_question_key(press, id, *since, now);
                 Ok(())
             }
+            PromptKind::AgentComment { dropping, .. } => self
+                .comment_box_key(press, *dropping)
+                .unwrap_or_else(|| self.line_key(press, now)),
             PromptKind::Answer | PromptKind::Secret => {
                 self.question_key(press);
                 Ok(())
@@ -441,6 +444,7 @@ impl Editor {
                 | PromptKind::BranchRename { .. }
                 | PromptKind::Stash { .. }
                 | PromptKind::AgentRefusal { .. }
+                | PromptKind::AgentComment { .. }
         );
         let ctrl = key.mods == Modifiers::CTRL;
         let plain = key.mods.is_empty();
@@ -535,6 +539,7 @@ impl Editor {
             | PromptKind::BranchDelete { .. }
             | PromptKind::AgentTrust
             | PromptKind::AgentQuestion { .. }
+            | PromptKind::AgentComment { .. }
             | PromptKind::Answer
             | PromptKind::Secret => {
                 self.histories.remember_command(line);

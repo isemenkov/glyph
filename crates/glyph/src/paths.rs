@@ -80,6 +80,11 @@ impl Paths {
         self.state.join("agent-snapshots")
     }
 
+    /// The comments for a coding agent not sent yet, a file per project.
+    pub(crate) fn agent_comments_dir(&self) -> PathBuf {
+        self.state.join("agent-comments")
+    }
+
     pub(crate) fn ensure_state_dir(&self) -> io::Result<()> {
         create_private_dir(&self.state)
     }
