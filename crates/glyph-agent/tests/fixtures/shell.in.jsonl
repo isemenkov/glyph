@@ -1,0 +1,4 @@
+{"type":"user","message":{"role":"user","content":"Run exactly this shell command: echo red >> colors.txt"},"parent_tool_use_id":null}
+{"type":"control_response","response":{"subtype":"success","request_id":"00000000-0000-4000-8000-000000000004","response":{"behavior":"allow","toolUseID":"toolu_1"}}}
+{"type":"user","message":{"role":"user","content":"Run exactly this shell command: echo pink > other.txt"},"parent_tool_use_id":null}
+{"type":"control_response","response":{"subtype":"success","request_id":"00000000-0000-4000-8000-000000000011","response":{"behavior":"deny","message":"Do not make new files.","toolUseID":"toolu_2"}}}

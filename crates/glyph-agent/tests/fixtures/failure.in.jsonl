@@ -1,0 +1,2 @@
+{"type":"user","message":{"role":"user","content":"Run exactly this shell command once and tell me its exit code: ls missing.txt && touch never.txt"},"parent_tool_use_id":null}
+{"type":"control_response","response":{"subtype":"success","request_id":"00000000-0000-4000-8000-000000000004","response":{"behavior":"allow","toolUseID":"toolu_1"}}}

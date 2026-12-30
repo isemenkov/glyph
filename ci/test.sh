@@ -1320,7 +1320,7 @@ hetzner: CI on abc123 did not finish within 0 minutes" \
     source "$top/docker/fuzz.sh"
     set +e
 
-    check "this repo's fuzz targets" "lsp_framer lsp_message sftp_packet ssh_config git_output config syntax_edits core_edits" \
+    check "this repo's fuzz targets" "lsp_framer lsp_message agent_messages sftp_packet ssh_config git_output config syntax_edits core_edits" \
         "$(targets | paste -sd ' ')"
     crate=$work/fuzz
     mkdir -p "$crate/artifacts/a" "$crate/corpus/a"

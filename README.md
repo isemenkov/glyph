@@ -111,6 +111,7 @@ one by one, each through its own change plan. Full design:
 | `glyph-config` | TOML settings, keymaps, themes | yes |
 | `glyph-syntax` | Tree-sitter parsing, highlights, structural text objects | yes |
 | `glyph-lsp` | Sans-io JSON-RPC / LSP client state machine | yes |
+| `glyph-agent` | Messages of coding agents, read and written | yes |
 | `glyph-render` | `wgpu` surface, text shaping, glyph atlas | no |
 | `glyph-ui` | Compositor and components | no |
 | `glyph` | Binary: `winit` event loop, worker pool, wiring | no |
@@ -126,6 +127,7 @@ glyph-syntax  → glyph-core
 glyph-core    → (none)
 glyph-config  → (none)
 glyph-lsp     → (none)
+glyph-agent   → (none)
 glyph-render  → (none)
 ```
 

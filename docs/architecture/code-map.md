@@ -23,6 +23,7 @@ backticked names without an extension or a trailing `/` are not paths.
 | How a request reaches a worker and comes back | [Requests and outcomes](#requests-and-outcomes) |
 | Status, hunks, log, commit, sync, branches, conflicts | [Git](#git) |
 | Servers, completion, hover, diagnostics, rename, formatting | [LSP](#lsp) |
+| Messages of coding agents | [Agents](#agents) |
 | Open, save, explorer, file operations, previews | [Files](#files) |
 | Search in a file, grep, pickers | [Search and pickers](#search-and-pickers) |
 | Grammars, highlights, code blocks, symbols | [Syntax](#syntax) |
@@ -85,6 +86,14 @@ outline of a document without a server `Syntax`. Topics:
 | `glyph-laravel` | All of it: the `laravel` experiment |
 | `glyph-config` | `languages.rs` (servers, formatters), `default_languages.toml`, `config.rs` (`[lsp]`) |
 | `glyph-ui` | `popup.rs`, `inlay_map.rs`, `pane.rs` (diagnostics in the text, semantic token colors), `theme.rs` (`semantic_style`), `status_bar.rs` (server mark, error counts) |
+
+## Agents
+
+Nothing uses it yet. Topic: [agents.md](agents.md).
+
+| Crate | Files |
+|---|---|
+| `glyph-agent` | All of it: `event.rs` (Glyph's own events), `incoming.rs` (Claude Code's messages to events), `outgoing.rs` (prompts, answers, interrupt), `lines.rs` |
 
 ## Files
 

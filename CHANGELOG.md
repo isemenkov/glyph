@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.109] - 2026-12-30 (untagged)
+
+### Added
+
+- Crate `glyph-agent`, which reads and writes the messages of Claude Code
+  (`claude -p`) as events of Glyph's own. Nothing uses it yet.
+
 ## [0.13.108] - 2026-12-28 (untagged)
 
 ### Removed

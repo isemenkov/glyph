@@ -1,0 +1,128 @@
+use super::*;
+use crate::{Event, Reader};
+
+macro_rules! session {
+    ($name:literal) => {
+        (
+            include_str!(concat!("../../tests/fixtures/", $name, ".in.jsonl")),
+            include_str!(concat!("../../tests/fixtures/", $name, ".out.jsonl")),
+        )
+    };
+}
+
+fn parsed(line: &[u8]) -> Value {
+    let first_break = line.iter().position(|&byte| byte == b'\n');
+    assert_eq!(first_break, Some(line.len() - 1));
+    serde_json::from_slice(line).unwrap_or_default()
+}
+
+fn recorded(sent: &str) -> Vec<Value> {
+    sent.lines()
+        .map(|line| serde_json::from_str(line).unwrap_or_default())
+        .collect()
+}
+
+/// The ids and calls of what waits for an answer, in order.
+fn waiting(session: &str) -> Vec<(String, String)> {
+    Reader::new()
+        .feed(session.as_bytes())
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::Question(question) => Some((question.id, question.call)),
+            Event::Plan(plan) => Some((plan.id, plan.call)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn prompts_and_a_yes_as_recorded() {
+    let edit = "In colors.txt change the word blue to green with the Edit tool. Then say done.";
+    let run = "Run exactly this shell command once and tell me its exit code: ls missing.txt && touch never.txt";
+    for ((sent, received), text) in [
+        (session!("edit"), edit),
+        (session!("edit-whole"), edit),
+        (session!("failure"), run),
+    ] {
+        let (id, call) = &waiting(received)[0];
+        assert_eq!(
+            [parsed(&prompt(text)), parsed(&allow(id, call))],
+            recorded(sent)[..]
+        );
+    }
+}
+
+#[test]
+fn a_no_as_recorded() {
+    let (sent, received) = session!("shell");
+    let (id, call) = &waiting(received)[1];
+    assert_eq!(
+        parsed(&deny(id, call, "Do not make new files.")),
+        recorded(sent)[3]
+    );
+}
+
+#[test]
+fn an_answered_plan_as_recorded() {
+    let (sent, received) = session!("plan");
+    let waiting = waiting(received);
+    let sent = recorded(sent);
+    assert_eq!(
+        parsed(&deny(
+            &waiting[0].0,
+            &waiting[0].1,
+            "Put yellow on the first line."
+        )),
+        sent[1]
+    );
+    assert_eq!(parsed(&allow(&waiting[1].0, &waiting[1].1)), sent[2]);
+}
+
+#[test]
+fn an_interrupt_as_recorded() {
+    let (sent, _) = session!("interrupt");
+    assert_eq!(parsed(&interrupt("glyph-1")), recorded(sent)[2]);
+}
+
+#[test]
+fn a_choice_as_recorded() {
+    let (sent, received) = session!("choice");
+    let choice = Reader::new()
+        .feed(received.as_bytes())
+        .into_iter()
+        .find_map(|event| match event {
+            Event::Choice(choice) => Some(choice),
+            _ => None,
+        });
+    let Some(choice) = choice else {
+        panic!("no choice recorded");
+    };
+    let mut answers = vec![
+        vec!["Red (Recommended)".to_owned()],
+        vec!["Light".to_owned(), "Medium".to_owned()],
+    ];
+    assert_eq!(parsed(&choose(&choice, &answers)), recorded(sent)[1]);
+
+    answers[0].clear();
+    assert_eq!(
+        parsed(&choose(&choice, &answers))["response"]["response"]["updatedInput"]["answers"],
+        json!({"Which shades do you like?": "Light, Medium"})
+    );
+}
+
+#[test]
+fn a_refused_request() {
+    assert_eq!(
+        parsed(&refuse("r", "not known")),
+        json!({"type": "control_response",
+            "response": {"subtype": "error", "request_id": "r", "error": "not known"}})
+    );
+}
+
+#[test]
+fn a_prompt_of_several_lines_is_one_line() {
+    assert_eq!(
+        parsed(&prompt("a\n\"b\"\r\né"))["message"]["content"],
+        "a\n\"b\"\r\né"
+    );
+}

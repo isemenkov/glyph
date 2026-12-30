@@ -1,0 +1,793 @@
+use std::collections::{HashMap, VecDeque};
+
+use serde::Deserialize;
+use serde::de::Error as _;
+use serde_json::value::RawValue;
+use serde_json::{Map, Value};
+
+use crate::event::{
+    Action, Choice, ChoiceOption, ChoiceQuestion, End, Event, FailureKind, LimitState, Limits,
+    Mode, Part, Plan, Question, Session, Span, Text, ToolCall, ToolResult, Window,
+};
+use crate::lines::Lines;
+
+const PLAN: &str = "ExitPlanMode";
+const CHOICE: &str = "AskUserQuestion";
+
+/// Turns what Claude Code prints into events.
+#[derive(Debug, Default)]
+pub struct Reader {
+    lines: Lines,
+    blocks: u64,
+    /// Messages arriving in pieces, by the call of their helper agent.
+    streams: HashMap<Option<String>, Stream>,
+    failure: Option<FailureKind>,
+}
+
+#[derive(Debug, Default)]
+struct Stream {
+    message: Option<String>,
+    open: Option<u64>,
+    /// Blocks begun in pieces whose whole text is still to come.
+    pending: VecDeque<u64>,
+}
+
+type Read = serde_json::Result<()>;
+
+impl Reader {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// The events of the lines `bytes` completes; the stream may be split
+    /// anywhere.
+    pub fn feed(&mut self, bytes: &[u8]) -> Vec<Event> {
+        let mut out = Vec::new();
+        for line in self.lines.feed(bytes) {
+            match line {
+                Ok(line) => self.line(line, &mut out),
+                Err(_) => out.push(Event::TooLong),
+            }
+        }
+        out
+    }
+
+    /// The events of a last line without a break, once the stream ended.
+    pub fn finish(&mut self) -> Vec<Event> {
+        let mut out = Vec::new();
+        if let Some(line) = self.lines.finish() {
+            self.line(line, &mut out);
+        }
+        out
+    }
+
+    fn line(&mut self, mut line: Vec<u8>, out: &mut Vec<Event>) {
+        mend_surrogates(&mut line);
+        let raw = match String::from_utf8(line) {
+            Ok(raw) => raw,
+            Err(error) => {
+                out.push(Event::Malformed {
+                    reason: error.to_string(),
+                    raw: String::from_utf8_lossy(error.as_bytes()).into_owned(),
+                    request: None,
+                });
+                return;
+            }
+        };
+        let head = match serde_json::from_str::<Head>(&raw) {
+            Ok(head) => head,
+            Err(error) => {
+                out.push(Event::Malformed {
+                    reason: error.to_string(),
+                    raw,
+                    request: None,
+                });
+                return;
+            }
+        };
+        let request = head.request_id.filter(|_| head.kind == "control_request");
+        let read = match (head.kind.as_str(), head.subtype.as_deref()) {
+            ("assistant", _) => self.assistant(&raw, out),
+            ("user", _) => user(&raw, out),
+            ("stream_event", _) => self.stream(&raw, out),
+            ("control_request", _) => control_request(&raw, out),
+            ("control_response", _) => control_response(&raw, out),
+            ("control_cancel_request", _) => withdrawn(&raw, out),
+            ("rate_limit_event", _) => limits(&raw, out),
+            ("result", _) => self.result(&raw, out),
+            ("system", Some("init")) => started(&raw, out),
+            ("system", Some("status")) => status(&raw, out),
+            ("system", Some("thinking_tokens" | "task_started" | "task_notification")) => Ok(()),
+            (kind, subtype) => {
+                let kind = match subtype {
+                    Some(subtype) => format!("{kind}/{subtype}"),
+                    None => kind.to_owned(),
+                };
+                out.push(Event::Unknown {
+                    kind,
+                    raw: raw.clone(),
+                    request: request.clone(),
+                });
+                Ok(())
+            }
+        };
+        if let Err(error) = read {
+            out.push(Event::Malformed {
+                reason: error.to_string(),
+                raw,
+                request,
+            });
+        }
+    }
+
+    fn assistant(&mut self, raw: &str, out: &mut Vec<Event>) -> Read {
+        let wire: Assistant = serde_json::from_str(raw)?;
+        if let Some(error) = wire.error {
+            self.failure = Some(match error.as_str() {
+                "authentication_failed"
+                | "oauth_org_not_allowed"
+                | "account_on_hold"
+                | "verification_required" => FailureKind::Login,
+                "rate_limit" | "billing_error" => FailureKind::Limit,
+                _ => FailureKind::Other,
+            });
+        }
+        let parent = wire.parent_tool_use_id;
+        for block in wire.message.content {
+            let kind = serde_json::from_str::<Kind>(block.get())?.kind;
+            match kind.as_str() {
+                "text" => {
+                    let text = serde_json::from_str::<TextBlock>(block.get())?.text;
+                    out.push(Event::Text(Text {
+                        block: whole_block(
+                            self.streams.get_mut(&parent),
+                            wire.message.id.as_deref(),
+                            &mut self.blocks,
+                        ),
+                        part: Part::Whole(text),
+                        parent: parent.clone(),
+                    }));
+                }
+                "tool_use" => {
+                    let call: ToolUse = serde_json::from_str(block.get())?;
+                    if call.name != PLAN && call.name != CHOICE {
+                        out.push(Event::ToolCall(ToolCall {
+                            id: call.id,
+                            action: action(call.name, call.input),
+                            parent: parent.clone(),
+                        }));
+                    }
+                }
+                "thinking" | "redacted_thinking" => {}
+                _ => out.push(unknown_block("assistant", &kind, block)),
+            }
+        }
+        Ok(())
+    }
+
+    fn stream(&mut self, raw: &str, out: &mut Vec<Event>) -> Read {
+        let wire: StreamEvent = serde_json::from_str(raw)?;
+        let parent = wire.parent_tool_use_id;
+        let event = wire.event;
+        match event.kind.as_str() {
+            "message_start" => {
+                let stream = Stream {
+                    message: event.message.and_then(|message| message.id),
+                    ..Stream::default()
+                };
+                self.streams.insert(parent, stream);
+            }
+            "content_block_start" => {
+                let text = event
+                    .content_block
+                    .is_some_and(|block| block.kind == "text");
+                let open = text.then(|| next_block(&mut self.blocks));
+                let stream = self.streams.entry(parent).or_default();
+                stream.open = open;
+                stream.pending.extend(open);
+            }
+            "content_block_delta" => {
+                let text = event
+                    .delta
+                    .filter(|delta| delta.kind.as_deref() == Some("text_delta"))
+                    .and_then(|delta| delta.text);
+                let open = self.streams.get(&parent).and_then(|stream| stream.open);
+                if let (Some(text), Some(block)) = (text, open) {
+                    out.push(Event::Text(Text {
+                        block,
+                        part: Part::Piece(text),
+                        parent,
+                    }));
+                }
+            }
+            "content_block_stop" => {
+                if let Some(stream) = self.streams.get_mut(&parent) {
+                    stream.open = None;
+                }
+            }
+            "message_stop" => {
+                if self
+                    .streams
+                    .get(&parent)
+                    .is_some_and(|stream| stream.pending.is_empty())
+                {
+                    self.streams.remove(&parent);
+                }
+            }
+            "message_delta" | "ping" => {}
+            kind => out.push(Event::Unknown {
+                kind: format!("stream_event/{kind}"),
+                raw: raw.to_owned(),
+                request: None,
+            }),
+        }
+        Ok(())
+    }
+
+    fn result(&mut self, raw: &str, out: &mut Vec<Event>) -> Read {
+        let wire: TurnResult = serde_json::from_str(raw)?;
+        let failure = self.failure.take();
+        let reason = wire.terminal_reason.as_deref();
+        let end = if matches!(reason, Some("aborted_tools" | "aborted_streaming")) {
+            End::Stopped
+        } else if !wire.is_error && wire.subtype == "success" {
+            End::Done
+        } else {
+            let kind = match reason {
+                Some("blocking_limit" | "five_hour_line_reached") => FailureKind::Limit,
+                _ => failure.unwrap_or(FailureKind::Other),
+            };
+            let message = if wire.errors.is_empty() {
+                wire.result.unwrap_or(wire.subtype)
+            } else {
+                wire.errors.join("\n")
+            };
+            End::Failed { kind, message }
+        };
+        out.push(Event::End(end));
+        Ok(())
+    }
+}
+
+/// The block a whole text belongs to: the first of its message that came
+/// in pieces and has no whole text yet, or a new one.
+fn whole_block(stream: Option<&mut Stream>, message: Option<&str>, blocks: &mut u64) -> u64 {
+    stream
+        .filter(|stream| message.is_some() && stream.message.as_deref() == message)
+        .and_then(|stream| stream.pending.pop_front())
+        .unwrap_or_else(|| next_block(blocks))
+}
+
+fn next_block(blocks: &mut u64) -> u64 {
+    let block = *blocks;
+    *blocks += 1;
+    block
+}
+
+fn unknown_block(message: &str, kind: &str, block: &RawValue) -> Event {
+    Event::Unknown {
+        kind: format!("{message}/{kind}"),
+        raw: block.get().to_owned(),
+        request: None,
+    }
+}
+
+fn started(raw: &str, out: &mut Vec<Event>) -> Read {
+    let wire: Init = serde_json::from_str(raw)?;
+    out.push(Event::Started(Session {
+        id: wire.session_id,
+        model: wire.model,
+        folder: wire.cwd,
+        version: wire.claude_code_version,
+        mode: mode(wire.permission_mode),
+    }));
+    Ok(())
+}
+
+fn status(raw: &str, out: &mut Vec<Event>) -> Read {
+    let wire: Status = serde_json::from_str(raw)?;
+    out.extend(wire.permission_mode.map(|name| Event::Mode(mode(name))));
+    Ok(())
+}
+
+fn mode(name: String) -> Mode {
+    match name.as_str() {
+        "default" | "manual" => Mode::Ask,
+        "acceptEdits" => Mode::Edit,
+        "auto" => Mode::Auto,
+        "plan" => Mode::Plan,
+        "dontAsk" => Mode::Refuse,
+        "bypassPermissions" => Mode::Everything,
+        _ => Mode::Other(name),
+    }
+}
+
+/// Results of tools; other texts of this kind are the user's own prompts
+/// and notes for the model.
+fn user(raw: &str, out: &mut Vec<Event>) -> Read {
+    let wire: User = serde_json::from_str(raw)?;
+    if is_string(wire.message.content) {
+        return Ok(());
+    }
+    for block in serde_json::from_str::<Vec<&RawValue>>(wire.message.content.get())? {
+        let kind = serde_json::from_str::<Kind>(block.get())?.kind;
+        match kind.as_str() {
+            "tool_result" => {
+                let result: ResultBlock = serde_json::from_str(block.get())?;
+                out.push(Event::ToolResult(ToolResult {
+                    call: result.tool_use_id,
+                    text: result.content.map_or(Ok(String::new()), result_text)?,
+                    failed: result.is_error.unwrap_or_default(),
+                    parent: wire.parent_tool_use_id.clone(),
+                }));
+            }
+            "text" | "image" | "document" => {}
+            _ => out.push(unknown_block("user", &kind, block)),
+        }
+    }
+    Ok(())
+}
+
+fn is_string(raw: &RawValue) -> bool {
+    raw.get().starts_with('"')
+}
+
+/// The texts of a result; images and references to tools are left out.
+fn result_text(content: &RawValue) -> serde_json::Result<String> {
+    if is_string(content) {
+        return serde_json::from_str(content.get());
+    }
+    let parts: Vec<ResultPart> = serde_json::from_str(content.get())?;
+    let texts: Vec<String> = parts.into_iter().filter_map(|part| part.text).collect();
+    Ok(texts.join("\n"))
+}
+
+fn control_request(raw: &str, out: &mut Vec<Event>) -> Read {
+    let wire: ControlRequest = serde_json::from_str(raw)?;
+    let subtype = serde_json::from_str::<Subtype>(wire.request.get())?.subtype;
+    if subtype != "can_use_tool" {
+        out.push(Event::Unknown {
+            kind: format!("control_request/{subtype}"),
+            raw: raw.to_owned(),
+            request: Some(wire.request_id),
+        });
+        return Ok(());
+    }
+    let ask: CanUseTool = serde_json::from_str(wire.request.get())?;
+    let (id, call) = (wire.request_id, ask.tool_use_id);
+    out.push(match ask.tool_name.as_str() {
+        PLAN => Event::Plan(Plan {
+            id,
+            call,
+            text: serde_json::from_str::<PlanInput>(ask.input.get())?.plan,
+        }),
+        CHOICE => {
+            let input: ChoiceInput = serde_json::from_str(ask.input.get())?;
+            Event::Choice(Choice {
+                id,
+                call,
+                questions: input.questions.into_iter().map(Into::into).collect(),
+                input: serde_json::from_str(ask.input.get())?,
+            })
+        }
+        _ => Event::Question(Question {
+            id,
+            call,
+            action: action(ask.tool_name, ask.input),
+            reason: ask.decision_reason,
+            path: ask.blocked_path,
+            careful: ask.default_to_no.unwrap_or_default(),
+        }),
+    });
+    Ok(())
+}
+
+fn control_response(raw: &str, out: &mut Vec<Event>) -> Read {
+    let response = serde_json::from_str::<ControlResponse>(raw)?.response;
+    let error = match response.subtype.as_str() {
+        "success" => None,
+        _ => Some(response.error.unwrap_or(response.subtype)),
+    };
+    out.push(Event::Answered {
+        id: response.request_id,
+        error,
+    });
+    Ok(())
+}
+
+fn withdrawn(raw: &str, out: &mut Vec<Event>) -> Read {
+    let wire: Withdrawal = serde_json::from_str(raw)?;
+    out.push(Event::Withdrawn(wire.request_id));
+    Ok(())
+}
+
+fn limits(raw: &str, out: &mut Vec<Event>) -> Read {
+    let info = serde_json::from_str::<RateLimit>(raw)?.rate_limit_info;
+    let state = match info.status.as_str() {
+        "allowed" => LimitState::Allowed,
+        "allowed_warning" => LimitState::Warning,
+        "rejected" => LimitState::Reached,
+        status => {
+            return Err(serde_json::Error::custom(format!(
+                "unknown limit status {status:?}"
+            )));
+        }
+    };
+    let mut windows: Vec<Window> = info
+        .unified_windows
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(name, window)| Window {
+            span: span(name),
+            used: window.utilization,
+            resets: window.resets_at,
+        })
+        .collect();
+    windows.sort_by(|a, b| a.span.cmp(&b.span));
+    if let Some(name) = info.rate_limit_type {
+        let span = span(name);
+        if windows.iter().all(|window| window.span != span) {
+            windows.push(Window {
+                span,
+                used: info.utilization,
+                resets: info.resets_at,
+            });
+        }
+    }
+    out.push(Event::Limits(Limits {
+        state,
+        windows,
+        extra: info.is_using_overage.unwrap_or_default(),
+    }));
+    Ok(())
+}
+
+fn span(name: String) -> Span {
+    match name.as_str() {
+        "five_hour" => Span::FiveHours,
+        "seven_day" => Span::Week,
+        _ => Span::Other(name),
+    }
+}
+
+/// A call whose arguments are not those expected stays `Action::Other`.
+fn action(name: String, input: &RawValue) -> Action {
+    let known = match name.as_str() {
+        "Read" => serde_json::from_str::<ReadInput>(input.get())
+            .ok()
+            .map(|input| Action::Read {
+                path: input.file_path,
+            }),
+        "Edit" => serde_json::from_str::<EditInput>(input.get())
+            .ok()
+            .map(|input| Action::Edit {
+                path: input.file_path,
+                old: input.old_string,
+                new: input.new_string,
+                all: input.replace_all.unwrap_or_default(),
+            }),
+        "Write" => serde_json::from_str::<WriteInput>(input.get())
+            .ok()
+            .map(|input| Action::Write {
+                path: input.file_path,
+                text: input.content,
+            }),
+        "Bash" => serde_json::from_str::<CommandInput>(input.get())
+            .ok()
+            .map(|input| Action::Command {
+                command: input.command,
+                note: input.description,
+                background: input.run_in_background.unwrap_or_default(),
+                unsandboxed: input.dangerously_disable_sandbox.unwrap_or_default(),
+                more: input
+                    .more
+                    .into_iter()
+                    .map(|(name, value)| (name, value.to_string()))
+                    .collect(),
+            }),
+        _ => None,
+    };
+    known.unwrap_or_else(|| Action::Other {
+        name,
+        input: input.get().to_owned(),
+    })
+}
+
+/// Replaces halves of surrogate pairs by U+FFFD. Claude Code cuts long
+/// output by UTF-16 units and prints a half left over as an escape, which
+/// `serde_json` refuses together with the whole message.
+fn mend_surrogates(line: &mut [u8]) {
+    let mut at = 0;
+    while let Some(found) = line[at..].iter().position(|&byte| byte == b'\\') {
+        at += found;
+        match escaped_unit(line, at) {
+            Some(0xD800..=0xDBFF) => {
+                if matches!(escaped_unit(line, at + 6), Some(0xDC00..=0xDFFF)) {
+                    at += 12;
+                } else {
+                    line[at + 2..at + 6].copy_from_slice(b"fffd");
+                    at += 6;
+                }
+            }
+            Some(0xDC00..=0xDFFF) => {
+                line[at + 2..at + 6].copy_from_slice(b"fffd");
+                at += 6;
+            }
+            _ => at = (at + 2).min(line.len()),
+        }
+    }
+}
+
+/// The unit of a `\uXXXX` at `at`.
+fn escaped_unit(line: &[u8], at: usize) -> Option<u16> {
+    let digits = line.get(at..at + 6)?.strip_prefix(b"\\u")?;
+    if !digits.iter().all(u8::is_ascii_hexdigit) {
+        return None;
+    }
+    u16::from_str_radix(std::str::from_utf8(digits).ok()?, 16).ok()
+}
+
+#[derive(Deserialize)]
+struct Head {
+    #[serde(rename = "type")]
+    kind: String,
+    subtype: Option<String>,
+    request_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Kind {
+    #[serde(rename = "type")]
+    kind: String,
+}
+
+#[derive(Deserialize)]
+struct Subtype {
+    subtype: String,
+}
+
+#[derive(Deserialize)]
+struct Init {
+    session_id: String,
+    model: String,
+    cwd: String,
+    claude_code_version: String,
+    #[serde(rename = "permissionMode")]
+    permission_mode: String,
+}
+
+#[derive(Deserialize)]
+struct Status {
+    #[serde(rename = "permissionMode")]
+    permission_mode: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Assistant<'a> {
+    #[serde(borrow)]
+    message: AssistantMessage<'a>,
+    parent_tool_use_id: Option<String>,
+    error: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct AssistantMessage<'a> {
+    id: Option<String>,
+    #[serde(borrow)]
+    content: Vec<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct TextBlock {
+    text: String,
+}
+
+#[derive(Deserialize)]
+struct ToolUse<'a> {
+    id: String,
+    name: String,
+    #[serde(borrow)]
+    input: &'a RawValue,
+}
+
+#[derive(Deserialize)]
+struct User<'a> {
+    #[serde(borrow)]
+    message: UserMessage<'a>,
+    parent_tool_use_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct UserMessage<'a> {
+    #[serde(borrow)]
+    content: &'a RawValue,
+}
+
+#[derive(Deserialize)]
+struct ResultBlock<'a> {
+    tool_use_id: String,
+    #[serde(borrow)]
+    content: Option<&'a RawValue>,
+    is_error: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct ResultPart {
+    text: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct StreamEvent {
+    event: Streamed,
+    parent_tool_use_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Streamed {
+    #[serde(rename = "type")]
+    kind: String,
+    message: Option<StreamedMessage>,
+    content_block: Option<Kind>,
+    delta: Option<Delta>,
+}
+
+#[derive(Deserialize)]
+struct StreamedMessage {
+    id: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Delta {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    text: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ControlRequest<'a> {
+    request_id: String,
+    #[serde(borrow)]
+    request: &'a RawValue,
+}
+
+#[derive(Deserialize)]
+struct CanUseTool<'a> {
+    tool_name: String,
+    #[serde(borrow)]
+    input: &'a RawValue,
+    tool_use_id: String,
+    decision_reason: Option<String>,
+    blocked_path: Option<String>,
+    default_to_no: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct ControlResponse {
+    response: Response,
+}
+
+#[derive(Deserialize)]
+struct Response {
+    subtype: String,
+    request_id: String,
+    error: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Withdrawal {
+    request_id: String,
+}
+
+#[derive(Deserialize)]
+struct RateLimit {
+    rate_limit_info: RateLimitInfo,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RateLimitInfo {
+    status: String,
+    rate_limit_type: Option<String>,
+    utilization: Option<f64>,
+    resets_at: Option<u64>,
+    unified_windows: Option<HashMap<String, WireWindow>>,
+    is_using_overage: Option<bool>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireWindow {
+    utilization: Option<f64>,
+    resets_at: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct TurnResult {
+    subtype: String,
+    #[serde(default)]
+    is_error: bool,
+    result: Option<String>,
+    #[serde(default)]
+    errors: Vec<String>,
+    terminal_reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct PlanInput {
+    plan: String,
+}
+
+#[derive(Deserialize)]
+struct ChoiceInput {
+    questions: Vec<WireQuestion>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireQuestion {
+    question: String,
+    #[serde(default)]
+    header: String,
+    options: Vec<WireOption>,
+    #[serde(default)]
+    multi_select: bool,
+}
+
+#[derive(Deserialize)]
+struct WireOption {
+    label: String,
+    #[serde(default)]
+    description: String,
+}
+
+impl From<WireQuestion> for ChoiceQuestion {
+    fn from(wire: WireQuestion) -> Self {
+        Self {
+            text: wire.question,
+            header: wire.header,
+            options: wire
+                .options
+                .into_iter()
+                .map(|option| ChoiceOption {
+                    label: option.label,
+                    description: option.description,
+                })
+                .collect(),
+            several: wire.multi_select,
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct ReadInput {
+    file_path: String,
+}
+
+#[derive(Deserialize)]
+struct EditInput {
+    file_path: String,
+    old_string: String,
+    new_string: String,
+    replace_all: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct WriteInput {
+    file_path: String,
+    content: String,
+}
+
+#[derive(Deserialize)]
+struct CommandInput {
+    command: String,
+    description: Option<String>,
+    run_in_background: Option<bool>,
+    #[serde(rename = "dangerouslyDisableSandbox")]
+    dangerously_disable_sandbox: Option<bool>,
+    #[serde(flatten)]
+    more: Map<String, Value>,
+}
+
+#[cfg(test)]
+mod tests;

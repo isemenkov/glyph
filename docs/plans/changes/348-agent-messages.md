@@ -93,7 +93,24 @@ Prompt, answers, interrupt, compared with the recordings.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Events `Text`, `ToolCall`, `ToolResult`, `Question`, `Choice`, `Plan`, `Limits`, `End` | Also `Started`, `Mode`, `Answered`, `Withdrawn`, `Unknown`, `Malformed`, `TooLong` | The scope names the start of a session, unknown kinds and errors; accepting a plan changes the mode, an interrupt gets an answer, and the agent can take a question back |
+| An unknown message is kept, never an error | As planned; one Claude Code waits on carries its id, and `refuse` answers it | It would wait forever |
+| Answers yes and no | Also `choose`, for a `Choice` | The event would have no answer |
+| Every tool call an event | Those of a plan and a choice are not | In the recording the call held the old plan and the question the new one |
+| Not planned | Half a surrogate pair becomes U+FFFD | `serde_json` refuses the whole message for it, a question included |
+| Recordings of 339 as a source | Eight new ones, with the maintainer's approval | The old ones are gone from the disk |
+| `docs/architecture/testing.md`, `workspace.md`, `code-map.md` | Also `README.md`, `docs/process.md`, `docs/architecture/README.md`, `ci/test.sh`, `_typos.toml` | They list the crates, topics and fuzz targets; a recorded text is cut inside a word |
 
 ## Status
 
-Planned, waiting for approval.
+Implemented 2026-12-30, 0.13.109 (untagged). All 38 tests of
+`glyph-agent` pass, `make lint` and `ci/test.sh` are clean, the fuzz
+target ran 61 s and, after a last cleanup of the code, 41 s (21 986
+inputs together) without a crash. The full check is left to
+`CI`, which has not run on it.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| Suggested rules ("allow this from now on") | The first version answers yes or no | A change of its own, if wanted |
+| Text the agent takes back after switching models | Never recorded; both texts would show | Change 349, if it is seen |
+| Failed logins and reached limits on a recording | Known from the types only | Change 349, if one is seen |

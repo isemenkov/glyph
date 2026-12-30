@@ -1,0 +1,952 @@
+use proptest::prelude::*;
+use serde_json::json;
+
+use super::*;
+use crate::lines::MAX_LINE;
+
+const TEXT: &str = include_str!("../../tests/fixtures/text.out.jsonl");
+const EDIT: &str = include_str!("../../tests/fixtures/edit.out.jsonl");
+const EDIT_WHOLE: &str = include_str!("../../tests/fixtures/edit-whole.out.jsonl");
+const SHELL: &str = include_str!("../../tests/fixtures/shell.out.jsonl");
+const FAILURE: &str = include_str!("../../tests/fixtures/failure.out.jsonl");
+const INTERRUPT: &str = include_str!("../../tests/fixtures/interrupt.out.jsonl");
+const PLANNED: &str = include_str!("../../tests/fixtures/plan.out.jsonl");
+const CHOSEN: &str = include_str!("../../tests/fixtures/choice.out.jsonl");
+const FILE: &str = "/work/colors/colors.txt";
+const PLAN_FILE: &str = "/home/user/.claude/plans/plan.md";
+
+fn read(stream: &str) -> Vec<Event> {
+    let mut reader = Reader::new();
+    let mut events = reader.feed(stream.as_bytes());
+    events.extend(reader.finish());
+    events
+}
+
+fn one(message: &Value) -> Event {
+    let mut events = read(&message.to_string());
+    assert_eq!(events.len(), 1, "{events:?}");
+    events.remove(0)
+}
+
+fn recorded_id(number: u32) -> String {
+    format!("00000000-0000-4000-8000-{number:012}")
+}
+
+fn started(mode: Mode) -> Event {
+    Event::Started(Session {
+        id: recorded_id(1),
+        model: "claude-haiku-5-5".to_owned(),
+        folder: "/work/colors".to_owned(),
+        version: "2.1.358".to_owned(),
+        mode,
+    })
+}
+
+fn text(block: u64, part: Part) -> Event {
+    Event::Text(Text {
+        block,
+        part,
+        parent: None,
+    })
+}
+
+fn piece(block: u64, piece: &str) -> Event {
+    text(block, Part::Piece(piece.to_owned()))
+}
+
+fn whole(block: u64, whole: &str) -> Event {
+    text(block, Part::Whole(whole.to_owned()))
+}
+
+fn call(id: &str, action: Action) -> Event {
+    Event::ToolCall(ToolCall {
+        id: id.to_owned(),
+        action,
+        parent: None,
+    })
+}
+
+fn result(call: &str, text: &str, failed: bool) -> Event {
+    Event::ToolResult(ToolResult {
+        call: call.to_owned(),
+        text: text.to_owned(),
+        failed,
+        parent: None,
+    })
+}
+
+fn question(id: u32, call: &str, action: Action, path: Option<&str>) -> Event {
+    Event::Question(Question {
+        id: recorded_id(id),
+        call: call.to_owned(),
+        action,
+        reason: None,
+        path: path.map(ToOwned::to_owned),
+        careful: false,
+    })
+}
+
+fn command(command: &str, note: &str) -> Action {
+    Action::Command {
+        command: command.to_owned(),
+        note: Some(note.to_owned()),
+        background: false,
+        unsandboxed: false,
+        more: Vec::new(),
+    }
+}
+
+fn read_colors() -> Action {
+    Action::Read {
+        path: FILE.to_owned(),
+    }
+}
+
+fn blue_to_green() -> Action {
+    Action::Edit {
+        path: FILE.to_owned(),
+        old: "blue".to_owned(),
+        new: "green".to_owned(),
+        all: false,
+    }
+}
+
+fn window(span: Span) -> Window {
+    Window {
+        span,
+        used: Some(0.25),
+        resets: Some(1_800_000_000),
+    }
+}
+
+fn recorded_limits() -> Event {
+    Event::Limits(Limits {
+        state: LimitState::Allowed,
+        windows: vec![window(Span::FiveHours), window(Span::Week)],
+        extra: false,
+    })
+}
+
+fn failed(kind: FailureKind, message: &str) -> Event {
+    Event::End(End::Failed {
+        kind,
+        message: message.to_owned(),
+    })
+}
+
+fn malformed(event: &Event) -> (&str, Option<&str>) {
+    match event {
+        Event::Malformed {
+            reason, request, ..
+        } => (reason, request.as_deref()),
+        event => panic!("{event:?}"),
+    }
+}
+
+#[test]
+fn a_session_of_text_in_pieces() {
+    assert_eq!(
+        read(TEXT),
+        vec![
+            started(Mode::Ask),
+            piece(0, "Hello there"),
+            piece(0, ", fri"),
+            piece(0, "end"),
+            piece(0, "ly human"),
+            piece(0, "!"),
+            whole(0, "Hello there, friendly human!"),
+            recorded_limits(),
+            Event::End(End::Done),
+            started(Mode::Ask),
+            piece(1, "Red\nBl"),
+            piece(1, "ue\nGreen"),
+            whole(1, "Red\nBlue\nGreen"),
+            Event::End(End::Done),
+        ]
+    );
+}
+
+const UPDATED: &str = "The file /work/colors/colors.txt has been updated successfully. (file state is current in your context — no need to Read it back)";
+
+#[test]
+fn a_session_with_an_edit_in_pieces() {
+    assert_eq!(
+        read(EDIT),
+        vec![
+            started(Mode::Ask),
+            call("toolu_1", read_colors()),
+            recorded_limits(),
+            result("toolu_1", "1\tblue\n2\twhite\n3\t", false),
+            call("toolu_2", blue_to_green()),
+            question(39, "toolu_2", blue_to_green(), None),
+            recorded_limits(),
+            result("toolu_2", UPDATED, false),
+            piece(0, "Done."),
+            whole(0, "Done."),
+            Event::End(End::Done),
+        ]
+    );
+}
+
+#[test]
+fn a_session_with_an_edit_in_whole_messages() {
+    assert_eq!(
+        read(EDIT_WHOLE),
+        vec![
+            started(Mode::Ask),
+            call("toolu_1", read_colors()),
+            recorded_limits(),
+            result("toolu_1", "1\tblue\n2\twhite\n3\t", false),
+            call("toolu_2", blue_to_green()),
+            question(8, "toolu_2", blue_to_green(), None),
+            result("toolu_2", UPDATED, false),
+            whole(0, "Done."),
+            Event::End(End::Done),
+        ]
+    );
+}
+
+#[test]
+fn a_session_with_a_command_run_and_one_refused() {
+    let red = command("echo red >> colors.txt", "Append \"red\" to colors.txt");
+    let pink = command(
+        "echo pink > other.txt",
+        "Write \"pink\" to other.txt, overwriting it",
+    );
+    let events = read(SHELL);
+    let expected = [
+        started(Mode::Ask),
+        call("toolu_1", red.clone()),
+        question(4, "toolu_1", red, Some(FILE)),
+        recorded_limits(),
+        result("toolu_1", "(Bash completed with no output)", false),
+        whole(
+            0,
+            "I ran `echo red >> colors.txt`. It completed with no output, so \"red\" should now be appended as a new line at the end of `colors.txt` in the working directory.",
+        ),
+        Event::End(End::Done),
+        started(Mode::Ask),
+        call("toolu_2", pink.clone()),
+        question(11, "toolu_2", pink, Some("/work/colors/other.txt")),
+        result("toolu_2", "Do not make new files.", true),
+    ];
+    assert_eq!(events[..expected.len()], expected);
+    match &events[expected.len()..] {
+        [
+            Event::Text(Text {
+                block: 1,
+                part: Part::Whole(text),
+                parent: None,
+            }),
+            Event::End(End::Done),
+        ] => assert!(text.starts_with("The command didn't run."), "{text}"),
+        rest => panic!("{rest:?}"),
+    }
+}
+
+#[test]
+fn a_session_with_a_command_that_fails() {
+    let ls = command(
+        "ls missing.txt && touch never.txt",
+        "Run the specified ls and touch command once",
+    );
+    assert_eq!(
+        read(FAILURE),
+        vec![
+            started(Mode::Ask),
+            call("toolu_1", ls.clone()),
+            question(4, "toolu_1", ls, Some("/work/colors/never.txt")),
+            recorded_limits(),
+            result(
+                "toolu_1",
+                "Exit code 2\nls: cannot access 'missing.txt': No such file or directory",
+                true
+            ),
+            whole(
+                0,
+                "The command exited with code **2**. `ls missing.txt` failed because the file doesn't exist, so the `&&` short-circuited and `touch never.txt` never ran."
+            ),
+            Event::End(End::Done),
+        ]
+    );
+}
+
+#[test]
+fn a_session_that_is_interrupted() {
+    let sleep = command(
+        "sleep 40 && touch late.txt",
+        "Sleep 40 seconds then create late.txt",
+    );
+    let mut events = read(INTERRUPT);
+    match events.remove(5) {
+        Event::ToolResult(result) => {
+            assert_eq!(result.call, "toolu_1");
+            assert!(result.failed);
+            assert!(result.text.contains("stopped while running"));
+        }
+        event => panic!("{event:?}"),
+    }
+    assert_eq!(
+        events,
+        vec![
+            started(Mode::Ask),
+            call("toolu_1", sleep.clone()),
+            question(15, "toolu_1", sleep, Some("/work/colors/late.txt")),
+            recorded_limits(),
+            Event::Answered {
+                id: "glyph-1".to_owned(),
+                error: None
+            },
+            Event::End(End::Stopped),
+            started(Mode::Ask),
+            piece(0, "ok"),
+            whole(0, "ok"),
+            Event::End(End::Done),
+        ]
+    );
+}
+
+const FIRST_PLAN: &str = "**Context:** add yellow to `colors.txt`, which lists `blue` and `white`, one per line.\n**Change:** append the line `yellow` to the end of `colors.txt`, keeping the trailing newline.\n**Verify:** `cat colors.txt` shows `blue`, `white`, `yellow`.\n";
+const SECOND_PLAN: &str = "**Context:** add yellow to `colors.txt`, which lists `blue` and `white`, one per line.\n**Change:** insert `yellow` as the first line of `colors.txt`, above `blue`, keeping the trailing newline.\n**Verify:** `cat colors.txt` shows `yellow`, `blue`, `white`.\n";
+
+#[test]
+fn a_session_with_a_plan_refused_and_one_accepted() {
+    let write = |text: &str| Action::Write {
+        path: PLAN_FILE.to_owned(),
+        text: text.to_owned(),
+    };
+    let plan = |id, call: &str, text: &str| {
+        Event::Plan(Plan {
+            id: recorded_id(id),
+            call: call.to_owned(),
+            text: text.to_owned(),
+        })
+    };
+    let written = "(file state is current in your context — no need to Read it back)";
+    let insert = command(
+        "sed -i '1i yellow' colors.txt && cat -A colors.txt",
+        "Insert yellow as first line of colors.txt and show result",
+    );
+    assert_eq!(
+        read(PLANNED),
+        vec![
+            started(Mode::Plan),
+            call(
+                "toolu_1",
+                command(
+                    "cat -A colors.txt; git log --oneline | head -5",
+                    "Show file contents and recent commits"
+                )
+            ),
+            recorded_limits(),
+            result(
+                "toolu_1",
+                "blue$\nwhite$\nfatal: your current branch 'master' does not have any commits yet",
+                false
+            ),
+            call("toolu_2", write(FIRST_PLAN)),
+            result(
+                "toolu_2",
+                &format!("File created successfully at: {PLAN_FILE} {written}"),
+                false
+            ),
+            call(
+                "toolu_3",
+                Action::Other {
+                    name: "ToolSearch".to_owned(),
+                    input: "{\"query\":\"select:ExitPlanMode\"}".to_owned()
+                }
+            ),
+            result("toolu_3", "", false),
+            plan(11, "toolu_4", FIRST_PLAN),
+            result("toolu_4", "Put yellow on the first line.", true),
+            call("toolu_5", write(SECOND_PLAN)),
+            result(
+                "toolu_5",
+                &format!("The file {PLAN_FILE} has been updated successfully. {written}"),
+                false
+            ),
+            plan(17, "toolu_6", SECOND_PLAN),
+            Event::Mode(Mode::Ask),
+            result(
+                "toolu_6",
+                &format!(
+                    "User has approved your plan. You can now start coding. Start with updating your todo list if applicable\n\nYour plan has been saved to: {PLAN_FILE}\nYou can refer back to it if needed during implementation.\n\n## Approved Plan:\n{SECOND_PLAN}"
+                ),
+                false
+            ),
+            call("toolu_7", insert.clone()),
+            question(24, "toolu_7", insert, Some(FILE)),
+            result("toolu_7", "yellow$\nblue$\nwhite$", false),
+            whole(
+                0,
+                "I added `yellow` as the first line of `colors.txt`, above `blue` and `white`. The file now reads `yellow`, `blue`, `white`, each on its own line with a trailing newline."
+            ),
+            Event::End(End::Done),
+        ]
+    );
+}
+
+#[test]
+fn a_session_with_a_choice() {
+    let option = |(label, description): (&str, &str)| ChoiceOption {
+        label: label.to_owned(),
+        description: description.to_owned(),
+    };
+    let mut events = read(CHOSEN);
+    match events.remove(1) {
+        Event::Choice(choice) => {
+            assert_eq!(choice.id, recorded_id(4));
+            assert_eq!(choice.call, "toolu_1");
+            assert_eq!(
+                choice.questions,
+                vec![
+                    ChoiceQuestion {
+                        text: "Which color should I add, red or yellow?".to_owned(),
+                        header: "Color".to_owned(),
+                        options: [("Red (Recommended)", "Add red"), ("Yellow", "Add yellow")]
+                            .map(option)
+                            .to_vec(),
+                        several: false,
+                    },
+                    ChoiceQuestion {
+                        text: "Which shades do you like?".to_owned(),
+                        header: "Shades".to_owned(),
+                        options: [
+                            ("Light", "Lighter tints"),
+                            ("Medium", "Mid-tone shades"),
+                            ("Dark", "Deeper shades"),
+                            ("Pastel", "Soft, muted shades"),
+                        ]
+                        .map(option)
+                        .to_vec(),
+                        several: true,
+                    },
+                ]
+            );
+        }
+        event => panic!("{event:?}"),
+    }
+    assert_eq!(
+        events,
+        vec![
+            started(Mode::Ask),
+            recorded_limits(),
+            result(
+                "toolu_1",
+                "Your questions have been answered: \"Which color should I add, red or yellow?\"=\"Red (Recommended)\", \"Which shades do you like?\"=\"Light, Medium\". You can now continue with these answers in mind.",
+                false
+            ),
+            whole(0, "Color: Red. Shades: Light, Medium."),
+            Event::End(End::Done),
+        ]
+    );
+}
+
+fn message_start(message: &str, parent: Option<&str>) -> String {
+    json!({"type": "stream_event", "parent_tool_use_id": parent,
+        "event": {"type": "message_start", "message": {"id": message}}})
+    .to_string()
+}
+
+fn streamed(event: &Value, parent: Option<&str>) -> String {
+    json!({"type": "stream_event", "parent_tool_use_id": parent, "event": event}).to_string()
+}
+
+fn text_start(parent: Option<&str>) -> String {
+    streamed(
+        &json!({"type": "content_block_start", "content_block": {"type": "text", "text": ""}}),
+        parent,
+    )
+}
+
+fn text_delta(text: &str, parent: Option<&str>) -> String {
+    streamed(
+        &json!({"type": "content_block_delta", "delta": {"type": "text_delta", "text": text}}),
+        parent,
+    )
+}
+
+fn stop(kind: &str, parent: Option<&str>) -> String {
+    streamed(&json!({"type": kind}), parent)
+}
+
+fn assistant(message: &str, parent: Option<&str>, texts: &[&str]) -> String {
+    let content: Vec<Value> = texts
+        .iter()
+        .map(|text| json!({"type": "text", "text": text}))
+        .collect();
+    json!({"type": "assistant", "parent_tool_use_id": parent,
+        "message": {"id": message, "content": content}})
+    .to_string()
+}
+
+#[test]
+fn whole_texts_find_their_pieces_also_after_the_blocks_end() {
+    let stream = [
+        message_start("a", None),
+        text_start(None),
+        text_delta("on", None),
+        stop("content_block_stop", None),
+        text_delta("lost", None),
+        text_start(None),
+        text_delta("tw", None),
+        stop("content_block_stop", None),
+        stop("message_stop", None),
+        assistant("a", None, &["one", "two", "three"]),
+    ]
+    .join("\n");
+    assert_eq!(
+        read(&stream),
+        vec![
+            piece(0, "on"),
+            piece(1, "tw"),
+            whole(0, "one"),
+            whole(1, "two"),
+            whole(2, "three"),
+        ]
+    );
+}
+
+#[test]
+fn a_whole_text_of_another_message_is_a_block_of_its_own() {
+    let stream = [
+        message_start("a", None),
+        text_start(None),
+        text_delta("on", None),
+        assistant("b", None, &["other"]),
+        assistant("a", None, &["one"]),
+    ]
+    .join("\n");
+    assert_eq!(
+        read(&stream),
+        vec![piece(0, "on"), whole(1, "other"), whole(0, "one")]
+    );
+}
+
+#[test]
+fn a_finished_message_is_forgotten() {
+    let mut reader = Reader::new();
+    let stream = [
+        message_start("a", None),
+        text_start(None),
+        assistant("a", None, &["one"]),
+        stop("content_block_stop", None),
+        stop("message_stop", None),
+    ]
+    .join("\n");
+    reader.feed(stream.as_bytes());
+    assert_eq!(reader.finish(), Vec::new());
+    assert!(reader.streams.is_empty());
+}
+
+#[test]
+fn a_helper_agents_text_stays_apart() {
+    let helper = Some("toolu_9");
+    let within = |block, part| {
+        Event::Text(Text {
+            block,
+            part,
+            parent: helper.map(ToOwned::to_owned),
+        })
+    };
+    let stream = [
+        message_start("a", None),
+        text_start(None),
+        message_start("b", helper),
+        text_start(helper),
+        text_delta("in", helper),
+        text_delta("out", None),
+        assistant("b", helper, &["inner"]),
+        assistant("a", None, &["outer"]),
+        json!({"type": "assistant", "parent_tool_use_id": "toolu_9", "message": {"content": [
+            {"type": "tool_use", "id": "toolu_10", "name": "Read", "input": {"file_path": FILE}},
+        ]}})
+        .to_string(),
+        json!({"type": "user", "parent_tool_use_id": "toolu_9", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "toolu_10"},
+        ]}})
+        .to_string(),
+    ]
+    .join("\n");
+    assert_eq!(
+        read(&stream),
+        vec![
+            within(1, Part::Piece("in".to_owned())),
+            piece(0, "out"),
+            within(1, Part::Whole("inner".to_owned())),
+            whole(0, "outer"),
+            Event::ToolCall(ToolCall {
+                id: "toolu_10".to_owned(),
+                action: read_colors(),
+                parent: Some("toolu_9".to_owned()),
+            }),
+            Event::ToolResult(ToolResult {
+                call: "toolu_10".to_owned(),
+                text: String::new(),
+                failed: false,
+                parent: Some("toolu_9".to_owned()),
+            }),
+        ]
+    );
+}
+
+#[test]
+fn a_bad_message_gives_an_event_and_the_next_is_read() {
+    let stream = [
+        r#"{"type":"news","a":1}"#,
+        r#"{"type":"system","subtype":"news"}"#,
+        r#"{"type":"assistant","message":{"id":"a"}}"#,
+        "no json",
+        &assistant("a", None, &["still read"]),
+    ]
+    .join("\n");
+    let events = read(&stream);
+    assert_eq!(events.len(), 5, "{events:?}");
+    assert_eq!(
+        events[..2],
+        [
+            Event::Unknown {
+                kind: "news".to_owned(),
+                raw: r#"{"type":"news","a":1}"#.to_owned(),
+                request: None
+            },
+            Event::Unknown {
+                kind: "system/news".to_owned(),
+                raw: r#"{"type":"system","subtype":"news"}"#.to_owned(),
+                request: None
+            },
+        ]
+    );
+    let (reason, request) = malformed(&events[2]);
+    assert!(reason.starts_with("missing field `content`"), "{reason}");
+    assert_eq!(request, None);
+    match &events[3] {
+        Event::Malformed { raw, .. } => assert_eq!(raw, "no json"),
+        event => panic!("{event:?}"),
+    }
+    assert_eq!(events[4], whole(0, "still read"));
+}
+
+#[test]
+fn bytes_that_are_no_text_are_malformed() {
+    let mut reader = Reader::new();
+    match reader.feed(b"{\"type\":\"\xff\"}\n").as_slice() {
+        [Event::Malformed { raw, .. }] => assert_eq!(raw, "{\"type\":\"\u{fffd}\"}"),
+        events => panic!("{events:?}"),
+    }
+}
+
+#[test]
+fn a_line_too_long_is_skipped() {
+    let mut reader = Reader::new();
+    assert_eq!(reader.feed(&vec![b' '; MAX_LINE + 1]), vec![Event::TooLong]);
+    let next = format!("\n{}\n", assistant("a", None, &["next"]));
+    assert_eq!(reader.feed(next.as_bytes()), vec![whole(0, "next")]);
+}
+
+#[test]
+fn a_request_that_cannot_be_read_keeps_its_id() {
+    let unknown = json!({"type": "control_request", "request_id": "r1",
+        "request": {"subtype": "news"}});
+    assert_eq!(
+        one(&unknown),
+        Event::Unknown {
+            kind: "control_request/news".to_owned(),
+            raw: unknown.to_string(),
+            request: Some("r1".to_owned()),
+        }
+    );
+    let event = one(&json!({"type": "control_request", "request_id": "r2",
+        "request": {"subtype": "can_use_tool", "tool_name": "Bash"}}));
+    let (reason, request) = malformed(&event);
+    assert!(reason.starts_with("missing field `input`"), "{reason}");
+    assert_eq!(request, Some("r2"));
+    let event = one(&json!({"type": "control_request", "request_id": "r3",
+        "request": {"subtype": "can_use_tool", "tool_name": "ExitPlanMode",
+            "tool_use_id": "t", "input": {}}}));
+    let (reason, request) = malformed(&event);
+    assert!(reason.starts_with("missing field `plan`"), "{reason}");
+    assert_eq!(request, Some("r3"));
+    let event = one(&json!({"type": "control_response", "request_id": "r4"}));
+    assert_eq!(malformed(&event).1, None);
+}
+
+#[test]
+fn unknown_blocks_are_kept_beside_known_ones() {
+    let block = json!({"type": "news"});
+    let unknown = |kind: &str| Event::Unknown {
+        kind: kind.to_owned(),
+        raw: block.to_string(),
+        request: None,
+    };
+    let message = json!({"type": "assistant", "message": {"content": [
+        {"type": "thinking", "thinking": ""},
+        {"type": "redacted_thinking"},
+        block,
+        {"type": "text", "text": "a"},
+    ]}});
+    assert_eq!(
+        read(&message.to_string()),
+        vec![unknown("assistant/news"), whole(0, "a")]
+    );
+    let message = json!({"type": "user", "message": {"content": [
+        {"type": "text", "text": "a"}, {"type": "image"}, {"type": "document"}, block,
+    ]}});
+    assert_eq!(one(&message), unknown("user/news"));
+    let message = json!({"type": "user", "message": {"content": "a prompt"}});
+    assert_eq!(read(&message.to_string()), Vec::new());
+    let message = json!({"type": "stream_event", "event": {"type": "news"}});
+    assert_eq!(
+        one(&message),
+        Event::Unknown {
+            kind: "stream_event/news".to_owned(),
+            raw: message.to_string(),
+            request: None
+        }
+    );
+    for quiet in ["ping", "message_delta"] {
+        assert_eq!(read(&stop(quiet, None)), Vec::new());
+    }
+}
+
+#[test]
+fn a_results_texts_are_joined() {
+    let message = json!({"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": "t", "content": [
+            {"type": "text", "text": "a"}, {"type": "image"}, {"type": "text", "text": "b"},
+        ]},
+    ]}});
+    assert_eq!(one(&message), result("t", "a\nb", false));
+}
+
+#[test]
+fn a_question_carries_all_that_a_yes_allows() {
+    let event = one(&json!({"type": "control_request", "request_id": "r",
+        "request": {"subtype": "can_use_tool", "tool_name": "Bash", "tool_use_id": "t",
+            "input": {"command": "make", "run_in_background": true,
+                "dangerouslyDisableSandbox": true, "timeout": 5, "allowed_domains": ["a.b"]},
+            "decision_reason": "why", "default_to_no": true}}));
+    assert_eq!(
+        event,
+        Event::Question(Question {
+            id: "r".to_owned(),
+            call: "t".to_owned(),
+            action: Action::Command {
+                command: "make".to_owned(),
+                note: None,
+                background: true,
+                unsandboxed: true,
+                more: vec![
+                    ("allowed_domains".to_owned(), "[\"a.b\"]".to_owned()),
+                    ("timeout".to_owned(), "5".to_owned()),
+                ],
+            },
+            reason: Some("why".to_owned()),
+            path: None,
+            careful: true,
+        })
+    );
+}
+
+#[test]
+fn a_call_with_other_arguments_is_kept_as_it_came() {
+    for name in ["Read", "Edit", "Write", "Bash", "mcp__a__b"] {
+        let event = one(&json!({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "t", "name": name, "input": {"x": 1}},
+        ]}}));
+        let action = Action::Other {
+            name: name.to_owned(),
+            input: "{\"x\":1}".to_owned(),
+        };
+        assert_eq!(event, call("t", action));
+    }
+    let event = one(&json!({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "id": "t", "name": "Edit", "input": {"file_path": FILE,
+            "old_string": "blue", "new_string": "green", "replace_all": true}},
+    ]}}));
+    let action = Action::Edit {
+        path: FILE.to_owned(),
+        old: "blue".to_owned(),
+        new: "green".to_owned(),
+        all: true,
+    };
+    assert_eq!(event, call("t", action));
+}
+
+#[test]
+fn a_withdrawn_question_and_a_refused_request() {
+    assert_eq!(
+        one(&json!({"type": "control_cancel_request", "request_id": "r"})),
+        Event::Withdrawn("r".to_owned())
+    );
+    let answered = |error: Option<&str>| Event::Answered {
+        id: "r".to_owned(),
+        error: error.map(ToOwned::to_owned),
+    };
+    assert_eq!(
+        one(&json!({"type": "control_response",
+            "response": {"subtype": "error", "request_id": "r", "error": "no"}})),
+        answered(Some("no"))
+    );
+    assert_eq!(
+        one(&json!({"type": "control_response",
+            "response": {"subtype": "news", "request_id": "r"}})),
+        answered(Some("news"))
+    );
+}
+
+#[test]
+fn modes() {
+    for (name, mode) in [
+        ("default", Mode::Ask),
+        ("manual", Mode::Ask),
+        ("acceptEdits", Mode::Edit),
+        ("auto", Mode::Auto),
+        ("plan", Mode::Plan),
+        ("dontAsk", Mode::Refuse),
+        ("bypassPermissions", Mode::Everything),
+        ("news", Mode::Other("news".to_owned())),
+    ] {
+        let status = json!({"type": "system", "subtype": "status", "permissionMode": name});
+        assert_eq!(one(&status), Event::Mode(mode));
+    }
+}
+
+#[test]
+fn limits_without_a_list_of_windows() {
+    let event = |status: &str| {
+        one(&json!({"type": "rate_limit_event", "rate_limit_info": {
+            "status": status, "rateLimitType": "seven_day_opus", "utilization": 0.9,
+            "resetsAt": 5, "isUsingOverage": true}}))
+    };
+    let limits = |state| {
+        Event::Limits(Limits {
+            state,
+            windows: vec![Window {
+                span: Span::Other("seven_day_opus".to_owned()),
+                used: Some(0.9),
+                resets: Some(5),
+            }],
+            extra: true,
+        })
+    };
+    assert_eq!(event("allowed_warning"), limits(LimitState::Warning));
+    assert_eq!(event("rejected"), limits(LimitState::Reached));
+    assert_eq!(malformed(&event("news")).0, "unknown limit status \"news\"");
+}
+
+#[test]
+fn a_failed_turn_says_why() {
+    let after = |error: &str| {
+        let stream = [
+            json!({"type": "assistant", "error": error, "message": {"content": []}}).to_string(),
+            json!({"type": "result", "subtype": "success", "is_error": true, "result": "no"})
+                .to_string(),
+        ]
+        .join("\n");
+        read(&stream)
+    };
+    for error in [
+        "authentication_failed",
+        "oauth_org_not_allowed",
+        "account_on_hold",
+        "verification_required",
+    ] {
+        assert_eq!(after(error), vec![failed(FailureKind::Login, "no")]);
+    }
+    for error in ["rate_limit", "billing_error"] {
+        assert_eq!(after(error), vec![failed(FailureKind::Limit, "no")]);
+    }
+    assert_eq!(after("overloaded"), vec![failed(FailureKind::Other, "no")]);
+
+    let end = |rest: Value| {
+        let mut message = json!({"type": "result", "subtype": "error_max_turns"});
+        if let (Some(message), Value::Object(rest)) = (message.as_object_mut(), rest) {
+            message.extend(rest);
+        }
+        one(&message)
+    };
+    assert_eq!(
+        end(json!({})),
+        failed(FailureKind::Other, "error_max_turns")
+    );
+    assert_eq!(
+        end(json!({"errors": ["a", "b"], "result": "c"})),
+        failed(FailureKind::Other, "a\nb")
+    );
+    for reason in ["blocking_limit", "five_hour_line_reached"] {
+        assert_eq!(
+            end(json!({"terminal_reason": reason, "result": "c"})),
+            failed(FailureKind::Limit, "c")
+        );
+    }
+    assert_eq!(
+        end(json!({"terminal_reason": "aborted_streaming"})),
+        Event::End(End::Stopped)
+    );
+}
+
+#[test]
+fn a_failure_does_not_outlive_its_turn() {
+    let result = json!({"type": "result", "subtype": "success", "is_error": true, "result": "no"});
+    let stream = [
+        json!({"type": "assistant", "error": "rate_limit", "message": {"content": []}}).to_string(),
+        result.to_string(),
+        result.to_string(),
+    ]
+    .join("\n");
+    assert_eq!(
+        read(&stream),
+        vec![
+            failed(FailureKind::Limit, "no"),
+            failed(FailureKind::Other, "no")
+        ]
+    );
+}
+
+#[test]
+fn half_a_surrogate_pair_does_not_lose_the_message() {
+    let stream = |text: &str| {
+        format!(
+            r#"{{"type":"assistant","message":{{"content":[{{"type":"text","text":"{text}"}}]}}}}"#
+        )
+    };
+    for (escaped, text) in [
+        (r"cut \ud83d", "cut \u{fffd}"),
+        (r"\ud83d\n", "\u{fffd}\n"),
+        (r"\ud83d\ud83d\ude00", "\u{fffd}\u{1f600}"),
+        (r"\uDE00 \uD83D\uDE00", "\u{fffd} \u{1f600}"),
+        (r"\u00e9 \\ud83d", "é \\ud83d"),
+    ] {
+        assert_eq!(read(&stream(escaped)), vec![whole(0, text)], "{escaped}");
+    }
+    let mut cut = br"\ud83d\ud8".to_vec();
+    mend_surrogates(&mut cut);
+    assert_eq!(cut, br"\ufffd\ud8");
+    let mut signed = br"\u+800 \".to_vec();
+    mend_surrogates(&mut signed);
+    assert_eq!(signed, br"\u+800 \");
+}
+
+proptest! {
+    #[test]
+    fn any_split_gives_the_same_events(
+        session in proptest::sample::select(vec![
+            TEXT, EDIT, EDIT_WHOLE, SHELL, FAILURE, INTERRUPT, PLANNED, CHOSEN,
+        ]),
+        cuts in proptest::collection::vec(any::<proptest::sample::Index>(), 0..12),
+    ) {
+        let bytes = session.trim_end().as_bytes();
+        let mut cuts: Vec<usize> = cuts.iter().map(|cut| cut.index(bytes.len())).collect();
+        cuts.extend([0, bytes.len()]);
+        cuts.sort_unstable();
+        let mut reader = Reader::new();
+        let mut events = Vec::new();
+        for pair in cuts.windows(2) {
+            events.extend(reader.feed(&bytes[pair[0]..pair[1]]));
+        }
+        events.extend(reader.finish());
+        prop_assert_eq!(events, read(session));
+    }
+}

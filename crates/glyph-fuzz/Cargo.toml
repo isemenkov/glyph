@@ -15,6 +15,7 @@ cargo-fuzz = true
 workspace = true
 
 [dependencies]
+glyph-agent.workspace = true
 glyph-config.workspace = true
 glyph-core.workspace = true
 glyph-git.workspace = true
@@ -34,6 +35,13 @@ bench = false
 [[bin]]
 name = "lsp_message"
 path = "fuzz_targets/lsp_message.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "agent_messages"
+path = "fuzz_targets/agent_messages.rs"
 test = false
 doc = false
 bench = false

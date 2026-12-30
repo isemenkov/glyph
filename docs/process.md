@@ -121,7 +121,7 @@ flaky tests first.
 ## Mutation testing
 
 `make mutants` runs `cargo mutants` over the pure crates (the list in
-`docker/mutants.sh`: `glyph-core`, `glyph-editor`, `glyph-config`,
+`docker/mutants.sh`: `glyph-agent`, `glyph-core`, `glyph-editor`, `glyph-config`,
 `glyph-lsp`, `glyph-remote`, `glyph-syntax`) with memory capped at 90% of the host's
 (`MUTANTS_MEM_PERCENT`), and each test process's data memory at
 2 GiB (`MUTANTS_TEST_MEM`). How to read its output: [testing](architecture/testing.md#mutation-testing).

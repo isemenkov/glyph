@@ -9,7 +9,7 @@
 set -euo pipefail
 
 # ci/mutants-due.sh reads the pure crates from this line.
-crates=(glyph-core glyph-editor glyph-config glyph-lsp glyph-remote glyph-syntax)
+crates=(glyph-agent glyph-core glyph-editor glyph-config glyph-lsp glyph-remote glyph-syntax)
 mib=1048576
 # One worker over glyph-editor (2026-11-04): memory.peak and its /tmp
 # copy with target dir, each plus 25 %.
