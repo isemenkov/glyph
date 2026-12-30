@@ -2182,7 +2182,8 @@ and `:exp_…` alike. The default keymap binds no `exp_` command.
 `:` commands named `exp_…` are gated the same way (`ExperimentOff`,
 left out of completion and the palette). Current: `exp_snippets_next`,
 `exp_snippets_prev`, `exp_snippets_end` (experiment `snippets`,
-[popups](#popups)).
+[popups](#popups)), `exp_agents_new` and `exp_agents_stop` (experiment
+`agents`, [agents.md](agents.md#in-the-editor)).
 
 ### Hex and ssh commands
 
@@ -2206,7 +2207,8 @@ again (`not connected over ssh` in a local Glyph, `connected to <host>`
 while connected). In a remote Glyph, `git_*` commands say `git is not
 available over ssh`, `global_search` and `:grep` `project search is
 not available over ssh`, and `format*` `formatting is not available
-over ssh`, before running; ssh's password, passphrase and host-key
+over ssh`, and `exp_agents*` `agents are not available over ssh`,
+before running; ssh's password, passphrase and host-key
 questions use git sync's question prompts.
 
 ### Explorer, git and symbol commands
@@ -2451,7 +2453,7 @@ not used; the keys are fixed:
 prompt that takes text (`PromptKind::takes_text`: all but `Quit`,
 `Recover`, `FileQuestion`, `GitAbort`, `GitDetach`, `GitReword`,
 `StashDrop`, `BranchDelete`, `KeepPassword`,
-`ForgetPassword`) takes `C-v` / `C-V` and `C-r`,
+`ForgetPassword`, `AgentTrust`, `AgentQuestion`) takes `C-v` / `C-V` and `C-r`,
 `Answer` and `Secret` too. `Prompt::insert_pasted` makes the text one
 line: one trailing line break is cut, every other break (`\r\n`, `\n`,
 lone `\r`) and tab becomes a space, other control characters are

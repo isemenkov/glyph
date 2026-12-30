@@ -60,6 +60,7 @@ impl Editor {
             .iter()
             .filter(|&(id, doc)| {
                 doc.base_of.is_none()
+                    && !doc.is_agent_prompt()
                     && (doc.path().is_some()
                         || doc.is_generated()
                         || doc.is_modified()
@@ -562,7 +563,7 @@ impl Editor {
     }
 
     /// Whether the row of `v`'s primary cursor is on screen.
-    pub(super) fn cursor_line_shown(&self, v: &View) -> bool {
+    pub(crate) fn cursor_line_shown(&self, v: &View) -> bool {
         let Some(doc) = self.documents.get(&v.document) else {
             return false;
         };

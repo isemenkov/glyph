@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::{BTreeMap, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::ExitStatus;
@@ -40,15 +40,32 @@ pub(super) const BACKOFF: [Duration; 5] = [
 /// Crashes counted for the limit are those within this window.
 const CRASH_WINDOW: Duration = Duration::from_secs(180);
 
-/// The process groups of the running servers, for killing them on quit
-/// and from the panic hook.
+/// The process groups of the running servers and agents, for killing
+/// them on quit and from the panic hook.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Groups(Arc<Mutex<BTreeSet<i32>>>);
+pub(crate) struct Groups(Arc<Mutex<BTreeMap<i32, Reach>>>);
+
+/// What goes with a process that is killed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    Group,
+    /// Also what it started in groups of their own.
+    Tree,
+}
 
 impl Groups {
     pub(crate) fn add(&self, pid: i32) {
+        self.insert(pid, Reach::Group);
+    }
+
+    /// As `add` for a process that starts others in groups of their own.
+    pub(crate) fn add_tree(&self, pid: i32) {
+        self.insert(pid, Reach::Tree);
+    }
+
+    fn insert(&self, pid: i32, reach: Reach) {
         if let Ok(mut groups) = self.0.lock() {
-            groups.insert(pid);
+            groups.insert(pid, reach);
         }
     }
 
@@ -61,7 +78,7 @@ impl Groups {
     /// `SIGKILL` to every group.
     pub(crate) fn kill_all(&self) {
         if let Ok(groups) = self.0.lock() {
-            groups.iter().copied().for_each(kill_group);
+            kill_each(&groups);
         }
     }
 
@@ -69,7 +86,7 @@ impl Groups {
     /// a panic hook must not block.
     pub(crate) fn try_kill_all(&self) {
         if let Ok(groups) = self.0.try_lock() {
-            groups.iter().copied().for_each(kill_group);
+            kill_each(&groups);
         }
     }
 
@@ -77,11 +94,22 @@ impl Groups {
     pub(crate) fn pids(&self) -> Vec<i32> {
         self.0
             .lock()
-            .map_or_default(|groups| groups.iter().copied().collect())
+            .map_or_default(|groups| groups.keys().copied().collect())
     }
 }
 
-pub(super) fn kill_group(pid: i32) {
+/// What is below a process goes first: it cannot be found any more once
+/// the process is gone.
+fn kill_each(groups: &BTreeMap<i32, Reach>) {
+    for (&pid, &reach) in groups {
+        if reach == Reach::Tree {
+            crate::agent::processes::kill_below(pid);
+        }
+        kill_group(pid);
+    }
+}
+
+pub(crate) fn kill_group(pid: i32) {
     if let Some(pid) = Pid::from_raw(pid)
         && let Err(err) = kill_process_group(pid, Signal::KILL)
         && err.kind() != io::ErrorKind::NotFound

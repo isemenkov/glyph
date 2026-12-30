@@ -1,0 +1,45 @@
+---
+source: crates/glyph-ui/tests/agent.rs
+expression: case.snapshot(true)
+---
+view top 0
+background #1e1f22ff
+layer 0
+layer 1
+  base #1e1f22ff
+  base 70.80 322.00 489.20 20.00 #26282eff
+  under 0.00 0.00 70.80 294.00 #1e1f22ff
+  under 121.20 124.00 8.40 20.00 #43454aff
+  under 0.00 294.00 560.00 24.00 #2b2d30ff
+  under 0.00 318.00 70.80 94.00 #1e1f22ff
+  under 0.00 322.00 70.80 20.00 #26282eff
+  under 0.00 412.00 560.00 24.00 #2b2d30ff
+  text 0..6 at 24.80 4.00 clip 0.00 0.00 70.80 294.00 #4b5059ff
+    0 "  1"
+    1 "  2"
+    2 "  3"
+    3 "  4"
+    4 "  5"
+    5 "  6"
+  text 6..13 at 70.80 4.00 clip 70.80 0.00 489.20 294.00 #bcbec4ff
+    0 "> Read the retry count from the settings."
+    1 ""
+    2 "- read `src/net.rs`"
+    3 "- edit `src/net.rs` +1 -1"
+    4 ""
+    5 "The count comes from the settings now, three when none is "
+    5 "given."
+  text 13..14 at 8.00 296.00 clip 0.00 294.00 560.00 24.00 #6f737aff
+    0 "Claude [RO]"
+  text 14..15 at 518.40 296.00 clip 0.00 294.00 560.00 24.00 #6f737aff
+    1 "6:65"
+  text 15..16 at 24.80 322.00 clip 0.00 318.00 70.80 94.00 #a1a3abff
+    0 "  1"
+  text 16..17 at 70.80 322.00 clip 70.80 318.00 489.20 94.00 #bcbec4ff
+    0 "And test it"
+  text 17..18 at 8.00 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
+    0 "INS  net  Claude · manual · ready"
+  text 18..19 at 291.60 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
+    1 "1:12  ret send · A-ret new line"
+  over 163.20 322.00 2.00 20.00 #5a5d63ff
+layer 2

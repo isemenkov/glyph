@@ -126,7 +126,31 @@ must not look like an answer.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Trust asked with `no` first | `y` or `n` on the answer line, no default, `esc` is no; the text stands in the conversation | The same way to answer as every question; nothing to press by accident |
+| A question is open as soon as it arrives | It opens itself only when the user is at the conversation, has typed no text and pressed no key for 1 s; else a message says so and `ret` opens it. No key counts in its first 0.3 s | Keys meant for a text must not allow a command |
+| Processes listed before the kill | Listed before stdin is closed too, compared by start time before the kill; quit and panic kill them as well | The agent may end by itself at the closed stdin, and its command can then no longer be traced |
+| Not planned | Texts of helper agents are left out, their calls shown | Pieces of several texts would mix |
+| Not planned | A choice Claude offers is refused with a message | Its view is change [354](354-agent-plans.md) |
+| Not planned | `exp_agents_new` goes to the open conversation; the prompt has no tab and is not kept by recovery | One conversation at a time; the prompt is part of it |
+| `crates/glyph-ui/src/` for the prompt's frame | The prompt's status line shows state and keys | A frame would repeat what the status line has room for |
+| Files as listed | Also `agent/processes.rs`, `app/agent.rs`, `lsp.rs`, `lsp/servers.rs`, `lsp/fault.rs` (groups and stderr shared), `outcome.rs`, `app.rs`, `app/ssh.rs`, `activity.rs`; `editor.rs` and files in `editor/`, `pickers.rs`, `project.rs`, `remote.rs`, `edit/history.rs`; `docs/architecture/README.md`, `workspace.md`, `files.md`, `remote.md`, `testing.md` | Wiring; `glyph-editor` and `glyph` now depend on `glyph-agent` |
+| What a kill of Glyph does to a running command, tried first in Phase A | Tried last: `claude` and the command go on. When the command ended, `claude` ended within 5 s | It needs the real program, which uses the maintainer's plan |
+| Not planned | A call that fails while the turn is being stopped reads `(stopped)` | Claude Code calls it refused by the user |
 
 ## Status
 
-Planned, waiting for approval.
+Implemented 2026-12-30, 0.13.112 (untagged). Tried with the real
+`claude` 2.1.358 (model Haiku) through the editor and the process code,
+without the window: an edit and a command each ran only after `y`, an
+interrupt ended the turn and the command, closing during a command left
+no process after 1.4 s. The tests of
+`glyph-agent`, `glyph-config`, `glyph-editor`, `glyph-ui` and `glyph`
+pass, `make lint` and `ci/test.sh` are clean. The full check is left to
+`CI`, which has not run on it.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| Ending a running command when Glyph itself is killed (`SIGKILL`, out of memory) | Nothing of Glyph is left to do it; the command was allowed and `claude` ends after it | None planned |
+| Views for plans and choices | Out of scope; a plan is asked as a question, a choice refused | Change [354](354-agent-plans.md) |
+| Several conversations, resuming | Out of scope | Change [355](355-several-conversations.md) |
+| Ending a command that detached itself, or whose agent crashed | It can no longer be traced to the agent | None planned |

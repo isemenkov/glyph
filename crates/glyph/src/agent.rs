@@ -1,0 +1,218 @@
+//! Runs the coding agent of a conversation: the folders it may start in,
+//! its process and what goes through its pipes.
+
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use glyph_agent::Event;
+use glyph_editor::{AgentEnd, AgentRequest, Editor};
+use log::{info, warn};
+use smol::channel::{self, Receiver, Sender};
+
+use crate::lsp::Groups;
+use crate::workers::Workers;
+use task::Task;
+
+pub(crate) mod processes;
+mod task;
+mod trust;
+
+const PROGRAM: &str = "claude";
+/// How long quitting waits for the agents to end before what is left of
+/// them is killed: both waits of the ending and some time around them.
+const QUIT_WAIT: Duration = Duration::from_secs(5);
+
+/// What the jobs of a conversation answer.
+#[derive(Debug)]
+pub(crate) enum AgentDone {
+    /// Whether the user trusts the folder.
+    Trusted {
+        root: PathBuf,
+        trusted: Result<bool, String>,
+    },
+    /// Whether the trusted folder is remembered.
+    Kept(Result<(), String>),
+    Events {
+        conversation: u64,
+        events: Vec<Event>,
+    },
+    Ended {
+        conversation: u64,
+        end: AgentEnd,
+    },
+}
+
+/// An agent running. Dropping it ends the agent.
+#[derive(Debug)]
+struct Running {
+    messages: Sender<Vec<u8>>,
+    /// Closed with this, which ends the agent.
+    _open: Sender<()>,
+    /// Closed once the agent and what it ran are gone.
+    gone: Receiver<()>,
+}
+
+#[derive(Debug)]
+pub(crate) struct Agents {
+    groups: Groups,
+    program: PathBuf,
+    /// The file of trusted folders.
+    trusted: Option<PathBuf>,
+    running: BTreeMap<u64, Running>,
+    ending: Vec<Receiver<()>>,
+}
+
+impl Agents {
+    pub(crate) fn new(groups: Groups, trusted: Option<PathBuf>) -> Self {
+        Self {
+            groups,
+            program: PathBuf::from(PROGRAM),
+            trusted,
+            running: BTreeMap::new(),
+            ending: Vec::new(),
+        }
+    }
+
+    pub(crate) fn request<T>(
+        &mut self,
+        editor: &mut Editor,
+        workers: &Workers<T>,
+        request: AgentRequest,
+    ) where
+        T: From<AgentDone> + Send + 'static,
+    {
+        match request {
+            AgentRequest::Trusted { root } => {
+                let file = self.trusted.clone();
+                let failed = root.clone();
+                let started = workers.blocking(
+                    move || {
+                        let trusted = file.map_or(Ok(false), |file| trust::holds(&file, &root));
+                        T::from(AgentDone::Trusted { root, trusted })
+                    },
+                    move |message| {
+                        T::from(AgentDone::Trusted {
+                            root: failed,
+                            trusted: Err(message),
+                        })
+                    },
+                );
+                if let Err(message) = started {
+                    editor.set_message(message);
+                }
+            }
+            AgentRequest::Trust { root } => {
+                let file = self.trusted.clone();
+                let started = workers.blocking(
+                    move || {
+                        let kept = file
+                            .ok_or_else(|| "there is no state directory".to_owned())
+                            .and_then(|file| trust::add(&file, &root));
+                        T::from(AgentDone::Kept(kept))
+                    },
+                    |message| T::from(AgentDone::Kept(Err(message))),
+                );
+                if let Err(message) = started {
+                    editor.set_message(message);
+                }
+            }
+            AgentRequest::Start { conversation, root } => {
+                self.start(workers, conversation, root);
+            }
+            AgentRequest::Send {
+                conversation,
+                message,
+            } => {
+                if let Some(running) = self.running.get(&conversation) {
+                    running.messages.try_send(message).ok();
+                }
+            }
+            AgentRequest::End { conversation } => self.end(conversation),
+        }
+    }
+
+    fn start<T>(&mut self, workers: &Workers<T>, conversation: u64, root: PathBuf)
+    where
+        T: From<AgentDone> + Send + 'static,
+    {
+        info!("starting an agent in {}", root.display());
+        let (messages, received) = channel::unbounded();
+        let (open, closed) = channel::bounded(1);
+        let (left, gone) = channel::bounded(1);
+        let task = Task {
+            conversation,
+            program: self.program.clone(),
+            root,
+            messages: received,
+            closed,
+            events: workers.spawner(),
+            groups: self.groups.clone(),
+            _left: left,
+        };
+        self.running.insert(
+            conversation,
+            Running {
+                messages,
+                _open: open,
+                gone,
+            },
+        );
+        workers.spawn(task.run(), move |message| {
+            T::from(AgentDone::Ended {
+                conversation,
+                end: AgentEnd::NotStarted(message),
+            })
+        });
+    }
+
+    fn end(&mut self, conversation: u64) {
+        self.ending.retain(|gone| !gone.is_closed());
+        if let Some(running) = self.running.remove(&conversation) {
+            info!("ending the agent");
+            self.ending.push(running.gone);
+        }
+    }
+
+    pub(crate) fn finished(&mut self, editor: &mut Editor, done: AgentDone, now: Instant) {
+        match done {
+            AgentDone::Trusted { root, trusted } => {
+                let trusted = trusted.unwrap_or_else(|err| {
+                    warn!("cannot read the trusted folders: {err}");
+                    false
+                });
+                editor.agent_trust(&root, trusted);
+            }
+            AgentDone::Kept(Ok(())) => {}
+            AgentDone::Kept(Err(message)) => {
+                warn!("cannot keep the trusted folder: {message}");
+                editor.set_message(format!("cannot remember that you trust this: {message}"));
+            }
+            AgentDone::Events {
+                conversation,
+                events,
+            } => editor.agent_events(conversation, events, now),
+            AgentDone::Ended { conversation, end } => {
+                self.running.remove(&conversation);
+                editor.agent_ended(conversation, end);
+            }
+        }
+    }
+
+    /// Ends every agent and waits for them, at most `QUIT_WAIT`; what is
+    /// left then goes with the process groups.
+    pub(crate) fn stop(&mut self) {
+        let running: Vec<u64> = self.running.keys().copied().collect();
+        for conversation in running {
+            self.end(conversation);
+        }
+        let deadline = Instant::now() + QUIT_WAIT;
+        while self.ending.iter().any(|gone| !gone.is_closed()) && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

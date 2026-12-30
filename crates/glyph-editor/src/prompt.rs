@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Instant;
 
 use glyph_git::{ObjectId, Repo};
 
@@ -113,6 +114,15 @@ pub enum PromptKind {
     Stash { untracked: bool },
     /// The `ssh://` target `ssh_connect` starts a Glyph on.
     SshTarget,
+    /// Whether to start the agent in the folder of its conversation: `y`
+    /// starts it, `n` and `esc` close the conversation.
+    AgentTrust,
+    /// Whether to allow what the agent asks with this id: `y` allows, `n`
+    /// asks for the reason, `esc` leaves it open. Open, or last pressed a
+    /// key it did not take, `since` then.
+    AgentQuestion { id: String, since: Instant },
+    /// Why the agent's request with this id is refused.
+    AgentRefusal { id: String },
     /// An answer git or ssh asks for during a push, pull or fetch: a
     /// username or a host-key `yes/no`.
     Answer,
@@ -137,6 +147,7 @@ impl PromptKind {
             | Self::BranchRename { .. }
             | Self::Stash { .. }
             | Self::SshTarget
+            | Self::AgentRefusal { .. }
             | Self::Answer
             | Self::Secret => true,
             Self::Quit { .. }
@@ -146,12 +157,22 @@ impl PromptKind {
             | Self::GitDetach { .. }
             | Self::GitReword { .. }
             | Self::StashDrop { .. }
-            | Self::BranchDelete { .. } => false,
+            | Self::BranchDelete { .. }
+            | Self::AgentTrust
+            | Self::AgentQuestion { .. } => false,
         }
     }
 }
 
 impl PromptKind {
+    /// Whether it belongs to the conversation with an agent.
+    pub(crate) const fn is_of_agent(&self) -> bool {
+        matches!(
+            self,
+            Self::AgentTrust | Self::AgentQuestion { .. } | Self::AgentRefusal { .. }
+        )
+    }
+
     /// Whether nothing of its input is drawn, kept or left in memory.
     #[must_use]
     pub const fn is_secret(&self) -> bool {
@@ -228,6 +249,10 @@ impl Prompt {
     #[must_use]
     pub const fn kind(&self) -> &PromptKind {
         &self.kind
+    }
+
+    pub(crate) fn set_kind(&mut self, kind: PromptKind) {
+        self.kind = kind;
     }
 
     /// Drawn before the input: `:` or the question.

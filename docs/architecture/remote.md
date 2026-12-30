@@ -150,7 +150,8 @@ system with a remote path:
 - **Refused with one line**: `Grep` (`project search is not available
   over ssh`), `FileOp` and `ResolveFileOps` (`file operations are not
   available over ssh`), `Format` (`formatting is not available over
-  ssh`), `OpenLog` (`the log is at <local path>`).
+  ssh`), every agent request (`agents are not available over ssh`),
+  `OpenLog` (`the log is at <local path>`).
 - **Dropped**: `LanguageServer` (logged once at `info`: no language
   servers start over ssh), every git request, `ProjectHead` and
   `PreviewDiff`. The gutter, git status, branch and dashboard branch
@@ -158,7 +159,7 @@ system with a remote path:
 
 The editor refuses first where it can (`Editor::refused_remotely`):
 `git_*` commands say `git is not available over ssh`, and
-`global_search`, `grep` and `format*` give the messages above, so no
+`global_search`, `grep`, `format*` and `exp_agents*` give the messages above, so no
 empty picker opens. `OpenProject` of a local project always starts a
 new local Glyph in a remote one, since the backend cannot change in
 place. File visits are not counted (`note_visit`), so the shared

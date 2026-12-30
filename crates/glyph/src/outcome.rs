@@ -18,6 +18,7 @@ pub(crate) use self::shell::ShellOutcome;
 pub(crate) use self::syntax::SyntaxOutcome;
 pub(crate) use self::ui::UiOutcome;
 
+use crate::agent::AgentDone;
 use crate::lsp::LspDone;
 
 /// A finished worker job.
@@ -31,7 +32,14 @@ pub(crate) enum Outcome {
     Remote(RemoteOutcome),
     Session(SessionOutcome),
     Shell(ShellOutcome),
+    Agent(AgentDone),
     Ui(UiOutcome),
+}
+
+impl From<AgentDone> for Outcome {
+    fn from(done: AgentDone) -> Self {
+        Self::Agent(done)
+    }
 }
 
 impl From<LspDone> for Outcome {

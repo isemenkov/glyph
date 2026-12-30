@@ -1,0 +1,56 @@
+---
+source: crates/glyph-ui/tests/agent.rs
+expression: conversation(false).snapshot(true)
+---
+view top 0
+background #1e1f22ff
+layer 0
+layer 1
+  base #1e1f22ff
+  base 70.80 322.00 489.20 20.00 #26282eff
+  under 0.00 0.00 70.80 294.00 #1e1f22ff
+  under 331.20 224.00 8.40 20.00 #43454aff
+  under 0.00 294.00 560.00 24.00 #2b2d30ff
+  under 0.00 318.00 70.80 94.00 #1e1f22ff
+  under 0.00 322.00 70.80 20.00 #26282eff
+  under 0.00 412.00 560.00 24.00 #2b2d30ff
+  text 0..3 at 24.80 4.00 clip 0.00 0.00 70.80 294.00 #4b5059ff
+    0 "  1"
+    1 "  2"
+    2 "  3"
+  text 3..5 at 24.80 104.00 clip 0.00 0.00 70.80 294.00 #4b5059ff
+    3 "  4"
+    4 "  5"
+  text 5..7 at 24.80 204.00 clip 0.00 0.00 70.80 294.00 #4b5059ff
+    5 "  6"
+    6 "  7"
+  text 7..19 at 70.80 4.00 clip 70.80 0.00 489.20 294.00 #bcbec4ff
+    0 "**Start Claude in /w/net?**"
+    1 ""
+    2 "It runs as you: it can read your files, use the network "
+    2 "and the keys in your environment. Commands it runs can do "
+    2 "all of this."
+    3 ""
+    4 "Settings in this folder can run commands at the start, "
+    4 "without asking. Rules in them or in your own settings can "
+    4 "answer in Glyph's place, so that some commands and "
+    4 "changes come without a question."
+    5 ""
+    6 "Glyph does not limit any of it."
+  text 19..20 at 8.00 296.00 clip 0.00 294.00 560.00 24.00 #6f737aff
+    0 "Claude [RO]"
+  text 20..21 at 518.40 296.00 clip 0.00 294.00 560.00 24.00 #6f737aff
+    1 "7:32"
+  text 21..22 at 24.80 322.00 clip 0.00 318.00 70.80 94.00 #a1a3abff
+    0 "  1"
+  text 22..23 at 70.80 322.00 clip 70.80 318.00 489.20 94.00 #bcbec4ff
+    0 ""
+  text 23..24 at 8.00 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
+    0 "INS  net  Claude · manual · waits for your trust"
+  text 24..25 at 426.00 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
+    1 "1:1  ret answer"
+  over 70.80 322.00 2.00 20.00 #5a5d63ff
+layer 2
+  text 25..26 at 8.00 438.00 clip 0.00 436.00 560.00 24.00 #bcbec4ff
+    0 "trust /w/net? y yes, n no "
+  over 226.40 438.00 2.00 20.00 #5a5d63ff

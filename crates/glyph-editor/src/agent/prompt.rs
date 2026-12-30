@@ -1,0 +1,367 @@
+//! What is typed to the agent: the prompt, the answers to its questions
+//! and to whether its folder is trusted.
+
+use std::collections::VecDeque;
+use std::time::{Duration, Instant};
+
+use glyph_config::{Key as Pressed, KeyCode, Modifiers};
+use glyph_core::{ChangeSet, Edit, Selection, Transaction};
+
+use super::conversation::{self, Key};
+use super::{Asked, NAME, State};
+use crate::command::Invocation;
+use crate::editor::Editor;
+use crate::error::EditorError;
+use crate::input::KeyPress;
+use crate::mode::Mode;
+use crate::prompt::{Prompt, PromptKind};
+use crate::request::{AgentRequest, Request};
+
+/// How long no key was pressed before a question opens by itself.
+const IDLE: Duration = Duration::from_secs(1);
+/// How long an open question takes no key, counted again from each one
+/// pressed meanwhile, so that keys meant for a text answer nothing.
+const DEAF: Duration = Duration::from_millis(300);
+/// What the agent reads for a no without a reason.
+const REFUSED: &str = "The user refused this.";
+
+impl Editor {
+    pub(crate) const fn note_agent_key(&mut self, now: Instant) {
+        self.agents.last_key = Some(now);
+    }
+
+    /// The fixed keys of the conversation and its prompt; `None` for
+    /// others.
+    pub(crate) fn agent_key(
+        &mut self,
+        press: &KeyPress,
+        now: Instant,
+    ) -> Option<Result<(), EditorError>> {
+        let open = self.agents.open.as_ref()?;
+        let document = self.focused_view().document;
+        let in_prompt = document == open.prompt;
+        if !in_prompt && document != open.document {
+            return None;
+        }
+        let waits = open.state == State::Untrusted || !open.questions.is_empty();
+        let inserting = in_prompt && self.window.mode == Mode::Insert;
+        let is = |mods: Modifiers| {
+            std::iter::once(press.key).chain(press.fallback).any(|key| {
+                key == Pressed {
+                    code: KeyCode::Enter,
+                    mods,
+                }
+            })
+        };
+        if inserting && is(Modifiers::ALT) {
+            return Some(self.run("insert_newline", Invocation::new(now)));
+        }
+        if !is(Modifiers::NONE) {
+            return None;
+        }
+        if inserting && !self.agent_prompt_is_blank() && open.state != State::Untrusted {
+            return Some(self.send_agent_prompt(now));
+        }
+        if waits {
+            self.open_agent_question(now);
+            return Some(Ok(()));
+        }
+        inserting.then_some(Ok(()))
+    }
+
+    fn agent_prompt_is_blank(&self) -> bool {
+        self.agents
+            .open
+            .as_ref()
+            .and_then(|open| self.documents.get(&open.prompt))
+            .is_none_or(|doc| doc.rope.chars().all(char::is_whitespace))
+    }
+
+    /// Sends the text of the focused prompt and empties it.
+    fn send_agent_prompt(&mut self, now: Instant) -> Result<(), EditorError> {
+        let Some(open) = &mut self.agents.open else {
+            return Ok(());
+        };
+        if open.state == State::Ended {
+            self.set_message(format!(
+                "{NAME} has ended, exp_agents_new starts a new conversation"
+            ));
+            return Ok(());
+        }
+        let Some(doc) = self.documents.get(&open.prompt) else {
+            return Ok(());
+        };
+        let len = doc.rope.len_chars();
+        let text = doc.rope.to_string();
+        let text = text.trim_end();
+        if open.state == State::Ready {
+            open.state = State::Working;
+        }
+        let change = open
+            .transcript
+            .push(Key::Note, false, conversation::quoted(text));
+        self.write_conversation(Some(change), true);
+        self.tell_agent(glyph_agent::prompt(text));
+        self.window.popups.close_completion();
+        self.seal_focused();
+        let changes = ChangeSet::from_edits(len, [Edit::delete(0, len)])?;
+        let tx = Transaction::new(changes).with_selection(Selection::point(0));
+        self.apply(self.window.focused, &tx, now)?;
+        self.seal_focused();
+        Ok(())
+    }
+
+    /// A question came: it opens when the user is at the conversation and
+    /// not typing, else a message says so.
+    pub(super) fn agent_asks(
+        &mut self,
+        id: String,
+        call: String,
+        deed: String,
+        text: String,
+        now: Instant,
+    ) {
+        self.agent_works();
+        let asked = Asked {
+            id: id.clone(),
+            call,
+            deed,
+            lines: text.lines().count(),
+        };
+        self.with_transcript(|open| {
+            open.questions.push_back(asked);
+            Some(open.transcript.push(Key::Question(id), false, text))
+        });
+        if self.may_open_question(now) {
+            self.open_agent_question(now);
+        } else if !self.agent_question_is_open() {
+            self.set_message(format!(
+                "{NAME} asks a question, ret in its conversation answers it"
+            ));
+        }
+    }
+
+    fn may_open_question(&self, now: Instant) -> bool {
+        let Some(open) = &self.agents.open else {
+            return false;
+        };
+        let document = self.focused_view().document;
+        let window = &self.window;
+        (document == open.document || document == open.prompt)
+            && window.panel_focus.is_none()
+            && window.prompt.is_none()
+            && window.picker.is_none()
+            && window.explorer.is_none()
+            && window.labels.is_none()
+            && window.pending.is_empty()
+            && (window.mode != Mode::Insert || self.agent_prompt_is_blank())
+            && self
+                .agents
+                .last_key
+                .is_none_or(|last| now.saturating_duration_since(last) >= IDLE)
+    }
+
+    fn agent_question_is_open(&self) -> bool {
+        self.window
+            .prompt
+            .as_ref()
+            .is_some_and(|prompt| prompt.kind().is_of_agent())
+    }
+
+    /// Opens the first question without an answer, or whether to trust
+    /// the folder.
+    fn open_agent_question(&mut self, now: Instant) {
+        let Some(open) = &self.agents.open else {
+            return;
+        };
+        if open.state == State::Untrusted {
+            self.ask_agent_trust();
+            return;
+        }
+        let Some(asked) = open.questions.front() else {
+            return;
+        };
+        let height = self
+            .views
+            .values()
+            .filter(|view| view.document == open.document)
+            .map(|view| view.height)
+            .max()
+            .unwrap_or(0);
+        let long = if asked.lines > height {
+            format!(" {} lines, read them all above;", asked.lines)
+        } else {
+            String::new()
+        };
+        let question = format!("{}?{long} y yes, n no, esc later ", asked.deed);
+        let kind = PromptKind::AgentQuestion {
+            id: asked.id.clone(),
+            since: now,
+        };
+        self.open_prompt(Prompt::new(kind, question));
+    }
+
+    pub(super) fn ask_agent_trust(&mut self) {
+        let Some(open) = &self.agents.open else {
+            return;
+        };
+        let question = format!(
+            "trust {}? y yes, n no ",
+            conversation::one_line(&self.root_label(&open.root))
+        );
+        self.open_prompt(Prompt::new(PromptKind::AgentTrust, question));
+    }
+
+    /// `y` starts the agent, `n` and `esc` close the conversation; other
+    /// keys do nothing.
+    pub(crate) fn agent_trust_key(&mut self, press: &KeyPress) {
+        match answer_of(press) {
+            Some(Answer::Yes) => {
+                self.window.prompt = None;
+                let Some(open) = &mut self.agents.open else {
+                    return;
+                };
+                let root = open.root.clone();
+                let cleared = open.transcript.clear();
+                self.write_conversation(Some(cleared), true);
+                self.requests
+                    .push(Request::Agent(AgentRequest::Trust { root }));
+                self.start_agent();
+            }
+            Some(Answer::No | Answer::Later) => {
+                self.window.prompt = None;
+                self.close_agent();
+            }
+            None => {}
+        }
+    }
+
+    /// `y` allows, `n` asks why not, `esc` leaves the question open; other
+    /// keys, and any too soon after it opened, do nothing.
+    pub(crate) fn agent_question_key(
+        &mut self,
+        press: &KeyPress,
+        id: &str,
+        since: Instant,
+        now: Instant,
+    ) {
+        let answer = answer_of(press);
+        if answer != Some(Answer::Later) && now.saturating_duration_since(since) < DEAF {
+            if let Some(prompt) = &mut self.window.prompt {
+                prompt.set_kind(PromptKind::AgentQuestion {
+                    id: id.to_owned(),
+                    since: now,
+                });
+            }
+            return;
+        }
+        match answer {
+            Some(Answer::Yes) => {
+                self.window.prompt = None;
+                self.answer_agent(id, None);
+                self.open_agent_question(now);
+            }
+            Some(Answer::No) => {
+                let kind = PromptKind::AgentRefusal { id: id.to_owned() };
+                self.open_prompt(Prompt::new(kind, "refuse, and say why: "));
+            }
+            Some(Answer::Later) => self.window.prompt = None,
+            None => {}
+        }
+    }
+
+    /// The line typed for a no, sent to the agent with it.
+    pub(crate) fn accept_agent_refusal(&mut self, id: &str, line: &str, now: Instant) {
+        let why = match line.trim() {
+            "" => REFUSED,
+            why => why,
+        };
+        self.answer_agent(id, Some(why));
+        self.open_agent_question(now);
+    }
+
+    fn answer_agent(&mut self, id: &str, refusal: Option<&str>) {
+        let Some(open) = &mut self.agents.open else {
+            return;
+        };
+        let Some(n) = open.questions.iter().position(|asked| asked.id == id) else {
+            return;
+        };
+        let Some(asked) = open.questions.remove(n) else {
+            return;
+        };
+        let (message, said) = match refusal {
+            None => (
+                glyph_agent::allow(&asked.id, &asked.call),
+                "\n\nYou allowed it.".to_owned(),
+            ),
+            Some(why) => (
+                glyph_agent::deny(&asked.id, &asked.call, why),
+                if why == REFUSED {
+                    "\n\nYou refused it.".to_owned()
+                } else {
+                    format!("\n\nYou refused it: {}", conversation::one_line(why))
+                },
+            ),
+        };
+        self.with_transcript(|open| open.transcript.extend(&Key::Question(asked.id), &said));
+        self.tell_agent(message);
+    }
+
+    /// The agent no longer waits for the answer to `id`.
+    pub(super) fn agent_withdraws(&mut self, id: &str) {
+        self.withdraw(|asked| asked.id == id);
+    }
+
+    pub(super) fn withdraw_questions(&mut self) {
+        self.withdraw(|_| true);
+    }
+
+    fn withdraw(&mut self, gone: impl Fn(&Asked) -> bool) {
+        let Some(open) = &mut self.agents.open else {
+            return;
+        };
+        let (withdrawn, kept): (VecDeque<Asked>, VecDeque<Asked>) =
+            std::mem::take(&mut open.questions)
+                .into_iter()
+                .partition(gone);
+        open.questions = kept;
+        let ids = withdrawn.into_iter().map(|asked| asked.id);
+        for id in ids {
+            for window in self.all_windows_mut() {
+                window.prompt.take_if(|prompt| {
+                    matches!(
+                        prompt.kind(),
+                        PromptKind::AgentQuestion { id: of, .. }
+                        | PromptKind::AgentRefusal { id: of } if *of == id
+                    )
+                });
+            }
+            self.with_transcript(|open| {
+                open.transcript.extend(
+                    &Key::Question(id),
+                    "\n\nIt was not answered and is no longer asked.",
+                )
+            });
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Answer {
+    Yes,
+    No,
+    Later,
+}
+
+fn answer_of(press: &KeyPress) -> Option<Answer> {
+    std::iter::once(press.key)
+        .chain(press.fallback)
+        .find_map(|key| match key.code {
+            KeyCode::Char('y') if key.mods.is_empty() => Some(Answer::Yes),
+            KeyCode::Char('n') if key.mods.is_empty() => Some(Answer::No),
+            KeyCode::Esc if key.mods.is_empty() => Some(Answer::Later),
+            KeyCode::Char('c') if key.mods == Modifiers::CTRL => Some(Answer::Later),
+            _ => None,
+        })
+}

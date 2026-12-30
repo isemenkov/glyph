@@ -4,6 +4,7 @@ use std::fmt;
 use crate::layout::Axis;
 use crate::view::ViewId;
 
+mod agent;
 mod file;
 mod git;
 mod lsp;
@@ -14,6 +15,7 @@ mod shell;
 mod syntax;
 mod ui;
 
+pub use agent::AgentRequest;
 pub use file::FileRequest;
 pub use git::GitRequest;
 pub use lsp::LspRequest;
@@ -45,6 +47,7 @@ pub enum Request {
     Remote(RemoteRequest),
     Session(SessionRequest),
     Shell(ShellRequest),
+    Agent(AgentRequest),
     Ui(UiRequest),
 }
 

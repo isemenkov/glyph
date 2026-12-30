@@ -23,6 +23,10 @@ pub struct Experiment {
 /// The experimental features `[experimental]` can turn on.
 pub const EXPERIMENTS: &[Experiment] = &[
     Experiment {
+        name: "agents",
+        about: "Work with the coding agent installed on this machine: conversations, reviewing its changes, sending comments back.",
+    },
+    Experiment {
         name: "laravel",
         about: "Laravel projects: routes, views, config, env, translations and Inertia pages from Laravel's language server, a routes picker.",
     },

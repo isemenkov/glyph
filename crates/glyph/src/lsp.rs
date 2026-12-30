@@ -51,8 +51,9 @@ use requests::Command;
 use roots::{Hook, ServerOptions, ServerRoots, entry_root, find_servers};
 use servers::{Ended, Server, ServerKey, State};
 
+pub(crate) use fault::Tail;
 pub(crate) use roots::RootOptions;
-pub(crate) use servers::Groups;
+pub(crate) use servers::{Groups, kill_group};
 
 /// A result for the UI thread.
 #[derive(Debug)]

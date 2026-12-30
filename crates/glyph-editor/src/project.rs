@@ -136,6 +136,7 @@ impl Editor {
         self.restoring = crate::session::Restoring::default();
         self.asks.leave();
         self.stop_shells();
+        self.forget_agent_check();
         self.file_ops.leave();
         self.pickers.leave();
         self.git.leave();

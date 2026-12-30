@@ -1,19 +1,88 @@
-# Coding agents (`glyph-agent`)
+# Coding agents
 
-The messages between Glyph and a coding agent the user has installed.
-Claude Code comes first. Since change
-[348](../plans/changes/348-agent-messages.md); nothing uses the crate yet.
-What it is for: change [339](../plans/changes/339-research-agents.md).
+A conversation with the coding agent the user has installed, Claude Code
+first. The experiment `agents`, since change
+[349](../plans/changes/349-agent-conversation.md); what it is for: change
+[339](../plans/changes/339-research-agents.md).
 
-Sans-io: bytes in, events out, and functions that return the bytes to
-send. It starts no process and depends on `serde` and `serde_json` only.
+Three parts: `glyph-agent` reads and writes the messages (change
+[348](../plans/changes/348-agent-messages.md)), `glyph-editor` holds the
+conversation, `glyph` runs the process. `glyph-agent` is sans-io: bytes
+in, events out, and functions that return the bytes to send. It starts no
+process and depends on `serde` and `serde_json` only.
+
+## In the editor
+
+`exp_agents_new` opens the conversation of the project, or goes to it.
+There is one at a time. It is two documents: the conversation, read-only
+and generated, and below it the prompt, where the keys go in insert mode.
+Both are highlighted as Markdown and always wrap, so nothing asked about
+is cut at the edge. Closing one closes both and ends the agent; closing
+only the views keeps it.
+
+- **The prompt** has no tab, is never modified and kept in no recovery
+  file. Its status line says what the agent may do and does
+  (`Claude · manual · working`) and which keys work
+  ([keymap.md](../keymap.md#conversation-with-an-agent)). A sent text
+  comes back with undo.
+- **The text** is a list of items (`agent/conversation.rs`). Each event
+  adds one, or changes the one with its key in place: pieces of an answer,
+  then the whole of it. Tool calls are one row each, with the reason when
+  they failed, or `(stopped)`. Texts of helper agents are left out, their calls are set in.
+- **Following**: a view whose cursor is in sight on the last line goes
+  along with new text. Any other stays on the lines it shows. Sending a
+  prompt goes to the end.
+- **A question** (`Question`, `Plan`) shows all that a yes allows: the
+  whole command with every other argument, or the changed lines. Control
+  characters, invisible ones and marks of the writing direction are
+  written as `\u{…}`, `\r` or `\t`. In the agent's prose only those that
+  would change how the rest is drawn are.
+- **Answering**: the question opens on the minibuffer when the user is at
+  the conversation, has typed no text and pressed no key for 1 s; else a
+  message says that one waits, and `ret` opens it. Only `y` allows. There
+  is no default, and no key counts in the first 0.3 s, so that keys meant
+  for a text allow nothing.
+- **What Glyph cannot show** is refused with a message the agent reads,
+  never allowed: unreadable requests, and a `Choice` until change
+  [354](../plans/changes/354-agent-plans.md).
+- **The mode** is `manual`: Claude Code asks before edits and commands,
+  except for what rules in its settings allow. When it says it is in
+  another mode, the conversation says so.
+- **Failures**: not found, not signed in, usage limit with the time it
+  resets, ended with its exit status and last lines of stderr. Glyph
+  offers no login and stores none.
+
+## Trust
+
+`claude -p` runs the hooks of a project without asking, so Glyph asks
+before the first start in each folder. Only a yes starts anything and is
+written down ([files.md](files.md)); a folder inside a trusted one is
+asked about again, and a link counts as the folder it leads to. The user's
+and the project's settings are loaded as in a terminal.
+
+## The process
+
+`agent/task.rs` runs `claude` from `PATH` in the project's root, in a
+process group of its own. Ending it, by closing the conversation, leaving
+the project, turning the experiment off or quitting:
+
+1. With a turn under way: interrupt it, at most 2 s.
+2. List the processes below it, close its stdin, wait at most 2 s.
+3. List them again, kill its group and all that were listed.
+
+Claude Code runs commands in groups of their own, so killing its group is
+not enough. The list is made while the agent lives: a process whose parent
+ended can no longer be traced to it. So a command that detached itself on
+purpose goes on, as does one left by an agent that crashed. When Glyph
+itself is killed, the agent finishes the command under way and then ends. Processes are
+compared by id and start time before they are killed.
 
 ## The format
 
 Claude Code is run as `claude -p --input-format stream-json
---output-format stream-json --verbose --permission-prompt-tool stdio`:
-one JSON message a line, both ways. `--include-partial-messages` adds
-texts in pieces.
+--output-format stream-json --verbose --permission-prompt-tool stdio
+--include-partial-messages --permission-mode manual`: one JSON message a
+line, both ways. `--include-partial-messages` adds texts in pieces.
 
 The messages on stdin and the questions over stdout are not documented.
 They were recorded with **Claude Code 2.1.358** and compared with the

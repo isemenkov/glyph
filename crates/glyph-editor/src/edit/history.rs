@@ -142,7 +142,7 @@ fn steps_text(from: Revision, to: Revision) -> String {
 }
 
 /// The time of day of `at`, with its date unless that is `now`'s.
-fn clock_text(at: &jiff::ZonedDateTime, now: &jiff::ZonedDateTime) -> String {
+pub(crate) fn clock_text(at: &jiff::ZonedDateTime, now: &jiff::ZonedDateTime) -> String {
     let time = format!("{:02}:{:02}", at.hour(), at.minute());
     let date = |t: &jiff::ZonedDateTime| (t.year(), t.month(), t.day());
     if date(at) == date(now) {

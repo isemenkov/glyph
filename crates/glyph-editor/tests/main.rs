@@ -1,6 +1,7 @@
 mod common;
 
 mod activity;
+mod agents;
 mod breadcrumbs;
 mod change_case;
 mod code_blocks;

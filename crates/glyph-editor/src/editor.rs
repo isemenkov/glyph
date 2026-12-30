@@ -11,6 +11,7 @@ use glyph_core::{Rope, RopeSlice, Selection};
 use glyph_syntax::{LanguageNames, Span};
 
 use crate::activity::{Activities, Loading};
+use crate::agent::Agents;
 use crate::clock::Clock;
 use crate::command::{Command, Registry};
 use crate::commands::{self, Placement};
@@ -243,6 +244,7 @@ pub struct Editor {
     pub(crate) project: Project,
     pub(crate) git: GitStates,
     pub(crate) shell: ShellState,
+    pub(crate) agents: Agents,
     pub(crate) clock: Clock,
 }
 
@@ -264,6 +266,7 @@ impl Editor {
         Self {
             git: GitStates::default(),
             shell: ShellState::default(),
+            agents: Agents::default(),
             clock: Clock::new(),
             project: Project::default(),
             caches: ViewCaches::default(),
@@ -488,9 +491,13 @@ impl Editor {
         self.settings.set_dashboard_on_last_close(on);
     }
 
-    /// The experimental features that are on.
+    /// The experimental features that are on. Turning `agents` off closes
+    /// its conversation.
     pub fn set_experiments(&mut self, experiments: Experiments) {
         self.settings.set_experiments(experiments);
+        if self.has_agent() && !self.experiment(crate::agent::EXPERIMENT) {
+            self.close_agent();
+        }
     }
 
     /// Whether the experiment `name` is on.

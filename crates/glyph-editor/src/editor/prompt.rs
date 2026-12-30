@@ -216,7 +216,8 @@ impl Editor {
             | PromptKind::Branch
             | PromptKind::BranchRename { .. }
             | PromptKind::Stash { .. }
-            | PromptKind::SshTarget => self.line_key(press, now),
+            | PromptKind::SshTarget
+            | PromptKind::AgentRefusal { .. } => self.line_key(press, now),
             PromptKind::Quit { save } => self.quit_key(press, *save),
             PromptKind::Recover => {
                 self.recover_key(press);
@@ -257,6 +258,14 @@ impl Editor {
                 let (root, name, unmerged) = (root.clone(), name.clone(), unmerged.clone());
                 self.window.prompt = None;
                 self.answer_branch_delete(yes_key(press), root, name, unmerged);
+                Ok(())
+            }
+            PromptKind::AgentTrust => {
+                self.agent_trust_key(press);
+                Ok(())
+            }
+            PromptKind::AgentQuestion { id, since } => {
+                self.agent_question_key(press, id, *since, now);
                 Ok(())
             }
             PromptKind::Answer | PromptKind::Secret => {
@@ -431,6 +440,7 @@ impl Editor {
                 | PromptKind::Branch
                 | PromptKind::BranchRename { .. }
                 | PromptKind::Stash { .. }
+                | PromptKind::AgentRefusal { .. }
         );
         let ctrl = key.mods == Modifiers::CTRL;
         let plain = key.mods.is_empty();
@@ -504,6 +514,7 @@ impl Editor {
             }
             PromptKind::Stash { untracked } => self.accept_stash_message(line, *untracked),
             PromptKind::SshTarget => self.accept_ssh_target(line),
+            PromptKind::AgentRefusal { id } => self.accept_agent_refusal(id, line, now),
             PromptKind::SurroundTag(action) => return self.accept_tag(*action, line, now),
             PromptKind::Search(kind) => {
                 self.histories.remember_search(line);
@@ -522,6 +533,8 @@ impl Editor {
             | PromptKind::GitReword { .. }
             | PromptKind::StashDrop { .. }
             | PromptKind::BranchDelete { .. }
+            | PromptKind::AgentTrust
+            | PromptKind::AgentQuestion { .. }
             | PromptKind::Answer
             | PromptKind::Secret => {
                 self.histories.remember_command(line);

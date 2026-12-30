@@ -1,4 +1,5 @@
 mod activity;
+pub mod agent;
 mod breadcrumbs;
 mod clock;
 mod code_block;
@@ -59,6 +60,7 @@ mod wrap;
 pub use activity::{
     Activities, ActivityId, LOADER_DELAY, LOADER_HOLD, LOADER_SECONDS, Loader, Origin, ServerId,
 };
+pub use agent::{AgentEnd, AgentStatus};
 pub use breadcrumbs::{BreadcrumbPart, Breadcrumbs, Crumb, SYMBOLS_DEBOUNCE};
 pub use code_block::{BlockEdges, CodeBlock, CodeBlocks};
 pub use command::{Command, Context, Invocation, Registry, Scope};
@@ -152,8 +154,9 @@ pub use register::{
     SEARCH_REGISTER, SelectionTarget, is_register,
 };
 pub use request::{
-    FileRequest, GitRequest, LspRequest, PasteError, Place, ProjectOpen, RemoteRequest, Request,
-    SearchRequest, SessionRequest, SettingChange, ShellRequest, SyntaxRequest, UiRequest,
+    AgentRequest, FileRequest, GitRequest, LspRequest, PasteError, Place, ProjectOpen,
+    RemoteRequest, Request, SearchRequest, SessionRequest, SettingChange, ShellRequest,
+    SyntaxRequest, UiRequest,
 };
 pub use rows::{
     Block, BlockSource, Guide, MAX_GAP, ROW_UNITS, RowGuide, RowMap, Top, ViewRow, ViewRows,

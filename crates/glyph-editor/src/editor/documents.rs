@@ -164,6 +164,7 @@ impl Editor {
         self.detach(id);
         self.forget_git(id);
         self.git_log_closed(id);
+        self.agent_document_closed(id);
         self.forget_folds(id);
         let Some(doc) = self.documents.remove(&id) else {
             return;
@@ -401,6 +402,8 @@ impl Editor {
         if self.close_diff_base(id) {
             return Ok(false);
         }
+        let id = self.closes_with(id);
+        self.close_agent_prompt(id);
         let next = self
             .tabs()
             .into_iter()
@@ -612,16 +615,18 @@ impl Editor {
     /// remain. Nothing changes then.
     pub fn close_document(&mut self, id: DocumentId) -> Result<(), EditorError> {
         self.document(id)?;
+        let id = self.closes_with(id);
         let emptied = self.all_windows().any(|window| {
             window
                 .layout
                 .leaves()
                 .iter()
-                .all(|view| self.views[view].document == id)
+                .all(|view| self.closes_with(self.views[view].document) == id)
         });
         if emptied {
             return Err(EditorError::LastView);
         }
+        self.close_agent_prompt(id);
         self.in_every_window(|editor| {
             let on: Vec<ViewId> = editor
                 .window

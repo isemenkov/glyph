@@ -472,6 +472,23 @@ While `m n` shows labels ([node labels](architecture/editing-model.md#node-label
 | `esc`, `C-c` | Drop the labels |
 | any other key | Drop the labels |
 
+### Conversation with an agent
+
+With the experiment `agents`
+([agents.md](architecture/agents.md#in-the-editor)).
+
+| Keys | What it does |
+|---|---|
+| `ret` in insert mode of the prompt | Send the text; with none, open the question waiting |
+| `A-ret` in insert mode of the prompt | Break the line |
+| `ret` in normal mode of either, a question waiting | Open the question |
+| `y` / `n` on an open question | Allow / refuse, `n` asks for a reason first |
+| `esc`, `C-c` on an open question | Leave it for later |
+| any other key there | Nothing |
+
+An open question takes no answer in its first 0.3 s, counted again from
+each key pressed meanwhile.
+
 ### Text objects and surround
 
 The character after `m i` or `m a` names the object, the one after

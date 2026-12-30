@@ -293,7 +293,7 @@ impl Editor {
         let mut documents: Vec<(&DocumentId, &Document)> = self
             .documents
             .iter()
-            .filter(|(_, doc)| doc.base_of.is_none())
+            .filter(|(_, doc)| doc.base_of.is_none() && !doc.is_agent_prompt())
             .collect();
         documents.sort_by_key(|(id, doc)| (std::cmp::Reverse(doc.shown), **id));
         documents

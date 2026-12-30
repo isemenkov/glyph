@@ -309,7 +309,9 @@ pane and status bar before, in one layer. Since change
 (line height plus 4 px) holds the view's [breadcrumbs](#breadcrumbs)
 unless `breadcrumbs = "off"`, the gutter and text below it; an area
 without room for that row, one text row and the status line has no
-breadcrumbs, the status line keeping its place. The picker overlay is
+breadcrumbs, the status line keeping its place. The status line of
+an agent's prompt shows the agent's state and the prompt's keys in place
+of the file ([agents.md](agents.md#in-the-editor)). The picker overlay is
 centered over the whole fill area, status lines included. Each pane
 shapes its own visible lines.
 

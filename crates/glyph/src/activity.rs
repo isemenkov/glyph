@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use glyph_editor::{ActivityId, DocumentId, Editor, GitRequest, Origin, Request};
 
-use crate::app::{file, git, lsp, remote, search, session, shell, syntax, ui};
+use crate::app::{agent, file, git, lsp, remote, search, session, shell, syntax, ui};
 
 /// What happened to an activity, for the editor on the UI thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -412,6 +412,7 @@ pub(crate) fn shown(request: &Request, host: Option<&str>) -> Shown {
         Request::Remote(request) => remote::shown(request, host),
         Request::Session(request) => session::shown(request),
         Request::Shell(request) => shell::shown(request),
+        Request::Agent(request) => agent::shown(request),
         Request::Ui(request) => ui::shown(request),
     }
 }

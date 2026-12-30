@@ -54,7 +54,8 @@ impl Editor {
         let (measure, generation) = self.caches.measure()?;
         let log = self.git_log_document() == Some(v.document);
         let doc = self.documents.get(&v.document)?;
-        (self.settings.soft_wrap() && !log && v.text_width > 0.0).then_some(Wrap {
+        let wraps = self.settings.soft_wrap() || doc.agent.is_some();
+        (wraps && !log && v.text_width > 0.0).then_some(Wrap {
             measure,
             generation,
             width: v

@@ -4,6 +4,18 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.112] - 2026-12-30 (untagged)
+
+### Added
+
+- **Experimental:** `agents`, a conversation with the Claude Code
+  installed on this machine. `exp_agents_new` opens it in the project,
+  with the prompt below: `ret` sends, `A-ret` breaks the line. Glyph asks
+  before the first start in a folder. Every command and change Claude asks
+  about is shown whole and runs only after `y`; `n` takes a reason.
+  `exp_agents_stop` stops the turn, closing the conversation ends Claude
+  and the commands it runs. Not available over ssh.
+
 ## [0.13.111] - 2026-12-30 (untagged)
 
 ### Fixed

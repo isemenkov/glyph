@@ -19,7 +19,7 @@ toolchain the workspace is built and checked with. Cargo's
 | `glyph-config` | TOML settings, keymaps, themes | yes |
 | `glyph-syntax` | Tree-sitter parsing, highlights, structural text objects | yes |
 | `glyph-lsp` | Sans-io JSON-RPC / LSP client state machine | yes |
-| `glyph-agent` | The messages of a coding agent, Claude Code first, read into events and written ([agents.md](agents.md)); runs nothing | yes |
+| `glyph-agent` | The messages of a coding agent, Claude Code first, read into events and written ([agents.md](agents.md)); runs nothing, `glyph` runs the agent | yes |
 | `glyph-remote` | `ssh://` targets, SFTP v3 packets, framing, attrs and status codes, and the hosts of an `ssh_config`, without I/O ([remote.md](remote.md)) | yes |
 | `glyph-git` | `git` command lines and the parsing of their output ([git.md](git.md)); runs nothing | yes |
 | `glyph-laravel` | The `laravel` experiment: Laravel's language server entry, the compose service PHP runs in, the routes picker's rows ([lsp.md](lsp.md#several-servers-per-document)); runs nothing | yes |
@@ -36,10 +36,10 @@ and mutation-tested.
 Dependencies point downward:
 
 ```
-glyph         → glyph-ui, glyph-editor, glyph-core, glyph-lsp, glyph-git, glyph-laravel, glyph-remote, glyph-config, glyph-syntax, glyph-render
+glyph         → glyph-ui, glyph-editor, glyph-core, glyph-agent, glyph-lsp, glyph-git, glyph-laravel, glyph-remote, glyph-config, glyph-syntax, glyph-render
 glyph-laravel → glyph-config
 glyph-ui      → glyph-render, glyph-editor, glyph-core
-glyph-editor  → glyph-core, glyph-syntax, glyph-config, glyph-git, glyph-remote
+glyph-editor  → glyph-core, glyph-agent, glyph-syntax, glyph-config, glyph-git, glyph-remote
 glyph-syntax  → glyph-core
 glyph-core    → (none)
 glyph-config  → (none)
@@ -57,11 +57,14 @@ uses `glyph-git` for its `Repo` and `ObjectId` types only (change
 [056](../plans/changes/056-git-backend.md)); the processes run in
 `glyph`. It uses `glyph-remote` for `Target` only (change
 [177](../plans/changes/177-recent-remote-projects.md)): labels of
-recent remote projects and the hosts of typed targets. `glyph-syntax` →
+recent remote projects and the hosts of typed targets. From
+`glyph-agent` it takes the events and the functions that write answers
+(change [349](../plans/changes/349-agent-conversation.md)).
+`glyph-syntax` →
 `glyph-core` is used since change
 [032](../plans/changes/032-tree-sitter-highlighting.md) (rope and
 change sets); `glyph-ui` reaches `glyph-config`, `glyph-syntax`,
-`glyph-git` and `glyph-remote` only as dev-dependencies of its scene
+`glyph-git`, `glyph-agent` and `glyph-remote` only as dev-dependencies of its scene
 tests. Edges no code uses yet are
 added to the manifests by the first change that needs them.
 

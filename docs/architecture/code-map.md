@@ -50,6 +50,7 @@ gives the result back to `Editor` ([concurrency.md](concurrency.md)).
 | `Remote` | `request/remote.rs` | `app/remote.rs` | `outcome/remote.rs` |
 | `Session` | `request/session.rs` | `app/session.rs` | `outcome/session.rs` |
 | `Shell` | `request/shell.rs` | `app/shell.rs` | `outcome/shell.rs` |
+| `Agent` | `request/agent.rs` | `app/agent.rs` | `AgentDone` in `agent.rs` |
 | `Ui` | `request/ui.rs` | `app/ui.rs` | `outcome/ui.rs` |
 
 Shared by every domain:
@@ -89,11 +90,14 @@ outline of a document without a server `Syntax`. Topics:
 
 ## Agents
 
-Nothing uses it yet. Topic: [agents.md](agents.md).
+Domain `Agent`, experiment `agents`. Topic: [agents.md](agents.md).
 
 | Crate | Files |
 |---|---|
 | `glyph-agent` | All of it: `event.rs` (Glyph's own events), `incoming.rs` (Claude Code's messages to events), `outgoing.rs` (prompts, answers, interrupt), `lines.rs` |
+| `glyph-editor` | `agent.rs` (commands, state, events to text, documents), `agent/conversation.rs` (the text of a conversation, questions shown whole), `agent/prompt.rs` (prompt keys, questions, answers, trust) |
+| `glyph` | `agent.rs` (the `Agents` struct), `agent/task.rs` (one agent's process), `agent/processes.rs` (what it started), `agent/trust.rs` (trusted folders), `app/agent.rs` |
+| `glyph-ui` | `status_bar.rs` (state and keys of the prompt) |
 
 ## Files
 

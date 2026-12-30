@@ -180,7 +180,13 @@ fn every_experimental_builtin_command_has_its_experiment() {
     assert_eq!(orphans, Vec::<&str>::new());
     assert_eq!(
         experimental,
-        ["exp_snippets_end", "exp_snippets_next", "exp_snippets_prev"]
+        [
+            "exp_agents_new",
+            "exp_agents_stop",
+            "exp_snippets_end",
+            "exp_snippets_next",
+            "exp_snippets_prev"
+        ]
     );
 }
 

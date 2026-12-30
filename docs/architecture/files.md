@@ -579,6 +579,9 @@ restore and history merge, pure); the recent projects since change
   the count a number, `last` Unix seconds, at most 2 000); both may be
   missing, as in files written before. Registers land in the file as
   typed, so a yanked password does too, as with Vim's `viminfo`.
+- **Trusted folders**, those the user lets a coding agent start in
+  ([agents.md](agents.md#trust)): `<state dir>/trusted-folders.json`, a
+  list of paths with links resolved, written only on a yes.
 - **Recent projects**, one for every project: `<state dir>/projects.json`,
   `{"version": 1, "projects": [{"root": …, "last-used": …}]}`, newest
   first, each project once, at most 50, `last-used` in Unix seconds.

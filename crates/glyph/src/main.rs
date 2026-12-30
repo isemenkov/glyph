@@ -1,4 +1,5 @@
 mod activity;
+mod agent;
 mod app;
 mod askpass;
 mod blink;
@@ -144,6 +145,7 @@ fn main() {
             recovery: shared.clone(),
             undo: undo_files(&paths, target.as_ref()),
             groups,
+            trusted_folders: paths.as_ref().ok().map(Paths::trusted_folders_file),
             session: session_files,
             workspace,
             activation,

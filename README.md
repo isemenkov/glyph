@@ -33,7 +33,9 @@ exist; there is no editor to use yet. See [docs/roadmap.md](docs/roadmap.md).
   Configuration is static TOML; flexibility comes from the command
   registry, layered keymaps, the palette and piping selections through
   shell commands.
-- No terminal UI, no native widgets, no embedded AI tools.
+- No terminal UI, no native widgets.
+- No AI of its own: no model, no account, no completion by AI. The
+  experiment `agents` talks to the Claude Code you installed.
 - No platforms beyond Wayland on Linux.
 
 ## Features by priority
@@ -43,7 +45,7 @@ exist; there is no editor to use yet. See [docs/roadmap.md](docs/roadmap.md).
 | Must | Modal editing (normal, select, insert), rope buffer, selection-first keymap, multiple selections, undo tree, search and replace, Tree-sitter highlighting, fuzzy file picker, splits |
 | Should | LSP (diagnostics, hover, go-to-definition, completion), auto-pairs, surround, marks, sessions |
 | Could | DAP, file tree panel, embedded terminal, snippets, pipe selection through shell commands |
-| Not | Scripting or plugin runtime, embedded AI tools |
+| Not | Scripting or plugin runtime, AI of its own |
 
 Full scope: [docs/architecture/scope.md](docs/architecture/scope.md).
 

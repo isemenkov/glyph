@@ -73,6 +73,7 @@ macro_rules! domain {
     }};
 }
 
+pub(crate) mod agent;
 pub(crate) mod file;
 pub(crate) mod git;
 pub(crate) mod lsp;
@@ -84,6 +85,7 @@ mod ssh;
 pub(crate) mod syntax;
 pub(crate) mod ui;
 
+use self::agent::AgentDomain;
 use self::file::{FileDomain, SaveWait};
 use self::git::GitDomain;
 use self::lsp::LspDomain;
@@ -113,6 +115,7 @@ pub(crate) fn run(
         recovery: shared,
         undo,
         groups,
+        trusted_folders,
         session,
         workspace,
         activation,
@@ -192,6 +195,7 @@ pub(crate) fn run(
         search: SearchDomain::default(),
         syntax: SyntaxDomain::default(),
         shell: ShellDomain::new(&groups),
+        agent: AgentDomain::new(&groups, trusted_folders),
         remote: RemoteDomain::default(),
         session: SessionDomain::new(config_state, shared.clone(), session, instance, opening),
         ui: UiDomain::new(clipboard, log),
@@ -225,6 +229,7 @@ fn finish(
     shared: Option<Arc<Shared>>,
 ) -> Result<(), String> {
     app.shell.stop_all();
+    app.agent.stop();
     domain!(app.lsp.stop());
     let saving = app.file.disk.busy();
     let fatal = app.fatal.take();
@@ -274,6 +279,8 @@ pub(crate) struct StateFiles {
     pub(crate) recovery: Option<Arc<Shared>>,
     pub(crate) undo: Option<Arc<UndoFiles>>,
     pub(crate) groups: Groups,
+    /// The file of the folders a coding agent may start in.
+    pub(crate) trusted_folders: Option<PathBuf>,
     pub(crate) session: Option<crate::session::Files>,
     pub(crate) workspace: Option<Workspace>,
     pub(crate) activation: Option<ActivationToken>,
@@ -615,6 +622,7 @@ const fn ime_prompt(kind: &PromptKind) -> bool {
         | PromptKind::BranchRename { .. }
         | PromptKind::Stash { .. }
         | PromptKind::SshTarget
+        | PromptKind::AgentRefusal { .. }
         | PromptKind::Answer => true,
         PromptKind::Quit { .. }
         | PromptKind::Recover
@@ -624,6 +632,8 @@ const fn ime_prompt(kind: &PromptKind) -> bool {
         | PromptKind::GitReword { .. }
         | PromptKind::StashDrop { .. }
         | PromptKind::BranchDelete { .. }
+        | PromptKind::AgentTrust
+        | PromptKind::AgentQuestion { .. }
         | PromptKind::Secret => false,
     }
 }
@@ -645,6 +655,7 @@ const fn job_kind(outcome: &Outcome) -> Option<JobKind> {
         Outcome::Ui(outcome) => ui::job_kind(outcome),
         Outcome::Lsp(_)
         | Outcome::Shell(_)
+        | Outcome::Agent(_)
         | Outcome::Remote(RemoteOutcome::Event(_) | RemoteOutcome::SshHosts { .. }) => None,
     }
 }
@@ -750,6 +761,7 @@ struct App {
     search: SearchDomain,
     syntax: SyntaxDomain,
     shell: ShellDomain,
+    agent: AgentDomain,
     remote: RemoteDomain,
     session: SessionDomain,
     ui: UiDomain,
@@ -1010,6 +1022,7 @@ impl App {
             Outcome::Remote(outcome) => self.remote_finished(outcome),
             Outcome::Session(outcome) => self.session_finished(outcome),
             Outcome::Shell(outcome) => domain!(self.shell.finished(outcome)),
+            Outcome::Agent(done) => domain!(self.agent.finished(done)),
             Outcome::Ui(outcome) => self.ui_finished(event_loop, outcome),
         }
     }
@@ -1155,6 +1168,7 @@ impl App {
                     let program = self.session.config.settings.config.shell.clone();
                     domain!(self.shell.request(request, program));
                 }
+                Request::Agent(request) => domain!(self.agent.request(request)),
                 Request::Ui(request) => self.ui_request(request),
             }
         }

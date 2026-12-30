@@ -180,6 +180,7 @@ impl Editor {
         now: Instant,
     ) -> Result<(), EditorError> {
         self.window.message = None;
+        self.note_agent_key(now);
         if self.window.labels.as_ref().is_some_and(Labels::is_live) {
             return self.label_key(press, now);
         }
@@ -219,6 +220,11 @@ impl Editor {
         }
         if self.window.pending.is_empty()
             && let Some(result) = self.log_key(press)
+        {
+            return result;
+        }
+        if self.window.pending.is_empty()
+            && let Some(result) = self.agent_key(press, now)
         {
             return result;
         }
@@ -538,6 +544,7 @@ impl Editor {
                     | PromptKind::ReplaceFiles
                     | PromptKind::Branch
                     | PromptKind::SshTarget
+                    | PromptKind::AgentRefusal { .. }
                     | PromptKind::Answer
                     | PromptKind::Secret
             );

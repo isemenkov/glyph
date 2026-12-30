@@ -1,0 +1,424 @@
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::sync::Arc;
+
+use glyph_config::{EXPERIMENTS, Experiments, KeySequence};
+use glyph_editor::{Invocation, KeyPress, PromptKind, Request};
+
+use super::*;
+use crate::test_dir::TestDir;
+
+const LIMIT: Duration = Duration::from_secs(20);
+
+const INIT: &str = r#"{"type":"system","subtype":"init","cwd":"/w","session_id":"s","model":"m","permissionMode":"default","claude_code_version":"2.1.358"}"#;
+const DONE: &str = r#"{"type":"result","subtype":"success","is_error":false,"result":""}"#;
+const STOPPED: &str = r#"{"type":"result","subtype":"error_during_execution","is_error":true,"terminal_reason":"aborted_tools","errors":["x"]}"#;
+
+/// What the agent's text is written as.
+fn text(text: &str) -> String {
+    format!(
+        r#"{{"type":"assistant","message":{{"id":"m","model":"m","role":"assistant","content":[{{"type":"text","text":"{text}"}}]}},"parent_tool_use_id":null}}"#
+    )
+}
+
+fn question(tool: &str, input: &str) -> String {
+    format!(
+        r#"{{"type":"control_request","request_id":"q","request":{{"subtype":"can_use_tool","tool_name":"{tool}","input":{input},"tool_use_id":"t"}}}}"#
+    )
+}
+
+/// Prints `line` as it is.
+fn say(line: &str) -> String {
+    format!("cat <<'EOF'\n{line}\nEOF\n")
+}
+
+/// An editor with the experiment on and a shell script in place of the
+/// agent, run in its folder.
+struct Fixture {
+    dir: TestDir,
+    editor: Editor,
+    agents: Agents,
+    workers: Workers<AgentDone>,
+}
+
+impl Fixture {
+    fn new(script: &str) -> Self {
+        let dir = TestDir::new("agent");
+        let program = dir.path().join("agent.sh");
+        let project = dir.path().join("project");
+        fs::create_dir(&project).unwrap_or_else(|err| panic!("{err}"));
+        fs::write(&program, format!("#!/bin/sh\n{script}")).unwrap_or_else(|err| panic!("{err}"));
+        fs::set_permissions(&program, fs::Permissions::from_mode(0o755))
+            .unwrap_or_else(|err| panic!("{err}"));
+        let mut editor = Editor::with_builtin_commands();
+        let mut experiments = Experiments::none(EXPERIMENTS);
+        experiments.set("agents", true);
+        editor.set_experiments(experiments);
+        editor.set_directories(project.clone(), project);
+        let trusted = dir.path().join("state/trusted.json");
+        let mut agents = Agents::new(Groups::default(), Some(trusted));
+        agents.program = program;
+        Self {
+            dir,
+            editor,
+            agents,
+            workers: Workers::new(2, Arc::new(|| {})).unwrap_or_else(|err| panic!("{err}")),
+        }
+    }
+
+    /// The conversation open, its folder said yes to.
+    fn started(script: &str) -> Self {
+        let mut fixture = Self::new(script);
+        fixture.open();
+        fixture.until("the trust question", Fixture::asked_trust);
+        fixture.keys("y");
+        fixture
+    }
+
+    fn open(&mut self) {
+        self.editor
+            .run("exp_agents_new", Invocation::new(Instant::now()))
+            .unwrap_or_else(|err| panic!("{err}"));
+    }
+
+    fn asked_trust(&self) -> bool {
+        self.editor
+            .prompt()
+            .is_some_and(|prompt| *prompt.kind() == PromptKind::AgentTrust)
+    }
+
+    fn keys(&mut self, keys: &str) {
+        let sequence = KeySequence::parse(keys).unwrap_or_else(|err| panic!("{err}"));
+        for key in sequence.keys() {
+            self.editor
+                .key(&KeyPress::new(*key), Instant::now())
+                .unwrap_or_else(|err| panic!("{keys}: {err}"));
+        }
+    }
+
+    fn send(&mut self, text: &str) {
+        self.editor
+            .insert_text(text, Instant::now())
+            .unwrap_or_else(|err| panic!("{err}"));
+        self.keys("ret");
+    }
+
+    /// Answers the question waiting; `ret` opens it when it did not open
+    /// by itself.
+    fn answer(&mut self, keys: &str) {
+        if self.editor.prompt().is_none() {
+            self.keys("ret");
+        }
+        thread::sleep(Duration::from_millis(350));
+        self.keys(keys);
+    }
+
+    fn step(&mut self) {
+        for request in self.editor.take_requests() {
+            if let Request::Agent(request) = request {
+                self.agents
+                    .request(&mut self.editor, &self.workers, request);
+            }
+        }
+        for done in self.workers.take() {
+            self.agents.finished(&mut self.editor, done, Instant::now());
+        }
+    }
+
+    fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+        let deadline = Instant::now() + LIMIT;
+        while !done(self) {
+            assert!(Instant::now() < deadline, "{what}: {}", self.said());
+            self.step();
+            thread::sleep(Duration::from_millis(5));
+        }
+        self.step();
+    }
+
+    fn until_said(&mut self, text: &str) {
+        self.until(text, |f| f.said().contains(text));
+    }
+
+    fn said(&self) -> String {
+        self.editor
+            .documents()
+            .find(|(_, doc)| doc.name() == "Claude")
+            .map_or_default(|(_, doc)| doc.text().to_string())
+    }
+
+    fn file(&self, name: &str) -> String {
+        fs::read_to_string(self.dir.path().join("project").join(name)).unwrap_or_default()
+    }
+
+    /// The pid a script wrote to `name` with a line break after it.
+    fn pid(&self, name: &str) -> Option<i32> {
+        self.file(name).strip_suffix('\n')?.parse().ok()
+    }
+
+    fn until_pid(&mut self, name: &str) -> i32 {
+        self.until(name, |f| f.pid(name).is_some());
+        self.pid(name).unwrap_or_default()
+    }
+
+    fn close(&mut self) {
+        self.keys("esc");
+        self.editor
+            .run_typed("bc", Instant::now())
+            .unwrap_or_else(|err| panic!("{err}"));
+        self.step();
+    }
+
+    fn until_gone(&mut self) {
+        self.until("the agent is still there", |f| {
+            f.agents.running.is_empty() && f.agents.ending.iter().all(Receiver::is_closed)
+        });
+    }
+}
+
+fn alive(pid: i32) -> bool {
+    fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|stat| {
+        stat.rsplit_once(") ")
+            .is_some_and(|(_, rest)| !rest.starts_with('Z'))
+    })
+}
+
+#[test]
+fn a_prompt_is_answered_in_the_trusted_folder() {
+    let script = format!(
+        "echo \"$@\" > args\nread -r line\necho \"$line\" > got\n{}{}{}cat > /dev/null",
+        say(INIT),
+        say(&text("Hello.")),
+        say(DONE)
+    );
+    let mut fixture = Fixture::started(&script);
+    fixture.send("hi");
+    fixture.until_said("> hi\n\nHello.");
+    assert_eq!(fixture.file("got").as_bytes(), glyph_agent::prompt("hi"));
+    let args = fixture.file("args");
+    assert!(args.contains("--permission-mode manual"), "{args}");
+    assert!(args.contains("--permission-prompt-tool stdio"), "{args}");
+    let kept = fixture.dir.path().join("state/trusted.json");
+    fixture.until("the folder is not kept", |_| kept.exists());
+    fixture.close();
+    fixture.until_gone();
+    fixture.open();
+    fixture.until("no second question", |f| !f.agents.running.is_empty());
+    assert!(!fixture.asked_trust());
+}
+
+#[test]
+fn a_no_to_the_folder_starts_and_writes_nothing() {
+    let mut fixture = Fixture::new("echo started > started");
+    fixture.open();
+    fixture.until("the trust question", Fixture::asked_trust);
+    fixture.keys("n");
+    fixture.step();
+    assert!(fixture.agents.running.is_empty());
+    assert!(!fixture.dir.path().join("state").exists());
+    assert_eq!(fixture.file("started"), "");
+}
+
+#[test]
+fn an_edit_is_made_after_a_yes() {
+    let edit = question(
+        "Edit",
+        r#"{"file_path":"a.txt","old_string":"blue","new_string":"green","replace_all":false}"#,
+    );
+    let script = format!(
+        "read -r line\n{}{}read -r line\necho \"$line\" > got\n{}{}cat > /dev/null",
+        say(INIT),
+        say(&edit),
+        say(&text("Changed.")),
+        say(DONE)
+    );
+    let mut fixture = Fixture::started(&script);
+    fixture.send("edit");
+    fixture.until_said("    - blue\n    + green");
+    assert_eq!(fixture.file("got"), "");
+    fixture.answer("y");
+    fixture.until_said("Changed.");
+    assert_eq!(fixture.file("got").as_bytes(), glyph_agent::allow("q", "t"));
+}
+
+#[test]
+fn a_command_is_refused_with_the_reason() {
+    let script = format!(
+        "read -r line\n{}{}read -r line\necho \"$line\" > got\n{}cat > /dev/null",
+        say(INIT),
+        say(&question("Bash", r#"{"command":"make install"}"#)),
+        say(DONE)
+    );
+    let mut fixture = Fixture::started(&script);
+    fixture.send("install");
+    fixture.until_said("    make install");
+    fixture.answer("n");
+    fixture
+        .editor
+        .insert_text("not now", Instant::now())
+        .unwrap_or_else(|err| panic!("{err}"));
+    fixture.keys("ret");
+    fixture.until("the answer", |f| !f.file("got").is_empty());
+    assert_eq!(
+        fixture.file("got").as_bytes(),
+        glyph_agent::deny("q", "t", "not now")
+    );
+}
+
+#[test]
+fn a_turn_is_interrupted_and_the_next_one_runs() {
+    let script = format!(
+        "read -r line\n{}{}read -r line\necho \"$line\" > got\n{}read -r line\n{}{}cat > /dev/null",
+        say(INIT),
+        say(&text("Working")),
+        say(STOPPED),
+        say(&text("Again")),
+        say(DONE)
+    );
+    let mut fixture = Fixture::started(&script);
+    fixture.send("work");
+    fixture.until_said("Working");
+    fixture
+        .editor
+        .run("exp_agents_stop", Invocation::new(Instant::now()))
+        .unwrap_or_else(|err| panic!("{err}"));
+    fixture.until_said("Stopped.");
+    assert_eq!(
+        fixture.file("got").as_bytes(),
+        glyph_agent::interrupt("glyph-stop-1")
+    );
+    fixture.send("again");
+    fixture.until_said("Again");
+}
+
+#[test]
+fn a_program_that_dies_says_why() {
+    let script = format!(
+        "read -r line\n{}{}echo 'out of luck' >&2\nexit 3",
+        say(INIT),
+        say(&text("Half an ans"))
+    );
+    let mut fixture = Fixture::started(&script);
+    fixture.send("hi");
+    fixture.until_said("Claude ended");
+    let said = fixture.said();
+    assert!(said.contains("Half an ans"), "{said}");
+    assert!(said.contains("exit status: 3"), "{said}");
+    assert!(said.contains("    out of luck"), "{said}");
+    assert!(fixture.agents.running.is_empty());
+    assert_eq!(fixture.agents.groups.pids(), Vec::<i32>::new());
+}
+
+#[test]
+fn nonsense_is_counted_and_an_unreadable_question_refused() {
+    let script = format!(
+        "read -r line\nprintf 'non\\377sense\\n{{\\n'\n{}read -r line\necho \"$line\" > got\ncat > /dev/null",
+        say(r#"{"type":"control_request","request_id":"q","request":{"subtype":"new_thing"}}"#)
+    );
+    let mut fixture = Fixture::started(&script);
+    fixture.send("hi");
+    fixture.until_said("2 messages of Claude could not be read.");
+    fixture.until("the refusal", |f| !f.file("got").is_empty());
+    let got = fixture.file("got");
+    assert!(got.contains(r#""subtype":"error""#), "{got}");
+    assert!(!got.contains("allow"), "{got}");
+}
+
+#[test]
+fn a_missing_program_and_a_missing_folder_are_told_apart() {
+    let mut fixture = Fixture::new("");
+    fixture.agents.program = fixture.dir.path().join("none");
+    fixture.open();
+    fixture.until("the trust question", Fixture::asked_trust);
+    fixture.keys("y");
+    fixture.until_said("claude was not found");
+
+    let mut fixture = Fixture::new("");
+    fixture.open();
+    fixture.until("the trust question", Fixture::asked_trust);
+    fs::remove_dir_all(fixture.dir.path().join("project")).unwrap_or_else(|err| panic!("{err}"));
+    fixture.keys("y");
+    fixture.until_said("claude did not start");
+}
+
+#[test]
+fn closing_ends_the_agent_and_a_command_in_its_own_session() {
+    let script = "setsid sh -c 'echo $$ > command; exec sleep 600' &\n\
+                  echo $$ > agent\ntrap '' TERM INT\nwhile :; do sleep 1; done";
+    let mut fixture = Fixture::started(script);
+    let agent = fixture.until_pid("agent");
+    let command = fixture.until_pid("command");
+    assert!(alive(agent) && alive(command));
+    fixture.close();
+    assert_eq!(fixture.said(), "");
+    fixture.until_gone();
+    assert!(!alive(agent));
+    fixture.until("the command runs on", |_| !alive(command));
+}
+
+#[test]
+fn an_agent_that_ends_with_its_stdin_takes_its_command_along() {
+    let script = "setsid sh -c 'echo $$ > command; exec sleep 600' &\n\
+                  echo $$ > agent\ncat > /dev/null";
+    let mut fixture = Fixture::started(script);
+    let agent = fixture.until_pid("agent");
+    let command = fixture.until_pid("command");
+    let started = Instant::now();
+    fixture.close();
+    fixture.until_gone();
+    assert!(
+        started.elapsed() < PATIENCE_OF_TASK,
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(!alive(agent));
+    fixture.until("the command runs on", |_| !alive(command));
+}
+
+const PATIENCE_OF_TASK: Duration = Duration::from_secs(2);
+
+#[test]
+fn a_turn_under_way_is_interrupted_before_the_end() {
+    let script = format!(
+        "read -r line\n{}read -r line\necho \"$line\" > got\n{}cat > /dev/null\necho end > end",
+        say(&text("Working")),
+        say(STOPPED)
+    );
+    let mut fixture = Fixture::started(&script);
+    fixture.send("work");
+    fixture.until_said("Working");
+    fixture.close();
+    fixture.until_gone();
+    assert_eq!(
+        fixture.file("got").as_bytes(),
+        glyph_agent::interrupt("glyph-end")
+    );
+    assert_eq!(fixture.file("end"), "end\n");
+}
+
+#[test]
+fn quitting_waits_for_the_agents() {
+    let script = "echo $$ > agent\ncat > /dev/null\necho end > end";
+    let mut fixture = Fixture::started(script);
+    let agent = fixture.until_pid("agent");
+    fixture.agents.stop();
+    assert!(!alive(agent));
+    assert_eq!(fixture.file("end"), "end\n");
+}
+
+#[test]
+fn the_panic_hook_reaches_a_command_in_its_own_session() {
+    let script = "setsid sh -c 'echo $$ > command; exec sleep 600' &\necho $$ > agent\nsleep 600";
+    let mut fixture = Fixture::started(script);
+    let agent = fixture.until_pid("agent");
+    let command = fixture.until_pid("command");
+    fixture.agents.groups.try_kill_all();
+    fixture.until("the agent runs on", |_| !alive(agent) && !alive(command));
+}
+
+#[test]
+fn the_list_of_folders_is_kept_apart_from_the_project() {
+    let mut fixture = Fixture::started("cat > /dev/null");
+    let file = fixture.dir.path().join("state/trusted.json");
+    fixture.until("the folder is not kept", |_| file.exists());
+    assert!(trust::holds(&file, &fixture.dir.path().join("project")).is_ok_and(|held| held));
+}

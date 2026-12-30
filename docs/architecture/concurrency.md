@@ -431,6 +431,14 @@ The terminal blueprint's `tokio` is not used.
   64 MiB is killed. A run ends when the shell exits, not when its pipes
   close: a program it left in the background (`wl-copy`) goes on and is
   not waited for.
+- **Agents** (change [349](../plans/changes/349-agent-conversation.md),
+  `agent.rs`, [agents.md](agents.md#the-process)): one async task per
+  agent on the workers' executor. It writes the messages the UI thread
+  queues, reads stdout into batches of events and keeps the last lines of
+  stderr. Dropping the UI side's handle ends the agent; quitting waits for
+  that at most 5 s. `Groups` lists it with `add_tree`: the quit and the
+  panic hook then also kill the processes below it, which run in groups
+  of their own.
 - **Loader** (change [192](../plans/changes/192-activity-loader.md),
   [ui.md](ui.md#loader)): work the user waits for is an *activity*.
   `crates/glyph/src/activity.rs` starts one with `Loader::start` from

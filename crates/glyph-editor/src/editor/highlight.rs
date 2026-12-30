@@ -68,7 +68,13 @@ impl Editor {
                 .as_ref()
                 .map(|commit| commit.path.as_path())
         });
+        let said = doc.agent.and_then(|_| {
+            self.languages
+                .iter()
+                .find(|language| language.name == "markdown")
+        });
         let language = commit
+            .or(said)
             .or_else(|| named.and_then(|path| self.languages.language_for(path)))
             .filter(|_| doc.read_only != Some(ReadOnly::Hex))
             .cloned();

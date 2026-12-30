@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use glyph_core::{ChangeSet, History, Revision, Rope, RopeSlice, Selection};
 use glyph_syntax::{Grammar, Syntax, Tree, input_edits};
 
+use crate::agent::AgentPart;
 use crate::breadcrumbs::SymbolCache;
 use crate::code_block::Edges;
 use crate::lsp::code_lens::LensState;
@@ -187,6 +188,8 @@ pub struct Document {
     /// The file of a commit a generated document shows; its git base is
     /// the parent's version, which no refresh replaces.
     pub(crate) commit_file: Option<crate::git::commit_files::CommitAt>,
+    /// Whether it is a conversation with an agent or the prompt to it.
+    pub(crate) agent: Option<AgentPart>,
     /// The document whose git base a generated document shows beside it.
     pub(crate) base_of: Option<DocumentId>,
     pub(crate) inlays: Inlays,
@@ -238,6 +241,7 @@ impl Document {
             words: WordState::default(),
             generated: None,
             commit_file: None,
+            agent: None,
             base_of: None,
             inlays: Inlays::default(),
             colors: ColorState::default(),
@@ -342,6 +346,21 @@ impl Document {
     pub(crate) fn append_generated(&mut self, text: &str) {
         self.rope.insert(self.rope.len_chars(), text);
         self.line_spans.get_mut().clear();
+        self.history = History::new(self.rope.len_chars());
+        self.saved = Some(self.history.current());
+        self.version += 1;
+    }
+
+    /// Changes a generated document's text, its tree and highlights with
+    /// it.
+    pub(crate) fn change_generated(&mut self, changes: &ChangeSet) {
+        let before = self.before_edit();
+        let applied = changes.apply(&mut self.rope);
+        debug_assert!(applied.is_ok(), "{applied:?}");
+        if applied.is_err() {
+            return;
+        }
+        self.edited(before, changes);
         self.history = History::new(self.rope.len_chars());
         self.saved = Some(self.history.current());
         self.version += 1;
@@ -473,10 +492,18 @@ impl Document {
     }
 
     /// Whether the text differs from the revision last opened, saved or
-    /// reloaded; always true once the file was deleted on disk.
+    /// reloaded; always true once the file was deleted on disk. Never for
+    /// the prompt to an agent, which is sent, not saved.
     #[must_use]
     pub fn is_modified(&self) -> bool {
-        self.saved != Some(self.history.current())
+        !self.is_agent_prompt() && self.saved != Some(self.history.current())
+    }
+
+    /// Whether it is the prompt to an agent, which goes with its
+    /// conversation and has no tab.
+    #[must_use]
+    pub(crate) const fn is_agent_prompt(&self) -> bool {
+        matches!(self.agent, Some(AgentPart::Prompt(_)))
     }
 }
 

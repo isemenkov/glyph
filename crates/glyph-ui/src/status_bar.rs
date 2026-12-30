@@ -41,7 +41,9 @@ pub enum HostState {
 /// of a remote Glyph (`connecting to <host>…`, `<host> disconnected` in
 /// `diagnostic-error`, or `<host> is not answering  12s` in
 /// `diagnostic-warning`), dimmed. The commit
-/// message document shows as `commit`, and a view waiting for the file
+/// message document shows as `commit`, the prompt to an agent as what the
+/// agent is and does, with its keys in place of the language, encoding and
+/// line ending, and a view waiting for the file
 /// of a restored session as that file. For another view only the file
 /// with its marks and the cursor position, dimmed.
 #[derive(Debug, Clone, Copy)]
@@ -72,10 +74,12 @@ impl StatusBar {
         else {
             return (String::new(), String::new());
         };
-        let file = editor.git_message_name(view.document()).map_or_else(
-            || editor.waiting_name(id).unwrap_or_else(|| document.name()),
-            str::to_owned,
-        );
+        let agent = editor.agent_status(view.document());
+        let file = match (&agent, editor.git_message_name(view.document())) {
+            (Some(agent), _) => agent.text.clone(),
+            (None, Some(name)) => name.to_owned(),
+            (None, None) => editor.waiting_name(id).unwrap_or_else(|| document.name()),
+        };
         let text = document.text().slice(..);
         let selection = view.selection();
         let pos = cursor_position(text, selection.primary());
@@ -126,11 +130,17 @@ impl StatusBar {
             ));
         }
         parts.push(format!("{line}:{column}"));
-        if let Some(language) = document.language() {
-            parts.push(language.to_owned());
+        if let Some(agent) = &agent {
+            if !agent.hints.is_empty() {
+                parts.push(agent.hints.to_owned());
+            }
+        } else {
+            if let Some(language) = document.language() {
+                parts.push(language.to_owned());
+            }
+            parts.push(encoding.to_owned());
+            parts.push(ending.to_owned());
         }
-        parts.push(encoding.to_owned());
-        parts.push(ending.to_owned());
         let branch = editor
             .git_head_label(view.document())
             .map_or_default(|label| format!("  {label}"));

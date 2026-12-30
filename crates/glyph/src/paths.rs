@@ -70,6 +70,11 @@ impl Paths {
         self.state.join("projects.json")
     }
 
+    /// The folders the user lets a coding agent start in.
+    pub(crate) fn trusted_folders_file(&self) -> PathBuf {
+        self.state.join("trusted-folders.json")
+    }
+
     pub(crate) fn ensure_state_dir(&self) -> io::Result<()> {
         create_private_dir(&self.state)
     }

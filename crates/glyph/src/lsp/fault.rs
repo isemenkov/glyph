@@ -110,10 +110,10 @@ impl Fault {
 
 /// The last lines of a server's stderr.
 #[derive(Debug, Clone, Default)]
-pub(super) struct Tail(Arc<Mutex<VecDeque<String>>>);
+pub(crate) struct Tail(Arc<Mutex<VecDeque<String>>>);
 
 impl Tail {
-    pub(super) fn push(&self, line: &str) {
+    pub(crate) fn push(&self, line: &str) {
         let Ok(mut lines) = self.0.lock() else {
             return;
         };
@@ -124,7 +124,7 @@ impl Tail {
         lines.push_back(line[..end].to_owned());
     }
 
-    pub(super) fn lines(&self) -> Vec<String> {
+    pub(crate) fn lines(&self) -> Vec<String> {
         self.0
             .lock()
             .map_or_default(|lines| lines.iter().cloned().collect())
