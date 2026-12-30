@@ -12,6 +12,8 @@ const FAILURE: &str = include_str!("../../tests/fixtures/failure.out.jsonl");
 const INTERRUPT: &str = include_str!("../../tests/fixtures/interrupt.out.jsonl");
 const PLANNED: &str = include_str!("../../tests/fixtures/plan.out.jsonl");
 const CHOSEN: &str = include_str!("../../tests/fixtures/choice.out.jsonl");
+const LOGIN_NONE: &str = include_str!("../../tests/fixtures/login-none.out.jsonl");
+const LOGIN_WRONG_KEY: &str = include_str!("../../tests/fixtures/login-wrong-key.out.jsonl");
 const FILE: &str = "/work/colors/colors.txt";
 const PLAN_FILE: &str = "/home/user/.claude/plans/plan.md";
 
@@ -906,6 +908,81 @@ fn a_failure_does_not_outlive_its_turn() {
 }
 
 #[test]
+fn sessions_without_a_login() {
+    for (session, message) in [
+        (LOGIN_NONE, "Not logged in · Please run /login"),
+        (LOGIN_WRONG_KEY, "Invalid API key · Fix external API key"),
+    ] {
+        assert_eq!(
+            read(session),
+            vec![started(Mode::Ask), failed(FailureKind::Login, message)]
+        );
+    }
+}
+
+fn error_text(model: &str, error: &str, text: &str) -> String {
+    json!({
+        "type": "assistant",
+        "error": error,
+        "message": {"model": model, "content": [{"type": "text", "text": text}]}
+    })
+    .to_string()
+}
+
+#[test]
+fn a_cut_answer_keeps_its_text() {
+    let result = json!({"type": "result", "subtype": "success", "is_error": true, "result": "cut"});
+    assert_eq!(
+        read(&format!(
+            "{}\n{result}",
+            error_text("claude-haiku-5-5", "max_output_tokens", "cut")
+        )),
+        vec![whole(0, "cut"), failed(FailureKind::Other, "cut")]
+    );
+}
+
+#[test]
+fn a_made_up_text_the_end_does_not_repeat_is_given_once() {
+    let error = error_text("<synthetic>", "server_error", "no service");
+    let failure = |errors: Value| json!({"type": "result", "subtype": "error_during_execution", "is_error": true, "errors": errors});
+    for (result, end) in [
+        (
+            json!({"type": "result", "subtype": "success"}),
+            Event::End(End::Done),
+        ),
+        (
+            json!({"type": "result", "subtype": "success", "terminal_reason": "aborted_tools"}),
+            Event::End(End::Stopped),
+        ),
+        (
+            failure(json!(["other"])),
+            failed(FailureKind::Other, "other"),
+        ),
+    ] {
+        assert_eq!(
+            read(&format!("{error}\n{result}\n{result}")),
+            vec![whole(0, "no service"), end.clone(), end]
+        );
+    }
+    assert_eq!(
+        read(&format!(
+            "{error}\n{}",
+            failure(json!(["other", "no service"]))
+        )),
+        vec![failed(FailureKind::Other, "other\nno service")]
+    );
+}
+
+#[test]
+fn a_made_up_text_without_an_end_is_given_when_the_stream_ends() {
+    let mut reader = Reader::new();
+    let error = error_text("<synthetic>", "server_error", "no service");
+    assert_eq!(reader.feed(format!("{error}\n").as_bytes()), vec![]);
+    assert_eq!(reader.finish(), vec![whole(0, "no service")]);
+    assert_eq!(reader.finish(), vec![]);
+}
+
+#[test]
 fn half_a_surrogate_pair_does_not_lose_the_message() {
     let stream = |text: &str| {
         format!(
@@ -933,7 +1010,8 @@ proptest! {
     #[test]
     fn any_split_gives_the_same_events(
         session in proptest::sample::select(vec![
-            TEXT, EDIT, EDIT_WHOLE, SHELL, FAILURE, INTERRUPT, PLANNED, CHOSEN,
+            TEXT, EDIT, EDIT_WHOLE, SHELL, FAILURE, INTERRUPT, PLANNED, CHOSEN, LOGIN_NONE,
+            LOGIN_WRONG_KEY,
         ]),
         cuts in proptest::collection::vec(any::<proptest::sample::Index>(), 0..12),
     ) {

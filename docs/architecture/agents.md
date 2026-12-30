@@ -41,7 +41,14 @@ another agent can give the same events.
 - **`Started`** comes at the start of every turn, not only of the session.
 - **`End`** is `Stopped` after an interrupt, and `Failed` with `Login`,
   `Limit` or `Other`. The kind comes from the error on the message before
-  it; only the types show this, no recording does.
+  it. Failed logins are recorded; a reached limit is read as the types say.
+- **An error is given once.** Claude Code reports one as a made-up
+  message (an `error` and the model `<synthetic>`, which is not
+  documented) and repeats its text in the result. The made-up text is held
+  back and dropped when the message of `Failed` has it; otherwise it comes
+  as `Text` before `End`, or from `finish` when no end came. An `error` on
+  an answer of a real model, such as one cut for its length, leaves the
+  text in place.
 - **`Unknown`** keeps the kind and raw text of anything else, `Malformed`
   the raw text of what cannot be read. When the agent waits for an answer,
   both carry the id for `refuse`. Progress notes (`status` without a
@@ -64,6 +71,14 @@ the turn ends). Each returns one line with its break.
 `crates/glyph-agent/tests/fixtures/<session>.out.jsonl` is what Claude
 Code printed, `.in.jsonl` what it was sent: text, an edit with and without
 pieces, commands run, refused, failing and interrupted, a plan refused
-once, a choice. Content is invented; ids, paths, usage and long lists are
-replaced. Recording again uses the maintainer's plan and needs their
-approval.
+once, a choice, a turn without a login and one with a wrong API key.
+Content is invented; ids and paths are replaced, usage and long lists cut.
+Recording again uses the maintainer's plan and needs their approval,
+except for the two failed logins: they need no account, only an empty
+`HOME` and `CLAUDE_CONFIG_DIR` and, for the second, an invented
+`ANTHROPIC_API_KEY`.
+
+No recording of a reached limit exists, since provoking one would use up
+the plan. When one happens, keep what Claude Code printed, replace ids and
+paths as above, save it as `limit.out.jsonl` with its `.in.jsonl`, and add
+a test that it ends in `Failed` with `Limit`.

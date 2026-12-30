@@ -111,6 +111,7 @@ inputs together) without a crash. The full check is left to
 
 | Deferred | Why | Where it would go |
 |---|---|---|
-| Suggested rules ("allow this from now on") | The first version answers yes or no | A change of its own, if wanted |
-| Text the agent takes back after switching models | Never recorded; both texts would show | Change 349, if it is seen |
-| Failed logins and reached limits on a recording | Known from the types only | Change 349, if one is seen |
+| Suggested rules ("allow this from now on") | The first version answers yes or no | Change [363](363-allow-from-now-on.md) |
+| Text the agent takes back after switching models | Never recorded; both texts would show | Change [362](362-text-taken-back.md) |
+| Failed logins and reached limits on a recording | Known from the types only | Change [360](360-failed-turns-recorded.md) |
+| The id of a question over 64 MiB | Lost with the line, so the agent keeps waiting | Change [361](361-answer-overlong-questions.md) |

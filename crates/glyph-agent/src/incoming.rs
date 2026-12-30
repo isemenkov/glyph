@@ -13,6 +13,8 @@ use crate::lines::Lines;
 
 const PLAN: &str = "ExitPlanMode";
 const CHOICE: &str = "AskUserQuestion";
+/// The model of messages Claude Code makes up itself; not documented.
+const MADE_UP: &str = "<synthetic>";
 
 /// Turns what Claude Code prints into events.
 #[derive(Debug, Default)]
@@ -22,6 +24,9 @@ pub struct Reader {
     /// Messages arriving in pieces, by the call of their helper agent.
     streams: HashMap<Option<String>, Stream>,
     failure: Option<FailureKind>,
+    /// Made-up texts that report an error. The end of a failed turn
+    /// repeats them.
+    held: Vec<Text>,
 }
 
 #[derive(Debug, Default)]
@@ -59,6 +64,7 @@ impl Reader {
         if let Some(line) = self.lines.finish() {
             self.line(line, &mut out);
         }
+        out.extend(self.held.drain(..).map(Event::Text));
         out
     }
 
@@ -123,6 +129,7 @@ impl Reader {
 
     fn assistant(&mut self, raw: &str, out: &mut Vec<Event>) -> Read {
         let wire: Assistant = serde_json::from_str(raw)?;
+        let made_up = wire.error.is_some() && wire.message.model.as_deref() == Some(MADE_UP);
         if let Some(error) = wire.error {
             self.failure = Some(match error.as_str() {
                 "authentication_failed"
@@ -139,7 +146,7 @@ impl Reader {
             match kind.as_str() {
                 "text" => {
                     let text = serde_json::from_str::<TextBlock>(block.get())?.text;
-                    out.push(Event::Text(Text {
+                    let text = Text {
                         block: whole_block(
                             self.streams.get_mut(&parent),
                             wire.message.id.as_deref(),
@@ -147,7 +154,12 @@ impl Reader {
                         ),
                         part: Part::Whole(text),
                         parent: parent.clone(),
-                    }));
+                    };
+                    if made_up {
+                        self.held.push(text);
+                    } else {
+                        out.push(Event::Text(text));
+                    }
                 }
                 "tool_use" => {
                     let call: ToolUse = serde_json::from_str(block.get())?;
@@ -245,8 +257,20 @@ impl Reader {
             };
             End::Failed { kind, message }
         };
+        for text in self.held.drain(..) {
+            if !repeats(&end, &text) {
+                out.push(Event::Text(text));
+            }
+        }
         out.push(Event::End(end));
         Ok(())
+    }
+}
+
+fn repeats(end: &End, text: &Text) -> bool {
+    match (end, &text.part) {
+        (End::Failed { message, .. }, Part::Whole(text)) => message.contains(text.as_str()),
+        _ => false,
     }
 }
 
@@ -574,6 +598,7 @@ struct Assistant<'a> {
 #[derive(Deserialize)]
 struct AssistantMessage<'a> {
     id: Option<String>,
+    model: Option<String>,
     #[serde(borrow)]
     content: Vec<&'a RawValue>,
 }

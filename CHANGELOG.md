@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.110] - 2026-12-30 (untagged)
+
+### Fixed
+
+- `glyph-agent`: the error of a failed turn, such as a missing login, no
+  longer comes a second time as an answer of the agent. Failed logins are
+  tested on recordings.
+
 ## [0.13.109] - 2026-12-30 (untagged)
 
 ### Added
