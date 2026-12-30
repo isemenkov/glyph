@@ -319,13 +319,16 @@ fn beside(hunks: &[Hunk], side: PairSide, top: Top, from: &ViewRows<'_>, to: &Vi
 }
 
 /// The text `doc` is compared with; `None` without changes, and against
-/// the index when it holds no text of the file. A file not at `HEAD` is
-/// compared with an empty text.
+/// the index when it holds no text of the file. A file not at `HEAD`, or
+/// not there when a review starts, is compared with an empty text.
 fn base_text(doc: &Document, base: ChangesBase) -> Option<Rope> {
-    doc.git_changes()?;
-    let texts = doc.git_base()?;
+    let compared = doc.git.against(base);
+    compared.changes.as_ref()?;
+    let texts = compared.base.as_ref()?;
     match base {
-        ChangesBase::Head => Some(texts.head_text().cloned().unwrap_or_default()),
+        ChangesBase::Head | ChangesBase::Review => {
+            Some(texts.head_text().cloned().unwrap_or_default())
+        }
         ChangesBase::Index => texts.index_text().map(|(text, _)| text.clone()),
     }
 }
@@ -393,9 +396,10 @@ impl Editor {
             ChangesBase::Head if doc.commit_file.is_some() => "parent",
             ChangesBase::Head => "HEAD",
             ChangesBase::Index => "index",
+            ChangesBase::Review => doc.git.review_name,
         };
         let name = format!("{file} @ {version}");
-        let generation = doc.git_base_generation();
+        let generation = doc.git.against(base).generation;
         let base_document = self.open_document(text, None);
         if let Some(doc) = self.documents.get_mut(&base_document) {
             doc.read_only = Some(ReadOnly::Generated);
@@ -585,7 +589,7 @@ impl Editor {
             let known = self
                 .documents
                 .get(&document)
-                .is_some_and(|doc| doc.git_changes().is_some());
+                .is_some_and(|doc| doc.changes_against(base).is_some());
             if !known {
                 self.git.splits.wanted.insert(view, (document, base));
                 continue;
@@ -626,8 +630,9 @@ impl Editor {
         let Some(doc) = self.documents.get(&pair.document) else {
             return;
         };
-        let current = doc.git_base_generation();
-        if generation == current || doc.git.changes_generation != current {
+        let compared = doc.git.against(base);
+        let current = compared.generation;
+        if generation == current || compared.changes_generation != current {
             return;
         }
         let Some(text) = base_text(doc, base) else {
@@ -693,7 +698,7 @@ impl Editor {
         let base_doc = self.documents.get(&pair.base_document)?;
         let doc = self.documents.get(&pair.document)?;
         Some(AlignKey {
-            changes: doc.git_changes_serial(),
+            changes: doc.git.against(pair.base).changes_serial,
             versions: [base_doc.version, doc.version],
             blocks: [base.rows.generation(), view.rows.generation()],
             inlays: doc.inlays.generation(),
@@ -740,7 +745,7 @@ impl Editor {
         let map = view.rows.without(BlockSource::DiffSplit);
         let base_rows = ViewRows::new(&base_map, base_doc.rope.slice(..), self.wrap_of(base));
         let rows = ViewRows::new(&map, doc.rope.slice(..), self.wrap_of(view));
-        let hunks = doc.git_changes()?.shown(pair.base);
+        let hunks = doc.changes_against(pair.base)?.shown(pair.base);
         let uneven = uneven_lines(doc, &map, rows.wraps());
         Some(fillers(hunks, &base_rows, &rows, &uneven))
     }
@@ -821,7 +826,7 @@ impl Editor {
         let hunks = self
             .documents
             .get(&pair.document)?
-            .git_changes()?
+            .changes_against(pair.base)?
             .shown(pair.base);
         let (from_rows, to_rows) = (self.layout_of(from)?, self.layout_of(to)?);
         let line = self.cursor_line_of(pair.view_of(lead))?;
@@ -877,7 +882,7 @@ impl Editor {
         let hunks = self
             .documents
             .get(&pair.document)?
-            .git_changes()?
+            .changes_against(pair.base)?
             .shown(pair.base);
         Some(hunks.iter().map(|hunk| hunk.base.start).collect())
     }
@@ -903,7 +908,7 @@ impl Editor {
         let Some(changes) = self
             .documents
             .get(&document)
-            .and_then(Document::git_changes)
+            .and_then(|doc| doc.changes_against(base))
         else {
             return Vec::new();
         };

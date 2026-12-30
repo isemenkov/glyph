@@ -52,6 +52,42 @@ only the views keeps it.
   resets, ended with its exit status and last lines of stderr. Glyph
   offers no login and stores none.
 
+## Reviewing what changed
+
+`agent/review.rs`, change
+[351](../plans/changes/351-changes-since-review.md). An agent changes
+files by commands too, which it does not report. So Glyph saves the state
+of the project ([git.md](git.md#saved-states)) before a prompt that starts
+a turn and after each answer. The prompt, and what is sent after it, waits
+for that, at most 10 s; the status line says so. When saving fails, the
+prompt is sent all the same.
+
+- **`exp_agents_review`** lists the files that differ between the last
+  review (the first prompt, before one) and now. `A-o` there goes on to
+  the last answer, then the whole conversation. A row says who is known to
+  have changed the file since: `you` (saved or moved in Glyph), `Claude`
+  (an edit it reported), `you and Claude`, or `agent or another program`.
+- **Opening** one shows its changes against the state the list starts
+  from (`ChangesBase::Review`, [git.md](git.md#inline-changes)), a deleted
+  file as it was. Staging and reverting hunks stay on the index and
+  `HEAD`.
+- **`exp_agents_reviewed`** marks the opened files as reviewed, as they
+  were when listed: a later edit comes back in the next review. Files not
+  opened stay. So does one whose changes were shown only in part, because
+  the last answer did not start from the last review.
+- **A state that is missing** is named, never passed over: when the first
+  one could not be saved, the review starts at the next and says so; when
+  its objects are gone (`git gc` can remove some it borrows), files are
+  compared with `HEAD`.
+- **After the agent ended**, a new conversation in its place keeps what
+  was not reviewed. Closing the conversation deletes the states.
+
+Limits: a git repository is needed; ignored files are not seen (the
+picker's title says so), nor files changed inside a submodule; untracked
+files over 10 MB and unreadable ones are left out and named. Prompts sent
+during a turn save no state: their answer starts where the turn before
+ended. Filters of the project run as for `git add`.
+
 ## Trust
 
 `claude -p` runs the hooks of a project without asking, so Glyph asks

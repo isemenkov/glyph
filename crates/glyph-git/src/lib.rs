@@ -17,6 +17,7 @@ mod refs;
 mod repo;
 mod reword;
 mod show;
+mod snapshot;
 mod stash;
 mod status;
 mod sync;
@@ -62,6 +63,11 @@ pub use reword::{
     parse_raw_commits, parse_sign, pushed_args, reword_head_args, subject, update_ref_args,
 };
 pub use show::{Details, FileStat, SHOWN_FILES, parse_show, show_args};
+pub use snapshot::{
+    ALTERNATES_VAR, EMPTY_TREE_ARGS, HEAD_TREE_ARGS, INDEX_INFO_ARGS, INDEX_VAR, OBJECTS_VAR,
+    TreeEntry, UNTRACKED_ARGS, WRITE_TREE_ARGS, add_args, add_pathspecs, alternate, index_info,
+    parse_tree_entries, parse_untracked, read_tree_args, skipped, tree_entries_args,
+};
 pub use stash::{
     STASH_ENV, STASH_LIST_ARGS, STASH_TOP_ARGS, Stash, StashStep, parse_stashes, stash_push_args,
     stash_show_args, stash_step_args,

@@ -68,6 +68,7 @@ impl SyntaxDomain {
                 let text = match side {
                     ChangesBase::Head => "HEAD",
                     ChangesBase::Index => "staged",
+                    ChangesBase::Review => "reviewed",
                 };
                 warn!("cannot parse the {text} text of document {document}: {message}");
             }

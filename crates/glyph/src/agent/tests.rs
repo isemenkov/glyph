@@ -6,6 +6,7 @@ use glyph_config::{EXPERIMENTS, Experiments, KeySequence};
 use glyph_editor::{Invocation, KeyPress, PromptKind, Request};
 
 use super::*;
+use crate::git::tests::git;
 use crate::test_dir::TestDir;
 
 const LIMIT: Duration = Duration::from_secs(20);
@@ -39,6 +40,8 @@ struct Fixture {
     editor: Editor,
     agents: Agents,
     workers: Workers<AgentDone>,
+    /// The project's states saved.
+    saved: usize,
 }
 
 impl Fixture {
@@ -56,13 +59,20 @@ impl Fixture {
         editor.set_experiments(experiments);
         editor.set_directories(project.clone(), project);
         let trusted = dir.path().join("state/trusted.json");
-        let mut agents = Agents::new(Groups::default(), Some(trusted));
+        let mut agents = Agents::new(
+            Groups::default(),
+            AgentFiles {
+                trusted: Some(trusted),
+                snapshots: Some(dir.path().join("state/snapshots")),
+            },
+        );
         agents.program = program;
         Self {
             dir,
             editor,
             agents,
             workers: Workers::new(2, Arc::new(|| {})).unwrap_or_else(|err| panic!("{err}")),
+            saved: 0,
         }
     }
 
@@ -121,6 +131,7 @@ impl Fixture {
             }
         }
         for done in self.workers.take() {
+            self.saved += usize::from(matches!(done, AgentDone::Saved { .. }));
             self.agents.finished(&mut self.editor, done, Instant::now());
         }
     }
@@ -128,7 +139,12 @@ impl Fixture {
     fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
         let deadline = Instant::now() + LIMIT;
         while !done(self) {
-            assert!(Instant::now() < deadline, "{what}: {}", self.said());
+            assert!(
+                Instant::now() < deadline,
+                "{what}: {}; {:?}",
+                self.said(),
+                self.editor.message()
+            );
             self.step();
             thread::sleep(Duration::from_millis(5));
         }
@@ -421,4 +437,92 @@ fn the_list_of_folders_is_kept_apart_from_the_project() {
     let file = fixture.dir.path().join("state/trusted.json");
     fixture.until("the folder is not kept", |_| file.exists());
     assert!(trust::holds(&file, &fixture.dir.path().join("project")).is_ok_and(|held| held));
+}
+
+/// An agent that at each prompt writes `f<n>.txt` and adds a line to
+/// `all.txt` as a command would, reporting no edit.
+fn commands() -> String {
+    format!(
+        "{}n=0\nwhile read -r line; do\nn=$((n + 1))\necho $n > f$n.txt\necho $n >> all.txt\n{}{}done\n",
+        say(INIT),
+        say(&text("Done.")),
+        say(DONE)
+    )
+}
+
+impl Fixture {
+    /// A conversation with `commands` in a repository.
+    fn reviewing() -> Self {
+        let mut fixture = Self::new(&commands());
+        let project = fixture.dir.path().join("project");
+        git(&project, &["init", "-q"]);
+        fs::write(project.join("mine.txt"), "1\n").unwrap_or_else(|err| panic!("{err}"));
+        fixture.open();
+        fixture.until("the trust question", Self::asked_trust);
+        fixture.keys("y");
+        fixture
+    }
+
+    /// Sends the `n`th prompt and waits for its answer and the state
+    /// after it.
+    fn round(&mut self, n: usize) {
+        self.send("go");
+        self.until("the answer", |f| f.said().matches("Done.").count() == n);
+        self.until("the state", |f| f.saved == 2 * n);
+    }
+
+    fn command(&mut self, name: &str) {
+        self.editor
+            .run(name, Invocation::new(Instant::now()))
+            .unwrap_or_else(|err| panic!("{err}"));
+    }
+
+    fn listed(&mut self) -> Vec<String> {
+        self.command("normal_mode");
+        self.command("exp_agents_review");
+        self.until("the review", |f| f.editor.picker().is_some());
+        self.rows()
+    }
+
+    fn close_picker(&mut self) {
+        self.keys("esc");
+        assert!(self.editor.picker().is_none());
+    }
+
+    fn rows(&self) -> Vec<String> {
+        let Some(picker) = self.editor.picker() else {
+            return Vec::new();
+        };
+        (0..picker.len())
+            .filter_map(|n| Some(picker.row(n)?.0.cells[3].text.to_string()))
+            .collect()
+    }
+}
+
+#[test]
+fn a_review_shows_every_answer_since_the_last_one() {
+    let mut fixture = Fixture::reviewing();
+    fixture.round(1);
+    assert_eq!(fixture.listed(), ["all.txt", "f1.txt"]);
+    fixture.close_picker();
+    for n in 2..=5 {
+        let mine = fixture.dir.path().join("project/mine.txt");
+        fs::write(mine, format!("{n}\n")).unwrap_or_else(|err| panic!("{err}"));
+        fixture.command("insert_mode");
+        fixture.round(n);
+    }
+    let all = [
+        "all.txt", "f1.txt", "f2.txt", "f3.txt", "f4.txt", "f5.txt", "mine.txt",
+    ];
+    assert_eq!(fixture.listed(), all);
+    fixture.keys("A-o");
+    fixture.until("the last answer", |f| f.rows().len() != all.len());
+    assert_eq!(fixture.rows(), ["all.txt", "f5.txt"]);
+    fixture.close_picker();
+    fixture.close();
+    let states = fixture.dir.path().join("state/snapshots");
+    fixture.until("the states are still there", |_| {
+        fs::read_dir(&states)
+            .is_ok_and(|entries| entries.flatten().all(|entry| !entry.path().is_dir()))
+    });
 }

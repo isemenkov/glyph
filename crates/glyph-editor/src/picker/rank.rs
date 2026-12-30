@@ -145,7 +145,8 @@ fn ranked_on(
         PickerKind::Files { .. }
         | PickerKind::Projects
         | PickerKind::GitStatus { .. }
-        | PickerKind::CommitFiles { .. } => Config::DEFAULT.match_paths(),
+        | PickerKind::CommitFiles { .. }
+        | PickerKind::Review { .. } => Config::DEFAULT.match_paths(),
         PickerKind::Buffers
         | PickerKind::Commands { .. }
         | PickerKind::Jumps

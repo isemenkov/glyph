@@ -60,6 +60,7 @@ mod wrap;
 pub use activity::{
     Activities, ActivityId, LOADER_DELAY, LOADER_HOLD, LOADER_SECONDS, Loader, Origin, ServerId,
 };
+pub use agent::review::{ChangedBy, ReviewAsk, ReviewFile, ReviewList, ReviewRange, Snapshot};
 pub use agent::{AgentEnd, AgentStatus};
 pub use breadcrumbs::{BreadcrumbPart, Breadcrumbs, Crumb, SYMBOLS_DEBOUNCE};
 pub use code_block::{BlockEdges, CodeBlock, CodeBlocks};

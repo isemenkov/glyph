@@ -72,6 +72,7 @@ impl GitDomain {
             request @ (GitRequest::Repo { .. }
             | GitRequest::Forget { .. }
             | GitRequest::Diff { .. }
+            | GitRequest::ReviewDiff { .. }
             | GitRequest::WriteIndex { .. }
             | GitRequest::ProjectHead { .. }
             | GitRequest::Blame { .. }) => {
@@ -377,6 +378,7 @@ pub(crate) fn shown(request: &GitRequest) -> Shown {
         GitRequest::Repo { .. }
         | GitRequest::Forget { .. }
         | GitRequest::Diff { .. }
+        | GitRequest::ReviewDiff { .. }
         | GitRequest::ProjectHead { .. }
         | GitRequest::Blame { .. }
         | GitRequest::ExplorerStatus { .. }
@@ -392,6 +394,7 @@ pub(super) const fn route(request: &GitRequest) -> Route {
         GitRequest::Repo { .. }
         | GitRequest::Forget { .. }
         | GitRequest::Diff { .. }
+        | GitRequest::ReviewDiff { .. }
         | GitRequest::WriteIndex { .. }
         | GitRequest::Status { .. }
         | GitRequest::ProjectHead { .. }

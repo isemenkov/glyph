@@ -14,6 +14,8 @@ use glyph_remote::Target;
 
 use crate::common::{EditorBuilder, run};
 
+mod review;
+
 const ROOT: &str = "/w";
 /// Longer than an open question ignores keys and than typing pauses.
 const PAUSE: Duration = Duration::from_secs(2);
@@ -145,16 +147,25 @@ impl Talk {
 
     /// The messages sent to the agent since the last call.
     fn sent(&mut self) -> Vec<Vec<u8>> {
-        self.requests()
-            .into_iter()
-            .map(|request| match request {
-                AgentRequest::Send {
-                    conversation: 1,
-                    message,
-                } => message,
-                other => panic!("{other:?}"),
-            })
-            .collect()
+        let mut sent = Vec::new();
+        loop {
+            let requests = self.requests();
+            if requests.is_empty() {
+                return sent;
+            }
+            for request in requests {
+                match request {
+                    AgentRequest::Send {
+                        conversation: 1,
+                        message,
+                    } => sent.push(message),
+                    AgentRequest::Snapshot { step, .. } => {
+                        self.editor.agent_snapshot(step, Err("not here".to_owned()));
+                    }
+                    other => panic!("{other:?}"),
+                }
+            }
+        }
     }
 
     fn asks(&mut self, id: &str, command: &str) {
@@ -285,7 +296,12 @@ fn with_the_experiment_off_there_is_no_command_and_no_conversation() {
     talk.editor.set_experiments(Experiments::none(EXPERIMENTS));
     assert_eq!(talk.requests(), [AgentRequest::End { conversation: 1 }]);
     assert_eq!(talk.editor.documents().count(), 1);
-    for command in ["exp_agents_new", "exp_agents_stop"] {
+    for command in [
+        "exp_agents_new",
+        "exp_agents_review",
+        "exp_agents_reviewed",
+        "exp_agents_stop",
+    ] {
         let ran = talk
             .editor
             .run(command, glyph_editor::Invocation::new(talk.now));

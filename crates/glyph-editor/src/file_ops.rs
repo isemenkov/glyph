@@ -543,6 +543,7 @@ impl Editor {
         };
         let mut followed = Followed::default();
         for done in &outcome.done {
+            self.note_own_file_op(done);
             match done {
                 FileOp::Rename { from, to } | FileOp::Move { from, to } => {
                     followed.moved.extend(self.files_moved(from, to));

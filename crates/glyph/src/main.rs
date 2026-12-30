@@ -50,6 +50,7 @@ use glyph_config::EXPERIMENTS;
 use glyph_editor::{Editor, ProjectAt, RecentProjects};
 use log::{LevelFilter, Log, debug, error, info, warn};
 
+use crate::agent::AgentFiles;
 use crate::files::walk;
 use crate::log_file::{FileLogger, PanicLog, StderrLogger};
 use crate::paths::{Paths, PathsError};
@@ -145,7 +146,7 @@ fn main() {
             recovery: shared.clone(),
             undo: undo_files(&paths, target.as_ref()),
             groups,
-            trusted_folders: paths.as_ref().ok().map(Paths::trusted_folders_file),
+            agent_files: paths.as_ref().map_or_default(AgentFiles::of),
             session: session_files,
             workspace,
             activation,

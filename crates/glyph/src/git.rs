@@ -10,6 +10,7 @@ pub(crate) mod conflict;
 pub(crate) mod diff;
 pub(crate) mod log;
 pub(crate) mod reword;
+pub(crate) mod snapshot;
 pub(crate) mod stash;
 pub(crate) mod status;
 pub(crate) mod sync;
@@ -57,6 +58,8 @@ pub(crate) struct Runner {
     program: OsString,
     groups: Groups,
     timeout: Duration,
+    /// Set for every call, also what `glyph_git::ENV_REMOVE` names.
+    env: Vec<(&'static str, OsString)>,
 }
 
 /// Why a call gave no answer.
@@ -76,7 +79,15 @@ impl Runner {
             program: OsString::from("git"),
             groups,
             timeout: GIT_TIMEOUT,
+            env: Vec::new(),
         }
+    }
+
+    /// The same runner with `env` set for each call besides.
+    pub(crate) fn with_env<const N: usize>(&self, env: [(&'static str, OsString); N]) -> Self {
+        let mut runner = self.clone();
+        runner.env.extend(env);
+        runner
     }
 
     /// The same runner without a time limit.
@@ -156,6 +167,9 @@ impl Runner {
         }
         for name in glyph_git::ENV_REMOVE {
             command.env_remove(name);
+        }
+        for (name, value) in &self.env {
+            command.env(name, value);
         }
         command
     }
@@ -1095,21 +1109,8 @@ impl Git {
                     warn!("{message}");
                 }
             }
-            GitRequest::Diff {
-                document,
-                version,
-                generation,
-                base,
-                text,
-            } => {
-                let job = DiffJob {
-                    document,
-                    version,
-                    generation,
-                    base,
-                    text,
-                };
-                if let Some(job) = self.diffs.request(job) {
+            request @ (GitRequest::Diff { .. } | GitRequest::ReviewDiff { .. }) => {
+                if let Some(job) = DiffJob::asked(request).and_then(|job| self.diffs.request(job)) {
                     self.start_diff(workers, job);
                 }
             }
@@ -1189,7 +1190,7 @@ impl Git {
     {
         let mut next = Some(job);
         while let Some(job) = next.take() {
-            let document = job.document;
+            let (document, review) = (job.document, job.review);
             let panicked = job.clone();
             let started = workers.blocking(
                 move || T::from(GitDone::Diffed(job.run())),
@@ -1199,7 +1200,7 @@ impl Git {
                 Ok(()) => return,
                 Err(message) => {
                     warn!("{message}");
-                    next = self.diffs.finished(document);
+                    next = self.diffs.finished(document, review);
                 }
             }
         }
@@ -1212,12 +1213,15 @@ impl Git {
         T: From<GitDone> + Send + 'static,
     {
         match done.changes {
+            Ok(changes) if done.review => {
+                editor.set_review_changes(done.document, done.version, done.generation, changes);
+            }
             Ok(changes) => {
                 editor.set_git_changes(done.document, done.version, done.generation, changes);
             }
             Err(message) => warn!("cannot diff document {}: {message}", done.document),
         }
-        if let Some(next) = self.diffs.finished(done.document) {
+        if let Some(next) = self.diffs.finished(done.document, done.review) {
             self.start_diff(workers, next);
         }
     }

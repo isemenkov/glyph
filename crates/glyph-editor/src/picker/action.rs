@@ -1,6 +1,7 @@
 use glyph_config::{Key, KeyCode, Modifiers};
 
 use super::{PickerKind, RefsMode};
+use crate::agent::review::ReviewRange;
 use crate::git::tree::ChangeGroup;
 use crate::layout::Axis;
 use crate::lsp::hierarchy::HierarchyView;
@@ -38,7 +39,8 @@ pub enum ActionId {
     DeleteBranch,
     /// Rename the local branch, asking for the name.
     RenameBranch,
-    /// Show the other calls, or the other types, from the same symbol.
+    /// Show the other calls, or the other types, from the same symbol, or
+    /// the next range of a review.
     SwitchView,
 }
 
@@ -211,6 +213,17 @@ const SERVER_MESSAGES: [Action; 1] = [action(RET, "copy", ActionId::Accept, Mark
 
 const COMMIT_FILES: [Action; 1] = [action(RET, "open", ActionId::Accept, Marks::One)];
 
+const fn review(next: &'static str) -> [Action; 2] {
+    [
+        COMMIT_FILES[0],
+        staying(A_O, next, ActionId::SwitchView, Marks::One),
+    ]
+}
+
+const SINCE_REVIEW: [Action; 2] = review("last answer");
+const LAST_ANSWER: [Action; 2] = review("whole conversation");
+const WHOLE_CONVERSATION: [Action; 2] = review("since last review");
+
 const STASHES: [Action; 3] = [
     action(RET, "apply", ActionId::Accept, Marks::One),
     action(A_SHIFT_P, "pop", ActionId::PopStash, Marks::One),
@@ -264,6 +277,11 @@ impl PickerKind {
             Self::Prefixes => &PREFIXES,
             Self::ServerMessages => &SERVER_MESSAGES,
             Self::CommitFiles { .. } => &COMMIT_FILES,
+            Self::Review { range } => match range {
+                ReviewRange::Reviewed => &SINCE_REVIEW,
+                ReviewRange::Answer => &LAST_ANSWER,
+                ReviewRange::Conversation => &WHOLE_CONVERSATION,
+            },
         }
     }
 
@@ -289,6 +307,7 @@ impl PickerKind {
             self,
             Self::GitStatus { .. }
                 | Self::CommitFiles { .. }
+                | Self::Review { .. }
                 | Self::Grep { .. }
                 | Self::Replace { .. }
                 | Self::Locations { .. }
@@ -338,6 +357,7 @@ impl PickerKind {
         if let Self::Symbols { .. }
         | Self::GitStatus { .. }
         | Self::CommitFiles { .. }
+        | Self::Review { .. }
         | Self::Hierarchy { .. } = self
         {
             parts.push(("A-h/A-l".to_owned(), "fold"));
@@ -402,7 +422,7 @@ mod tests {
     use crate::document::DocumentId;
     use crate::picker::GrepOptions;
 
-    fn kinds() -> [PickerKind; 24] {
+    fn kinds() -> [PickerKind; 27] {
         [
             PickerKind::Files {
                 root: PathBuf::from("/r"),
@@ -470,6 +490,15 @@ mod tests {
             },
             PickerKind::Hierarchy {
                 view: HierarchyView::Incoming,
+            },
+            PickerKind::Review {
+                range: ReviewRange::Reviewed,
+            },
+            PickerKind::Review {
+                range: ReviewRange::Answer,
+            },
+            PickerKind::Review {
+                range: ReviewRange::Conversation,
             },
         ]
     }
@@ -549,7 +578,8 @@ mod tests {
             sending,
             [
                 false, false, false, true, true, false, true, false, false, false, false, false,
-                false, false, false, true, true, false, false, false, false, false, false, false
+                false, false, false, true, true, false, false, false, false, false, false, false,
+                false, false, false
             ]
         );
     }
@@ -561,7 +591,8 @@ mod tests {
             marking,
             [
                 true, true, false, true, true, false, true, false, false, false, false, false,
-                true, false, false, true, true, false, false, false, false, true, false, false
+                true, false, false, true, true, false, false, false, false, true, false, false,
+                false, false, false
             ]
         );
         let previews: Vec<bool> = kinds().iter().map(PickerKind::previews).collect();
@@ -569,7 +600,8 @@ mod tests {
             previews,
             [
                 true, true, true, true, true, false, true, false, false, false, false, false, true,
-                true, true, true, true, true, false, true, true, true, true, true
+                true, true, true, true, true, false, true, true, true, true, true, true, true,
+                true
             ]
         );
     }
@@ -618,6 +650,9 @@ mod tests {
                 "ret apply all  tab mark  A-d drop  A-J/A-K file  A-p preview",
                 "ret apply  A-P pop  A-d drop  A-p preview",
                 "ret go to  C-v/C-s split  A-o outgoing  A-h/A-l fold  A-H/A-L all  A-p preview",
+                "ret open  A-o last answer  A-h/A-l fold  A-H/A-L all  A-J/A-K file  A-p preview",
+                "ret open  A-o whole conversation  A-h/A-l fold  A-H/A-L all  A-J/A-K file  A-p preview",
+                "ret open  A-o since last review  A-h/A-l fold  A-H/A-L all  A-J/A-K file  A-p preview",
             ]
         );
     }

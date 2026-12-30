@@ -195,6 +195,8 @@ pub(crate) fn line_text(text: &Rope, line: usize) -> String {
 pub enum ChangesBase {
     Head,
     Index,
+    /// The state a review of an agent's changes starts from.
+    Review,
 }
 
 impl ChangesBase {
@@ -202,13 +204,15 @@ impl ChangesBase {
         match self {
             Self::Head => 0,
             Self::Index => 1,
+            Self::Review => 2,
         }
     }
 
-    /// The base's text: the file at `HEAD` or in the index.
+    /// The base's text: the file at `HEAD`, which a review's state takes the
+    /// place of, or in the index.
     fn text(self, base: &Base) -> Option<&Rope> {
         match self {
-            Self::Head => base.head_text(),
+            Self::Head | Self::Review => base.head_text(),
             Self::Index => base.index_text().map(|(text, _)| text),
         }
     }
@@ -281,11 +285,12 @@ impl Changes {
         hunks_on(&self.hunks, lines)
     }
 
-    /// The hunks against `base`.
+    /// The hunks against `base`; a review's changes are a `Changes` of
+    /// their own (`Document::changes_against`), its state their `HEAD`.
     #[must_use]
     pub fn shown(&self, base: ChangesBase) -> &[Hunk] {
         match base {
-            ChangesBase::Head => &self.hunks,
+            ChangesBase::Head | ChangesBase::Review => &self.hunks,
             ChangesBase::Index => &self.unstaged,
         }
     }
@@ -749,9 +754,11 @@ fn range_lines(text: RopeSlice<'_>, range: TextRange) -> Range<usize> {
     first..last + 1
 }
 
-/// The focused document's changes, or the message to show without them.
+/// The focused document's changes, against the review's state when the view
+/// shows those, or the message to show without them.
 fn focused_changes<'a>(ctx: &'a Context<'_>) -> Result<&'a Changes, &'static str> {
-    ctx.document().git_changes().ok_or("not a git file")
+    let base = ctx.view().changes_base().unwrap_or(ChangesBase::Head);
+    ctx.document().changes_against(base).ok_or("not a git file")
 }
 
 /// Where the hunks of the focused view start, in chars: in its document,
@@ -1225,7 +1232,11 @@ fn git_diff_toggle(ctx: &mut Context<'_>) -> Result<(), EditorError> {
         editor.set_message("changes shown");
         return Ok(());
     }
-    if ctx.document().git_changes().is_none() {
+    if ctx
+        .document()
+        .changes_against(ctx.document().toggled_base())
+        .is_none()
+    {
         ctx.editor_mut().set_message("not a git file");
         return Ok(());
     }
@@ -1379,21 +1390,37 @@ impl Document {
     /// that is not text.
     #[must_use]
     pub const fn git_changes(&self) -> Option<&Changes> {
-        self.git.changes.as_ref()
+        self.git.compared.changes.as_ref()
     }
 
     /// Raised whenever `git_changes` is replaced by a new diff or
     /// dropped; edits since move them and raise the version instead.
     #[must_use]
     pub const fn git_changes_serial(&self) -> u64 {
-        self.git.changes_serial
+        self.git.compared.changes_serial
+    }
+
+    /// As `git_changes`, for a view that shows changes against `base`.
+    #[must_use]
+    pub const fn changes_against(&self, base: ChangesBase) -> Option<&Changes> {
+        self.git.against(base).changes.as_ref()
+    }
+
+    /// What the changes are shown against when they are asked for: the
+    /// review's state while the document is under review, else `HEAD`.
+    const fn toggled_base(&self) -> ChangesBase {
+        if self.git.review.base.is_some() {
+            ChangesBase::Review
+        } else {
+            ChangesBase::Head
+        }
     }
 }
 
 impl Editor {
     /// Hides the changes of the view's document in it when they show,
-    /// against either base, or else shows them against `HEAD`; true when
-    /// they show now.
+    /// against any base, or else shows them, against the state of a review
+    /// while it is under one and `HEAD` otherwise; true when they show now.
     ///
     /// # Errors
     ///
@@ -1405,7 +1432,11 @@ impl Editor {
             .ok_or(EditorError::UnknownView(view))?;
         let shown = v.changes_shown.remove(&v.document).is_none();
         if shown {
-            v.changes_shown.insert(v.document, ChangesBase::Head);
+            let base = self
+                .documents
+                .get(&v.document)
+                .map_or(ChangesBase::Head, Document::toggled_base);
+            v.changes_shown.insert(v.document, base);
         }
         self.sync_change_blocks();
         Ok(shown)
@@ -1439,26 +1470,30 @@ impl Editor {
                 let _ = self.set_blocks(view, BlockSource::GitDiff, Vec::new());
                 continue;
             };
+            let compared = match base {
+                ChangesBase::Head | ChangesBase::Index => &git.compared,
+                ChangesBase::Review => &git.review,
+            };
             let side = &mut git.old[base.slot()];
-            let key = (git.changes_serial, doc.version, side.serial, base);
+            let key = (compared.changes_serial, doc.version, side.serial, base);
             if v.changes_key == Some(key) {
                 continue;
             }
             v.changes_key = Some(key);
-            let text = git.base.as_ref().and_then(|kept| base.text(kept));
-            let blocks = match (&git.changes, text) {
+            let text = compared.base.as_ref().and_then(|kept| base.text(kept));
+            let blocks = match (&compared.changes, text) {
                 (Some(changes), Some(text)) => {
                     let syntax = side
                         .syntax
                         .as_ref()
-                        .filter(|kept| kept.generation == git.generation)
+                        .filter(|kept| kept.generation == compared.generation)
                         .map(|kept| &kept.syntax);
                     change_blocks(
                         changes.shown(base),
                         text,
                         syntax,
                         &mut side.rows,
-                        (git.changes_serial, side.serial),
+                        (compared.changes_serial, side.serial),
                     )
                 }
                 _ => Vec::new(),
@@ -1476,11 +1511,14 @@ impl Editor {
         };
         let git = &mut doc.git;
         let grammar = doc.syntax.as_ref().map(Syntax::grammar);
-        let text = git
+        let compared = git.against(side);
+        let generation = compared.generation;
+        let text = compared
             .base
             .as_ref()
             .and_then(|base| side.text(base))
-            .filter(|text| text.len_bytes() <= WHOLE_FILE_LIMIT);
+            .filter(|text| text.len_bytes() <= WHOLE_FILE_LIMIT)
+            .cloned();
         let old = &mut git.old[side.slot()];
         let (Some(grammar), Some(text)) = (grammar, text) else {
             if old.syntax.take().is_some() {
@@ -1488,7 +1526,6 @@ impl Editor {
             }
             return;
         };
-        let generation = git.generation;
         if old
             .syntax
             .as_ref()
@@ -1507,7 +1544,7 @@ impl Editor {
                 side,
                 generation,
                 grammar,
-                text: text.clone(),
+                text,
             }));
     }
 
@@ -1525,7 +1562,7 @@ impl Editor {
         let Some(git) = self.documents.get_mut(&document).map(|doc| &mut doc.git) else {
             return false;
         };
-        let current = git.generation;
+        let current = git.against(side).generation;
         let old = &mut git.old[side.slot()];
         let Some(kept) = old.syntax.as_mut().filter(|kept| {
             kept.generation == generation
@@ -1544,41 +1581,38 @@ impl Editor {
     pub(crate) fn queue_git_diffs(&mut self) {
         let now = Instant::now();
         for (&document, doc) in &mut self.documents {
-            let git = &mut doc.git;
-            let Some(base) = &git.base else {
-                continue;
-            };
-            if !diffable(base) {
-                git.set_changes(None);
-                git.diff_due = None;
-                continue;
-            }
-            let want = (doc.version, git.generation);
-            if git.diff_asked == Some(want) {
-                git.diff_due = None;
-                continue;
-            }
-            let edited = git
-                .diff_asked
-                .is_some_and(|(_, generation)| generation == git.generation);
-            if edited {
-                if git
-                    .diff_due
-                    .is_none_or(|(version, _)| version != doc.version)
-                {
-                    git.diff_due = Some((doc.version, now + DIFF_DEBOUNCE));
+            for side in COMPARED {
+                let compared = doc.git.against_mut(side);
+                let Some(base) = &compared.base else {
+                    continue;
+                };
+                if !diffable(base) {
+                    compared.set_changes(None);
+                    compared.diff_due = None;
+                    continue;
                 }
-                continue;
+                let want = (doc.version, compared.generation);
+                if compared.diff_asked == Some(want) {
+                    compared.diff_due = None;
+                    continue;
+                }
+                let edited = compared
+                    .diff_asked
+                    .is_some_and(|(_, generation)| generation == compared.generation);
+                if edited {
+                    if compared
+                        .diff_due
+                        .is_none_or(|(version, _)| version != doc.version)
+                    {
+                        compared.diff_due = Some((doc.version, now + DIFF_DEBOUNCE));
+                    }
+                    continue;
+                }
+                compared.diff_asked = Some(want);
+                compared.diff_due = None;
+                let request = diff_request(document, side, want, base, &doc.rope);
+                self.requests.push(Request::Git(request));
             }
-            git.diff_asked = Some(want);
-            git.diff_due = None;
-            self.requests.push(Request::Git(GitRequest::Diff {
-                document,
-                version: doc.version,
-                generation: git.generation,
-                base: base.clone(),
-                text: doc.rope.clone(),
-            }));
         }
     }
 
@@ -1586,35 +1620,31 @@ impl Editor {
     pub(crate) fn git_diff_deadline(&self) -> Option<Instant> {
         self.documents
             .values()
-            .filter_map(|doc| doc.git.diff_due.map(|(_, at)| at))
+            .flat_map(|doc| COMPARED.map(|side| doc.git.against(side).diff_due))
+            .flatten()
+            .map(|(_, at)| at)
             .min()
     }
 
     /// Asks for the diffs due at `now`.
     pub(crate) fn git_diff_tick(&mut self, now: Instant) {
         for (&document, doc) in &mut self.documents {
-            let git = &mut doc.git;
-            let Some((version, at)) = git.diff_due else {
-                continue;
-            };
-            if at > now {
-                continue;
+            for side in COMPARED {
+                let compared = doc.git.against_mut(side);
+                let Some((version, _)) = compared.diff_due.take_if(|(_, at)| *at <= now) else {
+                    continue;
+                };
+                let Some(base) = &compared.base else {
+                    continue;
+                };
+                if version != doc.version {
+                    continue;
+                }
+                let want = (version, compared.generation);
+                compared.diff_asked = Some(want);
+                let request = diff_request(document, side, want, base, &doc.rope);
+                self.requests.push(Request::Git(request));
             }
-            git.diff_due = None;
-            let Some(base) = &git.base else {
-                continue;
-            };
-            if version != doc.version {
-                continue;
-            }
-            git.diff_asked = Some((version, git.generation));
-            self.requests.push(Request::Git(GitRequest::Diff {
-                document,
-                version,
-                generation: git.generation,
-                base: base.clone(),
-                text: doc.rope.clone(),
-            }));
         }
     }
 
@@ -1627,15 +1657,68 @@ impl Editor {
         generation: u64,
         changes: Option<Changes>,
     ) -> bool {
+        self.set_changes(document, ChangesBase::Head, version, generation, changes)
+    }
+
+    /// The answer to `GitRequest::ReviewDiff`, taken as `set_git_changes`
+    /// takes its own.
+    pub fn set_review_changes(
+        &mut self,
+        document: DocumentId,
+        version: u64,
+        generation: u64,
+        changes: Option<Changes>,
+    ) -> bool {
+        self.set_changes(document, ChangesBase::Review, version, generation, changes)
+    }
+
+    fn set_changes(
+        &mut self,
+        document: DocumentId,
+        side: ChangesBase,
+        version: u64,
+        generation: u64,
+        changes: Option<Changes>,
+    ) -> bool {
         let Some(doc) = self.documents.get_mut(&document) else {
             return false;
         };
-        if doc.version != version || doc.git.generation != generation {
+        let compared = doc.git.against_mut(side);
+        if doc.version != version || compared.generation != generation {
             return false;
         }
-        doc.git.set_changes(changes);
-        doc.git.changes_generation = generation;
+        compared.set_changes(changes);
+        compared.changes_generation = generation;
         true
+    }
+}
+
+/// One base of each comparison a document can have.
+const COMPARED: [ChangesBase; 2] = [ChangesBase::Head, ChangesBase::Review];
+
+fn diff_request(
+    document: DocumentId,
+    side: ChangesBase,
+    (version, generation): (u64, u64),
+    base: &Base,
+    text: &Rope,
+) -> GitRequest {
+    let (base, text) = (base.clone(), text.clone());
+    match side {
+        ChangesBase::Head | ChangesBase::Index => GitRequest::Diff {
+            document,
+            version,
+            generation,
+            base,
+            text,
+        },
+        ChangesBase::Review => GitRequest::ReviewDiff {
+            document,
+            version,
+            generation,
+            base,
+            text,
+        },
     }
 }
 

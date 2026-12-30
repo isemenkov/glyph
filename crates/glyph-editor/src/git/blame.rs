@@ -208,7 +208,7 @@ impl Editor {
         let doc = self.documents.get(&document)?;
         Some(Key {
             version: doc.version,
-            generation: doc.git.generation,
+            generation: doc.git.compared.generation,
         })
     }
 

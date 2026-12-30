@@ -6,7 +6,7 @@ use glyph_config::{Key, KeyCode, KeySequence, Modifiers};
 use glyph_core::Rope;
 use glyph_editor::{
     ArgKind, Editor, GrepOptions, HierarchyView, Keymap, Lookup, Mode, ObjectId, PickerKind,
-    RefsMode, typed_commands,
+    RefsMode, ReviewRange, typed_commands,
 };
 
 const USER: &str = "/c/glyph/keymap.toml";
@@ -870,6 +870,7 @@ fn picker_row(kind: &PickerKind) -> &'static str {
         PickerKind::GitStatus { .. } => "Git status",
         PickerKind::Replace { .. } => "Replace review",
         PickerKind::CommitFiles { .. } => "Commit files",
+        PickerKind::Review { .. } => "Agent review",
         PickerKind::Refs { .. } => "Branches",
         PickerKind::Remotes { .. } => "Remotes",
         PickerKind::Stashes { .. } => "Stashes",
@@ -886,6 +887,9 @@ fn picker_kinds() -> Vec<PickerKind> {
     vec![
         PickerKind::Files { root: root.clone() },
         PickerKind::Buffers,
+        PickerKind::Review {
+            range: ReviewRange::Reviewed,
+        },
         PickerKind::Commands {
             count: None,
             register: None,

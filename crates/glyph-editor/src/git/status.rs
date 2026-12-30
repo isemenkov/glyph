@@ -508,11 +508,16 @@ impl Editor {
         Ok(())
     }
 
+    /// The view that opens `path` next shows its changes against `base`.
+    pub(crate) fn show_changes_at(&mut self, path: PathBuf, base: ChangesBase) {
+        self.git.status.show_changes.insert(path, base);
+    }
+
     fn show_changes_on_open(&mut self, target: &Target, bases: &BTreeMap<PathBuf, ChangesBase>) {
         if let Target::Path(path) = target
             && let Some(&base) = bases.get(path)
         {
-            self.git.status.show_changes.insert(path.clone(), base);
+            self.show_changes_at(path.clone(), base);
         }
     }
 

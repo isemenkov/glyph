@@ -21,7 +21,7 @@ pub use glyph_git::{ObjectId, Repo};
 
 use crate::document::{Document, DocumentId, ReadOnly};
 use crate::editor::Editor;
-use crate::git::diff::{Changes, OldSide};
+use crate::git::diff::{Changes, ChangesBase, OldSide};
 use crate::request::{GitRequest, Request};
 
 /// The state of each git feature, owned by its module under `git`.
@@ -100,14 +100,10 @@ pub enum IndexWrite {
     Remove,
 }
 
-/// A document's place in git.
+/// Texts a document is compared with, and how it differs from them.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct GitState {
-    asked: bool,
-    repo: Option<Repo>,
+pub(crate) struct Compared {
     pub(crate) base: Option<Base>,
-    /// The newest refresh applied.
-    refresh: u64,
     /// Raised whenever `base` changes.
     pub(crate) generation: u64,
     pub(crate) changes: Option<Changes>,
@@ -120,9 +116,42 @@ pub(crate) struct GitState {
     pub(crate) diff_asked: Option<(u64, u64)>,
     /// When the diff of an edited version is asked for.
     pub(crate) diff_due: Option<(u64, Instant)>,
-    /// The old lines of the inline changes against `HEAD`, then against
-    /// the index.
-    pub(crate) old: [OldSide; 2],
+}
+
+impl Compared {
+    fn clear(&mut self) {
+        if self.base.take().is_some() {
+            self.generation += 1;
+        }
+        self.set_changes(None);
+        self.diff_due = None;
+    }
+
+    pub(crate) fn set_changes(&mut self, changes: Option<Changes>) {
+        if self.changes.is_some() || changes.is_some() {
+            self.changes = changes;
+            self.changes_serial += 1;
+        }
+    }
+}
+
+/// A document's place in git.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct GitState {
+    asked: bool,
+    repo: Option<Repo>,
+    /// Against `HEAD` and the index.
+    pub(crate) compared: Compared,
+    /// Against the state a review of an agent's changes starts from, which
+    /// is the `HEAD` side here; no refresh replaces it.
+    pub(crate) review: Compared,
+    /// What the state of `review` is called.
+    pub(crate) review_name: &'static str,
+    /// The newest refresh applied.
+    refresh: u64,
+    /// The old lines of the inline changes against `HEAD`, the index, then
+    /// the review's state.
+    pub(crate) old: [OldSide; 3],
     pub(crate) head: Option<glyph_git::Head>,
     /// The newest refresh whose `head` was applied.
     pub(crate) head_refresh: u64,
@@ -150,19 +179,35 @@ impl GitState {
             self.conflicts.clear();
             self.conflicts_serial += 1;
         }
-        if self.base.take().is_some() {
-            self.generation += 1;
-        }
-        self.set_changes(None);
-        self.diff_due = None;
+        self.compared.clear();
         self.blame = blame::DocBlame::default();
     }
 
-    pub(crate) fn set_changes(&mut self, changes: Option<Changes>) {
-        if self.changes.is_some() || changes.is_some() {
-            self.changes = changes;
-            self.changes_serial += 1;
+    pub(crate) const fn against(&self, base: ChangesBase) -> &Compared {
+        match base {
+            ChangesBase::Head | ChangesBase::Index => &self.compared,
+            ChangesBase::Review => &self.review,
         }
+    }
+
+    pub(crate) const fn against_mut(&mut self, base: ChangesBase) -> &mut Compared {
+        match base {
+            ChangesBase::Head | ChangesBase::Index => &mut self.compared,
+            ChangesBase::Review => &mut self.review,
+        }
+    }
+
+    /// Compares the document with `base` for a review, `name` what that
+    /// state is called; `None` ends it.
+    pub(crate) fn set_review(&mut self, base: Option<Base>, name: &'static str) {
+        self.review_name = name;
+        if self.review.base == base {
+            return;
+        }
+        self.review.set_changes(None);
+        self.review.diff_due = None;
+        self.review.base = base;
+        self.review.generation += 1;
     }
 }
 
@@ -177,13 +222,13 @@ impl Document {
     /// repository, before the first read and for an untracked file.
     #[must_use]
     pub const fn git_base(&self) -> Option<&Base> {
-        self.git.base.as_ref()
+        self.git.compared.base.as_ref()
     }
 
     /// Raised whenever `git_base` changes.
     #[must_use]
     pub const fn git_base_generation(&self) -> u64 {
-        self.git.generation
+        self.git.compared.generation
     }
 }
 
@@ -263,13 +308,14 @@ impl Editor {
             return false;
         }
         doc.git.refresh = refresh;
-        if doc.git.base != base {
+        let compared = &mut doc.git.compared;
+        if compared.base != base {
             if base.is_none() {
-                doc.git.set_changes(None);
+                compared.set_changes(None);
             }
-            doc.git.base = base;
-            doc.git.generation += 1;
-            doc.git.diff_due = None;
+            compared.base = base;
+            compared.generation += 1;
+            compared.diff_due = None;
         }
         true
     }

@@ -582,6 +582,14 @@ restore and history merge, pure); the recent projects since change
 - **Trusted folders**, those the user lets a coding agent start in
   ([agents.md](agents.md#trust)): `<state dir>/trusted-folders.json`, a
   list of paths with links resolved, written only on a yes.
+- **States of a project** saved for a review
+  ([agents.md](agents.md#reviewing-what-changed)):
+  `<state dir>/agent-snapshots/<time>-<pid>/`, mode `0700`, one folder
+  for a conversation, with git objects and copies of the index. They hold
+  the project's untracked files that are not ignored. Glyph deletes the
+  folder when the conversation is closed and when it quits. It holds the
+  folder's `lock` meanwhile; a folder with a free lock, left by a crash,
+  goes when the next conversation saves its first state.
 - **Recent projects**, one for every project: `<state dir>/projects.json`,
   `{"version": 1, "projects": [{"root": …, "last-used": …}]}`, newest
   first, each project once, at most 50, `last-used` in Unix seconds.

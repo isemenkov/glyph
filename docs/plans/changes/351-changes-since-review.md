@@ -61,6 +61,34 @@ Out of scope: projects without git (a message says why), ignored files
 Submodules, LFS, files with filters, a cold disk, a merge in progress:
 tried before the code, results in this plan.
 
+Tried by shell on 2026-12-30, git 2.98.0, `git-lfs` 3.8.1, in throwaway
+repositories; "untouched" is every file in `.git` byte for byte as before.
+
+| Case | Found | So |
+|---|---|---|
+| Submodule | Its commit is seen, files changed in it are not | A named limit |
+| Repository inside, not a submodule | As a submodule, with a warning; without a commit `git add` stops | `--ignore-errors`, the folder named |
+| File that cannot be read | `git add` stops; with `--ignore-errors` the rest is taken, exit status 1 | Taken, the file named |
+| LFS | Content is right, but the filter copies the file into `.git/lfs` | `lfs.storage` set to Glyph's folder: untouched |
+| Other filters | Run on each file whose size or time changed; a required one that fails stops `git add` | The step is not covered, with git's reason |
+| Merge in progress | Files as they are, markers included; untouched | Nothing |
+| Split index | Writes a new `sharedindex` into `.git` | `core.splitIndex=false`: untouched |
+| Sparse checkout | A file outside it is refused | `--sparse` |
+| No commit yet, linked worktree, borrowed objects, file system monitor | Right and untouched | Nothing |
+
+Time on the maintainer's disk (ext4), the first snapshot, one with
+nothing changed, and one with the files' contents out of memory (their
+names and times stayed in it, dropping those needs root):
+
+| Repository | First | Again | Contents out of memory |
+|---|---|---|---|
+| Glyph, 1390 files | 270 ms | 135 ms | 239 ms |
+| 20 000 files | 1304 ms | 509 ms | 1239 ms |
+| Glyph and 20 untracked files of 9 MB | 4358 ms | 841 ms | not tried |
+
+Slower than the 10 to 74 ms of change 339, which were in memory. So the
+prompt waits visibly, for at most 10 seconds.
+
 ## Phase B — Snapshots
 
 Taking, comparing, removing old ones.
@@ -108,7 +136,32 @@ Files, ranges, reviewed files, the mark for unknown origin.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| States stay until the conversation is deleted, at most 30 days | Until it is closed or Glyph quits; what a crash left goes with the next conversation | A closed conversation cannot be opened again before change [355](355-several-conversations.md), so nothing could use them |
+| A snapshot before each prompt | Before each that starts a turn; the answer to one sent during a turn starts at the state after that turn | The agent is changing files then, a state in between would split its answer at a random place |
+| `.git` is byte for byte the same | The bytes are; git sets the time of objects and shared indexes it uses | It does so with every object it would write again, and it keeps them from `git gc` |
+| `core.splitIndex=false` for `git add` (Phase A) | For every call that writes the index | `git write-tree` split it again |
+| A repository inside without a commit is named (Phase A, git 2.98) | Also with the shorter message of git 2.47 | The dev container has that version |
+| Not planned | A file opened from the last answer counts as reviewed only when it did not change between the last review and that answer | Else changes never shown would count |
+| Not planned | A review whose list arrives in insert mode says so and opens nothing | It would take the keys of a text being typed |
+| Not planned | The preview of a deleted file says that `ret` shows it | Its text can be in Glyph's folder, which previews do not read |
+| Reviewed state per conversation | Kept by a new conversation that takes the place of one that ended | What was not reviewed would be lost with a crash of the agent |
+| `commands.rs`, `crates/glyph-ui/src/` where the base is named | Commands in `agent.rs`; the base is named in `git/diff_split.rs`; `crates/glyph-ui/src/gutter.rs` for its marks | Where the commands and names of their kind are |
+| Files as listed | Also `git.rs`, `document.rs`, `file_ops.rs`, `editor/documents.rs`, `git/blame.rs`, `git/commit_files.rs`, `git/status.rs`, `pickers.rs`, `picker/action.rs`, `item.rs`, `rank.rs`, `request/agent.rs`, `request/git.rs`, `lib.rs`; in `glyph` `agent.rs`, `app.rs`, `app/agent.rs`, `app/git.rs`, `app/syntax.rs`, `git.rs`, `git/diff.rs`, `main.rs`, `paths.rs`; the fuzz target `git_output.rs`, the bench `git_snapshot.rs`; `docs/keymap.md`, `docs/architecture/editing-model.md`, `testing.md` | Wiring, tests and the keys of the new picker |
 
 ## Status
 
-Planned, waiting for approval.
+Implemented 2026-12-30, 0.13.113 (untagged). A scripted agent that
+changes files by commands, in a real repository, had every change listed
+after one and after five answers, own edits in between included; a commit
+and a switch of branch are tried on the states alone. Not tried with the
+real `claude` or in the window. A state of 20 000 files takes 581 ms the
+first time and 44 ms with nothing changed in the bench (files in memory,
+dev container); on the maintainer's disk see Phase A, measured with the
+same calls by shell. The tests of `glyph-git`, `glyph-editor`, `glyph`
+and `glyph-ui` pass, `make lint` and `ci/test.sh` are clean. The full
+check is left to `CI`, which has not run on it.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| Files changed inside a submodule | The state holds its commit only; each would need a state of its own | None planned |
+| Ignored files, projects without git, the turn behind a line | Out of scope | None planned |

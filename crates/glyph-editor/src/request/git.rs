@@ -23,6 +23,15 @@ pub enum GitRequest {
     Repo { document: DocumentId, path: PathBuf },
     /// The document closed or lost its path; forget it.
     Forget { document: DocumentId },
+    /// As `Diff`, against the state a review starts from; the answer goes
+    /// to `Editor::set_review_changes`.
+    ReviewDiff {
+        document: DocumentId,
+        version: u64,
+        generation: u64,
+        base: Base,
+        text: Rope,
+    },
     /// Compute the changes of `text`, the document at `version`, against
     /// `base` of `generation`; the answer goes to
     /// `Editor::set_git_changes`.

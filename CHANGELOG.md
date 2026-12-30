@@ -4,6 +4,19 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.113] - 2026-12-30 (untagged)
+
+### Added
+
+- **Experimental:** `agents`, a review of everything that changed since
+  your last one, also by commands Claude ran or by other programs.
+  `exp_agents_review` lists the changed files, each opened with its
+  changes, and says who is known to have changed it; `A-o` there shows the
+  last answer or the whole conversation instead. `exp_agents_reviewed`
+  marks what you opened as reviewed. For this Glyph saves the state of the
+  project before each prompt and after each answer, in a folder of its
+  own; it needs a git repository, and ignored files are not seen.
+
 ## [0.13.112] - 2026-12-30 (untagged)
 
 ### Added

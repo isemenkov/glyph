@@ -94,14 +94,22 @@ impl Editor {
         let len = doc.rope.len_chars();
         let text = doc.rope.to_string();
         let text = text.trim_end();
-        if open.state == State::Ready {
+        let starts = open.state == State::Ready;
+        if starts {
             open.state = State::Working;
         }
         let change = open
             .transcript
             .push(Key::Note, false, conversation::quoted(text));
         self.write_conversation(Some(change), true);
-        self.tell_agent(glyph_agent::prompt(text));
+        let message = glyph_agent::prompt(text);
+        if starts {
+            let waits = self.save_before_prompt();
+            if let Some(open) = &mut self.agents.open {
+                open.waits = waits;
+            }
+        }
+        self.tell_agent(message);
         self.window.popups.close_completion();
         self.seal_focused();
         let changes = ChangeSet::from_edits(len, [Edit::delete(0, len)])?;

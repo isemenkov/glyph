@@ -33,6 +33,7 @@ use winit::platform::wayland::WindowAttributesExtWayland;
 use winit::window::{ActivationToken, CursorIcon, Window, WindowId};
 
 use crate::activity::{Guard, Loader};
+use crate::agent::AgentFiles;
 use crate::blink::Blink;
 use crate::config_files::{Settings, Snippets};
 use crate::files::disk::QuitStep;
@@ -115,7 +116,7 @@ pub(crate) fn run(
         recovery: shared,
         undo,
         groups,
-        trusted_folders,
+        agent_files,
         session,
         workspace,
         activation,
@@ -195,7 +196,7 @@ pub(crate) fn run(
         search: SearchDomain::default(),
         syntax: SyntaxDomain::default(),
         shell: ShellDomain::new(&groups),
-        agent: AgentDomain::new(&groups, trusted_folders),
+        agent: AgentDomain::new(&groups, agent_files),
         remote: RemoteDomain::default(),
         session: SessionDomain::new(config_state, shared.clone(), session, instance, opening),
         ui: UiDomain::new(clipboard, log),
@@ -279,8 +280,7 @@ pub(crate) struct StateFiles {
     pub(crate) recovery: Option<Arc<Shared>>,
     pub(crate) undo: Option<Arc<UndoFiles>>,
     pub(crate) groups: Groups,
-    /// The file of the folders a coding agent may start in.
-    pub(crate) trusted_folders: Option<PathBuf>,
+    pub(crate) agent_files: AgentFiles,
     pub(crate) session: Option<crate::session::Files>,
     pub(crate) workspace: Option<Workspace>,
     pub(crate) activation: Option<ActivationToken>,

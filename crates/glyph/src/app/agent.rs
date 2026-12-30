@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use std::time::Instant;
 
 use glyph_editor::AgentRequest;
@@ -6,7 +5,7 @@ use glyph_editor::AgentRequest;
 use super::ssh::Route;
 use super::{Ctx, Then};
 use crate::activity::Shown;
-use crate::agent::{AgentDone, Agents};
+use crate::agent::{AgentDone, AgentFiles, Agents};
 use crate::lsp::Groups;
 
 /// The coding agents running.
@@ -16,10 +15,9 @@ pub(super) struct AgentDomain {
 }
 
 impl AgentDomain {
-    /// `trusted` is the file of the folders an agent may start in.
-    pub(super) fn new(groups: &Groups, trusted: Option<PathBuf>) -> Self {
+    pub(super) fn new(groups: &Groups, files: AgentFiles) -> Self {
         Self {
-            agents: Agents::new(groups.clone(), trusted),
+            agents: Agents::new(groups.clone(), files),
         }
     }
 
@@ -39,9 +37,23 @@ impl AgentDomain {
     }
 }
 
-/// The prompt's status line shows what the agent does.
-pub(crate) const fn shown(_: &AgentRequest) -> Shown {
-    Shown::Nothing
+/// The prompt's status line shows what the agent does, and that it waits
+/// for a state to be saved.
+pub(crate) fn shown(request: &AgentRequest) -> Shown {
+    match request {
+        AgentRequest::Review(_) => Shown::Label("reading what changed".to_owned()),
+        AgentRequest::ReviewFile { file, .. } => {
+            Shown::Label(format!("reading {}", file.file.path.display()))
+        }
+        AgentRequest::Reviewed { .. } => Shown::Label("marking as reviewed".to_owned()),
+        AgentRequest::Trusted { .. }
+        | AgentRequest::Trust { .. }
+        | AgentRequest::Start { .. }
+        | AgentRequest::Send { .. }
+        | AgentRequest::End { .. }
+        | AgentRequest::Snapshot { .. }
+        | AgentRequest::ForgetSnapshots => Shown::Nothing,
+    }
 }
 
 pub(super) const fn route(_: &AgentRequest) -> Route {

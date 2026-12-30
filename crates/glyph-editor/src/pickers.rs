@@ -552,7 +552,8 @@ impl Editor {
             | PickerKind::Grep { .. }
             | PickerKind::Line { .. }
             | PickerKind::Prefixes
-            | PickerKind::CommitFiles { .. } => None,
+            | PickerKind::CommitFiles { .. }
+            | PickerKind::Review { .. } => None,
             PickerKind::ServerMessages => Some((self.server_message_items(), Vec::new())),
         }
     }
@@ -588,6 +589,10 @@ impl Editor {
             }
             PickerKind::Locations { .. } => {
                 self.open_picker(resume.kind.clone(), resume.items.clone(), false)
+            }
+            PickerKind::Review { range } => {
+                self.ask_review(*range, None);
+                return;
             }
             PickerKind::Replace { .. } => self.resume_review(resume.kind.clone()),
             PickerKind::CommitFiles { .. } => resume
@@ -903,6 +908,10 @@ impl Editor {
             self.send_picker_rows();
             return Ok(());
         }
+        if let (ActionId::SwitchView, PickerKind::Review { range }) = (id, &kind) {
+            self.switch_review(*range);
+            return Ok(());
+        }
         if id == ActionId::SwitchView {
             self.switch_hierarchy();
             return Ok(());
@@ -1105,6 +1114,7 @@ impl Editor {
             | Target::Prefix(_)
             | Target::ServerMessage { .. }
             | Target::CommitFile(_)
+            | Target::ReviewFile(_)
             | Target::Stash(_)
             | Target::CommitDir { .. } => Ok(()),
         }
@@ -1221,17 +1231,14 @@ impl Editor {
                 self.open_commit_file(*file);
                 return Ok(());
             }
+            Target::ReviewFile(file) => {
+                self.close_picker();
+                self.open_review_file(file);
+                return Ok(());
+            }
             target @ (Target::Ref { .. } | Target::AllRefs) => {
                 self.close_picker();
-                match kind {
-                    PickerKind::Refs {
-                        mode: RefsMode::Switch { root, .. },
-                    } => self.switch_to(root.clone(), &target),
-                    PickerKind::Refs { mode } => {
-                        self.accept_ref(&target, *mode == RefsMode::Filter);
-                    }
-                    _ => {}
-                }
+                self.accept_ref_row(kind, &target);
                 return Ok(());
             }
             target @ (Target::Path(_)
@@ -1246,6 +1253,16 @@ impl Editor {
         }
         self.scroll_to_cursor(self.window.focused);
         Ok(())
+    }
+
+    fn accept_ref_row(&mut self, kind: &PickerKind, target: &Target) {
+        match kind {
+            PickerKind::Refs {
+                mode: RefsMode::Switch { root, .. },
+            } => self.switch_to(root.clone(), target),
+            PickerKind::Refs { mode } => self.accept_ref(target, *mode == RefsMode::Filter),
+            _ => {}
+        }
     }
 
     /// An action that keeps the picker open, on `targets`.
@@ -1474,6 +1491,7 @@ impl Editor {
                 text: text.clone(),
             }),
             Target::CommitFile(file) => crate::git::commit_files::commit_preview(file),
+            Target::ReviewFile(file) => Some(file.preview()),
             Target::Project(_)
             | Target::Action { .. }
             | Target::Lens { .. }

@@ -10,7 +10,8 @@ use glyph_git::{
     parse_entries, parse_hash, parse_hash_text, parse_head, parse_head_state, parse_history,
     parse_ids, parse_lost_commits, parse_messages, parse_patch, parse_paths, parse_progress,
     parse_raw_commits, parse_ref_list, parse_refs, parse_remotes, parse_show, parse_sign,
-    parse_staged, parse_stashes, parse_status, parse_upstream, switch_error,
+    parse_staged, parse_stashes, parse_status, parse_tree_entries, parse_untracked, parse_upstream,
+    skipped, switch_error,
 };
 use libfuzzer_sys::fuzz_target;
 
@@ -56,6 +57,11 @@ const PARSERS: &[Parser] = &[
     |out| drop(parse_staged(out)),
     |out| drop(parse_stashes(out)),
     |out| drop(parse_status(out)),
+    |out| {
+        drop(parse_tree_entries(out));
+        drop(parse_untracked(out));
+        drop(skipped(out));
+    },
     |out| drop(parse_upstream(out, "main")),
     |out| {
         let text = String::from_utf8_lossy(out);

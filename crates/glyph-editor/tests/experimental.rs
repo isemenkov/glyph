@@ -182,6 +182,8 @@ fn every_experimental_builtin_command_has_its_experiment() {
         experimental,
         [
             "exp_agents_new",
+            "exp_agents_review",
+            "exp_agents_reviewed",
             "exp_agents_stop",
             "exp_snippets_end",
             "exp_snippets_next",

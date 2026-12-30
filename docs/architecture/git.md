@@ -997,7 +997,13 @@ the gutter signs stay either way.
   [209](../plans/changes/209-inline-changes-against-index.md)):
   `ChangesBase::Head` or `Index`, `View::changes_base()`. The toggle
   hides a shown document whatever its base, else shows it against
-  `HEAD`. The status picker opens a file from a `Changes` row against
+  `HEAD`. The third base, `Review`, is the state a review of an agent's
+  changes starts from ([agents.md](agents.md#reviewing-what-changed)):
+  texts and changes of its own (`GitState::review`, a `Compared` like
+  `GitState::compared` for the other two), which no refresh replaces and
+  `GitRequest::ReviewDiff` computes. A document under review is toggled
+  against it, also one that is not in git, and `goto` and select of
+  hunks go by it while it shows. The status picker opens a file from a `Changes` row against
   the index, as that row's preview diffs it; from `Staged`,
   `Conflicts` and `Untracked`, against `HEAD`. A folder or header row
   gives its group's base to every file under it; a file in two opened
@@ -1210,6 +1216,29 @@ Change [277](../plans/changes/277-git-blame.md),
   committed yet`, in the inlay color, cut as the end-of-line
   diagnostics are. A line with diagnostic rows under it or an
   end-of-line diagnostic shows those instead.
+
+### Saved states
+
+`git/snapshot.rs` saves the files of a work tree as a tree without
+writing into the repository (change
+[351](../plans/changes/351-changes-since-review.md)): a copy of the index
+(`GIT_INDEX_FILE`), `git add --all` and `git write-tree`, new objects in a
+folder of Glyph's (`GIT_OBJECT_DIRECTORY`) and the repository's as
+alternate. `Runner::with_env` sets these after `ENV_REMOVE` has dropped
+inherited ones. Two calls would still write into the git dir and are told
+not to: a split index (`core.splitIndex=false`) and the LFS filter
+(`lfs.storage`). git does set the time of objects and shared indexes it
+uses, which keeps them from `git gc`; their bytes stay.
+
+Two states are compared and read by the calls of
+[Commit files](#commit-files), a tree in place of the commit. Marking
+files as reviewed writes a tree that has them from the newer state and
+the rest from the older.
+
+A state that needs more than 10 s fails. `make bench ARGS="--bench
+git_snapshot"` (2026-12-30, dev container, files in memory), 20 000
+untracked files: 581 ms the first time, 44 ms with nothing changed. On
+the maintainer's disk: change 351, Phase A.
 
 ### Diff measurements
 

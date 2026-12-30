@@ -22,8 +22,10 @@ use crate::view::ViewId;
 
 mod conversation;
 mod prompt;
+pub(crate) mod review;
 
 use conversation::{Change, Key, Transcript};
+use review::Review;
 
 /// The experiment that turns the conversation on.
 pub const EXPERIMENT: &str = "agents";
@@ -39,7 +41,7 @@ const UNREADABLE: &str = "Glyph cannot read this request, so it was refused.";
 const NO_CHOICES: &str =
     "Glyph cannot show a choice yet. Ask in plain text and end the turn to wait for the answer.";
 
-pub(crate) const BUILTIN: [Command; 2] = [
+pub(crate) const BUILTIN: [Command; 4] = [
     Command {
         name: "exp_agents_new",
         doc: "Start a conversation with Claude in the project, or go to the open one.",
@@ -50,6 +52,18 @@ pub(crate) const BUILTIN: [Command; 2] = [
         name: "exp_agents_stop",
         doc: "Stop what Claude is doing; the conversation goes on.",
         run: stop,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "exp_agents_review",
+        doc: "Pick a file that changed since your last review, whoever changed it, and open it with its changes.",
+        run: review::review,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "exp_agents_reviewed",
+        doc: "Mark the changes you opened from the review as reviewed; files not opened stay.",
+        run: review::reviewed,
         scope: Scope::Global,
     },
 ];
@@ -119,6 +133,9 @@ struct Conversation {
     stops: u64,
     /// When the usage limit reached ends, in seconds since 1970.
     resets: Option<u64>,
+    /// The saving of the project's state the messages in `held` wait for.
+    waits: Option<u64>,
+    held: Vec<Vec<u8>>,
 }
 
 /// The conversation open, if any.
@@ -130,6 +147,18 @@ pub(crate) struct Agents {
     open: Option<Conversation>,
     /// When a key was pressed last.
     last_key: Option<Instant>,
+    review: Option<Review>,
+    /// States of the project asked to be saved so far.
+    steps: u64,
+    /// Other questions of reviews asked so far.
+    asks: u64,
+}
+
+impl Agents {
+    const fn next_ask(&mut self) -> u64 {
+        self.asks += 1;
+        self.asks
+    }
 }
 
 fn open(ctx: &mut Context<'_>) -> Result<(), EditorError> {
@@ -155,6 +184,7 @@ impl Editor {
             State::Ended => "ended",
             _ if !open.questions.is_empty() => "asks",
             State::Ready => "ready",
+            State::Working if open.waits.is_some() => "saves the project's state",
             State::Working => "working",
             State::Stopping => "stopping",
         };
@@ -222,7 +252,10 @@ impl Editor {
             unreadable: 0,
             stops: 0,
             resets: None,
+            waits: None,
+            held: Vec::new(),
         });
+        self.begin_review(root);
         self.write_conversation(Some(cleared), true);
         self.show_agent();
         if trusted {
@@ -327,7 +360,11 @@ impl Editor {
     }
 
     fn tell_agent(&mut self, message: Vec<u8>) {
-        if let Some(open) = &self.agents.open {
+        if let Some(open) = &mut self.agents.open {
+            if open.waits.is_some() {
+                open.held.push(message);
+                return;
+            }
             self.requests.push(Request::Agent(AgentRequest::Send {
                 conversation: open.id,
                 message,
@@ -364,6 +401,7 @@ impl Editor {
             }
             Event::ToolCall(call) => {
                 self.agent_works();
+                self.note_agent_call(&call.id, &call.action);
                 self.with_transcript(|open| {
                     let row =
                         conversation::call_row(&call.action, &open.root, call.parent.is_some());
@@ -371,6 +409,7 @@ impl Editor {
                 });
             }
             Event::ToolResult(result) => {
+                self.note_agent_result(&result.call, result.failed);
                 if result.failed {
                     self.with_transcript(|open| {
                         let failed = if open.state == State::Stopping {
@@ -457,6 +496,7 @@ impl Editor {
             && open.state == State::Ready
         {
             open.state = State::Working;
+            self.turn_goes_on();
         }
     }
 
@@ -548,6 +588,7 @@ impl Editor {
 
     fn agent_turn_ended(&mut self, end: End) {
         self.withdraw_questions();
+        self.save_after_answer();
         let resets = self.agents.open.as_mut().and_then(|open| {
             open.state = State::Ready;
             open.resets.take()
@@ -582,7 +623,11 @@ impl Editor {
         if open.id != conversation || open.state == State::Ended {
             return;
         }
+        let worked = matches!(open.state, State::Working | State::Stopping);
         open.state = State::Ended;
+        if worked {
+            self.save_after_answer();
+        }
         self.withdraw_questions();
         self.say(match end {
             AgentEnd::Missing => {
@@ -708,6 +753,7 @@ impl Editor {
                 conversation: open.id,
             }));
         }
+        self.end_review();
         for window in self.all_windows_mut() {
             window.prompt.take_if(|prompt| prompt.kind().is_of_agent());
         }

@@ -34,6 +34,7 @@ pub use rank::{CellChar, Narrow, RANK_CAP, Ranked, Row, rank, rank_after};
 use source::Live;
 pub use source::Source;
 
+use crate::agent::review::ReviewRange;
 use crate::document::DocumentId;
 use crate::git::tree::ChangeTree;
 use crate::line::LineInput;
@@ -120,6 +121,8 @@ pub enum PickerKind {
         id: ObjectId,
         title: String,
     },
+    /// The files that changed in `range`, to open with their changes.
+    Review { range: ReviewRange },
 }
 
 /// How grep matches its query: as a regex rather than literal text, case
@@ -304,7 +307,7 @@ impl PickerKind {
             Self::Line { .. } => &LINE,
             Self::Prefixes => &PREFIXES,
             Self::ServerMessages => &SERVER_MESSAGES,
-            Self::CommitFiles { .. } => &COMMIT_FILES,
+            Self::CommitFiles { .. } | Self::Review { .. } => &COMMIT_FILES,
         }
     }
 
@@ -336,7 +339,8 @@ impl PickerKind {
             | Self::Line { .. }
             | Self::Prefixes
             | Self::ServerMessages
-            | Self::CommitFiles { .. } => Source::Static,
+            | Self::CommitFiles { .. }
+            | Self::Review { .. } => Source::Static,
         }
     }
 
@@ -372,6 +376,7 @@ impl PickerKind {
             Self::Prefixes => "prefixes",
             Self::ServerMessages => "server-messages",
             Self::CommitFiles { .. } => "commit-files",
+            Self::Review { .. } => "review",
         }
     }
 
@@ -1026,6 +1031,9 @@ impl Picker {
         }
         if let PickerKind::CommitFiles { title, .. } = &self.kind {
             return Some(vec![part(title.clone(), None)]);
+        }
+        if let PickerKind::Review { range } = &self.kind {
+            return Some(vec![part(range.title().to_owned(), None)]);
         }
         if let PickerKind::Hierarchy { view } = &self.kind {
             return Some(vec![part(view.title().to_owned(), None)]);

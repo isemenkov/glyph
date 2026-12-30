@@ -464,8 +464,8 @@ fn rust_file() -> (Editor, DocumentId) {
     let path = std::path::PathBuf::from("/r/a.rs");
     let document = editor.open_document(Rope::from_str("fn b() {}\n"), Some(path));
     let git = git_of(&mut editor, document);
-    git.base = Some(base(Some("fn a() {}\n"), None));
-    git.generation = 1;
+    git.compared.base = Some(base(Some("fn a() {}\n"), None));
+    git.compared.generation = 1;
     (editor, document)
 }
 
@@ -483,7 +483,7 @@ fn the_syntax_serial_of_a_base_rises_with_every_change() {
     assert_eq!(serial(&editor), 1, "asked");
     assert!(editor.base_parse_result(document, ChangesBase::Head, 1, Grammar::Rust, rust_tree()));
     assert_eq!(serial(&editor), 2, "a tree came");
-    git_of(&mut editor, document).base = None;
+    git_of(&mut editor, document).compared.base = None;
     editor.queue_base_parse(document, ChangesBase::Head);
     assert_eq!(serial(&editor), 3, "dropped");
 }
@@ -493,7 +493,7 @@ fn a_base_tree_of_an_older_base_or_another_language_is_refused() {
     let (mut editor, document) = rust_file();
     editor.queue_base_parse(document, ChangesBase::Head);
     let mut answer = |generation, grammar, now| {
-        git_of(&mut editor, document).generation = now;
+        git_of(&mut editor, document).compared.generation = now;
         editor.base_parse_result(
             document,
             ChangesBase::Head,
@@ -514,7 +514,7 @@ fn a_base_is_parsed_again_after_its_text_or_its_language_changed() {
     let mut asked = |generation, grammar| {
         if let Some(doc) = editor.documents.get_mut(&document) {
             doc.set_grammar(Some(grammar));
-            doc.git.generation = generation;
+            doc.git.compared.generation = generation;
         }
         editor.requests.clear();
         editor.queue_base_parse(document, ChangesBase::Head);

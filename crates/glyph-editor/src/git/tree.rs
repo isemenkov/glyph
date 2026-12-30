@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use glyph_git::{ChangedFile, EntryKind, FileChange, StatusEntry};
 use nucleo_matcher::{Config, Matcher};
 
+use crate::agent::review::ReviewFile;
 use crate::file_icon::FileIcon;
 use crate::git::commit_files::CommitFile;
 use crate::picker::pattern::WordPattern;
@@ -154,6 +155,14 @@ fn count(n: Option<u64>) -> String {
     n.map_or_else(|| "-".to_owned(), |n| n.to_string())
 }
 
+/// The text a query matches: `old -> new` for a rename or copy.
+fn renamed_path(file: &ChangedFile) -> String {
+    match &file.old {
+        Some(old) => format!("{} -> {}", old.display(), file.path.display()),
+        None => file.path.to_string_lossy().into_owned(),
+    }
+}
+
 const fn commit_style(change: FileChange) -> CellStyle {
     match change {
         FileChange::Added => CellStyle::Added,
@@ -179,6 +188,7 @@ enum Kind {
         old: Option<String>,
     },
     Commit(Box<CommitFile>),
+    Review(Box<ReviewFile>),
 }
 
 /// One node: its group, none in a commit's tree, what it is, the name
@@ -227,6 +237,20 @@ impl Leaf for CommitFile {
 
     fn kind(&self) -> Kind {
         Kind::Commit(Box::new(self.clone()))
+    }
+
+    fn sums(&self) -> Option<Sums> {
+        Some(Sums::of(&self.file))
+    }
+}
+
+impl Leaf for ReviewFile {
+    fn path(&self) -> &Path {
+        &self.file.path
+    }
+
+    fn kind(&self) -> Kind {
+        Kind::Review(Box::new(self.clone()))
     }
 
     fn sums(&self) -> Option<Sums> {
@@ -354,6 +378,15 @@ impl ChangeTree {
     /// The rows of a commit's `files` in place of the old, under no
     /// header, the folds kept by path.
     pub(crate) fn set_commit_files(&mut self, files: &[CommitFile]) {
+        self.set_plain(files);
+    }
+
+    /// The rows of a review's `files`, as those of a commit.
+    pub(crate) fn set_review_files(&mut self, files: &[ReviewFile]) {
+        self.set_plain(files);
+    }
+
+    fn set_plain(&mut self, files: &[impl Leaf]) {
         self.changes.clear();
         let mut nodes = Vec::new();
         let mut folder = Folder::default();
@@ -457,6 +490,9 @@ impl ChangeTree {
             Target::CommitFile(file) if file.root == self.root => {
                 Some((None, false, file.file.path.clone()))
             }
+            Target::ReviewFile(file) if file.root == self.root => {
+                Some((None, false, file.file.path.clone()))
+            }
             _ => None,
         }
     }
@@ -543,6 +579,7 @@ impl ChangeTree {
         };
         match (&change.kind, change.group) {
             (Kind::Commit(file), _) => Target::CommitFile(file.clone()),
+            (Kind::Review(file), _) => Target::ReviewFile(file.clone()),
             (_, Some(group)) => Target::Change {
                 group,
                 path,
@@ -559,10 +596,8 @@ impl ChangeTree {
         match &change.kind {
             Kind::Header { .. } | Kind::Dir { .. } => None,
             Kind::File { .. } => Some(change.path.to_string_lossy().into_owned()),
-            Kind::Commit(file) => Some(match &file.file.old {
-                Some(old) => format!("{} -> {}", old.display(), file.file.path.display()),
-                None => file.file.path.to_string_lossy().into_owned(),
-            }),
+            Kind::Commit(file) => Some(renamed_path(&file.file)),
+            Kind::Review(file) => Some(renamed_path(&file.file)),
         }
     }
 
@@ -690,26 +725,31 @@ impl ChangeTree {
                         letter_style(letter, change.group.unwrap_or(ChangeGroup::Changes)),
                     ),
                 ),
-                Kind::Commit(file) => (
-                    file_icon(),
-                    Cell::styled(change.name.as_str(), CellStyle::Normal),
-                    empty(),
-                    Cell::styled(
-                        file.file
-                            .old
-                            .as_ref()
-                            .map_or_default(|old| old.to_string_lossy().into_owned()),
-                        CellStyle::Dim,
-                    ),
-                    Some(Cell::styled(
-                        format!("+{} −{}", count(file.file.added), count(file.file.deleted)),
-                        CellStyle::Dim,
-                    )),
-                    Cell::styled(
-                        file.file.change.letter().to_string(),
-                        commit_style(file.file.change),
-                    ),
-                ),
+                Kind::Commit(_) | Kind::Review(_) => {
+                    let (file, note) = match &change.kind {
+                        Kind::Review(review) => (&review.file, review.notes()),
+                        Kind::Commit(commit) => (
+                            &commit.file,
+                            commit
+                                .file
+                                .old
+                                .as_ref()
+                                .map_or_default(|old| old.to_string_lossy().into_owned()),
+                        ),
+                        _ => continue,
+                    };
+                    (
+                        file_icon(),
+                        Cell::styled(change.name.as_str(), CellStyle::Normal),
+                        empty(),
+                        Cell::styled(note, CellStyle::Dim),
+                        Some(Cell::styled(
+                            format!("+{} −{}", count(file.added), count(file.deleted)),
+                            CellStyle::Dim,
+                        )),
+                        Cell::styled(file.change.letter().to_string(), commit_style(file.change)),
+                    )
+                }
             };
             let mut cells = vec![lead.guides, lead.fold, icon, name, mark, detail];
             if change.group.is_none() {
@@ -724,7 +764,10 @@ impl ChangeTree {
 
 impl Change {
     const fn is_dir(&self) -> bool {
-        !matches!(self.kind, Kind::File { .. } | Kind::Commit(_))
+        !matches!(
+            self.kind,
+            Kind::File { .. } | Kind::Commit(_) | Kind::Review(_)
+        )
     }
 }
 

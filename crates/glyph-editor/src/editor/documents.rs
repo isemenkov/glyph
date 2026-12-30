@@ -95,6 +95,7 @@ impl Editor {
             self.set_message(err.to_string());
         }
         if let Some(path) = self.documents.get(&id).and_then(|doc| doc.path.clone()) {
+            self.review_file_opened(&path);
             self.show_status_changes(&path, place);
         }
         if previewed {
@@ -454,6 +455,7 @@ impl Editor {
             self.refresh_code_lenses(document);
         }
         if let Some(path) = self.documents[&document].path().map(Path::to_path_buf) {
+            self.note_own_change(&path);
             self.refresh_explorer_for(&path);
             self.refresh_explorer_git_for(&path);
         }

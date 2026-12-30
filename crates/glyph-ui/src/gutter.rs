@@ -184,7 +184,7 @@ impl Gutter {
         x: f32,
         quads: &mut Vec<Quad>,
     ) {
-        let Some(changes) = document_of(editor, self.view).and_then(|doc| doc.git_changes()) else {
+        let Some(document) = document_of(editor, self.view) else {
             return;
         };
         let base = editor
@@ -192,13 +192,18 @@ impl Gutter {
             .ok()
             .and_then(glyph_editor::View::changes_base);
         let shown = screen.lines();
-        let old: &[Hunk] = base.map_or(&[], |base| changes.shown_in(base, shown.clone()));
+        let old: &[Hunk] = base
+            .and_then(|base| Some((base, document.changes_against(base)?)))
+            .map_or(&[], |(base, changes)| changes.shown_in(base, shown.clone()));
         let old: Vec<&Hunk> = old.iter().filter(|hunk| !hunk.base.is_empty()).collect();
         for hunk in &old {
             let rect = old_mark(hunk, map, screen, x);
             sign(rect, frame.theme.diff_deleted, hunk.stage, area, quads);
         }
-        for hunk in changes.hunks_in(shown) {
+        let signs = document
+            .git_changes()
+            .map_or(&[][..], |changes| changes.hunks_in(shown));
+        for hunk in signs {
             let replaced = hunk.current.is_empty()
                 && old
                     .iter()

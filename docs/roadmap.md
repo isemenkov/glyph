@@ -388,7 +388,7 @@ Locus offers IME (`text-input-v3`) from 0.5.27 when its `input.input_method` swi
 | [348](plans/changes/348-agent-messages.md) | New crate `glyph-agent`: the messages of `claude -p` read and written, turned into Glyph's own events; nothing uses it yet | done | 0.13.109 (untagged) |
 | [349](plans/changes/349-agent-conversation.md) | **Experimental** `agents`: a conversation with the installed Claude Code, its prompt view below, permission questions, trust question per folder, stopping it | done | 0.13.112 (untagged) |
 | [350](plans/changes/350-reload-while-focused.md) | Files changed by another program show at once instead of on the next focus; a reload with several changed places keeps the cursors between them | done | 0.13.105 (untagged) |
-| [351](plans/changes/351-changes-since-review.md) | **Experimental** `agents`: everything that changed since your last review, found by snapshots, commands included | planned | next patch (untagged) |
+| [351](plans/changes/351-changes-since-review.md) | **Experimental** `agents`: everything that changed since your last review, found by snapshots, commands included | done | 0.13.113 (untagged) |
 | [352](plans/changes/352-comments-to-the-agent.md) | **Experimental** `agents`: comments on lines, files and answers, shown under their line and in a list, sent to the agent at once | planned | next patch (untagged) |
 | [353](plans/changes/353-files-for-the-agent.md) | **Experimental** `agents`: start a conversation with files or add them, from the text, the pickers and the explorer | planned | next patch (untagged) |
 | [354](plans/changes/354-agent-plans.md) | **Experimental** `agents`: read, comment on and accept the agent's plans; answer its choices | planned | next patch (untagged) |

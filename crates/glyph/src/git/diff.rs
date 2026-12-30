@@ -4,12 +4,14 @@
 use std::collections::BTreeMap;
 
 use glyph_core::Rope;
-use glyph_editor::{Base, Changes, DocumentId};
+use glyph_editor::{Base, Changes, DocumentId, GitRequest};
 
 /// One diff the editor asked for.
 #[derive(Debug, Clone)]
 pub(crate) struct DiffJob {
     pub(crate) document: DocumentId,
+    /// Against the state a review starts from, not `HEAD` and the index.
+    pub(crate) review: bool,
     pub(crate) version: u64,
     pub(crate) generation: u64,
     pub(crate) base: Base,
@@ -20,12 +22,43 @@ pub(crate) struct DiffJob {
 #[derive(Debug)]
 pub(crate) struct DiffDone {
     pub(crate) document: DocumentId,
+    pub(crate) review: bool,
     pub(crate) version: u64,
     pub(crate) generation: u64,
     pub(crate) changes: Result<Option<Changes>, String>,
 }
 
 impl DiffJob {
+    /// The job of a `Diff` or `ReviewDiff`.
+    pub(crate) fn asked(request: GitRequest) -> Option<Self> {
+        let review = matches!(request, GitRequest::ReviewDiff { .. });
+        let (GitRequest::Diff {
+            document,
+            version,
+            generation,
+            base,
+            text,
+        }
+        | GitRequest::ReviewDiff {
+            document,
+            version,
+            generation,
+            base,
+            text,
+        }) = request
+        else {
+            return None;
+        };
+        Some(Self {
+            document,
+            review,
+            version,
+            generation,
+            base,
+            text,
+        })
+    }
+
     pub(crate) fn run(self) -> DiffDone {
         let changes = Changes::compute(&self.base, &self.text, self.version);
         self.done(Ok(changes))
@@ -34,6 +67,7 @@ impl DiffJob {
     pub(crate) const fn done(&self, changes: Result<Option<Changes>, String>) -> DiffDone {
         DiffDone {
             document: self.document,
+            review: self.review,
             version: self.version,
             generation: self.generation,
             changes,
@@ -41,30 +75,31 @@ impl DiffJob {
     }
 }
 
-/// At most one diff runs per document; the newest asked for meanwhile
-/// waits, in place of any older waiting one.
+/// At most one diff runs per document and kind of base; the newest asked
+/// for meanwhile waits, in place of any older waiting one.
 #[derive(Debug, Default)]
 pub(crate) struct Diffs {
-    running: BTreeMap<DocumentId, Option<DiffJob>>,
+    running: BTreeMap<(DocumentId, bool), Option<DiffJob>>,
 }
 
 impl Diffs {
     /// The job to start now, or `None` when it waits.
     pub(crate) fn request(&mut self, job: DiffJob) -> Option<DiffJob> {
-        if let Some(waiting) = self.running.get_mut(&job.document) {
+        if let Some(waiting) = self.running.get_mut(&(job.document, job.review)) {
             *waiting = Some(job);
             return None;
         }
-        self.running.insert(job.document, None);
+        self.running.insert((job.document, job.review), None);
         Some(job)
     }
 
     /// After the document's running diff finished: the waiting one to
     /// start next.
-    pub(crate) fn finished(&mut self, document: DocumentId) -> Option<DiffJob> {
-        let next = self.running.remove(&document).flatten();
+    pub(crate) fn finished(&mut self, document: DocumentId, review: bool) -> Option<DiffJob> {
+        let key = (document, review);
+        let next = self.running.remove(&key).flatten();
         if next.is_some() {
-            self.running.insert(document, None);
+            self.running.insert(key, None);
         }
         next
     }
@@ -92,6 +127,7 @@ mod tests {
     fn job(document: DocumentId, version: u64) -> DiffJob {
         DiffJob {
             document,
+            review: false,
             version,
             generation: 1,
             base: base("a\n", "a\n"),
@@ -109,10 +145,15 @@ mod tests {
         assert!(diffs.request(job(a, 2)).is_none());
         assert!(diffs.request(job(a, 3)).is_none());
         assert_eq!(diffs.request(job(b, 1)).map(|j| j.version), Some(1));
-        assert_eq!(diffs.finished(a).map(|j| j.version), Some(3));
-        assert!(diffs.finished(a).is_none());
-        assert!(diffs.finished(b).is_none());
+        assert_eq!(diffs.finished(a, false).map(|j| j.version), Some(3));
+        assert!(diffs.finished(a, false).is_none());
+        assert!(diffs.finished(b, false).is_none());
         assert_eq!(diffs.request(job(a, 4)).map(|j| j.version), Some(4));
+        let review = DiffJob {
+            review: true,
+            ..job(a, 5)
+        };
+        assert_eq!(diffs.request(review).map(|j| j.version), Some(5));
     }
 
     #[test]
@@ -139,6 +180,7 @@ mod tests {
                     text,
                 }) => Some(DiffJob {
                     document,
+                    review: false,
                     version,
                     generation,
                     base,

@@ -567,6 +567,7 @@ marked *many* applies to all of them):
 | Git status (`space g g`) | `ret` open, `C-v` open beside its base (one file; many or untracked: split), `C-s` split, `A-s` stage, `A-u` unstage (many; a folder row takes its files); `A-h` / `A-l` fold / unfold the folder, `A-H` / `A-L` fold / unfold all; `A-j` / `A-k` next / previous group; `A-J` / `A-K` next / previous file |
 | Replace review (after `A-R`) | `ret` apply every change listed, `A-d` drop (many), `esc` cancel; `A-J` / `A-K` first change of the next / previous file |
 | Commit files (log `d`) | `ret` open (a folder: fold); `A-h` / `A-l` fold / unfold the folder, `A-H` / `A-L` fold / unfold all; `A-J` / `A-K` next / previous file |
+| Agent review (`exp_agents_review`) | `ret` open with its changes (a folder: fold); `A-o` since the last review → the last answer → the whole conversation; `A-h` / `A-l` fold / unfold the folder, `A-H` / `A-L` fold / unfold all; `A-J` / `A-K` next / previous file |
 | Branches (`space g b`, log `p`, `P`) | `ret` switch / go to / show; switch: `A-d` delete the local branch (asks first, again before losing commits), `A-r` rename it |
 | Remotes (`space g P` without upstream) | `ret` push |
 | Stashes (`space g Z`) | `ret` apply, `A-P` pop, `A-d` drop (asks first) |

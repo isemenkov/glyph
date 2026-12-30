@@ -32,6 +32,10 @@ name = "large_file_memory"
 harness = false
 
 [[bench]]
+name = "git_snapshot"
+harness = false
+
+[[bench]]
 name = "text"
 harness = false
 

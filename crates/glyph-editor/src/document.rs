@@ -442,7 +442,8 @@ impl Document {
     pub(crate) fn before_edit(&self) -> Option<Rope> {
         (self.syntax.is_some()
             || self.synced.is_some()
-            || self.git.changes.is_some()
+            || self.git.compared.changes.is_some()
+            || self.git.review.changes.is_some()
             || self.block_edges.borrow().holds())
         .then(|| self.rope.clone())
     }
@@ -463,8 +464,10 @@ impl Document {
         let Some(before) = before else {
             return;
         };
-        if let Some(git) = &mut self.git.changes {
-            git.map(changes, &before, &self.rope);
+        for compared in [&mut self.git.compared, &mut self.git.review] {
+            if let Some(git) = &mut compared.changes {
+                git.map(changes, &before, &self.rope);
+            }
         }
         let tree = self
             .syntax
@@ -638,12 +641,15 @@ mod tests {
         });
         assert!(synced.before_edit().is_some());
         let mut changed = doc();
-        changed.git.changes = Some(crate::git::diff::Changes {
+        changed.git.compared.changes = Some(crate::git::diff::Changes {
             hunks: Vec::new(),
             unstaged: Vec::new(),
             staged: Vec::new(),
             version: 0,
         });
         assert!(changed.before_edit().is_some());
+        let mut reviewed = doc();
+        reviewed.git.review.changes = changed.git.compared.changes;
+        assert!(reviewed.before_edit().is_some());
     }
 }

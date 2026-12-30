@@ -2182,8 +2182,9 @@ and `:exp_…` alike. The default keymap binds no `exp_` command.
 `:` commands named `exp_…` are gated the same way (`ExperimentOff`,
 left out of completion and the palette). Current: `exp_snippets_next`,
 `exp_snippets_prev`, `exp_snippets_end` (experiment `snippets`,
-[popups](#popups)), `exp_agents_new` and `exp_agents_stop` (experiment
-`agents`, [agents.md](agents.md#in-the-editor)).
+[popups](#popups)), `exp_agents_new`, `exp_agents_stop`,
+`exp_agents_review` and `exp_agents_reviewed` (experiment `agents`,
+[agents.md](agents.md#in-the-editor)).
 
 ### Hex and ssh commands
 

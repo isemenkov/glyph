@@ -75,6 +75,11 @@ impl Paths {
         self.state.join("trusted-folders.json")
     }
 
+    /// The states of projects saved for reviews of an agent's changes.
+    pub(crate) fn snapshots_dir(&self) -> PathBuf {
+        self.state.join("agent-snapshots")
+    }
+
     pub(crate) fn ensure_state_dir(&self) -> io::Result<()> {
         create_private_dir(&self.state)
     }

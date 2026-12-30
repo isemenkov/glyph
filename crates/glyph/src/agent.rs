@@ -7,12 +7,17 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use glyph_agent::Event;
-use glyph_editor::{AgentEnd, AgentRequest, Editor};
+use glyph_editor::{
+    AgentEnd, AgentRequest, CommitText, Editor, ObjectId, ReviewFile, ReviewList, Snapshot,
+};
 use log::{info, warn};
 use smol::channel::{self, Receiver, Sender};
 
+use crate::git::Runner;
+use crate::git::snapshot::Store;
 use crate::lsp::Groups;
-use crate::workers::Workers;
+use crate::paths::Paths;
+use crate::workers::{self, Workers};
 use task::Task;
 
 pub(crate) mod processes;
@@ -42,6 +47,23 @@ pub(crate) enum AgentDone {
         conversation: u64,
         end: AgentEnd,
     },
+    Saved {
+        step: u64,
+        result: Result<Snapshot, String>,
+    },
+    Compared {
+        seq: u64,
+        result: Result<ReviewList, String>,
+    },
+    Read {
+        seq: u64,
+        file: Box<ReviewFile>,
+        result: Result<CommitText, String>,
+    },
+    Marked {
+        seq: u64,
+        result: Result<ObjectId, String>,
+    },
 }
 
 /// An agent running. Dropping it ends the agent.
@@ -54,6 +76,24 @@ struct Running {
     gone: Receiver<()>,
 }
 
+/// What agents keep in the state dir.
+#[derive(Debug, Default)]
+pub(crate) struct AgentFiles {
+    /// The file of the folders an agent may start in.
+    trusted: Option<PathBuf>,
+    /// The folder of the projects' states saved for reviews.
+    snapshots: Option<PathBuf>,
+}
+
+impl AgentFiles {
+    pub(crate) fn of(paths: &Paths) -> Self {
+        Self {
+            trusted: Some(paths.trusted_folders_file()),
+            snapshots: Some(paths.snapshots_dir()),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub(crate) struct Agents {
     groups: Groups,
@@ -62,14 +102,17 @@ pub(crate) struct Agents {
     trusted: Option<PathBuf>,
     running: BTreeMap<u64, Running>,
     ending: Vec<Receiver<()>>,
+    /// The project's states saved for the conversation.
+    store: Store,
 }
 
 impl Agents {
-    pub(crate) fn new(groups: Groups, trusted: Option<PathBuf>) -> Self {
+    pub(crate) fn new(groups: Groups, files: AgentFiles) -> Self {
         Self {
+            store: Store::new(files.snapshots, Runner::new(groups.clone())),
             groups,
             program: PathBuf::from(PROGRAM),
-            trusted,
+            trusted: files.trusted,
             running: BTreeMap::new(),
             ending: Vec::new(),
         }
@@ -130,6 +173,69 @@ impl Agents {
                 }
             }
             AgentRequest::End { conversation } => self.end(conversation),
+            AgentRequest::Snapshot { step, root } => self.store_job(
+                editor,
+                workers,
+                move |store| store.take(&root),
+                move |result| AgentDone::Saved { step, result },
+            ),
+            AgentRequest::Review(ask) => {
+                let seq = ask.seq;
+                self.store_job(
+                    editor,
+                    workers,
+                    move |store| store.review(*ask),
+                    move |result| AgentDone::Compared { seq, result },
+                );
+            }
+            AgentRequest::ReviewFile { seq, file } => {
+                let read = file.clone();
+                self.store_job(
+                    editor,
+                    workers,
+                    move |store| store.read(&read),
+                    move |result| AgentDone::Read { seq, file, result },
+                );
+            }
+            AgentRequest::Reviewed {
+                seq,
+                root,
+                tree,
+                files,
+            } => self.store_job(
+                editor,
+                workers,
+                move |store| store.mark(&root, &tree, &files),
+                move |result| AgentDone::Marked { seq, result },
+            ),
+            AgentRequest::ForgetSnapshots => {
+                let folder = self.store.take_folder();
+                if let Err(message) = workers::detached(move || drop(folder)) {
+                    warn!("{message}");
+                }
+            }
+        }
+    }
+
+    /// Runs `job` on a worker; a failure to start or a panic is its answer
+    /// too.
+    fn store_job<T, R>(
+        &mut self,
+        editor: &mut Editor,
+        workers: &Workers<T>,
+        job: impl FnOnce(&Store) -> Result<R, String> + Send + 'static,
+        done: impl FnOnce(Result<R, String>) -> AgentDone + Clone + Send + 'static,
+    ) where
+        T: From<AgentDone> + Send + 'static,
+    {
+        let store = self.store.clone();
+        let (panicked, not_started) = (done.clone(), done.clone());
+        let started = workers.blocking(
+            move || T::from(done(job(&store))),
+            move |message| T::from(panicked(Err(message))),
+        );
+        if let Err(message) = started {
+            self.finished(editor, not_started(Err(message)), Instant::now());
         }
     }
 
@@ -197,6 +303,21 @@ impl Agents {
                 self.running.remove(&conversation);
                 editor.agent_ended(conversation, end);
             }
+            AgentDone::Saved { step, result } => {
+                if let Err(message) = &result {
+                    warn!("cannot save the project's state: {message}");
+                }
+                editor.agent_snapshot(step, result);
+            }
+            AgentDone::Compared { seq, result } => {
+                editor.agent_review(seq, result);
+            }
+            AgentDone::Read { seq, file, result } => {
+                editor.agent_review_file(seq, &file, result);
+            }
+            AgentDone::Marked { seq, result } => {
+                editor.agent_reviewed(seq, result);
+            }
         }
     }
 
@@ -211,6 +332,7 @@ impl Agents {
         while self.ending.iter().any(|gone| !gone.is_closed()) && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(5));
         }
+        drop(self.store.take_folder());
     }
 }
 

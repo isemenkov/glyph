@@ -269,7 +269,7 @@ impl Editor {
     }
 
     /// The document showing `at`, if one is open.
-    fn commit_document(&self, at: &CommitAt) -> Option<DocumentId> {
+    pub(crate) fn commit_document(&self, at: &CommitAt) -> Option<DocumentId> {
         self.documents
             .iter()
             .find(|(_, doc)| doc.commit_file.as_ref() == Some(at))
@@ -344,8 +344,8 @@ impl Editor {
             doc.generated = Some(name);
             doc.commit_file = Some(at);
             if let Some(base) = read.base {
-                doc.git.base = Some(base);
-                doc.git.generation += 1;
+                doc.git.compared.base = Some(base);
+                doc.git.compared.generation += 1;
             }
         }
         self.pick_language(document);
