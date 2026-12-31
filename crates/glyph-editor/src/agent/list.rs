@@ -8,9 +8,12 @@ use std::time::Instant;
 use glyph_agent::{Action, Event, Past, ToolCall};
 
 use super::conversation::{self, Key};
+use super::progress::{Call, Earlier};
 use super::review::Review;
 use super::review::saved::{SavedConversation, SavedReview};
-use super::{Agents, Conversation, NAME, PLAN_NAME, PROMPT_NAME, Process, State, UNUSED, Writes};
+use super::{
+    Agents, Conversation, Follows, NAME, PLAN_NAME, PROMPT_NAME, Process, State, UNUSED, Writes,
+};
 use crate::command::Context;
 use crate::editor::Editor;
 use crate::error::EditorError;
@@ -22,6 +25,8 @@ use crate::request::{AgentRequest, Request};
 /// row.
 const NAME_CHARS: usize = 32;
 const ROW_CHARS: usize = 200;
+/// Chars of what a conversation does in its row.
+const STEP_CHARS: usize = 21;
 
 /// An earlier conversation that is not open.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -177,14 +182,16 @@ impl Conversation {
         self.unkept && self.resumes.is_none()
     }
 
-    fn row_state(&self) -> (&'static str, CellStyle) {
-        match self.state {
+    fn row_state(&self, now: Option<Instant>) -> (String, CellStyle) {
+        let (state, style) = match self.state {
             _ if self.waits_for_user() => ("waits for you", CellStyle::Warning),
             _ if self.lost => ("cannot be resumed", CellStyle::Dim),
-            State::Working | State::Stopping => ("working", CellStyle::Normal),
+            State::Working => return (self.step(STEP_CHARS, now), CellStyle::Normal),
+            State::Stopping => ("stopping", CellStyle::Normal),
             State::Failed => ("failed", CellStyle::Error),
             State::Ready | State::Untrusted => ("ready", CellStyle::Dim),
-        }
+        };
+        (state.to_owned(), style)
     }
 
     /// When its process ends for want of use.
@@ -403,15 +410,6 @@ impl Editor {
         }
     }
 
-    pub(super) fn mark_unknown_ends(&mut self, calls: &BTreeSet<String>) {
-        for call in calls {
-            self.with_transcript(|open| {
-                open.transcript
-                    .extend(&Key::Call(call.clone()), " (may have run)")
-            });
-        }
-    }
-
     /// The conversation that waits for the user while they look at another
     /// document, as the status line names it.
     #[must_use]
@@ -501,7 +499,7 @@ impl Editor {
             1 => "1 file".to_owned(),
             count => format!("{count} files"),
         };
-        let row = |(state, style), first: &str, count: usize, used, target| {
+        let row = |(state, style): (String, _), first: &str, count: usize, used, target| {
             Item::new(
                 [
                     Cell::new(state, style, true),
@@ -531,7 +529,13 @@ impl Editor {
         let open = open.into_iter().map(|(open, edited)| {
             let first = open.first.as_deref().unwrap_or("new conversation");
             let target = AgentRow::Open(open.id);
-            row(open.row_state(), first, edited, open.used, target)
+            row(
+                open.row_state(self.agents.clock),
+                first,
+                edited,
+                open.used,
+                target,
+            )
         });
         let earlier = self.earlier().map(|found| {
             let state = if !found.resumable {
@@ -542,7 +546,7 @@ impl Editor {
                 "closed"
             };
             row(
-                (state, CellStyle::Dim),
+                (state.to_owned(), CellStyle::Dim),
                 &found.first,
                 found.edited.unwrap_or_default(),
                 found.used,
@@ -553,7 +557,7 @@ impl Editor {
     }
 
     /// Builds the rows of an open list again when one of them changed.
-    fn refresh_agent_list(&mut self) {
+    pub(super) fn refresh_agent_list(&mut self) {
         let shown = self.all_windows().any(|window| {
             window
                 .picker
@@ -571,7 +575,7 @@ impl Editor {
                 .map_or(0, |(_, review)| review.edited())
         };
         let open = self.agents.all().map(|open| {
-            let state = open.row_state().0.to_owned();
+            let state = open.row_state(self.agents.clock).0;
             (AgentRow::Open(open.id), state, edited(open.id), open.used)
         });
         let earlier = self.earlier().map(|found| {
@@ -649,7 +653,6 @@ impl Editor {
             ));
         }
         if !calls.is_empty() {
-            self.mark_unknown_ends(&calls);
             self.ask_since();
         }
     }
@@ -662,6 +665,7 @@ impl Editor {
         };
         let written = open.transcript.chars();
         let transcript = &mut open.transcript;
+        let mut calls = Earlier::new();
         if cut {
             let note = "The start of the conversation is left out.".to_owned();
             transcript.push(Key::Note, false, note);
@@ -685,24 +689,27 @@ impl Editor {
                     }
                 }
                 Past::Said(Event::ToolCall(call)) => {
-                    let row = conversation::call_row(&call.action, &open.root, false);
-                    transcript.push(Key::Call(call.id.clone()), true, row);
-                    if !matches!(call.action, Action::Read { .. }) {
+                    let acts = !matches!(call.action, Action::Read { .. });
+                    let mut row = Call::new(call.id.clone(), call.action, &open.root, false);
+                    row.lose();
+                    transcript.push(Key::Call(call.id.clone()), true, row.row(&open.root));
+                    calls.insert(call.id.clone(), row);
+                    if acts {
                         unknown.insert(call.id);
                     }
                 }
                 Past::Said(Event::ToolResult(result)) => {
                     unknown.remove(&result.call);
-                    if result.failed {
-                        let failed = conversation::failed(&result.text);
-                        transcript.extend(&Key::Call(result.call), &failed);
+                    if let Some(mut call) = calls.remove(&result.call) {
+                        call.ends(&result.text, result.failed, false);
+                        transcript.replace(&Key::Call(result.call), &call.row(&open.root));
                     }
                 }
                 Past::Said(_) => {}
             }
         }
         let change = transcript.whole(written);
-        self.write_conversation(Some(change), true);
+        self.write_conversation(Some(change), Follows::All);
         unknown
     }
 

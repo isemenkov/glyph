@@ -631,7 +631,7 @@ fn the_comments_are_sent_as_one_message() {
 4. change, src/net.rs, the whole file
    Split it."
     );
-    assert_eq!(talk.state(), "Claude · manual · working");
+    assert_eq!(talk.state(), "Claude · manual · waiting for the model");
     assert_eq!(talk.comment_rows()[2], "2│ 1  change · sent");
     talk.do_command("exp_agents_send");
     assert_eq!(talk.says(), "no comments to send");

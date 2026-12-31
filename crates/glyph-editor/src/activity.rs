@@ -378,8 +378,8 @@ impl Editor {
         self.activities.loader()
     }
 
-    /// Brings the loader and what loads up to `now`; true when what is
-    /// drawn changed.
+    /// Brings the loader, what loads and the times of the agents up to
+    /// `now`; true when what is drawn changed.
     pub fn tick_activities(&mut self, now: Instant) -> bool {
         self.activities.question = self.held_ssh_question();
         let mut waits: Vec<Wait> = self.restoring_views().map(Wait::View).collect();
@@ -403,7 +403,8 @@ impl Editor {
             }
         });
         let loading = self.loading.sync(&waits, now);
-        self.activities.tick(now) || loading
+        let agents = self.tick_agents(now);
+        self.activities.tick(now) || loading || agents
     }
 
     /// When `tick_activities` next has something to do; what it shows
@@ -414,6 +415,7 @@ impl Editor {
             .deadline(now)
             .into_iter()
             .chain(self.loading.deadline())
+            .chain(self.agents_second(now))
             .min()
     }
 

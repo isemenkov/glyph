@@ -17,6 +17,7 @@ use crate::common::{EditorBuilder, run};
 mod comments;
 mod files;
 mod plans;
+mod progress;
 mod review;
 mod several;
 
@@ -381,13 +382,13 @@ fn a_prompt_is_sent_with_ret_and_broken_with_alt_ret() {
     assert_eq!(talk.sent(), [glyph_agent::prompt("hi\nyou")]);
     assert_eq!(talk.typed(), "");
     assert_eq!(talk.said(), "> hi\n> you");
-    assert_eq!(talk.state(), "Claude · manual · working");
+    assert_eq!(talk.state(), "Claude · manual · waiting for the model");
     talk.event(piece(1, "Good "));
     talk.event(piece(1, "day"));
     assert_eq!(talk.said(), "> hi\n> you\n\nGood day");
     talk.event(whole(1, "Hello!"));
     talk.event(Event::End(End::Done));
-    assert_eq!(talk.said(), "> hi\n> you\n\nHello!");
+    assert_eq!(talk.said(), "> hi\n> you\n\nHello!\n\nDone in 0:08");
     assert_eq!(talk.state(), "Claude · manual · ready");
     talk.keys("esc u");
     assert_eq!(talk.typed(), "hi\nyou");
@@ -416,7 +417,7 @@ fn a_command_runs_only_after_a_yes() {
     assert_eq!(talk.sent(), Vec::<Vec<u8>>::new());
     talk.keys("y");
     assert_eq!(talk.sent(), [glyph_agent::allow("q", "call-q")]);
-    assert!(talk.said().ends_with("You allowed it."));
+    assert_eq!(talk.said(), "- run `make…` · allowed · running");
     assert!(!talk.question_is_open());
 }
 
@@ -429,14 +430,17 @@ fn a_no_carries_its_reason() {
     assert_eq!(talk.sent(), Vec::<Vec<u8>>::new());
     talk.keys("u s e space j u s t ret");
     assert_eq!(talk.sent(), [glyph_agent::deny("q", "call-q", "use just")]);
-    assert!(talk.said().contains("You refused it: use just"));
+    assert!(
+        talk.said()
+            .starts_with("- run `make` · refused: use just\n")
+    );
     assert!(talk.question_is_open());
     talk.keys("n ret");
     assert_eq!(
         talk.sent(),
         [glyph_agent::deny("r", "call-r", "The user refused this.")]
     );
-    assert!(talk.said().ends_with("You refused it."));
+    assert!(talk.said().ends_with("\n- run `make install` · refused"));
 }
 
 #[test]
@@ -515,10 +519,7 @@ fn a_question_taken_back_is_closed() {
     talk.asks("q", "make");
     talk.event(Event::Withdrawn("q".to_owned()));
     assert_eq!(talk.editor.prompt(), None);
-    assert!(
-        talk.said()
-            .ends_with("It was not answered and is no longer asked.")
-    );
+    assert_eq!(talk.said(), "- run `make` · not answered");
     talk.keys("y");
     assert_eq!(talk.sent(), Vec::<Vec<u8>>::new());
 
@@ -527,7 +528,10 @@ fn a_question_taken_back_is_closed() {
     talk.keys("n");
     talk.event(Event::End(End::Stopped));
     assert_eq!(talk.editor.prompt(), None);
-    assert!(talk.said().ends_with("Stopped."));
+    assert_eq!(
+        talk.said(),
+        "- run `make` · not answered\n\nStopped · 1 call"
+    );
 }
 
 #[test]
@@ -607,7 +611,10 @@ fn calls_are_rows_and_say_when_they_failed() {
             parent: None,
         }));
     }
-    assert_eq!(talk.said(), "- read `x` (failed: no file)\n- read `y`");
+    assert_eq!(
+        talk.said(),
+        "- read `x` · failed 0:04: no file\n- read `y` · done 0:04"
+    );
 }
 
 #[test]
@@ -637,7 +644,7 @@ fn stopping_interrupts_the_turn_and_keeps_the_conversation() {
         parent: None,
     }));
     assert!(
-        talk.said().ends_with("- read `x` (stopped)"),
+        talk.said().ends_with("- read `x` · stopped"),
         "{}",
         talk.said()
     );
@@ -647,7 +654,7 @@ fn stopping_interrupts_the_turn_and_keeps_the_conversation() {
         error: Some("busy".to_owned()),
     });
     assert!(talk.said().ends_with("Claude could not be stopped: busy"));
-    assert_eq!(talk.state(), "Claude · manual · working");
+    assert_eq!(talk.state(), "Claude · manual · waiting for the model 0:02");
     talk.event(Event::End(End::Stopped));
     assert_eq!(talk.state(), "Claude · manual · ready");
 }
@@ -742,7 +749,10 @@ fn another_mode_is_shown_and_warned_about() {
         talk.said(),
         "**Claude is in the mode never asks now and may act without asking.**"
     );
-    assert_eq!(talk.state(), "Claude · never asks · working");
+    assert_eq!(
+        talk.state(),
+        "Claude · never asks · waiting for the model 0:04"
+    );
 }
 
 #[test]

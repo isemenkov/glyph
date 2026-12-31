@@ -4,6 +4,26 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.118] - 2026-12-31 (untagged)
+
+### Added
+
+- **Experimental:** `agents`, see what Claude does. The status line of the
+  prompt says the step and its time (`thinking 0:08 · 297 tokens`, `Run
+  the tests again 0:17`), as does the list of conversations. `ret` on the
+  row of a call shows the whole command and what it gave back, `ret` again
+  hides it; a failed command shows its last 10 lines unasked. Calls of a
+  helper agent are counted on its row, and a turn ends with its time and
+  calls.
+
+### Changed
+
+- **Experimental:** `agents`: the row of a command says what it is for
+  instead of its code, those of other tools are in words instead of JSON.
+  Each row says how the call stands: running, done or failed with the time
+  it took, stopped, started in the background. An answered question
+  becomes part of the row of its call (`allowed`, `refused`).
+
 ## [0.13.117] - 2026-12-31 (untagged)
 
 ### Added

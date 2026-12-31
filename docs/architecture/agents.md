@@ -21,14 +21,14 @@ wrap, so nothing asked about is cut at the edge. Closing one closes both
 and ends the agent; closing only the views keeps it.
 
 - **The prompt** has no tab, is never modified and kept in no recovery
-  file. Its status line says what the agent may do and does
-  (`Claude · manual · working`) and which keys work
+  file. Its status line says what the agent may do, what it does and for
+  how long ([below](#what-it-does)), and which keys work
   ([keymap.md](../keymap.md#conversation-with-an-agent)). A sent text
   comes back with undo.
 - **The text** is a list of items (`agent/conversation.rs`). Each event
   adds one, or changes the one with its key in place: pieces of an answer,
-  then the whole of it. Tool calls are one row each, with the reason when
-  they failed, or `(stopped)`. Texts of helper agents are left out, their calls are set in.
+  then the whole of it. Tool calls are [one row each](#rows-of-calls).
+  Texts of helper agents are left out, their calls are set in.
 - **Following**: a view whose cursor is in sight on the last line goes
   along with new text. Any other stays on the lines it shows. Sending a
   prompt goes to the end.
@@ -53,6 +53,56 @@ and ends the agent; closing only the views keeps it.
   resets, ended with its exit status and last lines of stderr. The next
   prompt starts the agent again and goes on with the conversation. Glyph
   offers no login and stores none.
+
+## What it does
+
+`agent/progress.rs`, change
+[364](../plans/changes/364-see-what-the-agent-does.md). The status line
+says the step of a turn and its time: `Claude · manual · thinking 0:08 ·
+297 tokens`.
+
+- **The step** is the oldest call still running, `+N` for others at the
+  same time; without one what the agent told last (`Event::Step`): waits
+  for the model, thinks, writes, prepares a call, shortens the
+  conversation. The list of conversations shows it too.
+- **Times** are counted by Glyph from message to message and shown from one
+  second on. While a question, plan or choice waits, the status says so
+  without a time, and neither the call nor the turn counts it.
+- **The clock**: keys, messages and `tick_activities` tell the time
+  (`Agents::clock`); nothing in the editor reads it. A frame is asked for
+  once a second, only while a turn is under way and its prompt or the list
+  is on the screen (`agents_second`).
+
+## Rows of calls
+
+- **Words**: a command is named by the purpose the agent sent with it, by
+  its code only without one. Files are named with the lines that change,
+  searches by the pattern, web calls by the address or query, a helper
+  agent by its task and the number of its calls; any other tool is `use
+  <name>`. `Action::purpose` in `glyph-agent` knows the tools.
+- **How it stands**: `asks`, `running`, `done` or `failed` with the time,
+  `stopped`, `started in the background`, `may have run`. No row says
+  `running` once its turn is over.
+- **An answered question** leaves the text, and the row says `allowed`,
+  `refused` with the reason typed, or `not answered`. The agent writes the
+  purpose, so before a yes the question shows the whole command. One with
+  a comment on it stays. A cursor in it goes to the row.
+- **Details**: `ret` on the row shows under it all the call was given, the
+  whole command first, and what it gave back; `ret` again hides them, not
+  while a comment is on them. They are part of the text: searched, copied
+  and commented on like the rest. Output comes when the call ended, the
+  messages have none before. Rows of conversations taken up again have no
+  details.
+- **A failed command** shows its last 10 lines unasked, each cut to 400
+  chars.
+- **Limits**: an output keeps its first 100 and last 400 lines and at most
+  256 KiB; a conversation 16 MiB of outputs and arguments, commands not
+  counted. The oldest are given up first, but for those shown, and the row
+  says `output no longer kept`. The command itself is always kept.
+- **Control characters**: color codes are taken out, tabs stay, all others
+  are named as in a question.
+- **The end of a turn** is a line with its time and calls, those of helper
+  agents not counted: `Done in 1:23 · 4 calls`.
 
 ## Plans
 
@@ -109,8 +159,8 @@ Commands and files added go to it. The others are parked, each with its
 review. What concerns one of them runs in `in_conversation`, which makes it
 the current one meanwhile.
 
-- **States**: `ready`, `working`, `waits for you` (a question, or whether
-  to trust the folder), `failed`. The status line of the focused view
+- **States**: `ready`, the [step](#what-it-does) while it works, `waits
+  for you` (a question, or whether to trust the folder), `failed`. The status line of the focused view
   names the one that waits while another document is looked at, cut to the
   room there is; language, encoding and line ending make room for it.
 - **`exp_agents_list`** (`PickerKind::Agents`) lists the state, first
@@ -146,7 +196,7 @@ as `claude … --resume <id>`.
   interactive `claude` are listed too, those begun by `claude -p` outside
   Glyph are not.
 - **A step without a known end**, cut off by a crash or by the end of the
-  process, is marked `(may have run)`. Glyph compares the project with the
+  process, is marked `may have run`. Glyph compares the project with the
   last state saved and names what changed since, whoever did it. It
   repeats nothing.
 - **Open in another Glyph**: refused. Open in a terminal at the same time:
@@ -372,9 +422,13 @@ another agent can give the same events.
   text in place.
 - **`Unknown`** keeps the kind and raw text of anything else, `Malformed`
   the raw text of what cannot be read. When the agent waits for an answer,
-  both carry the id for `refuse`. Progress notes (`status` without a
-  mode, `thinking_tokens`, `task_started`, `task_notification`) and
-  thinking give no event.
+  both carry the id for `refuse`.
+- **`Step`** comes from the start of a block, `status` and
+  `thinking_tokens`, for the main agent only. `Background` tells that a
+  call goes on by itself (`task_started`, `task_updated`), `Runs` that one
+  is still under way (`tool_progress`). Those are not documented and only
+  the first is in a recording, so one that cannot be read is passed over.
+  The text of the thinking is empty in every recording.
 - **A line over 64 MiB** is skipped with `TooLong`. If it was a question,
   `TooLong` carries the id for `refuse`, read from the first 4 KiB of the
   line: `type` and `request_id` of the outermost object, in any order, up

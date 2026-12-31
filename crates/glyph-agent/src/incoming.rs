@@ -1,5 +1,6 @@
 use std::collections::{HashMap, VecDeque};
 use std::fmt;
+use std::time::Duration;
 
 use serde::de::{Error as _, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer as _};
@@ -8,7 +9,8 @@ use serde_json::{Map, Value};
 
 use crate::event::{
     Action, Choice, ChoiceOption, ChoiceQuestion, End, Event, FailureKind, LimitState, Limits,
-    Mode, Part, Plan, Question, Session, Span, Text, ToolCall, ToolResult, Window,
+    Mode, Part, Plan, Purpose, Question, Session, Span, Step, Text, Tool, ToolCall, ToolResult,
+    Window,
 };
 use crate::lines::{Lines, TooLong};
 
@@ -30,6 +32,8 @@ pub struct Reader {
     /// Made-up texts that report an error. The end of a failed turn
     /// repeats them.
     held: Vec<Text>,
+    /// The calls of the tasks under way, by task.
+    tasks: HashMap<String, String>,
 }
 
 #[derive(Debug, Default)]
@@ -128,7 +132,18 @@ impl Reader {
             ("result", _) => self.result(&raw, out),
             ("system", Some("init")) => started(&raw, out),
             ("system", Some("status")) => status(&raw, out),
-            ("system", Some("thinking_tokens" | "task_started" | "task_notification")) => Ok(()),
+            ("system", Some("thinking_tokens")) => {
+                out.extend(thinking(&raw));
+                Ok(())
+            }
+            ("system", Some("task_started" | "task_updated" | "task_notification")) => {
+                out.extend(self.task(&raw));
+                Ok(())
+            }
+            ("tool_progress", _) => {
+                out.extend(under_way(&raw));
+                Ok(())
+            }
             (kind, subtype) => {
                 let kind = match subtype {
                     Some(subtype) => format!("{kind}/{subtype}"),
@@ -215,9 +230,11 @@ impl Reader {
                 self.streams.insert(parent, stream);
             }
             "content_block_start" => {
-                let text = event
-                    .content_block
-                    .is_some_and(|block| block.kind == "text");
+                let block = event.content_block;
+                let text = block.as_ref().is_some_and(|block| block.kind == "text");
+                if parent.is_none() {
+                    out.extend(block.and_then(begun).map(Event::Step));
+                }
                 let open = text.then(|| next_block(&mut self.blocks));
                 let stream = self.streams.entry(parent).or_default();
                 stream.open = open;
@@ -259,6 +276,25 @@ impl Reader {
             }),
         }
         Ok(())
+    }
+
+    /// Follows the tasks that calls run as; tells of one that goes on in
+    /// the background.
+    fn task(&mut self, raw: &str) -> Option<Event> {
+        let wire: Task = serde_json::from_str(raw).ok()?;
+        let background = match wire.subtype.as_str() {
+            "task_started" => {
+                self.tasks.insert(wire.id.clone(), wire.tool_use_id?);
+                wire.is_backgrounded
+            }
+            "task_updated" => wire.patch.and_then(|patch| patch.is_backgrounded),
+            _ => {
+                self.tasks.remove(&wire.id);
+                None
+            }
+        };
+        let call = self.tasks.get(&wire.id)?;
+        (background == Some(true)).then(|| Event::Background(call.clone()))
     }
 
     fn result(&mut self, raw: &str, out: &mut Vec<Event>) -> Read {
@@ -335,8 +371,74 @@ fn started(raw: &str, out: &mut Vec<Event>) -> Read {
 
 fn status(raw: &str, out: &mut Vec<Event>) -> Read {
     let wire: Status = serde_json::from_str(raw)?;
+    out.extend(match wire.status.as_ref().and_then(Value::as_str) {
+        Some("requesting") => Some(Event::Step(Step::Waits)),
+        Some("compacting") => Some(Event::Step(Step::Compacts)),
+        _ => None,
+    });
     out.extend(wire.permission_mode.map(|name| Event::Mode(mode(name))));
     Ok(())
+}
+
+// What tells of progress is not documented: anything unexpected in it is
+// passed over, never `Malformed`.
+
+fn thinking(raw: &str) -> Option<Event> {
+    let wire: ThinkingTokens = serde_json::from_str(raw).ok()?;
+    Some(Event::Step(Step::Thinks(Some(wire.estimated_tokens))))
+}
+
+fn under_way(raw: &str) -> Option<Event> {
+    let wire: ToolProgress = serde_json::from_str(raw).ok()?;
+    Some(Event::Runs {
+        call: wire.tool_use_id,
+        took: Duration::try_from_secs_f64(wire.elapsed_time_seconds).ok()?,
+    })
+}
+
+/// What the agent does while the block comes.
+fn begun(block: StreamedBlock) -> Option<Step> {
+    match block.kind.as_str() {
+        "text" => Some(Step::Writes),
+        "thinking" | "redacted_thinking" => Some(Step::Thinks(None)),
+        "tool_use" => Some(Step::Prepares(tool(block.name?))),
+        _ => None,
+    }
+}
+
+fn tool(name: String) -> Tool {
+    match name.as_str() {
+        "Read" => Tool::Read,
+        "Edit" => Tool::Edit,
+        "Write" => Tool::Write,
+        "Bash" => Tool::Command,
+        PLAN => Tool::Plan,
+        CHOICE => Tool::Choice,
+        "Agent" | "Task" => Tool::Helper,
+        _ => Tool::Other(name),
+    }
+}
+
+impl Action {
+    /// What it is for, when it is `Other` and the tool is known.
+    #[must_use]
+    pub fn purpose(&self) -> Option<Purpose> {
+        let Self::Other { name, input } = self else {
+            return None;
+        };
+        if name == "ToolSearch" {
+            return Some(Purpose::Tools);
+        }
+        let input: KnownInput = serde_json::from_str(input).ok()?;
+        match name.as_str() {
+            "Grep" => input.pattern.map(Purpose::Search),
+            "Glob" => input.pattern.map(Purpose::Files),
+            "WebFetch" => input.url.map(Purpose::Fetch),
+            "WebSearch" => input.query.map(Purpose::Web),
+            "Agent" | "Task" => input.description.map(Purpose::Helper),
+            _ => None,
+        }
+    }
 }
 
 fn mode(name: String) -> Mode {
@@ -660,8 +762,44 @@ struct Init {
 
 #[derive(Deserialize)]
 struct Status {
+    status: Option<Value>,
     #[serde(rename = "permissionMode")]
     permission_mode: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ThinkingTokens {
+    estimated_tokens: u64,
+}
+
+#[derive(Deserialize)]
+struct Task {
+    subtype: String,
+    #[serde(rename = "task_id")]
+    id: String,
+    tool_use_id: Option<String>,
+    is_backgrounded: Option<bool>,
+    patch: Option<TaskPatch>,
+}
+
+#[derive(Deserialize)]
+struct TaskPatch {
+    is_backgrounded: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct ToolProgress {
+    tool_use_id: String,
+    elapsed_time_seconds: f64,
+}
+
+/// The arguments that say what the calls of `Action::purpose` are for.
+#[derive(Deserialize)]
+struct KnownInput {
+    pattern: Option<String>,
+    url: Option<String>,
+    query: Option<String>,
+    description: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -730,8 +868,15 @@ struct Streamed {
     #[serde(rename = "type")]
     kind: String,
     message: Option<StreamedMessage>,
-    content_block: Option<Kind>,
+    content_block: Option<StreamedBlock>,
     delta: Option<Delta>,
+}
+
+#[derive(Deserialize)]
+struct StreamedBlock {
+    #[serde(rename = "type")]
+    kind: String,
+    name: Option<String>,
 }
 
 #[derive(Deserialize)]

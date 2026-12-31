@@ -242,6 +242,7 @@ impl Editor {
             open.questions.retain(|asked| asked.id != id);
             open.transcript.extend(&Key::Question(id.to_owned()), &said)
         });
+        self.count_agent_wait();
         self.tell_agent(message);
         self.open_agent_question(now);
     }

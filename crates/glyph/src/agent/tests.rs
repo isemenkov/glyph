@@ -364,7 +364,7 @@ fn a_turn_is_interrupted_and_the_next_one_runs() {
         .editor
         .run("exp_agents_stop", Invocation::new(Instant::now()))
         .unwrap_or_else(|err| panic!("{err}"));
-    fixture.until_said("Stopped.");
+    fixture.until_said("Stopped");
     assert_eq!(
         fixture.file("got").as_bytes(),
         glyph_agent::interrupt("glyph-stop-1")
@@ -737,7 +737,7 @@ fn a_command_that_outlived_glyph_shows_after_resuming() {
     let closed = ("closed".to_owned(), "go".to_owned());
     assert_eq!(fixture.conversations(1), [closed]);
     fixture.keys("ret");
-    fixture.until_said("- run `make` (may have run)");
+    fixture.until_said("- run `make` · may have run");
     fixture.until_said("late.txt");
     assert!(fixture.said().starts_with("> go\n\nDone.\n\n> build\n\n"));
     let listed = fixture.listed();

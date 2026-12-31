@@ -303,7 +303,7 @@ fn the_mode_is_switched_at_the_prompt() {
     talk.event(told(1, None));
     talk.event(Event::Mode(AgentMode::Plan));
     talk.keys("S-tab S-tab S-tab");
-    assert_eq!(talk.state(), "Claude · manual · working");
+    assert_eq!(talk.state(), "Claude · manual · waiting for the model 0:06");
     assert_eq!(talk.sent().len(), 3);
     for (n, mode) in [
         (2, AgentMode::Ask),
@@ -316,7 +316,7 @@ fn the_mode_is_switched_at_the_prompt() {
     assert_eq!(talk.said(), "> go");
     talk.keys("S-tab");
     talk.event(told(5, Some("not now")));
-    assert_eq!(talk.state(), "Claude · manual · working");
+    assert_eq!(talk.state(), "Claude · manual · waiting for the model 0:22");
     assert!(
         talk.said()
             .ends_with("**Claude did not change its mode, it is manual: not now**")

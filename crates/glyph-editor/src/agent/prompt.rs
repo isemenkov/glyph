@@ -8,7 +8,7 @@ use glyph_config::{Key as Pressed, KeyCode, Modifiers};
 use glyph_core::{ChangeSet, Edit, Selection, Transaction};
 
 use super::conversation::{self, Key};
-use super::{Asked, Asks, NAME, State, Writes};
+use super::{Asked, Asks, Follows, NAME, State, Writes};
 use crate::command::Invocation;
 use crate::editor::Editor;
 use crate::error::EditorError;
@@ -27,8 +27,9 @@ pub(super) const DEAF: Duration = Duration::from_millis(300);
 const REFUSED: &str = "The user refused this.";
 
 impl Editor {
-    pub(crate) const fn note_agent_key(&mut self, now: Instant) {
+    pub(crate) fn note_agent_key(&mut self, now: Instant) {
         self.agents.last_key = Some(now);
+        self.agents.tell_time(now);
     }
 
     /// The fixed keys of the conversation and its prompt; `None` for
@@ -78,6 +79,9 @@ impl Editor {
         }
         if waits {
             self.open_agent_question(now);
+            return Some(Ok(()));
+        }
+        if !in_prompt && self.window.mode == Mode::Normal && self.toggle_agent_call() {
             return Some(Ok(()));
         }
         let files = self
@@ -154,18 +158,22 @@ impl Editor {
             self.answer_agent(plan, Some(text));
             self.leave_plan();
         }
+        let now = self.agents.clock;
         let Some(open) = &mut self.agents.open else {
             return;
         };
         let starts = open.state.rests();
         if starts {
+            if let Some(now) = now {
+                open.progress.begin(now);
+            }
             open.state = State::Working;
             open.writes = Writes::Nothing;
         }
         let change = open
             .transcript
             .push(Key::Note, false, conversation::quoted(shown));
-        self.write_conversation(Some(change), true);
+        self.write_conversation(Some(change), Follows::All);
         self.note_agent_prompt(shown);
         if plan.is_some() {
             return;
@@ -194,6 +202,7 @@ impl Editor {
             open.questions.push_back(asked);
             Some(open.transcript.push(Key::Question(id), false, text))
         });
+        self.count_agent_wait();
         if self.may_open_question(now) {
             let typing = (self.window.mode == Mode::Insert).then_some(self.window.focused);
             self.open_agent_question(now);
@@ -322,7 +331,7 @@ impl Editor {
                 };
                 let root = open.root.clone();
                 let cleared = open.transcript.clear();
-                self.write_conversation(Some(cleared), true);
+                self.write_conversation(Some(cleared), Follows::All);
                 self.requests
                     .push(Request::Agent(AgentRequest::Trust { root }));
                 self.agent_is_trusted();
@@ -417,7 +426,21 @@ impl Editor {
                 },
             ),
         };
-        self.with_transcript(|open| open.transcript.extend(&Key::Question(asked.id), &said));
+        if matches!(asked.kind, Asks::Leave) {
+            if let (Some(open), Some(now)) = (&mut self.agents.open, self.agents.clock) {
+                if let Some(why) = refusal {
+                    let why = Some(why).filter(|why| *why != REFUSED);
+                    open.progress.refuse(&asked.call, why);
+                    open.calls.remove(&asked.call);
+                } else {
+                    open.progress.allow(&asked.call, now);
+                }
+            }
+            self.fold_question(&asked, &said);
+        } else {
+            self.with_transcript(|open| open.transcript.extend(&Key::Question(asked.id), &said));
+        }
+        self.count_agent_wait();
         self.tell_agent(message);
     }
 
@@ -445,26 +468,33 @@ impl Editor {
         {
             open.plans.waits = None;
         }
-        let ids = withdrawn.into_iter().map(|asked| asked.id);
-        for id in ids {
-            self.close_choice(&id);
+        for asked in withdrawn {
+            let id = &asked.id;
+            self.close_choice(id);
             for window in self.all_windows_mut() {
                 window.prompt.take_if(|prompt| {
                     matches!(
                         prompt.kind(),
                         PromptKind::AgentQuestion { id: of, .. }
                         | PromptKind::AgentRefusal { id: of }
-                        | PromptKind::AgentAnswer { id: of } if *of == id
+                        | PromptKind::AgentAnswer { id: of } if of == id
                     )
                 });
             }
-            self.with_transcript(|open| {
-                open.transcript.extend(
-                    &Key::Question(id),
-                    "\n\nIt was not answered and is no longer asked.",
-                )
-            });
+            let said = "\n\nIt was not answered and is no longer asked.";
+            if matches!(asked.kind, Asks::Leave) {
+                if let Some(open) = &mut self.agents.open {
+                    open.progress.withdraw(&asked.call);
+                }
+                self.fold_question(&asked, said);
+            } else {
+                self.with_transcript(|open| {
+                    let key = Key::Question(asked.id.clone());
+                    open.transcript.extend(&key, said)
+                });
+            }
         }
+        self.count_agent_wait();
     }
 }
 

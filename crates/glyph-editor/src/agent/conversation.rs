@@ -2,13 +2,18 @@
 //! the other, and the change each event makes to it.
 
 use std::fmt::Write as _;
+use std::ops::Range;
 use std::path::Path;
 
-use glyph_agent::Action;
+use glyph_agent::{Action, Purpose};
 use glyph_core::{Rope, diff};
 
 /// Chars of a command or an input a row shows.
 const ROW_CHARS: usize = 120;
+/// Lines shown of an output, from its start and from its end.
+const OUTPUT_LINES: (usize, usize) = (100, 400);
+/// Bytes kept of an output, from its start and from its end.
+const OUTPUT_BYTES: (usize, usize) = (56 << 10, 200 << 10);
 
 /// What a later event finds an item by.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,29 +97,83 @@ impl Transcript {
         })
     }
 
-    /// Gives the item of `key` other content; `None` without one, or
-    /// when it is the same.
+    /// Gives the item of `key` other content, changing only what differs;
+    /// `None` without one, or when it is the same.
     pub(crate) fn replace(&mut self, key: &Key, content: &str) -> Option<Change> {
         let (n, end) = self.find(key)?;
         let item = &mut self.items[n];
-        if let Some(rest) = content.strip_prefix(item.content.as_str()) {
-            let rest = rest.to_owned();
-            return if rest.is_empty() {
-                None
-            } else {
-                self.extend(key, &rest)
-            };
+        let old = item.content.as_str();
+        if old == content {
+            return None;
         }
-        let removed = item.content.chars().count();
-        let chars = content.chars().count();
+        let same = |(a, b): &(char, char)| a == b;
+        let before = old.chars().zip(content.chars()).take_while(same);
+        let (start, start_chars) = before.fold((0, 0), |(bytes, chars), (c, _)| {
+            (bytes + c.len_utf8(), chars + 1)
+        });
+        let (old_rest, new_rest) = (&old[start..], &content[start..]);
+        let after = old_rest.chars().rev().zip(new_rest.chars().rev());
+        let kept: usize = after.take_while(same).map(|(c, _)| c.len_utf8()).sum();
+        let removed = old_rest[..old_rest.len() - kept].chars().count();
+        let text = new_rest[..new_rest.len() - kept].to_owned();
+        let at = end - old.chars().count() + start_chars;
+        let chars = text.chars().count();
         content.clone_into(&mut item.content);
         item.chars = item.chars - removed + chars;
         self.chars = self.chars - removed + chars;
-        Some(Change {
-            at: end - removed,
-            removed,
-            text: content.to_owned(),
-        })
+        Some(Change { at, removed, text })
+    }
+
+    /// Takes the item of `key` out.
+    pub(crate) fn remove(&mut self, key: &Key) -> Option<Change> {
+        let (n, end) = self.find(key)?;
+        Some(self.swap(n, end, None))
+    }
+
+    /// Puts another item in the place of the one of `key`.
+    pub(crate) fn turn(
+        &mut self,
+        key: &Key,
+        into: Key,
+        row: bool,
+        content: String,
+    ) -> Option<Change> {
+        let (n, end) = self.find(key)?;
+        let item = Item {
+            key: into,
+            row,
+            content,
+            chars: 0,
+        };
+        Some(self.swap(n, end, Some(item)))
+    }
+
+    /// Puts `new` in the place of item `n`, which ends before the char
+    /// `end`, and sets the breaks on both sides anew.
+    fn swap(&mut self, n: usize, end: usize, new: Option<Item>) -> Change {
+        let old = self.items.remove(n);
+        let at = end - old.chars;
+        let mut removed = old.chars;
+        let mut last = n.checked_sub(1).map(|before| self.items[before].row);
+        let mut text = String::new();
+        let mut next = n;
+        if let Some(mut item) = new {
+            text.push_str(gap(last, item.row));
+            text.push_str(&item.content);
+            item.chars = text.chars().count();
+            last = Some(item.row);
+            self.items.insert(n, item);
+            next += 1;
+        }
+        if let Some(item) = self.items.get_mut(next) {
+            let content = item.content.chars().count();
+            let gap = gap(last, item.row);
+            removed += item.chars - content;
+            item.chars = content + gap.len();
+            text.push_str(gap);
+        }
+        self.chars = self.chars - removed + text.chars().count();
+        Change { at, removed, text }
     }
 
     /// Closes the blocks of text said so far: another process counts its
@@ -149,6 +208,26 @@ impl Transcript {
 
     pub(crate) fn holds(&self, key: &Key) -> bool {
         self.items.iter().rev().any(|item| item.key == *key)
+    }
+
+    /// The chars of the last item of `key`, without the break before it.
+    pub(crate) fn place(&self, key: &Key) -> Option<Range<usize>> {
+        let (n, end) = self.find(key)?;
+        Some(end - self.items[n].content.chars().count()..end)
+    }
+
+    /// The item the char is in, and its chars.
+    pub(crate) fn at(&self, char: usize) -> Option<(&Key, Range<usize>)> {
+        let mut end = self.chars;
+        for item in self.items.iter().rev() {
+            let start = end - item.chars;
+            if start < char || start == 0 {
+                let content = item.content.chars().count();
+                return Some((&item.key, end - content..end));
+            }
+            end = start;
+        }
+        None
     }
 
     /// The last item of `key` and the char it ends before.
@@ -194,15 +273,107 @@ pub(crate) fn prose(text: &str) -> String {
 pub(crate) fn plain(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
-        match c {
-            '\n' => out.push(c),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if is_control(c) || is_unseen(c) => name(&mut out, c),
-            c => out.push(c),
-        }
+        push_plain(&mut out, c);
     }
     out
+}
+
+fn push_plain(out: &mut String, c: char) {
+    match c {
+        '\n' => out.push(c),
+        '\r' => out.push_str("\\r"),
+        '\t' => out.push_str("\\t"),
+        c if is_control(c) || is_unseen(c) => name(out, c),
+        c => out.push(c),
+    }
+}
+
+/// As `push_plain`, but a tab stays: it only sets text apart.
+fn push_output(out: &mut String, c: char) {
+    if c == '\t' {
+        out.push(c);
+    } else {
+        push_plain(out, c);
+    }
+}
+
+fn output_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    text.chars().for_each(|c| push_output(&mut out, c));
+    out
+}
+
+/// `text` without the codes that color it.
+fn without_colors(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find("\u{1b}[") {
+        let (before, code) = rest.split_at(at + 2);
+        let end = code.find(|c: char| !matches!(c, '0'..=';'));
+        if let Some(end) = end.filter(|&end| code[end..].starts_with('m')) {
+            out.push_str(&before[..at]);
+            rest = &code[end + 1..];
+        } else {
+            out.push_str(before);
+            rest = code;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// What a call gave back as it is shown: the start and the end of a long
+/// one, and between them how much is left out.
+pub(crate) fn output(text: &str) -> String {
+    let text = without_colors(text);
+    let text = text.trim_end_matches(['\n', '\r']);
+    let breaks = text.matches('\n').count();
+    let (first, last) = OUTPUT_LINES;
+    let cut = breaks.checked_sub(first + last).map(|more| {
+        let start = text.match_indices('\n').nth(first - 1);
+        let end = text.rmatch_indices('\n').nth(last - 1);
+        let (start, end) = (
+            start.map_or(0, |(at, _)| at),
+            end.map_or(0, |(at, _)| at + 1),
+        );
+        (&text[..start], &text[end..], more + 1)
+    });
+    let shown = match cut {
+        Some((start, end, more)) => {
+            let lines = if more == 1 { "line" } else { "lines" };
+            let (start, end) = (output_text(start), output_text(end));
+            format!("{start}\n… {more} {lines} left out …\n{end}")
+        }
+        None => output_text(text),
+    };
+    let (first, last) = OUTPUT_BYTES;
+    if shown.len() <= first + last {
+        return shown;
+    }
+    let start = &shown[..shown.floor_char_boundary(first)];
+    let end = &shown[shown.ceil_char_boundary(shown.len() - last)..];
+    let left_out = (shown.len() - start.len() - end.len()).div_ceil(1 << 10);
+    format!("{start}\n… {left_out} KiB left out …\n{end}")
+}
+
+/// The last `lines` of what a call gave back, each cut to `chars`; `None`
+/// for one that is blank.
+pub(crate) fn tail(text: &str, lines: usize, chars: usize) -> Option<String> {
+    let text = without_colors(text);
+    let text = text.trim_end();
+    let all = text.lines().count();
+    let mut out: Vec<String> = Vec::with_capacity(lines + 1);
+    match all.saturating_sub(lines) {
+        0 => {}
+        1 => out.push("… 1 line before …".to_owned()),
+        more => out.push(format!("… {more} lines before …")),
+    }
+    out.extend(text.lines().skip(all.saturating_sub(lines)).map(|line| {
+        let cut: String = line.chars().take(chars).collect();
+        let more = if cut.len() < line.len() { "…" } else { "" };
+        output_text(&cut) + more
+    }));
+    (!text.is_empty()).then(|| out.join("\n"))
 }
 
 fn name(out: &mut String, c: char) {
@@ -246,7 +417,7 @@ pub(crate) fn quoted(text: &str) -> String {
     prefixed(&prose(text), "> ")
 }
 
-fn prefixed(text: &str, prefix: &str) -> String {
+pub(crate) fn prefixed(text: &str, prefix: &str) -> String {
     let lines: Vec<String> = text
         .split('\n')
         .map(|line| format!("{prefix}{line}"))
@@ -259,35 +430,105 @@ pub(crate) fn verbatim(text: &str) -> String {
     prefixed(&plain(text), "    ")
 }
 
-/// The row of a call; `helper` for one of a helper agent.
-pub(crate) fn call_row(action: &Action, root: &Path, helper: bool) -> String {
-    let row = match action {
-        Action::Read { path } => format!("read {}", code(&shown_path(path, root))),
+/// What a call is for, on one line; paths and code set as such with
+/// `code`.
+pub(crate) fn label(action: &Action, root: &Path, marks: bool) -> String {
+    let set = |text: String| if marks { code(&text) } else { text };
+    let file = |path: &str| set(one_line(&shown_path(path, root)));
+    match action {
+        Action::Read { path } => format!("read {}", file(path)),
         Action::Edit { path, old, new, .. } => {
             let (added, deleted) = counts(old, new);
-            let path = code(&shown_path(path, root));
-            format!("edit {path} +{added} -{deleted}")
+            format!("edit {} +{added} -{deleted}", file(path))
         }
         Action::Write { path, text } => {
-            let path = code(&shown_path(path, root));
-            format!("write {path} +{}", text.lines().count())
+            format!("write {} +{}", file(path), text.lines().count())
         }
-        Action::Command { command, .. } => format!("run {}", code(&clipped(command))),
-        Action::Other { name, input } => {
-            format!("{} {}", plain(name), code(&clipped(input)))
+        Action::Command { command, note, .. } => {
+            let lines = note.iter().flat_map(|note| note.lines()).map(str::trim);
+            let purpose: Vec<&str> = lines.filter(|line| !line.is_empty()).collect();
+            if purpose.is_empty() {
+                format!("run {}", set(clipped(command)))
+            } else {
+                clipped(&purpose.join(" "))
+            }
         }
-    };
-    format!("{}- {row}", if helper { "  " } else { "" })
+        Action::Other { name, .. } => match action.purpose() {
+            Some(Purpose::Search(pattern)) => {
+                format!("search for {}", set(clipped(&pattern)))
+            }
+            Some(Purpose::Files(pattern)) => {
+                format!("look for files {}", set(clipped(&pattern)))
+            }
+            Some(Purpose::Fetch(address)) => format!("read {}", set(clipped(&address))),
+            Some(Purpose::Web(query)) => {
+                format!("search the web for {}", set(clipped(&query)))
+            }
+            Some(Purpose::Helper(task)) => format!("helper agent: {}", clipped(&task)),
+            Some(Purpose::Tools) => "look up its tools".to_owned(),
+            None => format!("use {}", one_line(name)),
+        },
+    }
 }
 
-/// What a failed call's row says after it.
-pub(crate) fn failed(text: &str) -> String {
-    let why = clipped(text.trim());
-    if why.is_empty() {
-        " (failed)".to_owned()
-    } else {
-        format!(" (failed: {why})")
+/// All a call was given, each part under its name.
+pub(crate) fn given(
+    action: &Action,
+    root: &Path,
+    reason: Option<&str>,
+    about: Option<&str>,
+) -> String {
+    let mut parts = Vec::new();
+    let set = |text: &str| prefixed(&plain(text), "  ");
+    let file = |path: &str| format!("File: {}", one_line(&shown_path(path, root)));
+    match action {
+        Action::Read { path } => parts.push(file(path)),
+        Action::Edit {
+            path,
+            old,
+            new,
+            all,
+        } => {
+            parts.push(file(path));
+            let every = if *all { ", at every such place" } else { "" };
+            let lines = change(old, new).join("\n");
+            parts.push(format!("Change{every}:\n{}", prefixed(&lines, "  ")));
+        }
+        Action::Write { path, text } => {
+            parts.push(file(path));
+            let lines = change("", text).join("\n");
+            parts.push(format!("Text:\n{}", prefixed(&lines, "  ")));
+        }
+        Action::Command {
+            command,
+            note,
+            background,
+            unsandboxed,
+            more,
+        } => {
+            parts.push(format!("Command:\n{}", set(command)));
+            if let Some(note) = note {
+                parts.push(format!("It says: {}", one_line(note)));
+            }
+            if *background || *unsandboxed {
+                parts.push(format!("It asks to: {}", deed(action)));
+            }
+            for (name, value) in more {
+                parts.push(format!("{}:\n{}", one_line(name), set(value)));
+            }
+        }
+        Action::Other { name, input } => {
+            parts.push(format!("Tool: {}", one_line(name)));
+            parts.push(format!("Input:\n{}", set(input)));
+        }
     }
+    if let Some(reason) = reason {
+        parts.push(format!("Why it asked: {}", one_line(reason)));
+    }
+    if let Some(about) = about {
+        parts.push(format!("Path: {}", one_line(about)));
+    }
+    parts.join("\n")
 }
 
 /// All a yes to the action allows, under a line that says what it is.
@@ -305,7 +546,7 @@ pub(crate) fn asked(
                 out,
                 "{}\n\n{}",
                 verbatim(&shown_path(path, root)),
-                change(old, new)
+                prefixed(&change(old, new).join("\n"), "    ")
             );
         }
         Action::Write { path, text } => {
@@ -313,7 +554,7 @@ pub(crate) fn asked(
                 out,
                 "{}\n\n{}",
                 verbatim(&shown_path(path, root)),
-                change("", text)
+                prefixed(&change("", text).join("\n"), "    ")
             );
         }
         Action::Command {
@@ -385,14 +626,14 @@ fn counts(old: &str, new: &str) -> (usize, usize) {
 
 /// The lines of both texts, `-` before those that go, `+` before those
 /// that come.
-fn change(old: &str, new: &str) -> String {
+fn change(old: &str, new: &str) -> Vec<String> {
     let (old, new) = (Rope::from_str(old), Rope::from_str(new));
     let mut rows = Vec::new();
     let mut add = |text: &Rope, lines: std::ops::Range<usize>, mark: char| {
         for n in lines {
             let line = text.line(n).to_string();
             let line = line.strip_suffix('\n').unwrap_or(&line);
-            rows.push(format!("    {mark} {}", plain(line)));
+            rows.push(format!("{mark} {}", plain(line)));
         }
     };
     let mut at = 0;
@@ -403,7 +644,7 @@ fn change(old: &str, new: &str) -> String {
         at = hunk.base.end;
     }
     add(&old, at..diff::line_count(old.slice(..)), ' ');
-    rows.join("\n")
+    rows
 }
 
 /// `text` on one line, its breaks named.
@@ -412,7 +653,7 @@ pub(crate) fn one_line(text: &str) -> String {
 }
 
 /// The first line of `text`, `…` after what is left out.
-fn clipped(text: &str) -> String {
+pub(crate) fn clipped(text: &str) -> String {
     let line = text.lines().next().unwrap_or_default();
     let mut out: String = line.chars().take(ROW_CHARS).collect();
     if out.len() < text.trim_end().len() {

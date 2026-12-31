@@ -1,0 +1,849 @@
+//! What the agent does now, for how long, and what came of each call: the
+//! rows of the conversation and what is kept to show under them. Nothing
+//! here reads the clock.
+
+use std::collections::{BTreeMap, HashMap};
+use std::fmt::Write as _;
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use glyph_agent::{Action, Question, Step, Tool, ToolCall};
+use glyph_core::Selection;
+
+use super::conversation::{self, Key};
+use super::{Asked, Conversation, Follows, State};
+use crate::cursor::cursor_position;
+use crate::editor::Editor;
+use crate::picker::PickerKind;
+use crate::view::ViewId;
+
+/// Bytes kept of what the calls of a conversation were given and gave
+/// back.
+const KEPT: usize = 16 << 20;
+/// Lines of a failed command's output shown without asking, and the chars
+/// of each.
+const TAIL: (usize, usize) = (10, 400);
+/// Chars of what a call is for in the status line.
+pub(super) const STATUS_CHARS: usize = 40;
+const SECOND: Duration = Duration::from_secs(1);
+
+/// How a call stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Stand {
+    /// Waits for the user's answer.
+    Asks,
+    Runs,
+    Done,
+    Failed,
+    Stopped,
+    /// Goes on without the agent waiting for it.
+    Background,
+    /// Nobody knows how it ended.
+    Unknown,
+    /// Nothing but what the user answered is known.
+    Unsaid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Verdict {
+    Allowed,
+    Refused(Option<String>),
+    /// The question was taken back.
+    Unanswered,
+}
+
+/// What a call gave back.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Output {
+    /// Nothing yet, or nothing that is told.
+    None,
+    /// Ready to be shown.
+    Kept(String),
+    /// It made room for newer ones.
+    GivenUp,
+}
+
+/// A call, for its row and what is shown under it.
+#[derive(Debug)]
+pub(super) struct Call {
+    id: String,
+    /// `None` once it was given up for newer ones.
+    action: Option<Action>,
+    /// What it is for, as its row and as the status line say it.
+    label: String,
+    name: String,
+    /// It is one of a helper agent.
+    helper: bool,
+    /// Why the agent asked for it, and the path that was about.
+    reason: Option<String>,
+    about: Option<String>,
+    verdict: Option<Verdict>,
+    stand: Stand,
+    background: bool,
+    since: Option<Instant>,
+    took: Duration,
+    /// Those the helper agent it started made.
+    calls: usize,
+    /// Why it failed, for a call other than a command.
+    why: String,
+    output: Output,
+    /// The end of what a failed command gave back.
+    tail: Option<String>,
+    shown: bool,
+}
+
+impl Call {
+    pub(super) fn new(id: String, action: Action, root: &Path, helper: bool) -> Self {
+        let background = matches!(
+            action,
+            Action::Command {
+                background: true,
+                ..
+            }
+        );
+        Self {
+            id,
+            label: conversation::label(&action, root, true),
+            name: conversation::label(&action, root, false),
+            action: Some(action),
+            helper,
+            reason: None,
+            about: None,
+            verdict: None,
+            stand: Stand::Unsaid,
+            background,
+            since: None,
+            took: Duration::ZERO,
+            calls: 0,
+            why: String::new(),
+            output: Output::None,
+            tail: None,
+            shown: false,
+        }
+    }
+
+    /// Whether it may have changed something.
+    fn acts(&self) -> bool {
+        !matches!(self.action, Some(Action::Read { .. }))
+    }
+
+    /// Marks an earlier call as one without a known end.
+    pub(super) fn lose(&mut self) {
+        self.stand = if self.acts() {
+            Stand::Unknown
+        } else {
+            Stand::Unsaid
+        };
+    }
+
+    /// Notes how it ended. `keep` keeps what it gave back for its details.
+    pub(super) fn ends(&mut self, text: &str, failed: bool, keep: bool) {
+        let command = matches!(self.action, Some(Action::Command { .. }));
+        self.stand = match (failed, self.background) {
+            (true, _) => Stand::Failed,
+            (false, true) => Stand::Background,
+            (false, false) => Stand::Done,
+        };
+        if keep {
+            self.output = Output::Kept(conversation::output(text));
+        }
+        if failed && command && keep {
+            self.tail = conversation::tail(text, TAIL.0, TAIL.1);
+        } else if failed {
+            self.why = conversation::clipped(text.trim());
+        }
+    }
+
+    /// The bytes that can be given up.
+    fn weight(&self) -> usize {
+        let given = match &self.action {
+            Some(Action::Edit { old, new, .. }) => old.len() + new.len(),
+            Some(Action::Write { text, .. }) => text.len(),
+            Some(Action::Other { input, .. }) => input.len(),
+            Some(Action::Read { .. } | Action::Command { .. }) | None => 0,
+        };
+        let output = match &self.output {
+            Output::Kept(output) => output.len(),
+            Output::None | Output::GivenUp => 0,
+        };
+        given + output
+    }
+
+    fn give_up(&mut self) {
+        if matches!(self.output, Output::Kept(_)) {
+            self.output = Output::GivenUp;
+        }
+        if !matches!(self.action, Some(Action::Command { .. })) {
+            self.action = None;
+        }
+    }
+
+    /// Its row, and under it what is shown of it.
+    pub(super) fn row(&self, root: &Path) -> String {
+        let mut parts = vec![self.label.clone()];
+        if self.calls > 0 {
+            parts.push(calls(self.calls));
+        }
+        match &self.verdict {
+            None => {}
+            Some(Verdict::Allowed) => parts.push("allowed".to_owned()),
+            Some(Verdict::Refused(None)) => parts.push("refused".to_owned()),
+            Some(Verdict::Refused(Some(why))) => {
+                parts.push(format!("refused: {}", conversation::one_line(why)));
+            }
+            Some(Verdict::Unanswered) => parts.push("not answered".to_owned()),
+        }
+        let took = after_space(self.took);
+        match self.stand {
+            Stand::Asks => parts.push("asks".to_owned()),
+            Stand::Runs => parts.push("running".to_owned()),
+            Stand::Done => parts.push(format!("done{took}")),
+            Stand::Failed if self.why.is_empty() => parts.push(format!("failed{took}")),
+            Stand::Failed => parts.push(format!("failed{took}: {}", self.why)),
+            Stand::Stopped => parts.push("stopped".to_owned()),
+            Stand::Background => parts.push("started in the background".to_owned()),
+            Stand::Unknown => parts.push("may have run".to_owned()),
+            Stand::Unsaid => {}
+        }
+        if self.output == Output::GivenUp {
+            parts.push("output no longer kept".to_owned());
+        }
+        let under = if self.shown {
+            Some(self.details(root))
+        } else {
+            self.tail.clone()
+        };
+        let mut row = format!("- {}", parts.join(" · "));
+        if let Some(under) = under {
+            row.push('\n');
+            row.push_str(&conversation::prefixed(&under, "    "));
+        }
+        if self.helper {
+            conversation::prefixed(&row, "  ")
+        } else {
+            row
+        }
+    }
+
+    /// All it was given, and what it gave back.
+    fn details(&self, root: &Path) -> String {
+        let mut out = match &self.action {
+            Some(action) => {
+                let (reason, about) = (self.reason.as_deref(), self.about.as_deref());
+                conversation::given(action, root, reason, about)
+            }
+            None => "What it was given is no longer kept.".to_owned(),
+        };
+        let given_back = match &self.output {
+            Output::Kept(output) if output.is_empty() => "Output: none".to_owned(),
+            Output::Kept(output) => {
+                format!("Output:\n{}", conversation::prefixed(output, "  "))
+            }
+            Output::GivenUp => "Output: no longer kept".to_owned(),
+            Output::None if self.stand == Stand::Runs => "Output: comes when it ends".to_owned(),
+            Output::None => return out,
+        };
+        out.push('\n');
+        out.push_str(&given_back);
+        out
+    }
+}
+
+#[derive(Debug)]
+struct Turn {
+    since: Instant,
+    /// How long the user was waited for, and since when they are.
+    waited: Duration,
+    waits: Option<Instant>,
+    /// Its first call among all.
+    first: usize,
+}
+
+/// How a turn ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Over {
+    Done,
+    Stopped,
+    Failed,
+    /// The agent itself ended.
+    Gone,
+}
+
+/// What the agent does, and its calls, the oldest first.
+#[derive(Debug, Default)]
+pub(super) struct Progress {
+    calls: Vec<Call>,
+    index: HashMap<String, usize>,
+    turn: Option<Turn>,
+    /// What it does while no call runs.
+    step: Option<Step>,
+    since: Option<Instant>,
+    kept: usize,
+}
+
+impl Progress {
+    /// A turn begins, unless one is under way.
+    pub(super) fn begin(&mut self, now: Instant) {
+        if self.turn.is_none() {
+            self.turn = Some(Turn {
+                since: now,
+                waited: Duration::ZERO,
+                waits: None,
+                first: self.calls.len(),
+            });
+            self.waits_for_model(now);
+        }
+    }
+
+    fn waits_for_model(&mut self, now: Instant) {
+        self.step = Some(Step::Waits);
+        self.since = Some(now);
+    }
+
+    pub(super) fn step(&mut self, step: Step, now: Instant) {
+        if self.turn.is_none() {
+            return;
+        }
+        match (&mut self.step, step) {
+            (Some(Step::Thinks(so_far)), Step::Thinks(tokens)) => *so_far = tokens.or(*so_far),
+            (Some(before), step) if *before == step => {}
+            (_, step) => {
+                self.step = Some(step);
+                self.since = Some(now);
+            }
+        }
+    }
+
+    fn get_mut(&mut self, id: &str) -> Option<&mut Call> {
+        self.calls.get_mut(*self.index.get(id)?)
+    }
+
+    fn add(&mut self, call: Call) {
+        self.kept += call.weight();
+        self.index.insert(call.id.clone(), self.calls.len());
+        self.calls.push(call);
+    }
+
+    /// Notes a call that begins to run, unless its question came first.
+    pub(super) fn call(&mut self, call: &ToolCall, root: &Path, now: Instant) {
+        if let Some(helper) = call.parent.as_deref().and_then(|id| self.get_mut(id)) {
+            helper.calls += 1;
+        }
+        if self.index.contains_key(&call.id) {
+            return;
+        }
+        let helper = call.parent.is_some();
+        self.add(Call {
+            stand: Stand::Runs,
+            since: Some(now),
+            ..Call::new(call.id.clone(), call.action.clone(), root, helper)
+        });
+    }
+
+    /// The call waits for an answer to `question`, which has the last word
+    /// on what it does.
+    pub(super) fn ask(&mut self, question: &Question, about: Option<&str>, root: &Path) {
+        let id = &question.call;
+        let new = Call::new(id.clone(), question.action.clone(), root, false);
+        let Some(&n) = self.index.get(id) else {
+            self.add(Call {
+                stand: Stand::Asks,
+                reason: question.reason.clone(),
+                about: about.map(ToOwned::to_owned),
+                ..new
+            });
+            return;
+        };
+        let call = &mut self.calls[n];
+        let before = call.weight();
+        *call = Call {
+            helper: call.helper,
+            calls: call.calls,
+            shown: call.shown,
+            stand: Stand::Asks,
+            reason: question.reason.clone(),
+            about: about.map(ToOwned::to_owned),
+            ..new
+        };
+        self.kept = self.kept - before + call.weight();
+    }
+
+    /// Whether the user is waited for. That time counts for nothing, and
+    /// the agent goes on with the model after it.
+    pub(super) fn user_is_waited_for(&mut self, waits: bool, now: Instant) {
+        let Some(turn) = &mut self.turn else {
+            return;
+        };
+        if waits {
+            turn.waits.get_or_insert(now);
+        } else if let Some(since) = turn.waits.take() {
+            turn.waited += now.saturating_duration_since(since);
+            self.waits_for_model(now);
+        }
+    }
+
+    pub(super) fn allow(&mut self, id: &str, now: Instant) {
+        if let Some(call) = self.get_mut(id) {
+            call.verdict = Some(Verdict::Allowed);
+            call.stand = Stand::Runs;
+            call.since = Some(now);
+        }
+    }
+
+    pub(super) fn refuse(&mut self, id: &str, why: Option<&str>) {
+        if let Some(call) = self.get_mut(id) {
+            call.verdict = Some(Verdict::Refused(why.map(ToOwned::to_owned)));
+            call.stand = Stand::Unsaid;
+        }
+    }
+
+    pub(super) fn withdraw(&mut self, id: &str) {
+        if let Some(call) = self.get_mut(id) {
+            call.verdict = Some(Verdict::Unanswered);
+            if call.stand == Stand::Asks {
+                call.stand = Stand::Unsaid;
+            }
+        }
+    }
+
+    /// The call goes on in the background.
+    pub(super) fn background(&mut self, id: &str) {
+        if let Some(call) = self.get_mut(id) {
+            call.background = true;
+            if call.stand == Stand::Done {
+                call.stand = Stand::Background;
+            }
+        }
+    }
+
+    /// The agent says that the call runs: one whose question was taken
+    /// back does so without an answer.
+    pub(super) fn runs(&mut self, id: &str, took: Duration, now: Instant) {
+        if let Some(call) = self.get_mut(id)
+            && call.stand == Stand::Unsaid
+            && call.verdict == Some(Verdict::Unanswered)
+        {
+            call.stand = Stand::Runs;
+            call.since = now.checked_sub(took);
+        }
+    }
+
+    /// Notes what came of a call; `stopping` when the user stops the turn.
+    pub(super) fn result(
+        &mut self,
+        id: &str,
+        text: &str,
+        failed: bool,
+        stopping: bool,
+        now: Instant,
+    ) {
+        let Some(&n) = self.index.get(id) else {
+            return;
+        };
+        let call = &mut self.calls[n];
+        if matches!(call.verdict, Some(Verdict::Refused(_))) {
+            return;
+        }
+        let before = call.weight();
+        if call.stand == Stand::Runs
+            && let Some(since) = call.since
+        {
+            call.took = now.saturating_duration_since(since);
+        }
+        if failed && call.stand == Stand::Unsaid && call.verdict == Some(Verdict::Unanswered) {
+            return;
+        }
+        if failed && stopping {
+            call.stand = Stand::Stopped;
+            call.output = Output::Kept(conversation::output(text));
+        } else {
+            call.ends(text, failed, true);
+        }
+        self.kept = self.kept - before + call.weight();
+        if self.turn.is_some() && self.running().next().is_none() {
+            self.waits_for_model(now);
+        }
+    }
+
+    /// Gives up what is kept of the oldest calls until the rest fits; the
+    /// calls whose rows change by it. Those shown stay.
+    pub(super) fn make_room(&mut self) -> Vec<String> {
+        let mut changed = Vec::new();
+        for call in &mut self.calls {
+            if self.kept <= KEPT {
+                break;
+            }
+            let weight = call.weight();
+            if weight == 0 || call.shown {
+                continue;
+            }
+            call.give_up();
+            self.kept -= weight;
+            changed.push(call.id.clone());
+        }
+        changed
+    }
+
+    /// Those of the turn under way.
+    fn running(&self) -> impl Iterator<Item = &Call> {
+        let first = self.turn.as_ref().map_or(self.calls.len(), |t| t.first);
+        self.calls[first..]
+            .iter()
+            .filter(|call| call.stand == Stand::Runs)
+    }
+
+    /// Ends the turn: no call runs after it. What a line says about the
+    /// turn, and the calls whose rows change.
+    pub(super) fn end(&mut self, over: Over, now: Instant) -> (Option<String>, Vec<String>) {
+        let Some(turn) = self.turn.take() else {
+            return (None, Vec::new());
+        };
+        (self.step, self.since) = (None, None);
+        let mut changed = Vec::new();
+        let calls_made = self.calls[turn.first..]
+            .iter()
+            .filter(|call| !call.helper)
+            .count();
+        for call in &mut self.calls[turn.first..] {
+            if call.stand != Stand::Runs {
+                continue;
+            }
+            call.stand = if over == Over::Stopped || !call.acts() {
+                Stand::Stopped
+            } else {
+                Stand::Unknown
+            };
+            changed.push(call.id.clone());
+        }
+        let waits = turn
+            .waits
+            .map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
+        let took = now
+            .saturating_duration_since(turn.since)
+            .saturating_sub(turn.waited + waits);
+        (summary(over, took, calls_made), changed)
+    }
+
+    /// What it does now and for how long, the words cut to `chars`.
+    pub(super) fn status(&self, chars: usize, now: Option<Instant>) -> String {
+        let mut running = self.running();
+        let first = running.next();
+        let others = running.count();
+        let words = match (first, &self.step) {
+            (Some(call), _) => call.name.clone(),
+            (None, Some(step)) => words(step),
+            (None, None) => "working".to_owned(),
+        };
+        let mut out = conversation::name_of(&words, chars);
+        if let (Some(since), Some(now)) = (self.shown_since(), now) {
+            out.push_str(&after_space(now.saturating_duration_since(since)));
+        }
+        if others > 0 {
+            let _ = write!(out, " +{others}");
+        }
+        if let (None, Some(Step::Thinks(Some(tokens)))) = (first, &self.step) {
+            let _ = write!(out, " · {tokens} tokens");
+        }
+        out
+    }
+
+    fn shown_since(&self) -> Option<Instant> {
+        self.running().next().map_or(self.since, |call| call.since)
+    }
+
+    /// When the time `status` says changes next.
+    fn next_second(&self, now: Instant) -> Option<Instant> {
+        let since = self.shown_since()?;
+        let seconds = now.saturating_duration_since(since).as_secs();
+        Some(since + Duration::from_secs(seconds) + SECOND)
+    }
+
+    pub(super) fn row(&self, id: &str, root: &Path) -> Option<String> {
+        Some(self.calls.get(*self.index.get(id)?)?.row(root))
+    }
+
+    /// Shows what is kept of the call under its row, or hides it; false
+    /// without such a call.
+    fn toggle(&mut self, id: &str) -> bool {
+        let Some(call) = self.get_mut(id) else {
+            return false;
+        };
+        call.shown = !call.shown;
+        true
+    }
+}
+
+fn words(step: &Step) -> String {
+    match step {
+        Step::Waits => "waiting for the model".to_owned(),
+        Step::Thinks(_) => "thinking".to_owned(),
+        Step::Writes => "writing".to_owned(),
+        Step::Compacts => "shortening the conversation".to_owned(),
+        Step::Prepares(tool) => match tool {
+            Tool::Read => "preparing to read a file".to_owned(),
+            Tool::Edit => "preparing to change a file".to_owned(),
+            Tool::Write => "preparing to write a file".to_owned(),
+            Tool::Command => "preparing a command".to_owned(),
+            Tool::Plan => "preparing a plan".to_owned(),
+            Tool::Choice => "preparing a question".to_owned(),
+            Tool::Helper => "preparing a task for a helper".to_owned(),
+            Tool::Other(name) => format!("preparing to use {}", conversation::one_line(name)),
+        },
+    }
+}
+
+fn calls(count: usize) -> String {
+    match count {
+        1 => "1 call".to_owned(),
+        count => format!("{count} calls"),
+    }
+}
+
+fn clock(time: Duration) -> String {
+    let seconds = time.as_secs();
+    let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{seconds:02}")
+    } else {
+        format!("{minutes}:{seconds:02}")
+    }
+}
+
+/// The time after a space; nothing under a second.
+fn after_space(time: Duration) -> String {
+    if time < SECOND {
+        String::new()
+    } else {
+        format!(" {}", clock(time))
+    }
+}
+
+/// The line at the end of a turn; `None` when there is nothing to say.
+fn summary(over: Over, took: Duration, made: usize) -> Option<String> {
+    let (word, before) = match over {
+        Over::Done => ("Done", "in"),
+        Over::Stopped => ("Stopped", "after"),
+        Over::Failed => ("Failed", "after"),
+        Over::Gone => return None,
+    };
+    let time = (took >= SECOND).then(|| format!(" {before} {}", clock(took)));
+    if time.is_none() && made == 0 {
+        return (over == Over::Stopped).then(|| "Stopped.".to_owned());
+    }
+    let mut line = format!("{word}{}", time.unwrap_or_default());
+    if made > 0 {
+        line.push_str(" · ");
+        line.push_str(&calls(made));
+    }
+    Some(line)
+}
+
+/// The calls of an earlier conversation, by id.
+pub(super) type Earlier = BTreeMap<String, Call>;
+
+impl Conversation {
+    /// What it works on, the words cut to `chars`.
+    pub(super) fn step(&self, chars: usize, now: Option<Instant>) -> String {
+        if self.waits.is_some() {
+            "saves the project's state".to_owned()
+        } else {
+            self.progress.status(chars, now)
+        }
+    }
+
+    /// Whether its status tells a time that goes on.
+    fn is_timed(&self) -> bool {
+        self.state == State::Working && self.waits.is_none() && self.questions.is_empty()
+    }
+}
+
+impl Editor {
+    /// Writes the row of the call again where it stands.
+    pub(super) fn write_call(&mut self, id: &str) {
+        self.with_transcript(|open| {
+            let row = open.progress.row(id, &open.root)?;
+            open.transcript.replace(&Key::Call(id.to_owned()), &row)
+        });
+    }
+
+    /// As `write_call`, a call without a row getting one at the end.
+    pub(super) fn place_call(&mut self, id: &str) {
+        self.with_transcript(|open| {
+            let key = Key::Call(id.to_owned());
+            let row = open.progress.row(id, &open.root)?;
+            if open.transcript.holds(&key) {
+                open.transcript.replace(&key, &row)
+            } else {
+                Some(open.transcript.push(key, true, row))
+            }
+        });
+    }
+
+    /// Whether the user is waited for, by the questions there are.
+    pub(super) fn count_agent_wait(&mut self) {
+        if let (Some(open), Some(now)) = (&mut self.agents.open, self.agents.clock) {
+            let waits = !open.questions.is_empty();
+            open.progress.user_is_waited_for(waits, now);
+        }
+    }
+
+    /// Puts the question, which is no longer asked, into the row of its
+    /// call. One with a comment on it stays, with `said` below it.
+    pub(super) fn fold_question(&mut self, asked: &Asked, said: &str) {
+        let key = Key::Question(asked.id.clone());
+        let Some(open) = &self.agents.open else {
+            return;
+        };
+        let document = open.document;
+        let Some(place) = open.transcript.place(&key) else {
+            return;
+        };
+        if self.agents.comments.stand_on(document, &place) {
+            self.with_transcript(|open| open.transcript.extend(&key, said));
+            self.place_call(&asked.call);
+            return;
+        }
+        let Some(doc) = self.documents.get(&document) else {
+            return;
+        };
+        let inside: Vec<ViewId> = self
+            .views
+            .iter()
+            .filter(|(_, view)| view.document == document && !self.at_end(view, &doc.rope))
+            .filter(|(_, view)| {
+                let head = cursor_position(doc.rope.slice(..), view.selection.primary());
+                (place.start..=place.end).contains(&head)
+            })
+            .map(|(&id, _)| id)
+            .collect();
+        let call = Key::Call(asked.call.clone());
+        self.with_transcript(|open| {
+            if open.transcript.holds(&call) {
+                open.transcript.remove(&key)
+            } else {
+                let row = open.progress.row(&asked.call, &open.root)?;
+                open.transcript.turn(&key, call.clone(), true, row)
+            }
+        });
+        self.write_call(&asked.call);
+        let row = self
+            .agents
+            .open
+            .as_ref()
+            .and_then(|open| open.transcript.place(&call));
+        let Some(row) = row else {
+            return;
+        };
+        for id in inside {
+            self.put_cursor(id, Selection::point(row.start));
+        }
+    }
+
+    fn put_cursor(&mut self, id: ViewId, selection: Selection) {
+        let Some(window) = self.window_of_view(id) else {
+            return;
+        };
+        self.in_window(window, |editor| {
+            if let Some(view) = editor.views.get_mut(&id) {
+                view.selection = selection;
+                view.sticky = None;
+                view.sticky_x = None;
+                view.expansions = None;
+            }
+            editor.settle_view(id);
+            editor.scroll_to_cursor(id);
+        });
+    }
+
+    /// Shows under the call's row the cursor is on what the call was given
+    /// and gave back, or hides it; false when the cursor is on no such row.
+    pub(super) fn toggle_agent_call(&mut self) -> bool {
+        let text = self.focused_document().rope.clone();
+        let selection = self.focused_view().selection.clone();
+        let line = text.char_to_line(cursor_position(text.slice(..), selection.primary()));
+        let Some(open) = &self.agents.open else {
+            return false;
+        };
+        let document = open.document;
+        let Some((Key::Call(id), place)) = open.transcript.at(text.line_to_char(line)) else {
+            return false;
+        };
+        if text.char_to_line(place.start) != line {
+            return false;
+        }
+        let id = id.clone();
+        let under = text.line_to_char(line + 1).min(place.end)..place.end;
+        if self.agents.comments.stand_on(document, &under) {
+            self.set_message("comments are on these lines, delete them first");
+            return true;
+        }
+        let Some(open) = &mut self.agents.open else {
+            return false;
+        };
+        if !open.progress.toggle(&id) {
+            return false;
+        }
+        let change = open
+            .progress
+            .row(&id, &open.root)
+            .and_then(|row| open.transcript.replace(&Key::Call(id), &row));
+        let on_row: Vec<(ViewId, Selection)> = self
+            .views
+            .iter()
+            .filter(|(_, view)| view.document == document)
+            .filter(|(_, view)| {
+                let mut ranges = view.selection.iter();
+                ranges.all(|range| range.to() <= text.line_to_char(line + 1).min(text.len_chars()))
+            })
+            .map(|(&id, view)| (id, view.selection.clone()))
+            .collect();
+        self.write_conversation(change, Follows::Nobody);
+        for (view, selection) in on_row {
+            if let Some(view) = self.views.get_mut(&view) {
+                view.selection = selection;
+            }
+            self.settle_view(view);
+        }
+        true
+    }
+
+    /// The conversations whose status tells a time on the screen.
+    fn timed_agents(&self) -> Vec<&Conversation> {
+        let listed = self.all_windows().any(|window| {
+            let picker = window.picker.as_ref();
+            picker.is_some_and(|picker| *picker.kind() == PickerKind::Agents)
+        });
+        self.agents
+            .all()
+            .filter(|open| open.is_timed())
+            .filter(|open| listed || self.views.values().any(|view| view.document == open.prompt))
+            .collect()
+    }
+
+    /// Brings the times shown up to `now`; true when one changed.
+    pub(crate) fn tick_agents(&mut self, now: Instant) -> bool {
+        let shown = |editor: &Self| -> Vec<String> {
+            let clock = editor.agents.clock;
+            let timed = editor.timed_agents().into_iter();
+            timed.map(|open| open.step(STATUS_CHARS, clock)).collect()
+        };
+        let before = shown(self);
+        if before.is_empty() {
+            return false;
+        }
+        self.agents.tell_time(now);
+        let changed = shown(self) != before;
+        if changed {
+            self.refresh_agent_list();
+        }
+        changed
+    }
+
+    /// When `tick_agents` next has something to do.
+    pub(crate) fn agents_second(&self, now: Instant) -> Option<Instant> {
+        self.timed_agents()
+            .into_iter()
+            .filter_map(|open| open.progress.next_second(now))
+            .min()
+    }
+}

@@ -485,6 +485,7 @@ With the experiment `agents`
 | `@` at the start of a word, in insert mode of the prompt | Pick a file to add; its name takes the place of the `@` |
 | `up` on the prompt's first row, files added | A row for each file: `up` / `down` choose one, `A-d` removes it, `down` from the last or `esc` goes back; any other key goes back and does what it does |
 | `ret` in normal mode of either, a question or plan waiting | Open it |
+| `ret` in normal mode on the row of a call, nothing waiting | Show under it what the call was given and gave back; again hides it |
 | `y` / `n` on an open question | Allow / refuse, `n` asks for a reason first |
 | `esc`, `C-c` on an open question | Leave it for later |
 | any other key there | Nothing |

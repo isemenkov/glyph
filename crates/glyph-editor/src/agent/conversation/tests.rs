@@ -139,26 +139,203 @@ fn a_path_out_of_the_folder_is_not_shortened() {
 }
 
 #[test]
-fn a_call_is_one_row() {
-    let row = |action: &Action| call_row(action, Path::new("/w"), false);
-    assert_eq!(row(&edit("a\nb", "a\nc\nd")), "- edit `src/net.rs` +2 -1");
-    assert_eq!(row(&command("make\nmake test")), "- run `make…`");
-    assert_eq!(row(&command("echo `date`")), "- run echo `date`");
-    let long = row(&command(&"x".repeat(500)));
-    assert_eq!(long.chars().count(), "- run ``".len() + ROW_CHARS + 1);
-    let read = Action::Read {
-        path: "/w/a".to_owned(),
-    };
-    assert_eq!(call_row(&read, Path::new("/w"), true), "  - read `a`");
-    assert_eq!(failed("no such file\nat all"), " (failed: no such file…)");
-    assert_eq!(failed("  "), " (failed)");
-}
-
-#[test]
 fn prose_keeps_its_signs_but_moves_nothing() {
     assert_eq!(
         prose("a\tb\r\n👩‍💻\u{1b}[2J\u{202e}"),
         "a\tb\n👩‍💻\\u{1b}[2J\\u{202e}"
     );
     assert_eq!(quoted("a\nb"), "> a\n> b");
+}
+
+#[test]
+fn items_leave_and_change_places_with_their_breaks() {
+    let call = |id: &str| Key::Call(id.to_owned());
+    let mut transcript = Transcript::default();
+    let mut changes = vec![
+        transcript.push(call("a"), true, "- ä".to_owned()),
+        transcript.push(Key::Question("q".to_owned()), false, "asks".to_owned()),
+        transcript.push(call("b"), true, "- b".to_owned()),
+        transcript.push(Key::Note, false, "end".to_owned()),
+    ];
+    assert_eq!(text(&changes), "- ä\n\nasks\n\n- b\n\nend");
+    let question = Key::Question("q".to_owned());
+    assert_eq!(transcript.place(&question), Some(5..9));
+    changes.extend(transcript.turn(&question, call("c"), true, "- c".to_owned()));
+    assert_eq!(text(&changes), "- ä\n- c\n- b\n\nend");
+    assert_eq!(transcript.at(0), Some((&call("a"), 0..3)));
+    assert_eq!(transcript.at(4), Some((&call("c"), 4..7)));
+    changes.extend(transcript.remove(&call("a")));
+    assert_eq!(text(&changes), "- c\n- b\n\nend");
+    changes.extend(transcript.remove(&Key::Note));
+    changes.extend(transcript.remove(&call("c")));
+    assert_eq!(text(&changes), "- b");
+    changes.extend(transcript.remove(&call("b")));
+    assert_eq!((text(&changes).as_str(), transcript.chars()), ("", 0));
+    assert_eq!(transcript.remove(&question), None);
+}
+
+#[test]
+fn only_what_differs_is_changed() {
+    let mut transcript = Transcript::default();
+    let key = Key::Text(1);
+    transcript.push(key.clone(), false, "- ä · running\n    x".to_owned());
+    assert_eq!(
+        transcript.replace(&key, "- ä · done\n    x"),
+        Some(Change {
+            at: 6,
+            removed: 7,
+            text: "done".to_owned(),
+        })
+    );
+    assert_eq!(
+        transcript.replace(&key, "- ä · done"),
+        Some(Change {
+            at: 10,
+            removed: 6,
+            text: String::new(),
+        })
+    );
+    let doubled = transcript.replace(&key, "- ä · done · done");
+    assert_eq!(
+        doubled.map(|change| change.text),
+        Some(" · done".to_owned())
+    );
+}
+
+fn row(action: &Action) -> String {
+    label(action, Path::new("/w"), true)
+}
+
+fn noted(note: &str) -> Action {
+    Action::Command {
+        command: "make".to_owned(),
+        note: Some(note.to_owned()),
+        background: false,
+        unsandboxed: false,
+        more: Vec::new(),
+    }
+}
+
+#[test]
+fn a_command_is_named_by_its_purpose() {
+    assert_eq!(row(&noted("Build it")), "Build it");
+    assert_eq!(row(&noted(" Build\n\n  it\u{1b}")), "Build it\\u{1b}");
+    assert_eq!(row(&noted(" \n")), "run `make`");
+    assert_eq!(row(&noted(&"x".repeat(500))).chars().count(), ROW_CHARS + 1);
+    assert_eq!(row(&command("make\nmake test")), "run `make…`");
+    assert_eq!(row(&command("echo `date`")), "run echo `date`");
+}
+
+#[test]
+fn a_file_is_named_with_what_changes() {
+    assert_eq!(row(&edit("a\nb", "a\nc\nd")), "edit `src/net.rs` +2 -1");
+    let read = |path: &str| Action::Read {
+        path: path.to_owned(),
+    };
+    assert_eq!(row(&read("/w/a")), "read `a`");
+    assert_eq!(row(&read("/w/a\n- b")), "read `a\\n- b`");
+    assert_eq!(label(&read("/w/a"), Path::new("/w"), false), "read a");
+}
+
+#[test]
+fn other_tools_are_told_in_words() {
+    for (name, input, said) in [
+        ("Grep", r#"{"pattern":"a b"}"#, "search for `a b`"),
+        ("Glob", r#"{"pattern":"*.rs"}"#, "look for files `*.rs`"),
+        (
+            "WebFetch",
+            r#"{"url":"https://x.org"}"#,
+            "read `https://x.org`",
+        ),
+        ("WebSearch", r#"{"query":"x"}"#, "search the web for `x`"),
+        (
+            "Agent",
+            r#"{"description":"Find\nit"}"#,
+            "helper agent: Find…",
+        ),
+        ("ToolSearch", r#"{"query":"select:X"}"#, "look up its tools"),
+        ("Grep", r#"{"pattern":[]}"#, "use Grep"),
+        ("mcp__a\nb", r#"{"x":1}"#, "use mcp__a\\nb"),
+    ] {
+        let action = Action::Other {
+            name: name.to_owned(),
+            input: input.to_owned(),
+        };
+        assert_eq!(row(&action), said);
+    }
+}
+
+#[test]
+fn what_a_call_was_given_is_shown_whole() {
+    let action = Action::Command {
+        command: "make\nmake\u{202e} test".to_owned(),
+        note: Some("Build\nit".to_owned()),
+        background: true,
+        unsandboxed: true,
+        more: vec![("timeout".to_owned(), "600".to_owned())],
+    };
+    let root = Path::new("/w");
+    assert_eq!(
+        given(&action, root, Some("a rule"), Some("/etc")),
+        "Command:\n  make\n  make\\u{202e} test\nIt says: Build\\nit\n\
+         It asks to: run a command in the background outside its sandbox\n\
+         timeout:\n  600\nWhy it asked: a rule\nPath: /etc"
+    );
+    assert_eq!(
+        given(&edit("a\nb", "a\nc"), root, None, None),
+        "File: src/net.rs\nChange:\n    a\n  - b\n  + c"
+    );
+    let write = Action::Write {
+        path: "/w/a".to_owned(),
+        text: "x\n".to_owned(),
+    };
+    assert_eq!(given(&write, root, None, None), "File: a\nText:\n  + x");
+    let other = Action::Other {
+        name: "X".to_owned(),
+        input: "{}".to_owned(),
+    };
+    assert_eq!(given(&other, root, None, None), "Tool: X\nInput:\n  {}");
+}
+
+#[test]
+fn an_output_loses_its_colors_and_hides_nothing() {
+    assert_eq!(
+        output("\u{1b}[1;32mok\u{1b}[0m\ta\u{1b}[2Jb\rc\u{200b}\u{1b}[31"),
+        "ok\ta\\u{1b}[2Jb\\rc\\u{200b}\\u{1b}[31"
+    );
+    assert_eq!(output("a\r\n\n"), "a");
+    assert_eq!(output("\n"), "");
+}
+
+#[test]
+fn a_long_output_keeps_its_start_and_its_end() {
+    let lines = |range: Range<usize>| {
+        let lines: Vec<String> = range.map(|n| n.to_string()).collect();
+        lines.join("\n")
+    };
+    assert_eq!(output(&lines(0..500)), lines(0..500));
+    let cut = |more: &str, from| format!("{}\n… {more} left out …\n{}", lines(0..100), lines(from));
+    assert_eq!(output(&lines(0..501)), cut("1 line", 101..501));
+    assert_eq!(output(&lines(0..900)), cut("400 lines", 500..900));
+
+    let wide = output(&format!("a{}z", "ä".repeat(1 << 20)));
+    assert!(wide.len() < (256 << 10) + 100, "{}", wide.len());
+    assert!(wide.starts_with("aä") && wide.ends_with("äz"));
+    assert!(wide.contains(" KiB left out …"));
+    let named = output(&"\u{1}".repeat(100_000));
+    assert!(named.len() < (256 << 10) + 100, "{}", named.len());
+}
+
+#[test]
+fn the_end_of_an_output_is_its_last_lines() {
+    assert_eq!(tail(" \n", 2, 9), None);
+    assert_eq!(tail("a\nb\n", 2, 9).as_deref(), Some("a\nb"));
+    assert_eq!(
+        tail("a\nb\n\u{1b}[1mc", 2, 9).as_deref(),
+        Some("… 1 line before …\nb\nc")
+    );
+    assert_eq!(
+        tail("a\nb\nc\nlong", 1, 3).as_deref(),
+        Some("… 3 lines before …\nlon…")
+    );
 }

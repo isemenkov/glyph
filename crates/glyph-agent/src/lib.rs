@@ -6,7 +6,8 @@ mod outgoing;
 
 pub use event::{
     Action, Choice, ChoiceOption, ChoiceQuestion, End, Event, FailureKind, LimitState, Limits,
-    Mode, Part, Plan, Question, Session, Span, Text, ToolCall, ToolResult, Window,
+    Mode, Part, Plan, Purpose, Question, Session, Span, Step, Text, Tool, ToolCall, ToolResult,
+    Window,
 };
 pub use history::{History, Past};
 pub use incoming::Reader;

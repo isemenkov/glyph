@@ -17,11 +17,28 @@ const LOGIN_WRONG_KEY: &str = include_str!("../../tests/fixtures/login-wrong-key
 const FILE: &str = "/work/colors/colors.txt";
 const PLAN_FILE: &str = "/home/user/.claude/plans/plan.md";
 
-fn read(stream: &str) -> Vec<Event> {
+fn read_all(stream: &str) -> Vec<Event> {
     let mut reader = Reader::new();
     let mut events = reader.feed(stream.as_bytes());
     events.extend(reader.finish());
     events
+}
+
+/// The events but for the steps.
+fn read(stream: &str) -> Vec<Event> {
+    let mut events = read_all(stream);
+    events.retain(|event| !matches!(event, Event::Step(_)));
+    events
+}
+
+fn steps(stream: &str) -> Vec<Step> {
+    let steps = read_all(stream).into_iter();
+    steps
+        .filter_map(|event| match event {
+            Event::Step(step) => Some(step),
+            _ => None,
+        })
+        .collect()
 }
 
 fn one(message: &Value) -> Event {
@@ -1162,6 +1179,166 @@ proptest! {
             events.extend(reader.feed(&bytes[pair[0]..pair[1]]));
         }
         events.extend(reader.finish());
-        prop_assert_eq!(events, read(session));
+        prop_assert_eq!(events, read_all(session));
     }
+}
+
+#[test]
+fn every_recording_tells_the_steps_in_order() {
+    use Step::{Prepares, Thinks, Waits, Writes};
+    assert_eq!(steps(TEXT), [Waits, Writes, Waits, Writes]);
+    assert_eq!(
+        steps(EDIT),
+        [
+            Waits,
+            Thinks(None),
+            Prepares(Tool::Read),
+            Waits,
+            Prepares(Tool::Edit),
+            Waits,
+            Writes,
+        ]
+    );
+    assert_eq!(
+        steps(INTERRUPT),
+        [Waits, Prepares(Tool::Command), Waits, Writes]
+    );
+    assert_eq!(steps(SHELL), [Thinks(Some(50)), Thinks(Some(297))]);
+    assert_eq!(steps(PLANNED), [Thinks(Some(50)), Thinks(Some(262))]);
+    for whole in [EDIT_WHOLE, FAILURE, CHOSEN, LOGIN_NONE, LOGIN_WRONG_KEY] {
+        assert_eq!(steps(whole), []);
+    }
+}
+
+fn block(block: &Value, parent: Option<&str>) -> String {
+    let start = json!({ "type": "content_block_start", "index": 0, "content_block": block });
+    streamed(&start, parent)
+}
+
+#[test]
+fn a_call_is_named_before_its_arguments_are_there() {
+    for (name, tool) in [
+        ("Read", Tool::Read),
+        ("Edit", Tool::Edit),
+        ("Write", Tool::Write),
+        ("Bash", Tool::Command),
+        ("ExitPlanMode", Tool::Plan),
+        ("AskUserQuestion", Tool::Choice),
+        ("Agent", Tool::Helper),
+        ("Task", Tool::Helper),
+        ("Glob", Tool::Other("Glob".to_owned())),
+    ] {
+        let call = json!({ "type": "tool_use", "id": "a", "name": name, "input": {} });
+        assert_eq!(steps(&block(&call, None)), [Step::Prepares(tool)]);
+        assert_eq!(steps(&block(&call, Some("helper"))), []);
+    }
+    let hidden = json!({ "type": "redacted_thinking", "data": "" });
+    assert_eq!(steps(&block(&hidden, None)), [Step::Thinks(None)]);
+}
+
+#[test]
+fn a_status_may_tell_a_step_and_a_mode() {
+    let status = |status: Value| {
+        json!({
+            "type": "system", "subtype": "status", "status": status, "permissionMode": "plan",
+        })
+        .to_string()
+    };
+    assert_eq!(
+        read_all(&status(json!("compacting"))),
+        [Event::Step(Step::Compacts), Event::Mode(Mode::Plan)]
+    );
+    for other in [json!(null), json!("news"), json!(7)] {
+        assert_eq!(read_all(&status(other)), [Event::Mode(Mode::Plan)]);
+    }
+}
+
+fn task(subtype: &str, more: &Value) -> String {
+    let mut message = json!({ "type": "system", "subtype": subtype, "task_id": "t" });
+    if let (Value::Object(message), Value::Object(more)) = (&mut message, more) {
+        message.extend(more.clone());
+    }
+    format!("{message}\n")
+}
+
+#[test]
+fn a_call_that_goes_on_in_the_background_is_told() {
+    let started = |background: bool| {
+        let more = json!({ "tool_use_id": "a", "is_backgrounded": background });
+        task("task_started", &more)
+    };
+    let moved = task(
+        "task_updated",
+        &json!({ "patch": { "is_backgrounded": true } }),
+    );
+    let ended = task("task_notification", &json!({ "status": "completed" }));
+    let background = [Event::Background("a".to_owned())];
+    assert_eq!(read_all(&started(true)), background);
+    assert_eq!(read_all(&started(false)), []);
+    assert_eq!(read_all(&format!("{}{moved}", started(false))), background);
+    assert_eq!(read_all(&format!("{}{ended}{moved}", started(false))), []);
+    assert_eq!(read_all(&moved), []);
+}
+
+#[test]
+fn a_call_under_way_says_for_how_long() {
+    let progress = json!({
+        "type": "tool_progress", "tool_use_id": "a", "tool_name": "Bash",
+        "parent_tool_use_id": null, "elapsed_time_seconds": 2.5,
+    });
+    let runs = Event::Runs {
+        call: "a".to_owned(),
+        took: Duration::from_millis(2500),
+    };
+    assert_eq!(one(&progress), runs);
+}
+
+#[test]
+fn progress_that_cannot_be_read_is_passed_over() {
+    for message in [
+        json!({ "type": "system", "subtype": "thinking_tokens", "estimated_tokens": -1 }),
+        json!({ "type": "system", "subtype": "thinking_tokens" }),
+        json!({ "type": "system", "subtype": "task_started", "task_id": 7 }),
+        json!({ "type": "tool_progress", "tool_use_id": "a", "elapsed_time_seconds": -1 }),
+        json!({ "type": "tool_progress" }),
+    ] {
+        assert_eq!(read_all(&message.to_string()), [], "{message}");
+    }
+}
+
+#[test]
+fn known_tools_say_what_a_call_is_for() {
+    let purpose = |name: &str, input: Value| {
+        let action = Action::Other {
+            name: name.to_owned(),
+            input: input.to_string(),
+        };
+        action.purpose()
+    };
+    let text = || "x".to_owned();
+    let pattern = json!({ "pattern": "x", "path": "src" });
+    assert_eq!(
+        purpose("Grep", pattern.clone()),
+        Some(Purpose::Search(text()))
+    );
+    assert_eq!(purpose("Glob", pattern), Some(Purpose::Files(text())));
+    assert_eq!(
+        purpose("WebFetch", json!({ "url": "x", "prompt": "y" })),
+        Some(Purpose::Fetch(text()))
+    );
+    assert_eq!(
+        purpose("WebSearch", json!({ "query": "x" })),
+        Some(Purpose::Web(text()))
+    );
+    for helper in ["Agent", "Task"] {
+        let task = json!({ "description": "x", "prompt": "y" });
+        assert_eq!(purpose(helper, task), Some(Purpose::Helper(text())));
+    }
+    assert_eq!(
+        purpose("ToolSearch", json!({ "query": "x" })),
+        Some(Purpose::Tools)
+    );
+    assert_eq!(purpose("Grep", json!({ "pattern": 7 })), None);
+    assert_eq!(purpose("Other", json!({ "pattern": "x" })), None);
+    assert_eq!(read_colors().purpose(), None);
 }

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use serde_json::{Map, Value};
 
 /// What an agent said, in Glyph's own words.
@@ -9,6 +11,15 @@ pub enum Event {
     Text(Text),
     ToolCall(ToolCall),
     ToolResult(ToolResult),
+    /// What the agent does from now on, helper agents left out.
+    Step(Step),
+    /// The call with this id goes on without the agent waiting for it.
+    Background(String),
+    /// The call with this id is still under way, for this long.
+    Runs {
+        call: String,
+        took: Duration,
+    },
     /// Waits for `allow` or `deny`.
     Question(Question),
     /// Waits for `choose` or `deny`.
@@ -103,6 +114,48 @@ pub enum Part {
     Piece(String),
     /// Takes the place of all pieces of the same block.
     Whole(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Step {
+    /// Waits for the model.
+    Waits,
+    /// With the tokens thought so far, once they are told.
+    Thinks(Option<u64>),
+    Writes,
+    /// Writes the arguments of a call.
+    Prepares(Tool),
+    /// Shortens the conversation to go on with it.
+    Compacts,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Tool {
+    Read,
+    Edit,
+    Write,
+    Command,
+    Plan,
+    Choice,
+    Helper,
+    Other(String),
+}
+
+/// What a call of a tool without an `Action` of its own is for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Purpose {
+    /// Looks for a pattern in the text of files.
+    Search(String),
+    /// Looks for files by a pattern of their names.
+    Files(String),
+    /// Reads an address.
+    Fetch(String),
+    /// Searches the web.
+    Web(String),
+    /// Gives a task to a helper agent.
+    Helper(String),
+    /// Looks up which tools it has.
+    Tools,
 }
 
 /// A call under way. `Plan` and `Choice` stand for their own calls, so a

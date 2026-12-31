@@ -5,7 +5,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use common::Case;
-use glyph_agent::{Action, End, Event, Part, Plan, Question, Reader, Text, ToolCall};
+use glyph_agent::{
+    Action, End, Event, Mode, Part, Plan, Question, Reader, Session, Step, Text, Tool, ToolCall,
+    ToolResult,
+};
 use glyph_config::{EXPERIMENTS, Experiments};
 use glyph_core::Rope;
 use glyph_editor::{
@@ -68,6 +71,18 @@ fn answered() -> Vec<Event> {
         Event::ToolCall(ToolCall {
             id: "b".to_owned(),
             action: edit(),
+            parent: None,
+        }),
+        Event::ToolResult(ToolResult {
+            call: "a".to_owned(),
+            text: String::new(),
+            failed: false,
+            parent: None,
+        }),
+        Event::ToolResult(ToolResult {
+            call: "b".to_owned(),
+            text: String::new(),
+            failed: false,
             parent: None,
         }),
         Event::Text(Text {
@@ -332,5 +347,69 @@ fn a_choice_lists_its_options() {
     let choice = Reader::new().feed(CHOICE.as_bytes());
     events(&mut case, choice);
     case.resize();
+    assert_snapshot!(case.snapshot(true));
+}
+
+fn command() -> Event {
+    Event::ToolCall(ToolCall {
+        id: "c".to_owned(),
+        action: Action::Command {
+            command: "cargo nextest run -p net".to_owned(),
+            note: Some("Run the tests again".to_owned()),
+            background: false,
+            unsandboxed: false,
+            more: Vec::new(),
+        },
+        parent: None,
+    })
+}
+
+fn started() -> Event {
+    Event::Started(Session {
+        id: "s".to_owned(),
+        model: String::new(),
+        folder: String::new(),
+        version: String::new(),
+        mode: Mode::Ask,
+    })
+}
+
+/// A turn under way, the status line of its prompt with each event, a
+/// while after it.
+#[test]
+fn the_status_line_at_each_step() {
+    let mut case = conversation(true);
+    let mut now = Instant::now() + Duration::from_secs(5);
+    let mut lines = Vec::new();
+    for (event, seconds) in [
+        (started(), 2),
+        (Event::Step(Step::Thinks(Some(297))), 8),
+        (Event::Step(Step::Writes), 3),
+        (Event::Step(Step::Prepares(Tool::Write)), 61),
+        (command(), 17),
+        (asks(), 5),
+        (Event::End(End::Done), 1),
+    ] {
+        case.editor.agent_events(1, vec![event], now);
+        now += Duration::from_secs(seconds);
+        case.editor.tick_activities(now);
+        let (left, _) = glyph_ui::StatusBar::texts(&case.editor, case.editor.focused(), false);
+        lines.push(left);
+    }
+    assert_snapshot!(lines.join("\n"));
+}
+
+#[test]
+fn a_row_with_its_details() {
+    let mut case = conversation(true);
+    let result = Event::ToolResult(ToolResult {
+        call: "c".to_owned(),
+        text: "\u{1b}[32m12 passed\u{1b}[0m\n0 failed".to_owned(),
+        failed: false,
+        parent: None,
+    });
+    events(&mut case, vec![command(), result]);
+    let mut case = case.keys("esc C-w k g g ret");
+    case.editor.take_requests();
     assert_snapshot!(case.snapshot(true));
 }

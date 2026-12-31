@@ -183,7 +183,7 @@ pub enum RefsMode {
 
 const FILES: [Column; 2] = [Column::icon(), Column::fill(Cut::Left).named("path")];
 const AGENTS: [Column; 4] = [
-    Column::up_to(17).named("state"),
+    Column::up_to(30).named("state"),
     Column::fill(Cut::Right).named("prompt"),
     Column::up_to(9).right(),
     Column::up_to(10).right(),

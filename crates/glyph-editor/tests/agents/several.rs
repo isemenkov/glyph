@@ -194,7 +194,7 @@ fn the_list_shows_who_waits_works_and_rests() {
         talk.listed(),
         [
             row("waits for you", "two"),
-            row("working", "three"),
+            row("waiting for the model 0:06", "three"),
             row("ready", "one"),
             row("closed", "old"),
             row("from a terminal", "typed"),
@@ -276,7 +276,10 @@ fn a_prompt_goes_to_the_conversation_in_view() {
             ..
         }
     )));
-    assert_eq!(talk.text_of("Claude: two"), "> two\n\n> more");
+    assert_eq!(
+        talk.text_of("Claude: two"),
+        "> two\n\nDone in 0:10\n\n> more"
+    );
     assert!(talk.text_of("Claude: three").ends_with("elsewhere"));
 }
 
@@ -393,7 +396,7 @@ fn a_step_cut_off_may_have_run() {
     talk.editor.agent_ended(1, AgentEnd::Missing);
     let said = talk.said();
     assert!(
-        said.contains("- run `make` (may have run)\n- run `true`\n"),
+        said.contains("- run `make` · may have run\n- run `true` · done 0:02\n"),
         "{said}"
     );
     let asked = talk
@@ -444,7 +447,7 @@ fn an_earlier_conversation_is_shown_and_goes_on() {
     }));
     assert_eq!(
         talk.said(),
-        "> fix it\n\n- run `make` (failed: exit 2)\n\nDone.\n\nStopped."
+        "> fix it\n\n- run `make` · failed: exit 2\n\nDone.\n\nStopped."
     );
     assert_eq!(talk.at(), "prompt to Claude: fix it");
     assert_eq!(talk.typed(), "no");
@@ -488,7 +491,7 @@ fn what_is_kept_brings_the_review_back() {
     }));
     assert_eq!(
         talk.said(),
-        "The start of the conversation is left out.\n\n- run `make` (may have run)"
+        "The start of the conversation is left out.\n\n- run `make` · may have run"
     );
     let since = talk.requests();
     assert!(

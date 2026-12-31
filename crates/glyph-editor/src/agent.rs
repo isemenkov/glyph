@@ -32,6 +32,7 @@ pub(crate) mod list;
 mod message;
 mod place;
 mod plan;
+mod progress;
 mod prompt;
 pub(crate) mod review;
 
@@ -41,6 +42,7 @@ use conversation::{Change, Key, Transcript};
 use files::{Adding, Attachments, Naming};
 use list::{AgentRow, Checking, Found, Parked};
 use plan::Plans;
+use progress::{Over, Progress, STATUS_CHARS};
 use review::Review;
 
 /// The experiment that turns the conversation on.
@@ -301,6 +303,15 @@ enum Process {
     RunsMore,
 }
 
+/// Which views go to the end when the conversation changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Follows {
+    /// Those with the cursor in sight on the last line.
+    AtEnd,
+    All,
+    Nobody,
+}
+
 /// Whether the turn changes files.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Writes {
@@ -344,6 +355,7 @@ struct Conversation {
     modes_asked: u64,
     plans: Plans,
     transcript: Transcript,
+    progress: Progress,
     questions: VecDeque<Asked>,
     unreadable: usize,
     stops: u64,
@@ -376,6 +388,8 @@ pub(crate) struct Agents {
     saving: BTreeMap<u64, u64>,
     /// When a key was pressed last.
     last_key: Option<Instant>,
+    /// The time as last told by a key, a message or a tick.
+    clock: Option<Instant>,
     /// When the list of a choice opened, or last took a key too soon.
     choice_since: Option<Instant>,
     review: Option<Review>,
@@ -390,6 +404,10 @@ pub(crate) struct Agents {
 }
 
 impl Agents {
+    fn tell_time(&mut self, now: Instant) {
+        self.clock = self.clock.max(Some(now));
+    }
+
     const fn next_ask(&mut self) -> u64 {
         self.asks += 1;
         self.asks
@@ -416,16 +434,15 @@ impl Editor {
         }
         let open = self.agents.all().find(|open| open.prompt == document)?;
         let state = match open.state {
-            State::Untrusted => "waits for your trust",
-            _ if open.plans.waits.is_some() => "offers a plan",
-            _ if !open.questions.is_empty() => "asks",
-            _ if open.resumes.is_some() => "reads the earlier text",
-            _ if open.lost => "cannot be resumed",
-            State::Failed => "failed",
-            State::Ready => "ready",
-            State::Working if open.waits.is_some() => "saves the project's state",
-            State::Working => "working",
-            State::Stopping => "stopping",
+            State::Untrusted => "waits for your trust".to_owned(),
+            _ if open.plans.waits.is_some() => "offers a plan".to_owned(),
+            _ if !open.questions.is_empty() => "asks".to_owned(),
+            _ if open.resumes.is_some() => "reads the earlier text".to_owned(),
+            _ if open.lost => "cannot be resumed".to_owned(),
+            State::Failed => "failed".to_owned(),
+            State::Ready => "ready".to_owned(),
+            State::Working => open.step(STATUS_CHARS, self.agents.clock),
+            State::Stopping => "stopping".to_owned(),
         };
         let asks = !open.questions.is_empty() || open.state == State::Untrusted;
         Some(AgentStatus {
@@ -521,6 +538,7 @@ impl Editor {
             modes_asked: 0,
             plans: Plans::default(),
             transcript: Transcript::default(),
+            progress: Progress::default(),
             questions: VecDeque::new(),
             unreadable: 0,
             stops: 0,
@@ -720,6 +738,7 @@ impl Editor {
     /// What the agent of `conversation` said; nothing for one that is
     /// closed.
     pub fn agent_events(&mut self, conversation: u64, events: Vec<Event>, now: Instant) {
+        self.agents.tell_time(now);
         self.in_conversation(conversation, |editor| {
             if let Some(open) = &mut editor.agents.open {
                 open.seen = Some(now);
@@ -746,27 +765,45 @@ impl Editor {
                 self.agent_works();
                 self.note_agent_call(&call.id, &call.action);
                 self.note_agent_step(&call);
-                self.with_transcript(|open| {
-                    let row =
-                        conversation::call_row(&call.action, &open.root, call.parent.is_some());
-                    Some(open.transcript.push(Key::Call(call.id), true, row))
-                });
+                if let Some(open) = &mut self.agents.open {
+                    open.progress.call(&call, &open.root, now);
+                }
+                if let Some(helper) = &call.parent {
+                    self.write_call(helper);
+                }
+                self.place_call(&call.id);
             }
             Event::ToolResult(result) => {
                 self.note_agent_result(&result.call, result.failed);
+                let mut changed = Vec::new();
                 if let Some(open) = &mut self.agents.open {
                     open.calls.remove(&result.call);
+                    let stopping = open.state == State::Stopping;
+                    open.progress
+                        .result(&result.call, &result.text, result.failed, stopping, now);
+                    changed = open.progress.make_room();
                 }
-                if result.failed {
-                    self.with_transcript(|open| {
-                        let failed = if open.state == State::Stopping {
-                            " (stopped)".to_owned()
-                        } else {
-                            conversation::failed(&result.text)
-                        };
-                        open.transcript.extend(&Key::Call(result.call), &failed)
-                    });
+                changed.push(result.call);
+                for call in changed {
+                    self.write_call(&call);
                 }
+            }
+            Event::Step(step) => {
+                if let Some(open) = &mut self.agents.open {
+                    open.progress.step(step, now);
+                }
+            }
+            Event::Background(call) => {
+                if let Some(open) = &mut self.agents.open {
+                    open.progress.background(&call);
+                }
+                self.write_call(&call);
+            }
+            Event::Runs { call, took } => {
+                if let Some(open) = &mut self.agents.open {
+                    open.progress.runs(&call, took, now);
+                }
+                self.write_call(&call);
             }
             Event::Question(question) => self.agent_question(&question, now),
             Event::Plan(plan) => self.agent_plan(&plan, now),
@@ -804,6 +841,7 @@ impl Editor {
     }
 
     fn agent_question(&mut self, question: &Question, now: Instant) {
+        self.agent_works();
         if matches!(
             question.action,
             Action::Command { .. } | Action::Edit { .. } | Action::Write { .. }
@@ -812,19 +850,19 @@ impl Editor {
         }
         let deed = conversation::deed(&question.action);
         let root = self.agent_root();
-        let text = conversation::asked(
-            &question.action,
-            &root,
-            question.reason.as_deref(),
-            question.path.as_deref().filter(|path| {
-                !matches!(
-                    &question.action,
-                    Action::Read { path: of }
-                    | Action::Edit { path: of, .. }
-                    | Action::Write { path: of, .. } if of == path
-                )
-            }),
-        );
+        let about = question.path.as_deref().filter(|path| {
+            !matches!(
+                &question.action,
+                Action::Read { path: of }
+                | Action::Edit { path: of, .. }
+                | Action::Write { path: of, .. } if of == path
+            )
+        });
+        let text = conversation::asked(&question.action, &root, question.reason.as_deref(), about);
+        if let Some(open) = &mut self.agents.open {
+            open.progress.ask(question, about, &root);
+        }
+        self.write_call(&question.call);
         let asked = Asked::new(&question.id, &question.call, deed, Asks::Leave);
         self.agent_asks(asked, text, now);
     }
@@ -838,9 +876,11 @@ impl Editor {
 
     /// Something came that only a turn under way brings.
     fn agent_works(&mut self) {
-        if let Some(open) = &mut self.agents.open
-            && open.state.rests()
-        {
+        let (Some(open), Some(now)) = (&mut self.agents.open, self.agents.clock) else {
+            return;
+        };
+        open.progress.begin(now);
+        if open.state.rests() {
             open.state = State::Working;
             self.turn_goes_on();
         }
@@ -949,9 +989,13 @@ impl Editor {
             open.unkept = true;
             open.resets.take()
         });
+        self.end_agent_turn(match end {
+            End::Done => Over::Done,
+            End::Stopped => Over::Stopped,
+            End::Failed { .. } => Over::Failed,
+        });
         match end {
-            End::Done => {}
-            End::Stopped => self.say("Stopped.".to_owned()),
+            End::Done | End::Stopped => {}
             End::Failed { kind, message } => {
                 let said = conversation::verbatim(message.trim());
                 let text = match kind {
@@ -968,6 +1012,21 @@ impl Editor {
                 };
                 self.say(text);
             }
+        }
+    }
+
+    /// Brings the rows of the turn's calls to its end and says how long it
+    /// took.
+    fn end_agent_turn(&mut self, over: Over) {
+        let (Some(open), Some(now)) = (&mut self.agents.open, self.agents.clock) else {
+            return;
+        };
+        let (line, calls) = open.progress.end(over, now);
+        for call in calls {
+            self.write_call(&call);
+        }
+        if let Some(line) = line {
+            self.say(line);
         }
     }
 
@@ -989,10 +1048,10 @@ impl Editor {
         for asked in &open.questions {
             open.calls.remove(&asked.call);
         }
-        let calls = std::mem::take(&mut open.calls);
+        let unknown = !std::mem::take(&mut open.calls).is_empty();
         self.agents.comments.agent_gone(self.agents.current());
         self.withdraw_questions();
-        self.mark_unknown_ends(&calls);
+        self.end_agent_turn(Over::Gone);
         let again = match &self.agents.open {
             Some(open) if open.session.is_some() => "Your next prompt goes on with it.",
             _ => "Your next prompt starts it again.",
@@ -1017,7 +1076,7 @@ impl Editor {
                 text
             }
         });
-        if !calls.is_empty() {
+        if unknown {
             self.ask_since();
         }
         if worked {
@@ -1032,13 +1091,12 @@ impl Editor {
 
     fn with_transcript(&mut self, change: impl FnOnce(&mut Conversation) -> Option<Change>) {
         let change = self.agents.open.as_mut().and_then(change);
-        self.write_conversation(change, false);
+        self.write_conversation(change, Follows::AtEnd);
     }
 
-    /// Makes the change in the conversation's document. A view with its
-    /// cursor in sight on the last line goes to the new end, with `all`
-    /// every view; the others stay on what they show.
-    fn write_conversation(&mut self, change: Option<Change>, all: bool) {
+    /// Makes the change in the conversation's document. The views that do
+    /// not follow to the new end stay on what they show.
+    fn write_conversation(&mut self, change: Option<Change>, follows: Follows) {
         let (Some(change), Some((document, _))) = (change, self.agent_documents()) else {
             return;
         };
@@ -1055,7 +1113,14 @@ impl Editor {
             .views
             .iter()
             .filter(|(_, view)| view.document == document)
-            .map(|(&id, view)| (id, all || self.at_end(view, &old)))
+            .map(|(&id, view)| {
+                let goes = match follows {
+                    Follows::AtEnd => self.at_end(view, &old),
+                    Follows::All => true,
+                    Follows::Nobody => false,
+                };
+                (id, goes)
+            })
             .collect();
         if let Some(doc) = self.documents.get_mut(&document) {
             doc.change_generated(&changes);

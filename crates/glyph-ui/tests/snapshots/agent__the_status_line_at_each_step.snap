@@ -1,0 +1,11 @@
+---
+source: crates/glyph-ui/tests/agent.rs
+expression: "lines.join(\"\\n\")"
+---
+INS  net  Claude · manual · waiting for the model 0:02
+INS  net  Claude · manual · thinking 0:08 · 297 tokens
+INS  net  Claude · manual · writing 0:03
+INS  net  Claude · manual · preparing to write a file 1:01
+INS  net  Claude · manual · Run the tests again 0:17
+INS  net  Claude · manual · asks
+INS  net  Claude · manual · ready

@@ -402,6 +402,17 @@ impl Comments {
         self.touched();
     }
 
+    /// Whether a comment is on one of the chars of the document.
+    pub(super) fn stand_on(&self, document: DocumentId, chars: &Range<usize>) -> bool {
+        self.all.iter().any(|comment| {
+            matches!(
+                &comment.place,
+                Place::Open { document: at, chars: on, .. }
+                    if *at == document && on.start < chars.end && chars.start < on.end
+            )
+        })
+    }
+
     /// Those not sent.
     pub(super) fn unsent(&self) -> usize {
         let drafts = self.all.iter();
