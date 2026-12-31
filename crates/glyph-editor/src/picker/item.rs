@@ -398,6 +398,8 @@ pub enum Target {
     CommitFile(Box<crate::git::commit_files::CommitFile>),
     /// A file of a review, to open with its changes.
     ReviewFile(Box<crate::agent::review::ReviewFile>),
+    /// A conversation with the agent, to go to.
+    Agent(crate::agent::list::AgentRow),
     /// A stash, to apply, pop or drop.
     Stash(Box<glyph_git::Stash>),
     /// A folder of the files a commit changed, `path` absolute.

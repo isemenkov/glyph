@@ -59,11 +59,7 @@ impl Transcript {
 
     /// Adds an item at the end.
     pub(crate) fn push(&mut self, key: Key, row: bool, content: String) -> Change {
-        let gap = match self.items.last() {
-            None => "",
-            Some(last) if last.row && row => "\n",
-            Some(_) => "\n\n",
-        };
+        let gap = gap(self.items.last().map(|last| last.row), row);
         let text = format!("{gap}{content}");
         let chars = text.chars().count();
         let at = self.chars;
@@ -121,6 +117,36 @@ impl Transcript {
         })
     }
 
+    /// Closes the blocks of text said so far: another process counts its
+    /// own from the start again.
+    pub(crate) fn seal(&mut self) {
+        for item in &mut self.items {
+            if matches!(item.key, Key::Text(_)) {
+                item.key = Key::Note;
+            }
+        }
+    }
+
+    /// The change that writes all of it in place of `removed` chars.
+    pub(crate) fn whole(&self, removed: usize) -> Change {
+        let mut text = String::new();
+        let mut row = None;
+        for item in &self.items {
+            text.push_str(gap(row, item.row));
+            text.push_str(&item.content);
+            row = Some(item.row);
+        }
+        Change {
+            at: 0,
+            removed,
+            text,
+        }
+    }
+
+    pub(crate) const fn chars(&self) -> usize {
+        self.chars
+    }
+
     pub(crate) fn holds(&self, key: &Key) -> bool {
         self.items.iter().rev().any(|item| item.key == *key)
     }
@@ -135,6 +161,16 @@ impl Transcript {
             end -= item.chars;
         }
         None
+    }
+}
+
+/// What stands between an item and the one before it, each a row of a list
+/// or not.
+const fn gap(last: Option<bool>, row: bool) -> &'static str {
+    match last {
+        None => "",
+        Some(true) if row => "\n",
+        Some(_) => "\n\n",
     }
 }
 
@@ -380,6 +416,17 @@ fn clipped(text: &str) -> String {
     let line = text.lines().next().unwrap_or_default();
     let mut out: String = line.chars().take(ROW_CHARS).collect();
     if out.len() < text.trim_end().len() {
+        out.push('…');
+    }
+    plain(&out)
+}
+
+/// The first line of a prompt in at most `chars`, a name for its
+/// conversation.
+pub(crate) fn name_of(prompt: &str, chars: usize) -> String {
+    let line = prompt.trim().lines().next().unwrap_or_default();
+    let mut out: String = line.chars().take(chars).collect();
+    if out.len() < line.len() {
         out.push('…');
     }
     plain(&out)

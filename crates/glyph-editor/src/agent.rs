@@ -1,12 +1,14 @@
-//! The conversation with the coding agent installed on this machine: the
-//! document of what was said, the state of the agent and what it is told.
+//! The conversations with the coding agent installed on this machine: the
+//! documents of what was said, the state of each agent and what it is told.
 //! The binary runs the agent.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use glyph_agent::{Action, End, Event, FailureKind, LimitState, Mode as AgentMode, Part, Text};
+use glyph_agent::{
+    Action, End, Event, FailureKind, LimitState, Mode as AgentMode, Part, Question, Text,
+};
 use glyph_config::Experiments;
 use glyph_core::{Assoc, ChangeSet, Edit, Rope, Selection};
 
@@ -25,6 +27,7 @@ pub(crate) mod comment_box;
 pub(crate) mod comments;
 mod conversation;
 pub(crate) mod files;
+pub(crate) mod list;
 mod message;
 mod place;
 mod prompt;
@@ -33,6 +36,7 @@ pub(crate) mod review;
 use comments::Comments;
 use conversation::{Change, Key, Transcript};
 use files::{Adding, Attachments, Naming};
+use list::{AgentRow, Checking, Found, Parked};
 use review::Review;
 
 /// The experiment that turns the conversation on.
@@ -51,6 +55,8 @@ const NAME: &str = "Claude";
 const PROMPT_NAME: &str = "prompt to Claude";
 /// Rows of the prompt's view when it opens.
 const PROMPT_ROWS: usize = 5;
+/// How long an agent nobody uses keeps its process.
+const UNUSED: Duration = Duration::from_mins(30);
 /// What the ids of Glyph's own requests to the agent start with.
 const STOP_ID: &str = "glyph-stop-";
 /// What the agent reads when its request cannot be shown.
@@ -58,10 +64,10 @@ const UNREADABLE: &str = "Glyph cannot read this request, so it was refused.";
 const NO_CHOICES: &str =
     "Glyph cannot show a choice yet. Ask in plain text and end the turn to wait for the answer.";
 
-pub(crate) const BUILTIN: [Command; 15] = [
+pub(crate) const BUILTIN: [Command; 17] = [
     Command {
         name: "exp_agents_new",
-        doc: "Start a conversation with Claude in the project, or go to the open one.",
+        doc: "Start a conversation with Claude in the project.",
         run: open,
         scope: Scope::Global,
     },
@@ -69,6 +75,18 @@ pub(crate) const BUILTIN: [Command; 15] = [
         name: "exp_agents_stop",
         doc: "Stop what Claude is doing; the conversation goes on.",
         run: stop,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "exp_agents_list",
+        doc: "Pick a conversation with Claude in the project: an open one, an earlier one or one from the terminal.",
+        run: list::list,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "exp_agents_next_waiting",
+        doc: "Go to the next conversation with Claude that waits for you.",
+        run: list::next_waiting,
         scope: Scope::Global,
     },
     Command {
@@ -145,7 +163,7 @@ pub(crate) const BUILTIN: [Command; 15] = [
     },
     Command {
         name: "exp_agents_new_with",
-        doc: "Start a conversation with the file or its selected lines, or go to the open one and add them.",
+        doc: "Start a conversation with Claude with the file or its selected lines, which are added to it.",
         run: files::new_with,
         scope: Scope::Text,
     },
@@ -188,7 +206,16 @@ enum State {
     Ready,
     Working,
     Stopping,
-    Ended,
+    /// The last turn failed or the agent ended by itself; the next prompt
+    /// goes on.
+    Failed,
+}
+
+impl State {
+    /// Whether a prompt starts a turn now.
+    const fn rests(self) -> bool {
+        matches!(self, Self::Ready | Self::Failed)
+    }
 }
 
 /// A question of the agent without an answer.
@@ -202,10 +229,45 @@ struct Asked {
     lines: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Process {
+    None,
+    Runs,
+    /// A command it started in the background would end with it.
+    RunsMore,
+}
+
+/// Whether the turn changes files.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Writes {
+    Nothing,
+    Files,
+    /// The user was told that another conversation does too.
+    Warned,
+}
+
 #[derive(Debug)]
 struct Conversation {
     id: u64,
     root: PathBuf,
+    /// What the agent knows it by, once it said so.
+    session: Option<String>,
+    /// The first prompt, which names it.
+    first: Option<String>,
+    /// When it was last used, in seconds since 1970.
+    used: i64,
+    process: Process,
+    /// When something was last said in it.
+    seen: Option<Instant>,
+    /// The earlier conversation it goes on with, until its text is there.
+    resumes: Option<Found>,
+    /// The agent no longer has it.
+    lost: bool,
+    /// Calls that may change something, without a result yet.
+    calls: BTreeSet<String>,
+    writes: Writes,
+    /// What is kept of it is not what there is.
+    unkept: bool,
     document: DocumentId,
     prompt: DocumentId,
     state: State,
@@ -223,13 +285,24 @@ struct Conversation {
     files: Attachments,
 }
 
-/// The conversation open, if any.
+/// The conversations open.
 #[derive(Debug, Default)]
 pub(crate) struct Agents {
     serial: u64,
     /// The folder asked about, until it is known whether it is trusted.
-    checking: Option<PathBuf>,
+    checking: Option<Checking>,
+    /// The current one: the one last looked at or written to. `review` is
+    /// its review.
     open: Option<Conversation>,
+    /// The others, the one that was current last at the end.
+    parked: Vec<Parked>,
+    /// Those not open, as last listed.
+    found: Vec<Found>,
+    listing: Option<u64>,
+    /// The rows an open list shows, and what they say.
+    listed: Vec<(AgentRow, String, usize, i64)>,
+    /// The conversations whose states are being saved, by step.
+    saving: BTreeMap<u64, u64>,
     /// When a key was pressed last.
     last_key: Option<Instant>,
     review: Option<Review>,
@@ -264,14 +337,13 @@ impl Editor {
     /// The status of the agent when the document is its prompt.
     #[must_use]
     pub fn agent_status(&self, document: DocumentId) -> Option<AgentStatus> {
-        let open = self.agents.open.as_ref()?;
-        if open.prompt != document {
-            return None;
-        }
+        let open = self.agents.all().find(|open| open.prompt == document)?;
         let state = match open.state {
             State::Untrusted => "waits for your trust",
-            State::Ended => "ended",
             _ if !open.questions.is_empty() => "asks",
+            _ if open.resumes.is_some() => "reads the earlier text",
+            _ if open.lost => "cannot be resumed",
+            State::Failed => "failed",
             State::Ready => "ready",
             State::Working if open.waits.is_some() => "saves the project's state",
             State::Working => "working",
@@ -280,79 +352,102 @@ impl Editor {
         let asks = !open.questions.is_empty() || open.state == State::Untrusted;
         Some(AgentStatus {
             text: format!("{NAME} · {} · {state}", mode_name(&open.mode)),
-            hints: match open.state {
-                State::Ended => String::new(),
-                _ if asks => "ret answer".to_owned(),
-                _ => open.files.hints(),
+            hints: if asks {
+                "ret answer".to_owned()
+            } else {
+                open.files.hints()
             },
         })
     }
 
+    /// Opens a new conversation; one without a prompt yet is gone to
+    /// instead.
     fn open_agent(&mut self) -> Result<(), EditorError> {
-        if let Some(open) = &self.agents.open
-            && open.state != State::Ended
-        {
-            self.show_agent();
+        let unused = |open: &Conversation| open.first.is_none() && open.session.is_none();
+        let unused = self
+            .agents
+            .all()
+            .find(|open| unused(open))
+            .map(|open| open.id);
+        if let Some(id) = unused {
+            self.go_to_agent(id);
             return Ok(());
         }
+        self.check_agent(None)
+    }
+
+    /// Asks whether the project's folder is trusted, for a new conversation
+    /// or to go on with an earlier one.
+    fn check_agent(&mut self, resumes: Option<Found>) -> Result<(), EditorError> {
         let root = self.project_root().to_path_buf();
         if root.as_os_str().is_empty() {
             self.set_message("open a project first, the agent works in its folder");
             return Ok(());
         }
-        if self.agents.open.is_none() {
+        if self.agent_views().is_none() {
             self.room(self.window.focused, Axis::Horizontal)?;
         }
-        self.agents.checking = Some(root.clone());
+        self.agents.checking = Some(Checking {
+            root: root.clone(),
+            resumes,
+        });
         self.request(Request::Agent(AgentRequest::Trusted { root }));
         Ok(())
     }
 
-    /// Whether the user trusts `root`, asked for by a new conversation:
-    /// it opens, and the agent starts or the question comes first.
+    /// Whether the user trusts `root`, asked for by a conversation to open:
+    /// it opens, and is ready or the question comes first.
     pub fn agent_trust(&mut self, root: &Path, trusted: bool) {
-        if self
+        let Some(checking) = self
             .agents
             .checking
-            .take_if(|checking| checking == root)
-            .is_none()
-            || !self.experiment(EXPERIMENT)
-        {
+            .take_if(|checking| checking.root == root)
+        else {
+            return;
+        };
+        if !self.experiment(EXPERIMENT) {
             return;
         }
-        self.agents.comments.conversation_over();
+        self.agents.park();
         self.agents.serial += 1;
         let id = self.agents.serial;
-        let before = self.agents.open.take();
-        let (document, prompt) = before.as_ref().map_or_else(
-            || self.open_agent_documents(),
-            |ended| (ended.document, ended.prompt),
-        );
-        let (mut transcript, files) =
-            before.map_or_default(|ended| (ended.transcript, ended.files));
-        let cleared = transcript.clear();
+        let (document, prompt) = self.open_agent_documents();
+        let resumes = checking.resumes;
         self.agents.open = Some(Conversation {
             id,
             root: root.to_path_buf(),
+            session: resumes.as_ref().map(|found| found.session.clone()),
+            first: resumes.as_ref().map(|found| found.first.clone()),
+            used: resumes
+                .as_ref()
+                .map_or_else(list::seconds, |found| found.used),
+            process: Process::None,
+            seen: None,
+            resumes,
+            lost: false,
+            calls: BTreeSet::new(),
+            writes: Writes::Nothing,
+            unkept: false,
             document,
             prompt,
             state: State::Untrusted,
             mode: AgentMode::Ask,
-            transcript,
+            transcript: Transcript::default(),
             questions: VecDeque::new(),
             unreadable: 0,
             stops: 0,
             resets: None,
             waits: None,
             held: Vec::new(),
-            files,
+            files: Attachments::default(),
         });
-        self.begin_review(root);
-        self.write_conversation(Some(cleared), true);
+        self.agents.review = Some(Review::new(root.to_path_buf()));
+        self.agents.comments.go_to(id);
+        self.name_agent();
         self.show_agent();
         self.look_at_added();
         if trusted {
-            self.start_agent();
+            self.agent_is_trusted();
         } else {
             self.say(self.trust_text(root));
             self.ask_agent_trust();
@@ -381,32 +476,88 @@ impl Editor {
         (document, prompt)
     }
 
-    fn start_agent(&mut self) {
+    /// The conversation is ready for a prompt, or its earlier text is
+    /// asked for first.
+    fn agent_is_trusted(&mut self) {
         let Some(open) = &mut self.agents.open else {
             return;
         };
         open.state = State::Ready;
+        if let Some(found) = &open.resumes {
+            self.requests.push(Request::Agent(AgentRequest::Resume {
+                conversation: open.id,
+                root: open.root.clone(),
+                session: found.session.clone(),
+                kept: found.kept.clone(),
+            }));
+        }
+    }
+
+    /// Starts the process for the first prompt, or for the next one after
+    /// it ended.
+    fn start_agent(&mut self) {
+        let Some(open) = self
+            .agents
+            .open
+            .as_mut()
+            .filter(|open| open.process == Process::None)
+        else {
+            return;
+        };
+        open.process = Process::Runs;
+        open.transcript.seal();
         let request = AgentRequest::Start {
             conversation: open.id,
             root: open.root.clone(),
+            session: open.session.clone(),
         };
         self.requests.push(Request::Agent(request));
     }
 
-    /// Shows the conversation in the window with the prompt below it,
-    /// where the keys go.
+    /// The views of the active window on a conversation and on a prompt,
+    /// if it shows any.
+    fn agent_views(&self) -> Option<(Option<ViewId>, Option<ViewId>)> {
+        let shows = |prompt: bool| {
+            self.agents
+                .all()
+                .map(|open| if prompt { open.prompt } else { open.document })
+                .find_map(|document| self.view_here(document))
+        };
+        let views = (shows(false), shows(true));
+        (views != (None, None)).then_some(views)
+    }
+
+    /// Shows the conversation in the window, in place of another one shown
+    /// there, with the prompt below it, where the keys go.
     fn show_agent(&mut self) {
         let Some((document, prompt)) = self.agent_documents() else {
             return;
         };
-        if let Some(view) = self.view_here(document) {
+        let (other, other_prompt) = self.agent_views().unwrap_or_default();
+        let place = self.view_here(document).or(other);
+        let place_below = self.view_here(prompt).or(other_prompt);
+        if let Some(view) = place {
             self.focus(view).ok();
-        } else {
+        } else if place_below == Some(self.window.focused) {
+            let elsewhere = self
+                .window
+                .layout
+                .leaves()
+                .into_iter()
+                .find(|&view| Some(view) != place_below);
+            if let Some(view) = elsewhere {
+                self.focus(view).ok();
+            }
+        }
+        if self.focused_view().document != document {
             self.show_document(document).ok();
             self.go_to_end(self.window.focused);
         }
-        if let Some(view) = self.view_here(prompt) {
+        if let Some(view) = place_below.filter(|&view| view != self.window.focused) {
             self.focus(view).ok();
+            if self.focused_view().document != prompt {
+                self.show_document(prompt).ok();
+            }
         } else {
             let height = self.focused_view().height;
             if let Err(err) = self.split_view(Axis::Horizontal) {
@@ -468,23 +619,21 @@ impl Editor {
     /// What the agent of `conversation` said; nothing for one that is
     /// closed.
     pub fn agent_events(&mut self, conversation: u64, events: Vec<Event>, now: Instant) {
-        for event in events {
-            if self
-                .agents
-                .open
-                .as_ref()
-                .is_none_or(|open| open.id != conversation || open.state == State::Ended)
-            {
-                return;
+        self.in_conversation(conversation, |editor| {
+            if let Some(open) = &mut editor.agents.open {
+                open.seen = Some(now);
             }
-            self.agent_event(event, now);
-        }
+            for event in events {
+                editor.agent_event(event, now);
+            }
+        });
     }
 
     fn agent_event(&mut self, event: Event, now: Instant) {
         match event {
             Event::Started(session) => {
                 self.agent_works();
+                self.agent_has_session(session.id);
                 self.agent_mode(session.mode);
             }
             Event::Mode(mode) => self.agent_mode(mode),
@@ -495,6 +644,7 @@ impl Editor {
             Event::ToolCall(call) => {
                 self.agent_works();
                 self.note_agent_call(&call.id, &call.action);
+                self.note_agent_step(&call);
                 self.with_transcript(|open| {
                     let row =
                         conversation::call_row(&call.action, &open.root, call.parent.is_some());
@@ -503,6 +653,9 @@ impl Editor {
             }
             Event::ToolResult(result) => {
                 self.note_agent_result(&result.call, result.failed);
+                if let Some(open) = &mut self.agents.open {
+                    open.calls.remove(&result.call);
+                }
                 if result.failed {
                     self.with_transcript(|open| {
                         let failed = if open.state == State::Stopping {
@@ -514,24 +667,7 @@ impl Editor {
                     });
                 }
             }
-            Event::Question(question) => {
-                let deed = conversation::deed(&question.action);
-                let root = self.agent_root();
-                let text = conversation::asked(
-                    &question.action,
-                    &root,
-                    question.reason.as_deref(),
-                    question.path.as_deref().filter(|path| {
-                        !matches!(
-                            &question.action,
-                            Action::Read { path: of }
-                            | Action::Edit { path: of, .. }
-                            | Action::Write { path: of, .. } if of == path
-                        )
-                    }),
-                );
-                self.agent_asks(question.id, question.call, deed, text, now);
-            }
+            Event::Question(question) => self.agent_question(question, now),
             Event::Plan(plan) => {
                 let text = format!(
                     "**{NAME} asks to carry out this plan**\n\n{}",
@@ -576,6 +712,31 @@ impl Editor {
         }
     }
 
+    fn agent_question(&mut self, question: Question, now: Instant) {
+        if matches!(
+            question.action,
+            Action::Command { .. } | Action::Edit { .. } | Action::Write { .. }
+        ) {
+            self.agent_writes();
+        }
+        let deed = conversation::deed(&question.action);
+        let root = self.agent_root();
+        let text = conversation::asked(
+            &question.action,
+            &root,
+            question.reason.as_deref(),
+            question.path.as_deref().filter(|path| {
+                !matches!(
+                    &question.action,
+                    Action::Read { path: of }
+                    | Action::Edit { path: of, .. }
+                    | Action::Write { path: of, .. } if of == path
+                )
+            }),
+        );
+        self.agent_asks(question.id, question.call, deed, text, now);
+    }
+
     fn agent_root(&self) -> PathBuf {
         self.agents
             .open
@@ -586,7 +747,7 @@ impl Editor {
     /// Something came that only a turn under way brings.
     fn agent_works(&mut self) {
         if let Some(open) = &mut self.agents.open
-            && open.state == State::Ready
+            && open.state.rests()
         {
             open.state = State::Working;
             self.turn_goes_on();
@@ -681,10 +842,17 @@ impl Editor {
 
     fn agent_turn_ended(&mut self, end: End) {
         self.withdraw_questions();
-        self.agents.comments.turn_ended();
+        self.agents.comments.turn_ended(self.agents.current());
         self.save_after_answer();
         let resets = self.agents.open.as_mut().and_then(|open| {
-            open.state = State::Ready;
+            open.state = if matches!(end, End::Failed { .. }) {
+                State::Failed
+            } else {
+                State::Ready
+            };
+            open.calls.clear();
+            open.used = list::seconds();
+            open.unkept = true;
             open.resets.take()
         });
         match end {
@@ -711,19 +879,30 @@ impl Editor {
 
     /// The agent of `conversation` ended by itself or did not start.
     pub fn agent_ended(&mut self, conversation: u64, end: AgentEnd) {
+        self.in_conversation(conversation, |editor| editor.agent_gone(end));
+    }
+
+    fn agent_gone(&mut self, end: AgentEnd) {
         let Some(open) = &mut self.agents.open else {
             return;
         };
-        if open.id != conversation || open.state == State::Ended {
-            return;
-        }
         let worked = matches!(open.state, State::Working | State::Stopping);
-        open.state = State::Ended;
-        self.agents.comments.agent_gone();
-        if worked {
-            self.save_after_answer();
+        open.state = State::Failed;
+        open.process = Process::None;
+        open.waits = None;
+        open.held.clear();
+        open.unkept = true;
+        for asked in &open.questions {
+            open.calls.remove(&asked.call);
         }
+        let calls = std::mem::take(&mut open.calls);
+        self.agents.comments.agent_gone(self.agents.current());
         self.withdraw_questions();
+        self.mark_unknown_ends(&calls);
+        let again = match &self.agents.open {
+            Some(open) if open.session.is_some() => "Your next prompt goes on with it.",
+            _ => "Your next prompt starts it again.",
+        };
         self.say(match end {
             AgentEnd::Missing => {
                 "**claude was not found: install Claude Code, or put its folder in PATH.**"
@@ -734,7 +913,7 @@ impl Editor {
             }
             AgentEnd::Ended { reason, stderr } => {
                 let mut text = format!(
-                    "**{NAME} ended: {}. exp_agents_new starts a new conversation.**",
+                    "**{NAME} ended: {}. {again}**",
                     conversation::one_line(&reason)
                 );
                 if !stderr.is_empty() {
@@ -744,6 +923,12 @@ impl Editor {
                 text
             }
         });
+        if !calls.is_empty() {
+            self.ask_since();
+        }
+        if worked {
+            self.save_after_answer();
+        }
     }
 
     /// Adds a note of Glyph's own to the conversation.
@@ -838,21 +1023,39 @@ impl Editor {
         self.settle_view(id);
     }
 
-    /// Ends the agent of the conversation this document showed.
+    /// Ends the agent of the conversation this document showed. The one
+    /// used before becomes the current one.
     pub(crate) fn agent_document_closed(&mut self, document: DocumentId) {
-        let Some(open) = self.agents.open.take_if(|open| open.document == document) else {
+        let closed = self
+            .agents
+            .all()
+            .find(|open| open.document == document)
+            .map(|open| open.id);
+        if let Some(id) = closed {
+            self.in_conversation(id, Self::agent_closed);
+        }
+    }
+
+    fn agent_closed(&mut self) {
+        self.keep_conversation();
+        let Some(open) = self.agents.open.take() else {
             return;
         };
-        if open.state != State::Ended && open.state != State::Untrusted {
+        if open.process != Process::None {
             self.requests.push(Request::Agent(AgentRequest::End {
                 conversation: open.id,
             }));
         }
-        self.agents.adding.clear();
-        self.agents.comments.conversation_over();
-        self.end_review();
+        self.agents
+            .adding
+            .retain(|adding| adding.is_not_for(open.id));
+        self.agents.comments.conversation_over(open.id);
+        self.end_review(&open);
         for window in self.all_windows_mut() {
             window.prompt.take_if(|prompt| prompt.kind().is_of_agent());
+        }
+        if let Some(last) = self.agents.parked.last().map(|parked| parked.open.id) {
+            self.agents.take_up(last);
         }
     }
 
@@ -868,9 +1071,11 @@ impl Editor {
     /// Closes the prompt of the conversation, before the conversation
     /// itself closes.
     pub(crate) fn close_agent_prompt(&mut self, conversation: DocumentId) {
-        let Some((_, prompt)) = self
-            .agent_documents()
-            .filter(|(document, _)| *document == conversation)
+        let Some(prompt) = self
+            .agents
+            .all()
+            .find(|open| open.document == conversation)
+            .map(|open| open.prompt)
         else {
             return;
         };
@@ -899,13 +1104,22 @@ impl Editor {
     pub(crate) fn forget_agent_check(&mut self) {
         self.agents.checking = None;
         self.agents.adding.clear();
+        self.agents.found.clear();
+        self.agents.listing = None;
     }
 
-    /// Closes the conversation, as when its experiment is turned off.
+    /// Closes the current conversation.
     pub(crate) fn close_agent(&mut self) {
-        self.forget_agent_check();
         if let Some((document, _)) = self.agent_documents() {
             self.close_buffer_of(document, true).ok();
+        }
+    }
+
+    /// Closes every conversation, as when their experiment is turned off.
+    pub(crate) fn close_agents(&mut self) {
+        self.forget_agent_check();
+        for _ in 0..=self.agents.parked.len() {
+            self.close_agent();
         }
     }
 

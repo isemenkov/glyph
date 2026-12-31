@@ -82,7 +82,7 @@ impl Talk {
 
     pub(super) fn saving(&mut self) -> u64 {
         match self.requests().as_slice() {
-            [AgentRequest::Snapshot { step, root }] => {
+            [AgentRequest::Snapshot { step, root, .. }] => {
                 assert_eq!(root, Path::new(ROOT));
                 *step
             }
@@ -90,13 +90,13 @@ impl Talk {
         }
     }
 
-    fn command(&mut self, name: &str) {
+    pub(super) fn command(&mut self, name: &str) {
         run(&mut self.editor, name, 1, self.now);
     }
 
     fn asked(&mut self) -> ReviewAsk {
         match self.requests().pop() {
-            Some(AgentRequest::Review(ask)) => *ask,
+            Some(AgentRequest::Review { ask, .. }) => *ask,
             other => panic!("{other:?}: {:?}", self.editor.message()),
         }
     }
@@ -131,7 +131,7 @@ impl Talk {
     pub(super) fn opens(&mut self, read: Result<CommitText, String>) -> ReviewFile {
         self.keys("ret");
         match self.requests().pop() {
-            Some(AgentRequest::ReviewFile { seq, file }) => {
+            Some(AgentRequest::ReviewFile { seq, file, .. }) => {
                 assert!(self.editor.agent_review_file(seq, &file, read));
                 *file
             }
@@ -482,27 +482,22 @@ fn left_out_files_and_an_empty_review_are_named() {
 }
 
 #[test]
-fn a_new_conversation_keeps_what_was_not_reviewed() {
+fn an_agent_started_again_keeps_what_was_not_reviewed() {
     let mut talk = Talk::started();
     talk.prompted(1);
     talk.editor.agent_ended(1, AgentEnd::Missing);
     let step = talk.saving();
     talk.editor.agent_snapshot(step, Ok(snapshot(2)));
-    talk.open();
-    talk.requests();
-    talk.editor.agent_trust(Path::new(ROOT), true);
-    talk.requests();
+    talk.prompted(3);
     talk.command("exp_agents_review");
     assert_eq!(talk.asked().from, id(1));
-    talk.keys("A-o");
-    talk.requests();
     let view = talk.view("prompt to Claude");
     talk.editor
         .focus(view)
         .unwrap_or_else(|err| panic!("{err}"));
     talk.keys("esc : b c ret");
     assert!(
-        talk.requests().contains(&AgentRequest::ForgetSnapshots),
-        "closing deletes the states"
+        talk.requests()
+            .contains(&AgentRequest::Leave { conversation: 1 })
     );
 }

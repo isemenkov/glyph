@@ -41,7 +41,7 @@ impl AgentDomain {
 /// for a state to be saved.
 pub(crate) fn shown(request: &AgentRequest) -> Shown {
     match request {
-        AgentRequest::Review(_) => Shown::Label("reading what changed".to_owned()),
+        AgentRequest::Review { .. } => Shown::Label("reading what changed".to_owned()),
         AgentRequest::ReviewFile { file, .. } => {
             Shown::Label(format!("reading {}", file.file.path.display()))
         }
@@ -52,7 +52,10 @@ pub(crate) fn shown(request: &AgentRequest) -> Shown {
         | AgentRequest::Send { .. }
         | AgentRequest::End { .. }
         | AgentRequest::Snapshot { .. }
-        | AgentRequest::ForgetSnapshots
+        | AgentRequest::Leave { .. }
+        | AgentRequest::List { .. }
+        | AgentRequest::Resume { .. }
+        | AgentRequest::Keep { .. }
         | AgentRequest::LookAt { .. }
         | AgentRequest::ReadComments { .. }
         | AgentRequest::KeepComments { .. } => Shown::Nothing,

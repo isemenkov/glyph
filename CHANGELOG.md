@@ -4,6 +4,27 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.116] - 2026-12-31 (untagged)
+
+### Added
+
+- **Experimental:** `agents`, several conversations. `exp_agents_new`
+  opens another one, `exp_agents_list` lists them with state, first
+  prompt, changed files and age, and `exp_agents_next_waiting` goes to the
+  next that waits for you; the status line names it. Earlier
+  conversations of the project, those from the terminal too, are listed
+  and go on with your next prompt, their review where it was. A command
+  cut off by a crash shows as `may have run`, with what changed since.
+  When a second conversation changes files in the same folder, it says
+  so.
+
+### Changed
+
+- **Experimental:** `agents`: Claude starts with the first prompt and ends
+  after 30 minutes without use; the next prompt goes on. Closing a
+  conversation keeps its review for 30 days. `exp_agents_new_with`, `A-I`
+  and `I` add files to a new conversation instead of the open one.
+
 ## [0.13.115] - 2026-12-31 (untagged)
 
 ### Added

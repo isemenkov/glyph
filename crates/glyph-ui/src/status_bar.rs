@@ -43,9 +43,11 @@ pub enum HostState {
 /// `diagnostic-warning`), dimmed. The commit
 /// message document shows as `commit`, the prompt to an agent as what the
 /// agent is and does, with its keys in place of the language, encoding and
-/// line ending, and a view waiting for the file
-/// of a restored session as that file. For another view only the file
-/// with its marks and the cursor position, dimmed.
+/// line ending. A conversation with an agent that waits for the user
+/// elsewhere stands before the right text, cut to the room there is, and
+/// takes that of the language, encoding and line ending. A view waiting
+/// for the file of a restored session shows as that file. For another
+/// view only the file with its marks and the cursor position, dimmed.
 #[derive(Debug, Clone, Copy)]
 pub struct StatusBar {
     view: ViewId,
@@ -134,7 +136,7 @@ impl StatusBar {
             if !agent.hints.is_empty() {
                 parts.push(agent.hints.clone());
             }
-        } else {
+        } else if editor.agent_waiting().is_none() {
             if let Some(language) = document.language() {
                 parts.push(language.to_owned());
             }
@@ -176,6 +178,16 @@ impl StatusBar {
                 SERVER_MARK
             }
         })
+    }
+
+    /// The conversations with an agent that wait for the user elsewhere,
+    /// drawn between the left text and the rest; `None` for a view without
+    /// the focus.
+    #[must_use]
+    pub fn waiting(editor: &Editor, id: ViewId) -> Option<String> {
+        (editor.focused_on() == Focus::View(id))
+            .then(|| editor.agent_waiting())
+            .flatten()
     }
 
     /// The host segment of a remote Glyph's focused view, and how the
@@ -252,6 +264,9 @@ impl Component for StatusBar {
         if let Some(mark) = Self::server_mark(editor, self.view, frame.options.icons) {
             lines.push(4, mark);
         }
+        if let Some(waiting) = Self::waiting(editor, self.view) {
+            lines.push(5, &waiting);
+        }
     }
 
     fn render(
@@ -302,9 +317,8 @@ impl Component for StatusBar {
         let remote = Self::remote(editor, self.view);
         let mark_at = at + usize::from(remote.is_some());
         let mut x = area.x + area.width - PADDING.0 - right.width();
-        if Self::server_mark(editor, self.view, frame.options.icons).is_some()
-            && let Some(mark) = shaped.get(mark_at)
-        {
+        let marked = Self::server_mark(editor, self.view, frame.options.icons).is_some();
+        if marked && let Some(mark) = shaped.get(mark_at) {
             x -= gap + mark.width();
             layer.text.push(TextRun {
                 lines: first + mark_at..first + mark_at + 1,
@@ -315,9 +329,10 @@ impl Component for StatusBar {
         }
         if let (Some(host), Some((_, host_state))) = (shaped.get(at), remote) {
             let at = first + at;
+            x -= gap + host.width();
             layer.text.push(TextRun {
                 lines: at..at + 1,
-                origin: (x - gap - host.width(), y),
+                origin: (x, y),
                 clip: area,
                 color: match host_state {
                     HostState::Up => frame.theme.status_inactive_foreground,
@@ -325,6 +340,28 @@ impl Component for StatusBar {
                     HostState::Down => frame.theme.error,
                 },
             });
+        }
+        let waiting_at = mark_at + usize::from(marked);
+        if Self::waiting(editor, self.view).is_some()
+            && let (Some(left), Some(waiting)) = (shaped.get(0), shaped.get(waiting_at))
+        {
+            let mut from = area.x + PADDING.0 + left.width() + gap;
+            if let Some(operation) = shaped.get(2).filter(|_| operation) {
+                from += operation.width() + gap;
+            }
+            let room = Rect {
+                x: from,
+                width: x - gap - from,
+                ..area
+            };
+            if room.width > 0.0 {
+                layer.text.push(TextRun {
+                    lines: first + waiting_at..first + waiting_at + 1,
+                    origin: (from.max(x - gap - waiting.width()), y),
+                    clip: room,
+                    color: frame.theme.warning,
+                });
+            }
         }
     }
 }

@@ -693,10 +693,36 @@ fn queued_comments_of_an_agent_that_ends_are_not_sent() {
     talk.editor.agent_ended(1, AgentEnd::Missing);
     assert_eq!(talk.comment_rows()[0], "2│ 1  change · not sent");
     talk.do_command("exp_agents_send");
-    assert_eq!(
-        talk.says(),
-        "Claude has ended, exp_agents_new starts a new conversation"
-    );
+    assert_eq!(talk.says(), "1 comment sent");
+}
+
+#[test]
+fn comments_are_queued_and_numbered_for_each_conversation() {
+    let mut talk = Talk::three();
+    talk.loaded(Vec::new());
+    talk.keys("esc");
+    talk.file(NET, TEXT);
+    let file = talk.editor.focused();
+    talk.comments("exp_agents_comment", 1..2, "x");
+    talk.do_command("exp_agents_send");
+    talk.event_in(1, Event::End(End::Done));
+    assert_eq!(talk.comment_rows()[0], "2│ 1  change · queued");
+    talk.event_in(3, Event::End(End::Done));
+    assert_eq!(talk.comment_rows()[0], "2│ 1  change · sent");
+
+    talk.do_command("exp_agents_list");
+    talk.picks("two");
+    talk.keys("esc");
+    assert_eq!(talk.editor.focus(file), Ok(()));
+    talk.comments("exp_agents_comment", 0..1, "y");
+    assert_eq!(talk.comment_rows()[0], "1│ 1  change · not sent");
+    talk.do_command("exp_agents_send");
+    talk.editor.agent_ended(3, AgentEnd::Missing);
+    assert_eq!(talk.comment_rows()[0], "1│ 1  change · queued");
+    talk.editor.agent_ended(2, AgentEnd::Missing);
+    let rows = talk.comment_rows();
+    assert_eq!(rows[0], "1│ 1  change · not sent");
+    assert_eq!(rows[2], "2│ 1  change · sent");
 }
 
 #[test]

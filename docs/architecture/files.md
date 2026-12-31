@@ -582,14 +582,21 @@ restore and history merge, pure); the recent projects since change
 - **Trusted folders**, those the user lets a coding agent start in
   ([agents.md](agents.md#trust)): `<state dir>/trusted-folders.json`, a
   list of paths with links resolved, written only on a yes.
-- **States of a project** saved for a review
-  ([agents.md](agents.md#reviewing-what-changed)):
+- **Conversations with an agent** and the states of the project saved for
+  their reviews ([agents.md](agents.md#resuming)):
   `<state dir>/agent-snapshots/<time>-<pid>/`, mode `0700`, one folder
   for a conversation, with git objects and copies of the index. They hold
-  the project's untracked files that are not ignored. Glyph deletes the
-  folder when the conversation is closed and when it quits. It holds the
-  folder's `lock` meanwhile; a folder with a free lock, left by a crash,
-  goes when the next conversation saves its first state.
+  the project's untracked files that are not ignored.
+  `conversation.json` there, `{"version": 1, "root": …, "conversation":
+  {"session": …, "first": …, "used": …, "review": …}}`, holds what is needed
+  to take the conversation up again, not its text. It is written on a
+  worker when something of it changed, and by the quit when that did not
+  run yet. One of another version, or that cannot be read, is left alone
+  with a log line. Glyph holds the folder's `lock` while the conversation
+  is open, so that no second Glyph opens it. A folder without
+  `conversation.json` goes when the conversation is closed or, left by a
+  crash, when the next one makes its folder; so does one whose
+  `conversation.json` was not written for 30 days.
 - **Comments for an agent** not sent yet
   ([agents.md](agents.md#comments)): `<state dir>/agent-comments/<key>.json`,
   one file per project, `key` as for its workspace, `{"version": 1,

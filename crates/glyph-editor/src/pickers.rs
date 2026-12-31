@@ -541,6 +541,7 @@ impl Editor {
     /// for kinds whose items come from elsewhere.
     fn rebuilt(&self, kind: &PickerKind) -> Option<(Items, Vec<usize>)> {
         match kind {
+            PickerKind::Agents => Some((self.agent_items(), Vec::new())),
             PickerKind::Buffers => Some((self.buffer_items(), Vec::new())),
             PickerKind::Commands { .. } => Some(self.command_items()),
             PickerKind::Jumps => Some((self.jump_items(), Vec::new())),
@@ -596,6 +597,10 @@ impl Editor {
             }
             PickerKind::Review { range } => {
                 self.ask_review(*range, None);
+                return;
+            }
+            PickerKind::Agents => {
+                self.list_agents();
                 return;
             }
             PickerKind::Replace { .. } => self.resume_review(resume.kind.clone()),
@@ -1163,6 +1168,7 @@ impl Editor {
             | Target::ServerMessage { .. }
             | Target::CommitFile(_)
             | Target::ReviewFile(_)
+            | Target::Agent(_)
             | Target::Stash(_)
             | Target::CommitDir { .. } => Ok(()),
         }
@@ -1194,6 +1200,27 @@ impl Editor {
         self.go_to_spot(spot)
     }
 
+    /// A file chosen for an agent's prompt or a conversation; `None` for
+    /// any other row.
+    fn accept_for_agent(
+        &mut self,
+        kind: &PickerKind,
+        target: &Target,
+    ) -> Option<Result<(), EditorError>> {
+        match (kind, target) {
+            (PickerKind::AgentFile { .. }, Target::Path(path)) => {
+                let picker = self.window.picker.as_ref().map(Picker::id);
+                self.close_picker();
+                Some(picker.map_or(Ok(()), |picker| self.name_agent_file(picker, path.clone())))
+            }
+            (_, Target::Agent(row)) => {
+                self.close_picker();
+                Some(self.choose_agent(row))
+            }
+            _ => None,
+        }
+    }
+
     /// Opens one row's target at `place`, or runs its command, and closes
     /// the picker.
     ///
@@ -1207,10 +1234,8 @@ impl Editor {
         place: Place,
         now: Instant,
     ) -> Result<(), EditorError> {
-        if let (PickerKind::AgentFile { .. }, Target::Path(path)) = (kind, &target) {
-            let picker = self.window.picker.as_ref().map(Picker::id);
-            self.close_picker();
-            return picker.map_or(Ok(()), |picker| self.name_agent_file(picker, path.clone()));
+        if let Some(done) = self.accept_for_agent(kind, &target) {
+            return done;
         }
         match target {
             Target::Command(entry) => {
@@ -1278,7 +1303,10 @@ impl Editor {
                 self.copy_server_message(&text);
                 return Ok(());
             }
-            Target::Change { .. } | Target::CommitDir { .. } | Target::Stash(_) => return Ok(()),
+            Target::Change { .. }
+            | Target::CommitDir { .. }
+            | Target::Stash(_)
+            | Target::Agent(_) => return Ok(()),
             Target::CommitFile(file) => {
                 self.close_picker();
                 self.open_commit_file(*file);
@@ -1398,7 +1426,7 @@ impl Editor {
 
     /// The open picker's items built again, its query, selection and
     /// marks kept on the same targets.
-    fn rebuild_picker(&mut self) {
+    pub(crate) fn rebuild_picker(&mut self) {
         let Some(kind) = self
             .window
             .picker
@@ -1548,6 +1576,7 @@ impl Editor {
             Target::CommitFile(file) => crate::git::commit_files::commit_preview(file),
             Target::ReviewFile(file) => Some(file.preview()),
             Target::Project(_)
+            | Target::Agent(_)
             | Target::Action { .. }
             | Target::Lens { .. }
             | Target::Ref { .. }

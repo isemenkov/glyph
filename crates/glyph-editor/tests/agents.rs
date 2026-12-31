@@ -17,6 +17,7 @@ use crate::common::{EditorBuilder, run};
 mod comments;
 mod files;
 mod review;
+mod several;
 
 const ROOT: &str = "/w";
 /// Longer than an open question ignores keys and than typing pauses.
@@ -59,7 +60,7 @@ impl Talk {
         talk.requests();
         talk.editor.agent_trust(Path::new(ROOT), true);
         talk.size(30);
-        assert_eq!(talk.requests().len(), 1);
+        assert_eq!(talk.requests(), []);
         talk
     }
 
@@ -80,7 +81,10 @@ impl Talk {
     fn document(&self, name: &str) -> DocumentId {
         self.editor
             .documents()
-            .find(|(_, doc)| doc.name() == name)
+            .find(|(_, doc)| {
+                let shown = doc.name();
+                shown == name || shown.starts_with(&format!("{name}: "))
+            })
             .unwrap_or_else(|| panic!("no {name}"))
             .0
     }
@@ -136,7 +140,32 @@ impl Talk {
         self.editor.agent_events(1, vec![event], self.now);
     }
 
+    /// Goes back to the current conversation.
+    fn back(&mut self) {
+        run(&mut self.editor, "exp_agents_list", 1, self.now);
+        self.editor.take_requests().iter().for_each(|request| {
+            assert!(!matches!(
+                request,
+                Request::Agent(AgentRequest::Send { .. })
+            ));
+        });
+        self.keys("ret");
+    }
+
+    /// Those made since the last call, but for the start of the process
+    /// and what is to be kept.
     fn requests(&mut self) -> Vec<AgentRequest> {
+        let mut requests = self.all_requests();
+        requests.retain(|request| {
+            !matches!(
+                request,
+                AgentRequest::Start { .. } | AgentRequest::Keep { .. }
+            )
+        });
+        requests
+    }
+
+    fn all_requests(&mut self) -> Vec<AgentRequest> {
         self.editor
             .take_requests()
             .into_iter()
@@ -186,6 +215,14 @@ impl Talk {
             .unwrap_or_else(|| panic!("no status"))
             .text
     }
+}
+
+fn closed() -> [AgentRequest; 2] {
+    let conversation = 1;
+    [
+        AgentRequest::End { conversation },
+        AgentRequest::Leave { conversation },
+    ]
 }
 
 fn question(id: &str, command: &str) -> Event {
@@ -251,16 +288,19 @@ fn nothing_starts_without_a_yes() {
     talk.keys("y");
     assert_eq!(
         talk.requests(),
-        [
-            AgentRequest::Trust { root: root.clone() },
-            AgentRequest::Start {
-                conversation: 1,
-                root
-            }
-        ]
+        [AgentRequest::Trust { root: root.clone() },]
     );
     assert_eq!(talk.said(), "");
     assert_eq!(talk.editor.mode(), Mode::Insert);
+    talk.keys("h i ret");
+    assert_eq!(
+        talk.all_requests()[0],
+        AgentRequest::Start {
+            conversation: 1,
+            root,
+            session: None,
+        }
+    );
 }
 
 #[test]
@@ -295,11 +335,15 @@ fn an_answer_for_a_folder_left_opens_nothing() {
 #[test]
 fn with_the_experiment_off_there_is_no_command_and_no_conversation() {
     let mut talk = Talk::started();
+    talk.keys("h i ret");
+    talk.sent();
     talk.editor.set_experiments(Experiments::none(EXPERIMENTS));
-    assert_eq!(talk.requests(), [AgentRequest::End { conversation: 1 }]);
+    assert_eq!(talk.requests(), closed());
     assert_eq!(talk.editor.documents().count(), 1);
     for command in [
         "exp_agents_new",
+        "exp_agents_list",
+        "exp_agents_next_waiting",
         "exp_agents_review",
         "exp_agents_reviewed",
         "exp_agents_stop",
@@ -649,7 +693,7 @@ fn failures_say_what_to_do() {
         talk.said()
             .ends_with("**Claude failed.**\n\n    overloaded")
     );
-    assert_eq!(talk.state(), "Claude · manual · ready");
+    assert_eq!(talk.state(), "Claude · manual · failed");
 }
 
 #[test]
@@ -665,7 +709,7 @@ fn a_process_that_ended_leaves_the_text_and_the_prompt() {
                 reason: "exit status: 3".to_owned(),
                 stderr: vec!["bad\u{1b}".to_owned()],
             },
-            "Claude ended: exit status: 3. exp_agents_new starts a new conversation.**\n\n    bad\\u{1b}",
+            "Claude ended: exit status: 3. Your next prompt starts it again.**\n\n    bad\\u{1b}",
         ),
     ] {
         let mut talk = Talk::started();
@@ -673,26 +717,20 @@ fn a_process_that_ended_leaves_the_text_and_the_prompt() {
         talk.editor.agent_ended(1, end);
         assert!(talk.said().contains(said), "{}", talk.said());
         assert_eq!(talk.editor.prompt(), None);
-        assert_eq!(talk.state(), "Claude · manual · ended");
-        talk.keys("h i ret");
-        assert_eq!(talk.typed(), "hi");
+        assert_eq!(talk.state(), "Claude · manual · failed");
         assert_eq!(talk.requests(), []);
-        talk.open();
-        talk.requests();
-        talk.editor.agent_trust(Path::new(ROOT), true);
+        talk.keys("h i ret");
+        assert_eq!(talk.typed(), "");
         assert_eq!(
-            talk.requests(),
-            [AgentRequest::Start {
-                conversation: 2,
-                root: PathBuf::from(ROOT)
-            }]
+            talk.all_requests()[0],
+            AgentRequest::Start {
+                conversation: 1,
+                root: PathBuf::from(ROOT),
+                session: None,
+            }
         );
-        assert_eq!(talk.said(), "");
-        assert_eq!(talk.editor.views().count(), 2);
-        talk.editor
-            .agent_events(1, vec![piece(1, "late")], talk.now);
-        talk.editor.agent_ended(1, AgentEnd::Missing);
-        assert_eq!(talk.said(), "");
+        assert!(talk.said().contains(said), "{}", talk.said());
+        assert!(talk.said().ends_with("> hi"), "{}", talk.said());
     }
 }
 
@@ -723,23 +761,26 @@ fn another_mode_is_shown_and_warned_about() {
 fn closing_either_document_ends_the_agent() {
     for name in ["Claude", "prompt to Claude"] {
         let mut talk = Talk::started();
+        talk.keys("h i ret");
+        talk.sent();
         talk.keys("esc");
         let view = talk.view(name);
         talk.editor
             .focus(view)
             .unwrap_or_else(|err| panic!("{err}"));
         talk.keys(": b c ret");
-        assert_eq!(
-            talk.requests(),
-            [AgentRequest::End { conversation: 1 }],
-            "{name}"
-        );
+        assert_eq!(talk.requests(), closed(), "{name}");
         assert_eq!(talk.editor.documents().count(), 1, "{name}");
         assert_eq!(talk.editor.views().count(), 1, "{name}");
     }
     let mut talk = Talk::started();
+    talk.keys("h i ret");
+    talk.sent();
     talk.editor.leave_project();
-    assert_eq!(talk.requests(), [AgentRequest::End { conversation: 1 }]);
+    assert_eq!(talk.requests(), closed());
+    let mut talk = Talk::started();
+    talk.editor.leave_project();
+    assert_eq!(talk.requests(), [], "nothing ran");
 }
 
 #[test]

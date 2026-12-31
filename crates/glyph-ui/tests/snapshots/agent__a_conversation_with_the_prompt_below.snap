@@ -30,7 +30,7 @@ layer 1
     5 "The count comes from the settings now, three when none is "
     5 "given."
   text 13..14 at 8.00 296.00 clip 0.00 294.00 560.00 24.00 #6f737aff
-    0 "Claude [RO]"
+    0 "Claude: Read the retry count from the se… [RO]"
   text 14..15 at 518.40 296.00 clip 0.00 294.00 560.00 24.00 #6f737aff
     1 "6:65"
   text 15..16 at 24.80 322.00 clip 0.00 318.00 70.80 94.00 #a1a3abff

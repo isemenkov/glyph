@@ -223,6 +223,7 @@ impl Editor {
             lines,
             place,
             stage: Stage::New,
+            to: None,
         };
         let on_file = |path| {
             let file = new(

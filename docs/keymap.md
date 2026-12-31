@@ -579,12 +579,14 @@ The actions of each kind (`ret` first; with marked rows, an action
 marked *many* applies to all of them). `A-i` and `A-I` are there only with
 the experiment `agents` on
 ([agents.md](architecture/agents.md#files-for-the-agent)): they add the
-rows' files to the conversation (many), `A-I` goes there too:
+rows' files to the current conversation (many), `A-I` to a new one and
+goes there:
 
 | Picker | Keys |
 |---|---|
 | Files (`space f`) | `ret` open, `C-v` / `C-s` open in a split right / below (many); `A-i` / `A-I` add to Claude |
 | File for the prompt (`@` in the prompt to an agent) | `ret` add |
+| Conversations (`exp_agents_list`) | `ret` go to it, or take it up again |
 | Tabs (`space b`) | `ret` show, `C-v` / `C-s` split, `A-d` close, `A-w` save (many); `A-i` / `A-I` add to Claude |
 | Commands (`space ?`) | `ret` run |
 | Jumps (`space j`), marks (`space '`) | `ret` go to, `C-v` / `C-s` split, `C-q` keep in Locations, `A-d` remove / delete |
@@ -628,7 +630,7 @@ rows' files to the conversation (many), `A-I` goes there too:
 | `y` / `x` | Take the marked rows, else the row, to copy / to move |
 | `p` | Paste what was taken here |
 | `d` | Move the marked rows, else the row, to the trash, after asking |
-| `i` / `I` | Add the marked rows, else the row, to the conversation with Claude / and go there; only with the experiment `agents` on |
+| `i` / `I` | Add the marked rows, else the row, to the conversation with Claude / to a new one and go there; only with the experiment `agents` on |
 | `q`, `esc`, `C-c` | Close; `esc` first leaves a rename, then clears the filter, then the taken entries and marks |
 
 ### Dashboard

@@ -1,5 +1,6 @@
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 use std::sync::Arc;
 
 use glyph_config::{EXPERIMENTS, Experiments, KeySequence};
@@ -7,6 +8,7 @@ use glyph_core::Rope;
 use glyph_editor::{FileText, Invocation, KeyPress, Place, PromptKind, Request};
 
 use super::*;
+use crate::git::snapshot;
 use crate::git::tests::git;
 use crate::test_dir::TestDir;
 
@@ -66,6 +68,7 @@ impl Fixture {
                 trusted: Some(trusted),
                 snapshots: Some(dir.path().join("state/snapshots")),
                 comments: Some(dir.path().join("state/comments")),
+                texts: Texts::at(dir.path().join("claude/projects")),
             },
         );
         agents.program = program;
@@ -85,6 +88,30 @@ impl Fixture {
         fixture.until("the trust question", Fixture::asked_trust);
         fixture.keys("y");
         fixture
+    }
+
+    /// A script whose first turn is over.
+    fn answered(script: &str) -> Self {
+        let mut fixture = Self::started(&format!("read -r line\n{}{script}", say(DONE)));
+        fixture.send("hi");
+        fixture.until("the answer", |f| f.saved == 2);
+        fixture
+    }
+
+    fn focused(&self, name: &str) -> bool {
+        self.editor.focused_document().name().starts_with(name)
+    }
+
+    /// Glyph quit and started again.
+    fn restart(&mut self) {
+        self.agents.stop();
+        let project = self.dir.path().join("project");
+        let mut experiments = Experiments::none(EXPERIMENTS);
+        experiments.set("agents", true);
+        self.editor = Editor::with_builtin_commands();
+        self.editor.set_experiments(experiments);
+        self.editor.set_directories(project.clone(), project);
+        self.saved = 0;
     }
 
     fn open(&mut self) {
@@ -160,7 +187,7 @@ impl Fixture {
     fn said(&self) -> String {
         self.editor
             .documents()
-            .find(|(_, doc)| doc.name() == "Claude")
+            .find(|(_, doc)| doc.name().starts_with("Claude"))
             .map_or_default(|(_, doc)| doc.text().to_string())
     }
 
@@ -220,7 +247,7 @@ fn a_prompt_is_answered_in_the_trusted_folder() {
     fixture.close();
     fixture.until_gone();
     fixture.open();
-    fixture.until("no second question", |f| !f.agents.running.is_empty());
+    fixture.until("no second question", |f| f.focused("prompt to Claude"));
     assert!(!fixture.asked_trust());
 }
 
@@ -348,6 +375,8 @@ fn a_missing_program_and_a_missing_folder_are_told_apart() {
     fixture.open();
     fixture.until("the trust question", Fixture::asked_trust);
     fixture.keys("y");
+    fixture.until("the prompt", |f| f.focused("prompt to Claude"));
+    fixture.send("hi");
     fixture.until_said("claude was not found");
 
     let mut fixture = Fixture::new("");
@@ -355,6 +384,8 @@ fn a_missing_program_and_a_missing_folder_are_told_apart() {
     fixture.until("the trust question", Fixture::asked_trust);
     fs::remove_dir_all(fixture.dir.path().join("project")).unwrap_or_else(|err| panic!("{err}"));
     fixture.keys("y");
+    fixture.until("the prompt", |f| f.focused("prompt to Claude"));
+    fixture.send("hi");
     fixture.until_said("claude did not start");
 }
 
@@ -362,7 +393,7 @@ fn a_missing_program_and_a_missing_folder_are_told_apart() {
 fn closing_ends_the_agent_and_a_command_in_its_own_session() {
     let script = "setsid sh -c 'echo $$ > command; exec sleep 600' &\n\
                   echo $$ > agent\ntrap '' TERM INT\nwhile :; do sleep 1; done";
-    let mut fixture = Fixture::started(script);
+    let mut fixture = Fixture::answered(script);
     let agent = fixture.until_pid("agent");
     let command = fixture.until_pid("command");
     assert!(alive(agent) && alive(command));
@@ -377,7 +408,7 @@ fn closing_ends_the_agent_and_a_command_in_its_own_session() {
 fn an_agent_that_ends_with_its_stdin_takes_its_command_along() {
     let script = "setsid sh -c 'echo $$ > command; exec sleep 600' &\n\
                   echo $$ > agent\ncat > /dev/null";
-    let mut fixture = Fixture::started(script);
+    let mut fixture = Fixture::answered(script);
     let agent = fixture.until_pid("agent");
     let command = fixture.until_pid("command");
     let started = Instant::now();
@@ -416,7 +447,7 @@ fn a_turn_under_way_is_interrupted_before_the_end() {
 #[test]
 fn quitting_waits_for_the_agents() {
     let script = "echo $$ > agent\ncat > /dev/null\necho end > end";
-    let mut fixture = Fixture::started(script);
+    let mut fixture = Fixture::answered(script);
     let agent = fixture.until_pid("agent");
     fixture.agents.stop();
     assert!(!alive(agent));
@@ -426,7 +457,7 @@ fn quitting_waits_for_the_agents() {
 #[test]
 fn the_panic_hook_reaches_a_command_in_its_own_session() {
     let script = "setsid sh -c 'echo $$ > command; exec sleep 600' &\necho $$ > agent\nsleep 600";
-    let mut fixture = Fixture::started(script);
+    let mut fixture = Fixture::answered(script);
     let agent = fixture.until_pid("agent");
     let command = fixture.until_pid("command");
     fixture.agents.groups.try_kill_all();
@@ -523,9 +554,8 @@ fn a_review_shows_every_answer_since_the_last_one() {
     fixture.close_picker();
     fixture.close();
     let states = fixture.dir.path().join("state/snapshots");
-    fixture.until("the states are still there", |_| {
-        fs::read_dir(&states)
-            .is_ok_and(|entries| entries.flatten().all(|entry| !entry.path().is_dir()))
+    fixture.until("the conversation is not kept", |_| {
+        snapshot::kept(&states).len() == 1
     });
 }
 
@@ -547,15 +577,7 @@ fn a_comment_not_sent_reaches_the_agent_after_a_restart() {
     fixture.command("exp_agents_ask");
     fixture.send("Why one?");
     fixture.until("the comment is not kept", |_| kept() == 1);
-    fixture.agents.stop();
-
-    let mut experiments = Experiments::none(EXPERIMENTS);
-    experiments.set("agents", true);
-    fixture.editor = Editor::with_builtin_commands();
-    fixture.editor.set_experiments(experiments);
-    fixture
-        .editor
-        .set_directories(project.clone(), project.clone());
+    fixture.restart();
     fixture.open();
     fixture.until("the trust question", Fixture::asked_trust);
     fixture.keys("y esc");
@@ -592,5 +614,159 @@ fn a_file_added_reaches_the_agent_with_the_prompt() {
             .file("got")
             .contains(r#"Look.\n\nThe user added these files:\n- \"a b.txt\""#)
     );
+    fixture.agents.stop();
+}
+
+fn line(kind: &str, entry: &str, folder: &Path, content: &str) -> String {
+    format!(
+        r#"{{"type":"{kind}","entrypoint":"{entry}","cwd":"{}","message":{{"role":"{kind}","content":{content}}}}}"#,
+        folder.display()
+    )
+}
+
+const CALL: &str = r#"[{"type":"tool_use","id":"t","name":"Bash","input":{"command":"make"}}]"#;
+
+impl Fixture {
+    /// The agent's text of `session`.
+    fn keep_text(&self, session: &str, lines: &[String]) {
+        let project = self.dir.path().join("project");
+        let name: String = project
+            .to_string_lossy()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        let folder = self.dir.path().join("claude/projects").join(name);
+        fs::create_dir_all(&folder).unwrap_or_else(|err| panic!("{err}"));
+        fs::write(folder.join(format!("{session}.jsonl")), lines.join("\n"))
+            .unwrap_or_else(|err| panic!("{err}"));
+    }
+
+    /// The states and first prompts in the list of conversations, `n` of
+    /// them.
+    fn conversations(&mut self, n: usize) -> Vec<(String, String)> {
+        self.command("exp_agents_list");
+        self.until("the list", |f| {
+            f.editor.picker().is_some_and(|picker| picker.len() == n)
+        });
+        let Some(picker) = self.editor.picker() else {
+            return Vec::new();
+        };
+        (0..n)
+            .filter_map(|n| {
+                let cells = &picker.row(n)?.0.cells;
+                Some((cells[0].text.to_string(), cells[1].text.to_string()))
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn a_command_that_outlived_glyph_shows_after_resuming() {
+    let script = format!(
+        "echo \"$@\" > args\nn=0\nwhile read -r line; do\nn=$((n + 1))\n{}\
+         if [ $n = 2 ]; then\ncat <<'EOF'\n{}\nEOF\nelse\n{}{}fi\ndone\n",
+        say(INIT),
+        format_args!(
+            r#"{{"type":"assistant","message":{{"id":"m","model":"m","role":"assistant","content":{CALL}}},"parent_tool_use_id":null}}"#
+        ),
+        say(&text("Done.")),
+        say(DONE)
+    );
+    let mut fixture = Fixture::new(&script);
+    let project = fixture.dir.path().join("project");
+    git(&project, &["init", "-q"]);
+    fs::write(project.join("args"), "").unwrap_or_else(|err| panic!("{err}"));
+    fixture.open();
+    fixture.until("the trust question", Fixture::asked_trust);
+    fixture.keys("y");
+    fixture.until("the prompt", |f| f.focused("prompt to Claude"));
+    fixture.send("go");
+    fixture.until("the state", |f| f.saved == 2);
+    fixture.send("build");
+    fixture.until_said("- run `make`");
+    fixture.restart();
+    fs::write(project.join("late.txt"), "late\n").unwrap_or_else(|err| panic!("{err}"));
+    let said = |kind, content: &str| line(kind, "sdk-cli", &project, content);
+    fixture.keep_text(
+        "s",
+        &[
+            said("user", r#""go""#),
+            said("assistant", r#"[{"type":"text","text":"Done."}]"#),
+            said("user", r#""build""#),
+            said("assistant", CALL),
+        ],
+    );
+    let closed = ("closed".to_owned(), "go".to_owned());
+    assert_eq!(fixture.conversations(1), [closed]);
+    fixture.keys("ret");
+    fixture.until_said("- run `make` (may have run)");
+    fixture.until_said("late.txt");
+    assert!(fixture.said().starts_with("> go\n\nDone.\n\n> build\n\n"));
+    let listed = fixture.listed();
+    assert!(listed.contains(&"late.txt".to_owned()), "{listed:?}");
+    fixture.close_picker();
+    fixture.command("insert_mode");
+    fixture.send("more");
+    fixture.until("the prompt is not sent", |f| {
+        f.file("args").contains("--resume s")
+    });
+    fixture.until("no answer", |f| f.said().matches("Done.").count() == 2);
+    fixture.agents.stop();
+}
+
+#[test]
+fn conversations_from_a_terminal_are_listed_and_others_left_out() {
+    let mut fixture = Fixture::new("cat > /dev/null");
+    let project = fixture.dir.path().join("project");
+    let prompt = |entry, folder: &Path, text| line("user", entry, folder, text);
+    fixture.keep_text("a1", &[prompt("cli", &project, r#""typed""#)]);
+    fixture.keep_text("a2", &[prompt("sdk-cli", &project, r#""a script's""#)]);
+    fixture.keep_text("a3", &[prompt("cli", Path::new("/else"), r#""elsewhere""#)]);
+    fixture.keep_text("a4", &["nonsense".to_owned()]);
+    let newer = fixture.dir.path().join("state/snapshots/1-1");
+    fs::create_dir_all(&newer).unwrap_or_else(|err| panic!("{err}"));
+    let record = newer.join("conversation.json");
+    fs::write(&record, r#"{"version":99,"x":1}"#).unwrap_or_else(|err| panic!("{err}"));
+    let typed = ("from a terminal".to_owned(), "typed".to_owned());
+    assert_eq!(fixture.conversations(1), [typed]);
+    fixture.keys("ret");
+    fixture.until("the trust question", Fixture::asked_trust);
+    fixture.keys("y");
+    fixture.until_said("> typed");
+    assert_eq!(
+        fs::read_to_string(&record).unwrap_or_default(),
+        r#"{"version":99,"x":1}"#
+    );
+    fixture.agents.stop();
+}
+
+#[test]
+fn a_session_that_is_no_name_is_not_looked_for() {
+    let texts = Texts::at(PathBuf::from("/"));
+    let records = Records::new(Store::new(None, Runner::new(Groups::default())));
+    for session in ["../etc/passwd", "--help", "a b"] {
+        let resumed = records
+            .resume(&texts, Path::new("/w"), session, None)
+            .unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(resumed.past, None, "{session}");
+    }
+}
+
+#[test]
+fn what_a_process_that_was_replaced_says_is_dropped() {
+    let mut fixture = Fixture::answered("cat > /dev/null");
+    let late = |run| AgentDone::Ended {
+        conversation: 1,
+        run,
+        end: AgentEnd::Missing,
+    };
+    let run = fixture.agents.running[&1].run;
+    let now = Instant::now();
+    fixture
+        .agents
+        .finished(&mut fixture.editor, late(run + 1), now);
+    assert!(!fixture.said().contains("not found"));
+    fixture.agents.finished(&mut fixture.editor, late(run), now);
+    assert!(fixture.said().contains("not found"));
     fixture.agents.stop();
 }

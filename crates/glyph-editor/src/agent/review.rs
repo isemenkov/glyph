@@ -10,7 +10,7 @@ use glyph_agent::Action;
 use glyph_core::Rope;
 use glyph_git::{ChangedFile, FileChange, ObjectId};
 
-use super::NAME;
+use super::{Conversation, NAME};
 use crate::command::Context;
 use crate::document::{DocumentId, ReadOnly};
 use crate::editor::Editor;
@@ -24,6 +24,8 @@ use crate::mode::Mode;
 use crate::picker::{Picker, PickerId, PickerKind, Preview};
 use crate::request::{AgentRequest, Place, Request};
 use crate::window::WindowId;
+
+pub(crate) mod saved;
 
 /// Files named in a message before the rest is counted.
 const NAMED: usize = 3;
@@ -282,6 +284,11 @@ pub(super) struct Review {
     marking: Option<Marking>,
     /// The documents holding what deleted files held.
     deleted: BTreeSet<DocumentId>,
+    /// The documents compared with a state of this review.
+    based: BTreeSet<DocumentId>,
+    /// What changed since the last state before a step without a known end
+    /// is being asked for: the question and the step of its state.
+    since: Option<(u64, u64)>,
 }
 
 #[derive(Debug)]
@@ -318,7 +325,32 @@ impl Review {
             reading: None,
             marking: None,
             deleted: BTreeSet::new(),
+            based: BTreeSet::new(),
+            since: None,
         }
+    }
+
+    /// The last step known, which later ones have to come after.
+    pub(super) fn last_step(&self) -> u64 {
+        let edits = self
+            .edits
+            .values()
+            .flat_map(|edits| edits.you.iter().chain(&edits.agent));
+        self.states
+            .keys()
+            .chain(edits)
+            .chain(self.marked.values())
+            .copied()
+            .max()
+            .unwrap_or_default()
+    }
+
+    /// The files the agent reported to have changed.
+    pub(super) fn edited(&self) -> usize {
+        self.edits
+            .values()
+            .filter(|edits| !edits.agent.is_empty())
+            .count()
     }
 
     /// The state of `step`, else the first one saved after it.
@@ -402,11 +434,16 @@ pub(super) fn reviewed(ctx: &mut Context<'_>) -> Result<(), EditorError> {
 impl Editor {
     /// Asks to save the project's state; its step.
     fn save_state(&mut self) -> Option<u64> {
+        let conversation = self.agents.current();
         let root = self.agents.review.as_ref()?.root.clone();
         self.agents.steps += 1;
         let step = self.agents.steps;
-        self.requests
-            .push(Request::Agent(AgentRequest::Snapshot { step, root }));
+        self.agents.saving.insert(step, conversation);
+        self.requests.push(Request::Agent(AgentRequest::Snapshot {
+            conversation,
+            step,
+            root,
+        }));
         Some(step)
     }
 
@@ -446,40 +483,22 @@ impl Editor {
         }
     }
 
-    /// A new conversation in `root`: what was not reviewed of the one
-    /// before stays so.
-    pub(super) fn begin_review(&mut self, root: &Path) {
-        match &mut self.agents.review {
-            Some(review) if review.root == root => {
-                review.first = None;
-                review.before = None;
-                review.after = None;
-                review.calls.clear();
-            }
-            _ => {
-                self.end_review();
-                self.agents.review = Some(Review::new(root.to_path_buf()));
-            }
-        }
-    }
-
-    /// Forgets the saved states, with the conversation they belong to.
-    pub(super) fn end_review(&mut self) {
+    /// Forgets the saved states with the conversation they belong to,
+    /// closed; what is kept of it stays on the disk.
+    pub(super) fn end_review(&mut self, closed: &Conversation) {
         let Some(review) = self.agents.review.take() else {
             return;
         };
-        if review.reviewed.is_none() {
+        self.agents
+            .saving
+            .retain(|_, conversation| *conversation != closed.id);
+        if review.reviewed.is_none() && closed.session.is_none() {
             return;
         }
-        self.requests
-            .push(Request::Agent(AgentRequest::ForgetSnapshots));
-        let reviewed: Vec<DocumentId> = self
-            .documents
-            .iter()
-            .filter(|(_, doc)| doc.git.review.base.is_some())
-            .map(|(&id, _)| id)
-            .collect();
-        for document in reviewed {
+        self.requests.push(Request::Agent(AgentRequest::Leave {
+            conversation: closed.id,
+        }));
+        for document in review.based {
             self.leave_review(document);
         }
     }
@@ -498,12 +517,19 @@ impl Editor {
     /// The answer to `AgentRequest::Snapshot`; a prompt that waited for it
     /// is sent, also when saving failed.
     pub fn agent_snapshot(&mut self, step: u64, result: Result<Snapshot, String>) {
+        if let Some(conversation) = self.agents.saving.remove(&step) {
+            self.in_conversation(conversation, |editor| editor.state_saved(step, result));
+        }
+    }
+
+    fn state_saved(&mut self, step: u64, result: Result<Snapshot, String>) {
         if let Some(review) = &mut self.agents.review {
             review.states.insert(step, result);
         }
         let Some(open) = &mut self.agents.open else {
             return;
         };
+        open.unkept = true;
         if open.waits.take_if(|waits| *waits == step).is_none() {
             return;
         }
@@ -512,12 +538,72 @@ impl Editor {
         }
     }
 
+    /// Asks what changed since the last state saved, after a step that
+    /// nobody knows the end of.
+    pub(super) fn ask_since(&mut self) {
+        let conversation = self.agents.current();
+        let seq = self.agents.next_ask();
+        let step = self.agents.steps + 1;
+        let Some(review) = &mut self.agents.review else {
+            return;
+        };
+        let last = review
+            .states
+            .values()
+            .rev()
+            .find_map(|state| state.as_ref().ok());
+        let Some(from) = last.map(|snapshot| snapshot.tree.clone()) else {
+            return;
+        };
+        review.since = Some((seq, step));
+        let ask = ReviewAsk {
+            seq,
+            root: review.root.clone(),
+            reviewed: from.clone(),
+            from,
+            to: None,
+            edited: Vec::new(),
+        };
+        self.agents.steps = step;
+        self.requests.push(Request::Agent(AgentRequest::Review {
+            conversation,
+            ask: Box::new(ask),
+        }));
+    }
+
+    fn changed_since(&mut self, step: u64, result: Result<ReviewList, String>) {
+        let said = match result {
+            Ok(list) if list.lost => {
+                "What changed since cannot be told: the saved state is gone.".to_owned()
+            }
+            Ok(list) => {
+                let paths: Vec<PathBuf> = list.files.iter().map(|file| file.path.clone()).collect();
+                if let Some(review) = &mut self.agents.review {
+                    review.states.entry(step).or_insert(Ok(list.to));
+                    review.after.get_or_insert(step);
+                }
+                names(&paths).map_or_else(
+                    || "No file changed since.".to_owned(),
+                    |names| format!("Changed since: {names}. exp_agents_review shows it."),
+                )
+            }
+            Err(why) => format!("What changed since cannot be told: {why}."),
+        };
+        if let Some(open) = &mut self.agents.open {
+            open.unkept = true;
+        }
+        self.say(format!(
+            "**It is not known how the last step ended, it may have run.** {said}"
+        ));
+    }
+
     /// The user changed the file, or folder, at `path` in Glyph.
     pub(crate) fn note_own_change(&mut self, path: &Path) {
         let step = self.agents.steps;
-        if let Some(review) = &mut self.agents.review {
+        for (open, review) in self.agents.reviews_mut() {
             let edits = review.edits.entry(path.to_path_buf()).or_default();
             edits.you.insert(step);
+            open.unkept = true;
         }
     }
 
@@ -590,8 +676,10 @@ impl Editor {
             edited: review.edits.keys().cloned().collect(),
         };
         self.agents.steps = step;
-        self.requests
-            .push(Request::Agent(AgentRequest::Review(Box::new(ask))));
+        self.requests.push(Request::Agent(AgentRequest::Review {
+            conversation: self.agents.current(),
+            ask: Box::new(ask),
+        }));
     }
 
     /// Shows the next range in place of the open review picker.
@@ -603,9 +691,26 @@ impl Editor {
     /// The answer to `AgentRequest::Review`: a picker of the files opens in
     /// the window that asked. True when taken.
     pub fn agent_review(&mut self, seq: u64, result: Result<ReviewList, String>) -> bool {
+        let asked = self.agents.of_review(|review| {
+            review.since.is_some_and(|(asked, _)| asked == seq)
+                || review
+                    .listing
+                    .as_ref()
+                    .is_some_and(|listing| listing.seq == seq)
+        });
+        asked
+            .and_then(|id| self.in_conversation(id, |editor| editor.review_listed(seq, result)))
+            .unwrap_or(false)
+    }
+
+    fn review_listed(&mut self, seq: u64, result: Result<ReviewList, String>) -> bool {
         let Some(review) = &mut self.agents.review else {
             return false;
         };
+        if let Some((_, step)) = review.since.take_if(|(asked, _)| *asked == seq) {
+            self.changed_since(step, result);
+            return true;
+        }
         let Some(listing) = review.listing.take_if(|listing| listing.seq == seq) else {
             return false;
         };
@@ -715,13 +820,32 @@ impl Editor {
             return;
         };
         review.reading = Some((seq, window));
-        self.requests
-            .push(Request::Agent(AgentRequest::ReviewFile { seq, file }));
+        self.requests.push(Request::Agent(AgentRequest::ReviewFile {
+            conversation: self.agents.current(),
+            seq,
+            file,
+        }));
     }
 
     /// The answer to `AgentRequest::ReviewFile`: the file opens with its
     /// changes, a deleted one as it was. True when taken.
     pub fn agent_review_file(
+        &mut self,
+        seq: u64,
+        file: &ReviewFile,
+        result: Result<CommitText, String>,
+    ) -> bool {
+        let asked = self
+            .agents
+            .of_review(|review| review.reading.is_some_and(|(asked, _)| asked == seq));
+        asked
+            .and_then(|id| {
+                self.in_conversation(id, |editor| editor.review_file_read(seq, file, result))
+            })
+            .unwrap_or(false)
+    }
+
+    fn review_file_read(
         &mut self,
         seq: u64,
         file: &ReviewFile,
@@ -808,10 +932,8 @@ impl Editor {
 
     /// The path of the deleted file whose last text the document holds.
     pub(super) fn deleted_path(&self, document: DocumentId) -> Option<PathBuf> {
-        let review = self.agents.review.as_ref()?;
-        if !review.deleted.contains(&document) {
-            return None;
-        }
+        self.agents
+            .of_review(|review| review.deleted.contains(&document))?;
         let at = self.documents.get(&document)?.commit_file.as_ref()?;
         Some(at.root.join(&at.path))
     }
@@ -863,6 +985,7 @@ impl Editor {
             if let Some(doc) = self.documents.get_mut(&document) {
                 doc.git.set_review(base, file.range.state());
             }
+            self.review_owns(document);
             self.show_document(document).ok();
             if let Some(view) = self.views.get_mut(&self.window.focused)
                 && view.document == document
@@ -884,25 +1007,47 @@ impl Editor {
         message
     }
 
+    /// Notes that the document is compared with a state of the current
+    /// conversation's review, and of no other.
+    fn review_owns(&mut self, document: DocumentId) {
+        for (_, review) in self.agents.reviews_mut() {
+            review.based.remove(&document);
+        }
+        if let Some(review) = &mut self.agents.review {
+            review.based.insert(document);
+        }
+    }
+
     /// The file at `path` was read: under review, it is compared with the
     /// state it was opened for.
     pub(crate) fn review_file_opened(&mut self, path: &Path) {
+        let opening = self
+            .agents
+            .of_review(|review| review.opening.contains_key(path));
+        if let Some(id) = opening {
+            self.in_conversation(id, |editor| editor.review_file_shown(path));
+        }
+    }
+
+    fn review_file_shown(&mut self, path: &Path) {
         let Some(review) = &mut self.agents.review else {
             return;
         };
         let Some((base, name)) = review.opening.remove(path) else {
             return;
         };
-        if let Some(document) = self.document_at(path)
-            && let Some(doc) = self.documents.get_mut(&document)
-        {
-            doc.git.set_review(Some(base), name);
+        if let Some(document) = self.document_at(path) {
+            if let Some(doc) = self.documents.get_mut(&document) {
+                doc.git.set_review(Some(base), name);
+            }
+            self.review_owns(document);
         }
     }
 
     /// Marks what was opened in a review, as it was listed then, as
     /// reviewed.
     fn mark_reviewed(&mut self, said: Option<String>) {
+        let conversation = self.agents.current();
         let seq = self.agents.next_ask();
         let Some(review) = &mut self.agents.review else {
             self.set_message(NO_CONVERSATION);
@@ -942,6 +1087,7 @@ impl Editor {
             said,
         });
         let request = AgentRequest::Reviewed {
+            conversation,
             seq,
             root: review.root.clone(),
             tree,
@@ -953,6 +1099,18 @@ impl Editor {
     /// The answer to `AgentRequest::Reviewed`: the state that reviews start
     /// from now. True when taken.
     pub fn agent_reviewed(&mut self, seq: u64, result: Result<ObjectId, String>) -> bool {
+        let asked = self.agents.of_review(|review| {
+            review
+                .marking
+                .as_ref()
+                .is_some_and(|marking| marking.seq == seq)
+        });
+        asked
+            .and_then(|id| self.in_conversation(id, |editor| editor.review_marked(seq, result)))
+            .unwrap_or(false)
+    }
+
+    fn review_marked(&mut self, seq: u64, result: Result<ObjectId, String>) -> bool {
         let Some(review) = &mut self.agents.review else {
             return false;
         };
@@ -970,6 +1128,9 @@ impl Editor {
         };
         let step = review.reviewed().map_or(0, |(_, step, _)| step);
         review.reviewed = Some(Reviewed::Tree { tree, step });
+        if let Some(open) = &mut self.agents.open {
+            open.unkept = true;
+        }
         let mut left = Vec::new();
         for (path, marked) in &files {
             review.marked.insert(path.clone(), marked.step);

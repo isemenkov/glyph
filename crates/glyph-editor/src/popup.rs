@@ -528,7 +528,8 @@ impl Editor {
     /// When `tick` has something to do: a delayed completion request,
     /// the selected item's documentation, a save giving up on its
     /// formatting, or the diff, words, server colors, semantic tokens,
-    /// inlay hints or symbols of an edited document.
+    /// inlay hints or symbols of an edited document, or an agent nobody
+    /// uses to end.
     #[must_use]
     pub fn deadline(&self) -> Option<Instant> {
         [
@@ -544,6 +545,7 @@ impl Editor {
             self.hints_deadline(),
             self.breadcrumbs_deadline(),
             self.blame_deadline(),
+            self.agents_deadline(),
         ]
         .into_iter()
         .flatten()
@@ -578,6 +580,7 @@ impl Editor {
         self.hints_tick(now);
         self.breadcrumbs_tick(now);
         self.blame_tick(now);
+        self.agents_tick(now);
     }
 
     /// `markup` in the hover popup at `anchor`, closed as hover is.

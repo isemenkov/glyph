@@ -2,13 +2,13 @@
 mod common;
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use common::Case;
 use glyph_agent::{Action, End, Event, Part, Question, Text, ToolCall};
 use glyph_config::{EXPERIMENTS, Experiments};
 use glyph_core::Rope;
-use glyph_editor::{AgentRequest, FileFacts, FileText, Invocation, OnDisk, Place, Request};
+use glyph_editor::{AgentRequest, FileFacts, FileText, Found, Invocation, OnDisk, Place, Request};
 use insta::assert_snapshot;
 
 const SIZE: (f32, f32) = (560.0, 460.0);
@@ -182,5 +182,70 @@ fn a_line_above_the_prompt_names_the_files() {
 fn up_opens_a_row_for_each_file() {
     let mut case = with_files().keys("up");
     case.editor.take_requests();
+    assert_snapshot!(case.snapshot(true));
+}
+
+fn asks() -> Event {
+    Event::Question(Question {
+        id: "q".to_owned(),
+        call: "b".to_owned(),
+        action: edit(),
+        reason: None,
+        path: None,
+        careful: false,
+    })
+}
+
+/// A second conversation in view, the first one waiting.
+fn two() -> Case {
+    let mut case = conversation(true);
+    type_text(&mut case, "Read the retry count from the settings.");
+    let mut case = case.keys("ret");
+    case.editor
+        .run("exp_agents_new", Invocation::new(Instant::now()))
+        .unwrap_or_else(|err| panic!("{err}"));
+    case.editor.agent_trust(Path::new("/w/net"), true);
+    case.resize();
+    type_text(&mut case, "Write the docs.");
+    let mut case = case.keys("ret");
+    events(&mut case, vec![asks()]);
+    case
+}
+
+#[test]
+fn the_status_line_names_the_one_that_waits() {
+    assert_snapshot!(two().keys("esc C-w k").snapshot(true));
+}
+
+#[test]
+fn the_list_of_conversations() {
+    let mut case = two().with_picker();
+    case.editor.take_requests();
+    case.editor
+        .run("exp_agents_list", Invocation::new(Instant::now()))
+        .unwrap_or_else(|err| panic!("{err}"));
+    let ask = case
+        .editor
+        .take_requests()
+        .into_iter()
+        .find_map(|request| match request {
+            Request::Agent(AgentRequest::List { ask, .. }) => Some(ask),
+            _ => None,
+        });
+    let three_days_ago = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .saturating_sub(Duration::from_hours(3 * 24 + 1));
+    let earlier = Found {
+        session: "s".to_owned(),
+        first: "Rename the module.".to_owned(),
+        used: i64::try_from(three_days_ago.as_secs()).unwrap_or_default(),
+        edited: None,
+        kept: None,
+        resumable: true,
+    };
+    case.editor
+        .agent_conversations(ask.unwrap_or_default(), Ok(vec![earlier]));
+    case.resize();
     assert_snapshot!(case.snapshot(true));
 }

@@ -1,5 +1,6 @@
 //! The states of a project saved for a conversation: git trees in a folder
-//! of Glyph's own, so that the repository is only read.
+//! of Glyph's own, so that the repository is only read. The folder also
+//! holds what is kept of the conversation, with which it outlives Glyph.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, FileTimes};
@@ -16,6 +17,7 @@ use glyph_git::{CHECK_ARGS, Check, Repo};
 use super::commit_files::{read_commit_file, read_commit_files};
 use super::{GitError, MAX_ANSWER, MAX_STDERR, RunError, Runner, discover_in, message, relative};
 use crate::paths::create_private_dir;
+use crate::session::write_atomic;
 use crate::workers;
 
 /// How long saving a state may take; a prompt waits for it.
@@ -24,10 +26,15 @@ const LIMIT: Duration = Duration::from_secs(10);
 /// than text.
 const LARGE: u64 = 10 * 1024 * 1024;
 const LOCK: &str = "lock";
+/// What is kept of the conversation; a folder without it goes.
+const RECORD: &str = "conversation.json";
+/// How long what is kept of a conversation nobody uses stays.
+const KEPT: Duration = Duration::from_hours(30 * 24);
 const NO_REPOSITORY: &str = "it is not in a git repository";
 
-/// The folder of one conversation's states, deleted when dropped. Its lock
-/// is held as long, which tells it from one a Glyph that crashed left.
+/// The folder of one conversation's states, deleted when dropped unless
+/// something of the conversation is kept in it. Its lock is held as long,
+/// which tells it from one no Glyph uses.
 #[derive(Debug)]
 struct Folder {
     path: PathBuf,
@@ -38,6 +45,9 @@ struct Folder {
 
 impl Drop for Folder {
     fn drop(&mut self) {
+        if self.path.join(RECORD).exists() {
+            return;
+        }
         if let Err(err) = fs::remove_dir_all(&self.path) {
             warn!("cannot delete {}: {err}", self.path.display());
         }
@@ -45,8 +55,8 @@ impl Drop for Folder {
 }
 
 impl Folder {
-    /// A new folder in `parent`; the ones left there without an owner are
-    /// deleted.
+    /// A new folder in `parent`; the ones left there without an owner and
+    /// with nothing kept, or nothing used for long, are deleted.
     fn new(parent: &Path) -> io::Result<Self> {
         create_private_dir(parent)?;
         let all = File::create(parent.join(LOCK))?;
@@ -83,7 +93,7 @@ impl Folder {
     }
 }
 
-/// The folders in `parent` whose lock is free, with the lock.
+/// The folders in `parent` to delete, whose lock is free, with the lock.
 fn left_behind(parent: &Path) -> Vec<(PathBuf, File)> {
     let Ok(entries) = fs::read_dir(parent) else {
         return Vec::new();
@@ -93,9 +103,35 @@ fn left_behind(parent: &Path) -> Vec<(PathBuf, File)> {
         .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
         .filter_map(|entry| {
             let path = entry.path();
+            if is_kept(&path) {
+                return None;
+            }
             let lock = File::create(path.join(LOCK)).ok()?;
             lock.try_lock().ok()?;
             Some((path, lock))
+        })
+        .collect()
+}
+
+/// Whether what the folder keeps of a conversation is still wanted.
+fn is_kept(folder: &Path) -> bool {
+    match fs::metadata(folder.join(RECORD)).and_then(|meta| meta.modified()) {
+        Ok(at) => at.elapsed().is_ok_and(|age| age < KEPT) || at > SystemTime::now(),
+        Err(err) => err.kind() != io::ErrorKind::NotFound,
+    }
+}
+
+/// What the folders in `parent` keep, each with the folder's name.
+pub(crate) fn kept(parent: &Path) -> Vec<(String, Vec<u8>)> {
+    let Ok(entries) = fs::read_dir(parent) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let record = fs::read(entry.path().join(RECORD)).ok()?;
+            Some((name, record))
         })
         .collect()
 }
@@ -272,10 +308,47 @@ impl Store {
         }
     }
 
-    /// Parts with the folder, deleted once no call uses it; the next state
-    /// makes a new one.
-    pub(crate) fn take_folder(&mut self) -> impl Send + use<> {
-        std::mem::take(&mut self.folder)
+    /// Takes the folder `name` a conversation was kept in; what it keeps.
+    pub(crate) fn reopen(&self, name: &str) -> Result<Vec<u8>, String> {
+        let parent = self.parent.as_ref().ok_or("there is no state directory")?;
+        if Path::new(name).file_name() != Some(name.as_ref()) {
+            return Err("it is not the name of a folder".to_owned());
+        }
+        let path = parent.join(name);
+        let open = || {
+            let all = File::create(parent.join(LOCK))?;
+            all.lock()?;
+            let record = fs::read(path.join(RECORD))?;
+            let lock = File::create(path.join(LOCK))?;
+            Ok::<_, io::Error>((record, lock))
+        };
+        let (record, lock) = open().map_err(|err| format!("{}: {err}", path.display()))?;
+        lock.try_lock()
+            .map_err(|_| "this conversation is open in another Glyph".to_owned())?;
+        *self.folder.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(Folder {
+            path,
+            indexes: AtomicU64::new(0),
+            _lock: lock,
+        }));
+        Ok(record)
+    }
+
+    /// Keeps `record` of the conversation in its folder.
+    pub(crate) fn keep(&self, record: &[u8]) -> Result<(), String> {
+        let folder = self.folder()?;
+        let file = folder.path.join(RECORD);
+        write_atomic(&file, record).map_err(|err| format!("{}: {err}", file.display()))
+    }
+
+    fn folder(&self) -> Result<Arc<Folder>, String> {
+        let mut folder = self.folder.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(folder) = &*folder {
+            return Ok(Arc::clone(folder));
+        }
+        let parent = self.parent.as_ref().ok_or("there is no state directory")?;
+        let new = Folder::new(parent)
+            .map_err(|err| format!("cannot write to {}: {err}", parent.display()))?;
+        Ok(Arc::clone(folder.insert(Arc::new(new))))
     }
 
     fn at(&self, root: &Path) -> Result<At, String> {
@@ -283,17 +356,7 @@ impl Store {
         let repo = discover_in(&self.runner, root)
             .map_err(|err| message(&err))?
             .ok_or(NO_REPOSITORY)?;
-        let folder = {
-            let mut folder = self.folder.lock().unwrap_or_else(PoisonError::into_inner);
-            if let Some(folder) = &*folder {
-                Arc::clone(folder)
-            } else {
-                let parent = self.parent.as_ref().ok_or("there is no state directory")?;
-                let new = Folder::new(parent)
-                    .map_err(|err| format!("cannot write to {}: {err}", parent.display()))?;
-                Arc::clone(folder.insert(Arc::new(new)))
-            }
-        };
+        let folder = self.folder()?;
         let objects = folder.path.join("objects");
         create_private_dir(&objects)
             .map_err(|err| format!("cannot write to {}: {err}", objects.display()))?;

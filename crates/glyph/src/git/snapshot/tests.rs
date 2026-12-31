@@ -353,7 +353,7 @@ fn a_folder_goes_with_its_store_and_one_left_behind_with_the_next() {
             .collect()
     };
     write(&states.join("left/objects/x"), "x");
-    let mut first = store(&dir);
+    let first = store(&dir);
     take(&first, &root);
     let deadline = Instant::now() + Duration::from_secs(20);
     while folders().len() > 1 && Instant::now() < deadline {
@@ -367,7 +367,7 @@ fn a_folder_goes_with_its_store_and_one_left_behind_with_the_next() {
     let second = store(&dir);
     take(&second, &root);
     assert_eq!(folders().len(), 2, "a folder in use stays");
-    drop(first.take_folder());
+    drop(first);
     drop(second);
     assert_eq!(folders(), Vec::<PathBuf>::new());
 }
@@ -377,4 +377,34 @@ fn a_folder_outside_a_repository_says_so() {
     let dir = TestDir::new("snapshot-none");
     assert_eq!(store(&dir).take(dir.path()), Err(NO_REPOSITORY.to_owned()));
     assert!(!dir.path().join("states").exists());
+}
+
+#[test]
+fn a_folder_with_a_conversation_kept_stays_and_is_taken_by_one() {
+    let dir = TestDir::new("snapshot-kept");
+    let states = dir.path().join("states");
+    let first = store(&dir);
+    assert_eq!(first.keep(b"one"), Ok(()));
+    let name = kept(&states)[0].0.clone();
+    let second = store(&dir);
+    assert!(
+        second
+            .reopen(&name)
+            .is_err_and(|err| err.contains("open in another Glyph"))
+    );
+    drop(first);
+    assert_eq!(second.reopen(&name), Ok(b"one".to_vec()));
+    drop(second);
+    assert_eq!(kept(&states), [(name.clone(), b"one".to_vec())]);
+    assert!(store(&dir).reopen("../states").is_err());
+
+    let record = File::options()
+        .write(true)
+        .open(states.join(&name).join(RECORD))
+        .unwrap_or_else(|err| panic!("{err}"));
+    let old = SystemTime::now() - KEPT - Duration::from_secs(60);
+    record
+        .set_modified(old)
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert!(!is_kept(&states.join(name)));
 }

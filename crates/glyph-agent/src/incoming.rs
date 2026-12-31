@@ -15,7 +15,7 @@ use crate::lines::{Lines, TooLong};
 const PLAN: &str = "ExitPlanMode";
 const CHOICE: &str = "AskUserQuestion";
 /// The model of messages Claude Code makes up itself; not documented.
-const MADE_UP: &str = "<synthetic>";
+pub(crate) const MADE_UP: &str = "<synthetic>";
 
 /// Turns what Claude Code prints into events.
 #[derive(Debug, Default)]
@@ -39,6 +39,13 @@ struct Stream {
 }
 
 type Read = serde_json::Result<()>;
+
+/// What a kept message says.
+pub(crate) struct KeptEvents {
+    pub(crate) said: Vec<Event>,
+    /// It reports an error.
+    pub(crate) failed: bool,
+}
 
 impl Reader {
     #[must_use]
@@ -69,6 +76,18 @@ impl Reader {
         }
         out.extend(self.held.drain(..).map(Event::Text));
         out
+    }
+
+    /// The events of a line kept in a file, where no end of a turn follows
+    /// that repeats an error.
+    pub(crate) fn kept(&mut self, line: &[u8]) -> KeptEvents {
+        let mut said = Vec::new();
+        self.line(line.to_vec(), &mut said);
+        said.extend(self.held.drain(..).map(Event::Text));
+        KeptEvents {
+            said,
+            failed: self.failure.take().is_some(),
+        }
     }
 
     fn line(&mut self, mut line: Vec<u8>, out: &mut Vec<Event>) {

@@ -13,12 +13,12 @@ process and depends on `serde` and `serde_json` only.
 
 ## In the editor
 
-`exp_agents_new` opens the conversation of the project, or goes to it.
-There is one at a time. It is two documents: the conversation, read-only
+`exp_agents_new` opens a conversation in the project, or goes to one
+without a prompt yet. It is two documents: the conversation, read-only
 and generated, and below it the prompt, where the keys go in insert mode.
-Both are highlighted as Markdown and always wrap, so nothing asked about
-is cut at the edge. Closing one closes both and ends the agent; closing
-only the views keeps it.
+Both are named after the first prompt, highlighted as Markdown and always
+wrap, so nothing asked about is cut at the edge. Closing one closes both
+and ends the agent; closing only the views keeps it.
 
 - **The prompt** has no tab, is never modified and kept in no recovery
   file. Its status line says what the agent may do and does
@@ -49,8 +49,62 @@ only the views keeps it.
   except for what rules in its settings allow. When it says it is in
   another mode, the conversation says so.
 - **Failures**: not found, not signed in, usage limit with the time it
-  resets, ended with its exit status and last lines of stderr. Glyph
+  resets, ended with its exit status and last lines of stderr. The next
+  prompt starts the agent again and goes on with the conversation. Glyph
   offers no login and stores none.
+
+## Several conversations
+
+`agent/list.rs`, change
+[355](../plans/changes/355-several-conversations.md). `Agents::open` is
+the **current** conversation: the one last looked at or written to.
+Commands and files added go to it. The others are parked, each with its
+review. What concerns one of them runs in `in_conversation`, which makes it
+the current one meanwhile.
+
+- **States**: `ready`, `working`, `waits for you` (a question, or whether
+  to trust the folder), `failed`. The status line of the focused view
+  names the one that waits while another document is looked at, cut to the
+  room there is; language, encoding and line ending make room for it.
+- **`exp_agents_list`** (`PickerKind::Agents`) lists the state, first
+  prompt, files Claude reported to have changed and age: open ones first,
+  those that wait on top, then earlier ones of this project: `closed`,
+  `from a terminal`, `cannot be resumed`. An open list keeps up with them.
+- **`exp_agents_next_waiting`** goes to the next that waits and opens its
+  question.
+- **Showing** one takes the place of the conversation shown in the window.
+- **Two that write** in the same folder: the second is told so in its
+  text, with the other's name, once a turn. Commands that ask count, those
+  that run without asking do not: Glyph cannot know what they write.
+  Nothing is locked.
+
+### Resuming
+
+An earlier conversation chosen in the list opens after the question about
+the folder, with what was said. Its process starts with the next prompt,
+as `claude … --resume <id>`.
+
+- **What Glyph keeps** ([files.md](files.md)): id, folder, first prompt cut
+  to 200 chars, time and the state of the review, never the text. So a
+  review goes on where it was.
+- **The text** is read from the file Claude Code keeps,
+  `<config folder>/projects/<folder, chars other than letters and digits
+  as ->/<id>.jsonl`, `<config folder>` being `CLAUDE_CONFIG_DIR` or
+  `~/.claude`. It is not documented, so `History` in `glyph-agent` passes
+  over what it does not know; Glyph never writes it. The last 2 000 items
+  are shown. Without the file the conversation takes no prompt, its review
+  still works; with one that cannot be understood it goes on and says that
+  the earlier text cannot be shown.
+- **From a terminal**: the newest 200 begun at the project's root in the
+  interactive `claude` are listed too, those begun by `claude -p` outside
+  Glyph are not.
+- **A step without a known end**, cut off by a crash or by the end of the
+  process, is marked `(may have run)`. Glyph compares the project with the
+  last state saved and names what changed since, whoever did it. It
+  repeats nothing.
+- **Open in another Glyph**: refused. Open in a terminal at the same time:
+  not noticed, both write to one file and neither knows what the other was
+  told meanwhile.
 
 ## Reviewing what changed
 
@@ -79,8 +133,9 @@ prompt is sent all the same.
   one could not be saved, the review starts at the next and says so; when
   its objects are gone (`git gc` can remove some it borrows), files are
   compared with `HEAD`.
-- **After the agent ended**, a new conversation in its place keeps what
-  was not reviewed. Closing the conversation deletes the states.
+- **Each conversation has its own review.** Its states are kept when it is
+  closed, for [resuming](#resuming). A file opened from a review is
+  compared with the state of that one, the last review it was opened from.
 
 Limits: a git repository is needed; ignored files are not seen (the
 picker's title says so), nor files changed inside a submodule; untracked
@@ -115,7 +170,8 @@ collected while reading and sent together. Each is a **change** or a
   reviewed. During a turn they are queued, and `not sent` again if the
   agent ends before it came to them. Files with unsaved changes have to be
   saved first: the agent reads the disk. Comments sent stay until the next
-  ones are sent or the conversation closes; numbers go on through it.
+  ones are sent in their conversation or it closes; each conversation
+  counts its own numbers.
 - **Keeping**: comments not sent survive a restart
   ([files.md](files.md)).
 
@@ -154,11 +210,13 @@ Files are added to the next prompt; adding sends nothing. A message names
 what was added.
 
 - **From where**: `exp_agents_add` takes the current file, or its selected
-  lines when more than the cursor's char is selected; `A-i` the marked
+  lines when more than the cursor's char is selected, to the current
+  conversation; with several open the message names it. `A-i` takes the marked
   rows of files, tabs, project search and Git status (each file once, a
   folder row of Git status its files); `i` those of the explorer.
-  `exp_agents_new_with`, `A-I` and `I` go to the conversation too. With
-  none open, each of them starts one, after the question about the folder;
+  `exp_agents_new_with`, `A-I` and `I` add them to a new conversation, or
+  one without a prompt yet, and go there. With none open, each of them
+  starts one, after the question about the folder;
   a `no` there forgets the files. While the experiment is off, or over
   ssh, these keys are neither there nor listed.
 - **The prompt**: a line above it (`BlockSource::AgentFiles`) names the
@@ -205,8 +263,12 @@ and the project's settings are loaded as in a terminal.
 ## The process
 
 `agent/task.rs` runs `claude` from `PATH` in the project's root, in a
-process group of its own. Ending it, by closing the conversation, leaving
-the project, turning the experiment off or quitting:
+process group of its own, one for each conversation. It starts with the
+first prompt. After 30 minutes without a key or a message in the
+conversation it ends, and the next prompt resumes it; not while it works,
+asks, or may still run a command it started in the background. Ending it,
+by this, by closing the conversation, leaving the project, turning the
+experiment off or quitting:
 
 1. With a turn under way: interrupt it, at most 2 s.
 2. List the processes below it, close its stdin, wait at most 2 s.
@@ -291,6 +353,10 @@ Recording again uses the maintainer's plan and needs their approval,
 except for the two failed logins: they need no account, only an empty
 `HOME` and `CLAUDE_CONFIG_DIR` and, for the second, an invented
 `ANTHROPIC_API_KEY`.
+
+`kept-crash.jsonl` and `kept-terminal.jsonl` are files Claude Code kept of
+a conversation: one killed during a command and resumed, one begun in the
+interactive terminal.
 
 No recording of a reached limit exists, since provoking one would use up
 the plan. When one happens, keep what Claude Code printed, replace ids and

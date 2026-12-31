@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use glyph_git::ObjectId;
 
 use crate::agent::comments::SavedComment;
+use crate::agent::review::saved::SavedConversation;
 use crate::agent::review::{ReviewAsk, ReviewFile};
 
 /// The coding agent of a conversation.
@@ -13,32 +14,67 @@ pub enum AgentRequest {
     Trusted { root: PathBuf },
     /// Remember that the user trusts the folder `root`.
     Trust { root: PathBuf },
-    /// Start the agent in `root`; what it says goes to
-    /// `Editor::agent_events` with `conversation`, its end to
+    /// Start the agent in `root`, to go on with `session` if given; what it
+    /// says goes to `Editor::agent_events` with `conversation`, its end to
     /// `Editor::agent_ended`.
-    Start { conversation: u64, root: PathBuf },
+    Start {
+        conversation: u64,
+        root: PathBuf,
+        session: Option<String>,
+    },
     /// Give the agent this message.
     Send { conversation: u64, message: Vec<u8> },
     /// End the agent and what it runs; it answers nothing any more.
     End { conversation: u64 },
+    /// List the earlier conversations in `root`; the answer goes to
+    /// `Editor::agent_conversations` with `ask`.
+    List { ask: u64, root: PathBuf },
+    /// Read what there is of the earlier conversation `session` in `root`,
+    /// `kept` naming what Glyph kept of it; the answer goes to
+    /// `Editor::agent_resumed`.
+    Resume {
+        conversation: u64,
+        root: PathBuf,
+        session: String,
+        kept: Option<String>,
+    },
+    /// Keep this of the conversation in place of what was kept before.
+    Keep {
+        conversation: u64,
+        root: PathBuf,
+        saved: Box<SavedConversation>,
+    },
     /// Save the state of the project at `root`; the answer goes to
     /// `Editor::agent_snapshot` with `step`.
-    Snapshot { step: u64, root: PathBuf },
+    Snapshot {
+        conversation: u64,
+        step: u64,
+        root: PathBuf,
+    },
     /// Compare two states; the answer goes to `Editor::agent_review`.
-    Review(Box<ReviewAsk>),
+    Review {
+        conversation: u64,
+        ask: Box<ReviewAsk>,
+    },
     /// Read what a file held at both ends of a review; the answer goes to
     /// `Editor::agent_review_file`.
-    ReviewFile { seq: u64, file: Box<ReviewFile> },
+    ReviewFile {
+        conversation: u64,
+        seq: u64,
+        file: Box<ReviewFile>,
+    },
     /// Save the state `tree` with the files named as the states beside
     /// them hold them; the answer goes to `Editor::agent_reviewed`.
     Reviewed {
+        conversation: u64,
         seq: u64,
         root: PathBuf,
         tree: ObjectId,
         files: Vec<(ObjectId, Vec<PathBuf>)>,
     },
-    /// Delete the saved states.
-    ForgetSnapshots,
+    /// The conversation is closed: its saved states go, unless something
+    /// of it was kept.
+    Leave { conversation: u64 },
     /// Say what the disk holds at `paths`, added in a conversation in
     /// `root`; the answer goes to `Editor::agent_files` with `ask`.
     LookAt {

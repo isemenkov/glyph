@@ -47,6 +47,10 @@ pub(super) struct Task<T> {
     pub(super) conversation: u64,
     pub(super) program: PathBuf,
     pub(super) root: PathBuf,
+    /// The conversation to go on with.
+    pub(super) session: Option<String>,
+    /// Tells it from earlier processes of its conversation.
+    pub(super) run: u64,
     pub(super) messages: Receiver<Vec<u8>>,
     /// Closes when the agent is to end.
     pub(super) closed: Receiver<()>,
@@ -69,6 +73,7 @@ impl<T: From<AgentDone> + Send + 'static> Task<T> {
         let end = self.serve().await;
         T::from(AgentDone::Ended {
             conversation: self.conversation,
+            run: self.run,
             end,
         })
     }
@@ -155,7 +160,11 @@ impl<T: From<AgentDone> + Send + 'static> Task<T> {
             reason = "the agent with fixed arguments; what is said to it goes through stdin"
         )]
         let mut command = std::process::Command::new(&self.program);
-        command.args(ARGS).current_dir(&self.root).process_group(0);
+        command.args(ARGS);
+        if let Some(session) = &self.session {
+            command.args(["--resume", session]);
+        }
+        command.current_dir(&self.root).process_group(0);
         smol::process::Command::from(command)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -203,6 +212,7 @@ impl<T: From<AgentDone> + Send + 'static> Task<T> {
             if !events.is_empty() {
                 self.events.deliver(T::from(AgentDone::Events {
                     conversation: self.conversation,
+                    run: self.run,
                     events,
                 }));
             }

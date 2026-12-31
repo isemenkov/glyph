@@ -1,0 +1,731 @@
+//! Several conversations: which one is current, the list of them, the ones
+//! that wait for the user, and taking up an earlier one.
+
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::time::Instant;
+
+use glyph_agent::{Action, Event, Past, ToolCall};
+
+use super::conversation::{self, Key};
+use super::review::Review;
+use super::review::saved::{SavedConversation, SavedReview};
+use super::{Agents, Conversation, NAME, PROMPT_NAME, Process, State, UNUSED, Writes};
+use crate::command::Context;
+use crate::editor::Editor;
+use crate::error::EditorError;
+use crate::git::blame::age;
+use crate::picker::{Cell, CellStyle, Item, Items, Picker, PickerKind, Target};
+use crate::request::{AgentRequest, Request};
+
+/// Chars of the first prompt that name a conversation in a message and in a
+/// row.
+const NAME_CHARS: usize = 32;
+const ROW_CHARS: usize = 200;
+
+/// An earlier conversation that is not open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Found {
+    /// What the agent knows it by.
+    pub session: String,
+    /// Its first prompt.
+    pub first: String,
+    /// When it was last used, in seconds since 1970.
+    pub used: i64,
+    /// The files the agent reported to have changed; `None` for one Glyph
+    /// kept nothing of.
+    pub edited: Option<usize>,
+    /// What names the state Glyph kept of it.
+    pub kept: Option<String>,
+    /// Whether the agent still has its text.
+    pub resumable: bool,
+}
+
+/// What there is of an earlier conversation.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Resumed {
+    pub review: Option<SavedReview>,
+    /// What was said; `None` when the agent no longer has it.
+    pub past: Option<Vec<Past>>,
+    /// The start of it was left out.
+    pub cut: bool,
+}
+
+/// A row of the list.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum AgentRow {
+    Open(u64),
+    /// By what the agent knows it by.
+    Earlier(String),
+}
+
+/// A folder asked about, and the earlier conversation to go on with there.
+#[derive(Debug)]
+pub(super) struct Checking {
+    pub(super) root: PathBuf,
+    pub(super) resumes: Option<Found>,
+}
+
+/// A conversation that is not the current one.
+#[derive(Debug)]
+pub(super) struct Parked {
+    pub(super) open: Conversation,
+    review: Option<Review>,
+}
+
+pub(super) fn seconds() -> i64 {
+    jiff::Timestamp::now().as_second()
+}
+
+impl Agents {
+    /// The current one first.
+    pub(super) fn all(&self) -> impl Iterator<Item = &Conversation> {
+        self.open
+            .iter()
+            .chain(self.parked.iter().rev().map(|parked| &parked.open))
+    }
+
+    /// The current conversation, 0 without one.
+    pub(super) fn current(&self) -> u64 {
+        self.open.as_ref().map_or(0, |open| open.id)
+    }
+
+    fn reviews(&self) -> impl Iterator<Item = (u64, &Review)> {
+        let parked = self
+            .parked
+            .iter()
+            .filter_map(|parked| Some((parked.open.id, parked.review.as_ref()?)));
+        self.open
+            .iter()
+            .filter_map(|open| Some((open.id, self.review.as_ref()?)))
+            .chain(parked)
+    }
+
+    pub(super) fn reviews_mut(&mut self) -> impl Iterator<Item = (&mut Conversation, &mut Review)> {
+        let current = self.open.as_mut().zip(self.review.as_mut());
+        let parked = self
+            .parked
+            .iter_mut()
+            .filter_map(|parked| Some((&mut parked.open, parked.review.as_mut()?)));
+        current.into_iter().chain(parked)
+    }
+
+    /// The conversation whose review is the one `wanted`.
+    pub(super) fn of_review(&self, wanted: impl Fn(&Review) -> bool) -> Option<u64> {
+        self.reviews()
+            .find(|(_, review)| wanted(review))
+            .map(|(id, _)| id)
+    }
+
+    /// Leaves no conversation current.
+    pub(super) fn park(&mut self) {
+        if let Some(open) = self.open.take() {
+            let review = self.review.take();
+            self.parked.push(Parked { open, review });
+        }
+    }
+
+    /// Makes the conversation the current one; false when it is gone.
+    pub(super) fn take_up(&mut self, id: u64) -> bool {
+        if self.open.as_ref().is_some_and(|open| open.id == id) {
+            return true;
+        }
+        let Some(at) = self.parked.iter().position(|parked| parked.open.id == id) else {
+            return false;
+        };
+        let Parked { open, review } = self.parked.remove(at);
+        self.park();
+        self.open = Some(open);
+        self.review = review;
+        self.comments.go_to(id);
+        true
+    }
+
+    /// Lets the conversation and the current one change places; false when
+    /// it is not a parked one.
+    fn swap(&mut self, id: u64) -> bool {
+        let Some(at) = self.parked.iter().position(|parked| parked.open.id == id) else {
+            return false;
+        };
+        let Some(open) = &mut self.open else {
+            return self.take_up(id);
+        };
+        std::mem::swap(open, &mut self.parked[at].open);
+        std::mem::swap(&mut self.review, &mut self.parked[at].review);
+        self.comments.go_to(id);
+        true
+    }
+}
+
+impl Conversation {
+    /// Its first prompt, cut.
+    pub(super) fn label(&self) -> String {
+        self.first.as_deref().map_or_else(
+            || "a new conversation".to_owned(),
+            |first| format!("\"{}\"", conversation::name_of(first, NAME_CHARS)),
+        )
+    }
+
+    fn waits_for_user(&self) -> bool {
+        self.state == State::Untrusted || !self.questions.is_empty()
+    }
+
+    /// Whether something changed that is not kept yet. Until an earlier one
+    /// is read again its review is empty, which must not replace the kept
+    /// one.
+    const fn is_to_keep(&self) -> bool {
+        self.unkept && self.resumes.is_none()
+    }
+
+    fn row_state(&self) -> (&'static str, CellStyle) {
+        match self.state {
+            _ if self.waits_for_user() => ("waits for you", CellStyle::Warning),
+            _ if self.lost => ("cannot be resumed", CellStyle::Dim),
+            State::Working | State::Stopping => ("working", CellStyle::Normal),
+            State::Failed => ("failed", CellStyle::Error),
+            State::Ready | State::Untrusted => ("ready", CellStyle::Dim),
+        }
+    }
+
+    /// When its process ends for want of use.
+    fn unused_at(&self) -> Option<Instant> {
+        let rests = self.process == Process::Runs
+            && self.state.rests()
+            && self.waits.is_none()
+            && self.held.is_empty();
+        self.seen.filter(|_| rests).map(|seen| seen + UNUSED)
+    }
+}
+
+#[expect(clippy::unnecessary_wraps, reason = "a command")]
+pub(super) fn list(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    ctx.editor_mut().list_agents();
+    Ok(())
+}
+
+#[expect(clippy::unnecessary_wraps, reason = "a command")]
+pub(super) fn next_waiting(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    let now = ctx.now();
+    ctx.editor_mut().go_to_waiting_agent(now);
+    Ok(())
+}
+
+impl Editor {
+    /// Runs `act` with the conversation as the current one, and then goes
+    /// back to the one before; `None` when it is not open.
+    pub(super) fn in_conversation<R>(
+        &mut self,
+        id: u64,
+        act: impl FnOnce(&mut Self) -> R,
+    ) -> Option<R> {
+        let before = self.agents.current();
+        if before != id && !self.agents.swap(id) {
+            return None;
+        }
+        let done = act(self);
+        if self.agents.current() == id {
+            self.agents.swap(before);
+        } else {
+            self.agents.take_up(before);
+        }
+        Some(done)
+    }
+
+    /// The conversation the focused view shows becomes the current one.
+    pub(super) fn follow_agent_focus(&mut self) {
+        if self.agents.parked.is_empty() {
+            return;
+        }
+        let document = self.focused_view().document;
+        let shown = self
+            .agents
+            .all()
+            .find(|open| open.document == document || open.prompt == document)
+            .map(|open| open.id);
+        if let Some(id) = shown {
+            self.agents.take_up(id);
+        }
+    }
+
+    pub(super) fn go_to_agent(&mut self, id: u64) {
+        if self.agents.take_up(id) {
+            self.show_agent();
+        }
+    }
+
+    /// Once per round of input: the current conversation is the one in
+    /// view, what changed of any is kept, and an open list says how they
+    /// are.
+    pub(crate) fn sync_agents(&mut self) {
+        self.follow_agent_focus();
+        let unkept: Vec<u64> = self
+            .agents
+            .all()
+            .filter(|open| open.is_to_keep())
+            .map(|open| open.id)
+            .collect();
+        for id in unkept {
+            self.in_conversation(id, Self::keep_conversation);
+        }
+        self.refresh_agent_list();
+    }
+
+    /// Has what changed of the current conversation kept, once it has
+    /// something to resume.
+    pub(super) fn keep_conversation(&mut self) {
+        let Some(review) = &self.agents.review else {
+            return;
+        };
+        let Some(open) = self.agents.open.as_mut().filter(|open| open.is_to_keep()) else {
+            return;
+        };
+        let (Some(session), Some(first)) = (&open.session, &open.first) else {
+            return;
+        };
+        let request = AgentRequest::Keep {
+            conversation: open.id,
+            root: open.root.clone(),
+            saved: Box::new(SavedConversation {
+                session: session.clone(),
+                first: conversation::name_of(first, ROW_CHARS),
+                used: open.used,
+                review: review.saved(),
+            }),
+        };
+        open.unkept = false;
+        self.requests.push(Request::Agent(request));
+    }
+
+    /// Names the documents of the current conversation after it.
+    pub(super) fn name_agent(&mut self) {
+        let Some(open) = &self.agents.open else {
+            return;
+        };
+        let of = open
+            .first
+            .as_deref()
+            .map(|first| conversation::name_of(first, NAME_CHARS));
+        for (document, name) in [(open.document, NAME), (open.prompt, PROMPT_NAME)] {
+            if let Some(doc) = self.documents.get_mut(&document) {
+                doc.generated = Some(match &of {
+                    Some(of) => format!("{name}: {of}"),
+                    None => name.to_owned(),
+                });
+            }
+        }
+    }
+
+    /// Notes the prompt sent; the first one names the conversation.
+    pub(super) fn note_agent_prompt(&mut self, text: &str) {
+        let Some(open) = &mut self.agents.open else {
+            return;
+        };
+        open.used = seconds();
+        open.unkept = true;
+        if open.first.is_none() {
+            open.first = Some(text.to_owned());
+            self.name_agent();
+        }
+    }
+
+    pub(super) fn agent_has_session(&mut self, session: String) {
+        if let Some(open) = &mut self.agents.open
+            && !session.is_empty()
+            && open.session.as_ref() != Some(&session)
+        {
+            open.session = Some(session);
+            open.unkept = true;
+        }
+    }
+
+    /// Whether a prompt can be sent in the current conversation; says why
+    /// not.
+    pub(super) fn agent_takes_prompts(&mut self) -> bool {
+        let why = match &self.agents.open {
+            None => "no conversation is open, exp_agents_new starts one",
+            Some(open) if open.state == State::Untrusted => {
+                "answer first whether to start the agent here"
+            }
+            Some(open) if open.resumes.is_some() => "the earlier text is still being read",
+            Some(open) if open.lost => {
+                "this conversation cannot be resumed, exp_agents_new starts a new one"
+            }
+            Some(_) => return true,
+        };
+        self.set_message(why);
+        false
+    }
+
+    /// Notes a call under way that may change something.
+    pub(super) fn note_agent_step(&mut self, call: &ToolCall) {
+        let Some(open) = &mut self.agents.open else {
+            return;
+        };
+        match &call.action {
+            Action::Read { .. } => return,
+            Action::Command {
+                background: true, ..
+            } => open.process = Process::RunsMore,
+            _ => {}
+        }
+        open.calls.insert(call.id.clone());
+        if matches!(call.action, Action::Edit { .. } | Action::Write { .. }) {
+            self.agent_writes();
+        }
+    }
+
+    /// The agent is about to change files: says once a turn which other
+    /// conversation is doing so in the same folder.
+    pub(super) fn agent_writes(&mut self) {
+        let Some(open) = &mut self.agents.open else {
+            return;
+        };
+        if open.writes == Writes::Warned {
+            return;
+        }
+        open.writes = Writes::Files;
+        let other = self
+            .agents
+            .parked
+            .iter()
+            .map(|parked| &parked.open)
+            .find(|other| {
+                other.writes != Writes::Nothing && !other.state.rests() && other.root == open.root
+            })
+            .map(Conversation::label);
+        if let Some(other) = other {
+            open.writes = Writes::Warned;
+            self.say(format!(
+                "**Careful: the conversation {other} is changing files in this folder too.**"
+            ));
+        }
+    }
+
+    pub(super) fn mark_unknown_ends(&mut self, calls: &BTreeSet<String>) {
+        for call in calls {
+            self.with_transcript(|open| {
+                open.transcript
+                    .extend(&Key::Call(call.clone()), " (may have run)")
+            });
+        }
+    }
+
+    /// The conversation that waits for the user while they look at another
+    /// document, as the status line names it.
+    #[must_use]
+    pub fn agent_waiting(&self) -> Option<String> {
+        let document = self.focused_view().document;
+        let mut waiting = self
+            .agents
+            .all()
+            .filter(|open| open.waits_for_user())
+            .filter(|open| open.document != document && open.prompt != document);
+        let first = waiting.next()?.label();
+        Some(match waiting.count() {
+            0 => format!("waits for you: {first}"),
+            more => format!("wait for you: {first} and {more} more"),
+        })
+    }
+
+    fn go_to_waiting_agent(&mut self, now: Instant) {
+        let current = self.agents.current();
+        let mut waiting: Vec<u64> = self
+            .agents
+            .all()
+            .filter(|open| open.waits_for_user())
+            .map(|open| open.id)
+            .collect();
+        waiting.sort_unstable();
+        let next = waiting
+            .iter()
+            .find(|&&id| id > current)
+            .or_else(|| waiting.first());
+        let Some(&next) = next else {
+            self.set_message("no conversation waits for you");
+            return;
+        };
+        self.go_to_agent(next);
+        self.open_agent_question(now);
+    }
+
+    pub(crate) fn list_agents(&mut self) {
+        let root = self.project_root().to_path_buf();
+        if root.as_os_str().is_empty() {
+            self.set_message("open a project first, the agent works in its folder");
+            return;
+        }
+        let ask = self.agents.next_ask();
+        self.agents.listing = Some(ask);
+        self.requests
+            .push(Request::Agent(AgentRequest::List { ask, root }));
+        let items = self.agent_items();
+        self.place_picker(|id| Picker::new(id, PickerKind::Agents, items, false));
+    }
+
+    /// The answer to `AgentRequest::List`, newest first.
+    pub fn agent_conversations(&mut self, ask: u64, result: Result<Vec<Found>, String>) {
+        if self
+            .agents
+            .listing
+            .take_if(|listing| *listing == ask)
+            .is_none()
+        {
+            return;
+        }
+        match result {
+            Ok(found) => self.agents.found = found,
+            Err(message) => {
+                self.set_message(format!("cannot list the earlier conversations: {message}"));
+            }
+        }
+        self.refresh_agent_list();
+    }
+
+    /// Those not open.
+    fn earlier(&self) -> impl Iterator<Item = &Found> {
+        self.agents.found.iter().filter(|found| {
+            self.agents
+                .all()
+                .all(|open| open.session.as_ref() != Some(&found.session))
+        })
+    }
+
+    /// The open conversations, those that wait and work first, then the
+    /// earlier ones.
+    pub(crate) fn agent_items(&self) -> Items {
+        let now = seconds();
+        let files = |count: usize| match count {
+            0 => String::new(),
+            1 => "1 file".to_owned(),
+            count => format!("{count} files"),
+        };
+        let row = |(state, style), first: &str, count: usize, used, target| {
+            Item::new(
+                [
+                    Cell::new(state, style, true),
+                    Cell::matched(conversation::name_of(first, ROW_CHARS)),
+                    Cell::styled(files(count), CellStyle::Dim),
+                    Cell::styled(age(now, used), CellStyle::Dim),
+                ],
+                Target::Agent(target),
+            )
+        };
+        let mut open: Vec<(&Conversation, usize)> = self
+            .agents
+            .all()
+            .map(|open| {
+                let review = self.agents.reviews().find(|(id, _)| *id == open.id);
+                (open, review.map_or(0, |(_, review)| review.edited()))
+            })
+            .collect();
+        open.sort_by_key(|(open, _)| {
+            let rank = match open.state {
+                _ if open.waits_for_user() => 0,
+                State::Working | State::Stopping => 1,
+                _ => 2,
+            };
+            (rank, std::cmp::Reverse(open.used), open.id)
+        });
+        let open = open.into_iter().map(|(open, edited)| {
+            let first = open.first.as_deref().unwrap_or("new conversation");
+            let target = AgentRow::Open(open.id);
+            row(open.row_state(), first, edited, open.used, target)
+        });
+        let earlier = self.earlier().map(|found| {
+            let state = if !found.resumable {
+                "cannot be resumed"
+            } else if found.kept.is_none() {
+                "from a terminal"
+            } else {
+                "closed"
+            };
+            row(
+                (state, CellStyle::Dim),
+                &found.first,
+                found.edited.unwrap_or_default(),
+                found.used,
+                AgentRow::Earlier(found.session.clone()),
+            )
+        });
+        open.chain(earlier).collect()
+    }
+
+    /// Builds the rows of an open list again when one of them changed.
+    fn refresh_agent_list(&mut self) {
+        let shown = self.all_windows().any(|window| {
+            window
+                .picker
+                .as_ref()
+                .is_some_and(|picker| *picker.kind() == PickerKind::Agents)
+        });
+        if !shown {
+            self.agents.listed.clear();
+            return;
+        }
+        let edited = |id| {
+            let mut reviews = self.agents.reviews();
+            reviews
+                .find(|(of, _)| *of == id)
+                .map_or(0, |(_, review)| review.edited())
+        };
+        let open = self.agents.all().map(|open| {
+            let state = open.row_state().0.to_owned();
+            (AgentRow::Open(open.id), state, edited(open.id), open.used)
+        });
+        let earlier = self.earlier().map(|found| {
+            let row = AgentRow::Earlier(found.session.clone());
+            (row, String::new(), 0, found.used)
+        });
+        let listed: Vec<_> = open.chain(earlier).collect();
+        if listed == self.agents.listed {
+            return;
+        }
+        self.agents.listed = listed;
+        self.in_every_window(|editor| {
+            let lists = editor
+                .window
+                .picker
+                .as_ref()
+                .is_some_and(|picker| *picker.kind() == PickerKind::Agents);
+            if lists {
+                editor.rebuild_picker();
+            }
+        });
+    }
+
+    /// A row chosen: goes to the conversation, or takes it up again.
+    pub(crate) fn choose_agent(&mut self, row: &AgentRow) -> Result<(), EditorError> {
+        match row {
+            AgentRow::Open(id) => {
+                self.go_to_agent(*id);
+                Ok(())
+            }
+            AgentRow::Earlier(session) => {
+                let found = self.earlier().find(|found| found.session == *session);
+                match found.cloned() {
+                    Some(found) => self.check_agent(Some(found)),
+                    None => Ok(()),
+                }
+            }
+        }
+    }
+
+    /// The answer to `AgentRequest::Resume`.
+    pub fn agent_resumed(&mut self, conversation: u64, result: Result<Resumed, String>) {
+        self.in_conversation(conversation, |editor| match result {
+            Ok(resumed) => editor.agent_taken_up(resumed),
+            Err(message) => {
+                editor.close_agent();
+                editor.set_message(message);
+            }
+        });
+    }
+
+    fn agent_taken_up(&mut self, resumed: Resumed) {
+        let Some(open) = &mut self.agents.open else {
+            return;
+        };
+        open.resumes = None;
+        if let Some(saved) = resumed.review {
+            let review = Review::restored(&open.root, saved);
+            self.agents.steps = self.agents.steps.max(review.last_step());
+            self.agents.review = Some(review);
+        }
+        let Some(past) = resumed.past else {
+            open.lost = true;
+            self.say(format!(
+                "**This conversation cannot be resumed: {NAME} no longer has its text.** \
+                 What changed in it can still be reviewed."
+            ));
+            return;
+        };
+        let unread = past.is_empty();
+        let calls = self.show_past(past, resumed.cut);
+        if unread {
+            self.say(format!(
+                "The earlier text cannot be shown. {NAME} still knows it: your next prompt goes on with it."
+            ));
+        }
+        if !calls.is_empty() {
+            self.mark_unknown_ends(&calls);
+            self.ask_since();
+        }
+    }
+
+    /// Writes what was said earlier; the calls without a known end.
+    fn show_past(&mut self, past: Vec<Past>, cut: bool) -> BTreeSet<String> {
+        let mut unknown = BTreeSet::new();
+        let Some(open) = &mut self.agents.open else {
+            return unknown;
+        };
+        let written = open.transcript.chars();
+        let transcript = &mut open.transcript;
+        if cut {
+            let note = "The start of the conversation is left out.".to_owned();
+            transcript.push(Key::Note, false, note);
+        }
+        for said in past {
+            match said {
+                Past::Prompt(text) => {
+                    transcript.push(Key::Note, false, conversation::quoted(&text));
+                }
+                Past::Stopped => {
+                    transcript.push(Key::Note, false, "Stopped.".to_owned());
+                }
+                Past::Lost(call) => {
+                    if transcript.holds(&Key::Call(call.clone())) {
+                        unknown.insert(call);
+                    }
+                }
+                Past::Said(Event::Text(text)) => {
+                    if let glyph_agent::Part::Whole(whole) = &text.part {
+                        transcript.push(Key::Note, false, conversation::prose(whole));
+                    }
+                }
+                Past::Said(Event::ToolCall(call)) => {
+                    let row = conversation::call_row(&call.action, &open.root, false);
+                    transcript.push(Key::Call(call.id.clone()), true, row);
+                    if !matches!(call.action, Action::Read { .. }) {
+                        unknown.insert(call.id);
+                    }
+                }
+                Past::Said(Event::ToolResult(result)) => {
+                    unknown.remove(&result.call);
+                    if result.failed {
+                        let failed = conversation::failed(&result.text);
+                        transcript.extend(&Key::Call(result.call), &failed);
+                    }
+                }
+                Past::Said(_) => {}
+            }
+        }
+        let change = transcript.whole(written);
+        self.write_conversation(Some(change), true);
+        unknown
+    }
+
+    /// When the first process nobody uses is to end.
+    pub(crate) fn agents_deadline(&self) -> Option<Instant> {
+        self.agents.all().filter_map(Conversation::unused_at).min()
+    }
+
+    /// Ends the processes nobody used for long; the next prompt starts them
+    /// again.
+    pub(crate) fn agents_tick(&mut self, now: Instant) {
+        let unused: Vec<u64> = self
+            .agents
+            .all()
+            .filter(|open| open.unused_at().is_some_and(|at| at <= now))
+            .map(|open| open.id)
+            .collect();
+        for conversation in unused {
+            self.in_conversation(conversation, |editor| {
+                if let Some(open) = &mut editor.agents.open {
+                    open.process = Process::None;
+                }
+            });
+            self.requests
+                .push(Request::Agent(AgentRequest::End { conversation }));
+        }
+    }
+}

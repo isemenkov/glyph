@@ -8,7 +8,7 @@ use glyph_config::{Key as Pressed, KeyCode, Modifiers};
 use glyph_core::{ChangeSet, Edit, Selection, Transaction};
 
 use super::conversation::{self, Key};
-use super::{Asked, NAME, State};
+use super::{Asked, NAME, State, Writes};
 use crate::command::Invocation;
 use crate::editor::Editor;
 use crate::error::EditorError;
@@ -37,12 +37,14 @@ impl Editor {
         press: &KeyPress,
         now: Instant,
     ) -> Option<Result<(), EditorError>> {
-        let open = self.agents.open.as_ref()?;
+        self.follow_agent_focus();
         let document = self.focused_view().document;
+        let open = self.agents.open.as_mut()?;
         let in_prompt = document == open.prompt;
         if !in_prompt && document != open.document {
             return None;
         }
+        open.seen = Some(now);
         let waits = open.state == State::Untrusted || !open.questions.is_empty();
         let inserting = in_prompt && self.window.mode == Mode::Insert;
         let is = |mods: Modifiers| {
@@ -94,15 +96,12 @@ impl Editor {
 
     /// Sends the text of the focused prompt and empties it.
     fn send_agent_prompt(&mut self, now: Instant) -> Result<(), EditorError> {
-        let Some(open) = &mut self.agents.open else {
-            return Ok(());
-        };
-        if open.state == State::Ended {
-            self.set_message(format!(
-                "{NAME} has ended, exp_agents_new starts a new conversation"
-            ));
+        if !self.agent_takes_prompts() {
             return Ok(());
         }
+        let Some(open) = &self.agents.open else {
+            return Ok(());
+        };
         let Some(doc) = self.documents.get(&open.prompt) else {
             return Ok(());
         };
@@ -144,14 +143,17 @@ impl Editor {
         let Some(open) = &mut self.agents.open else {
             return;
         };
-        let starts = open.state == State::Ready;
+        let starts = open.state.rests();
         if starts {
             open.state = State::Working;
+            open.writes = Writes::Nothing;
         }
         let change = open
             .transcript
             .push(Key::Note, false, conversation::quoted(shown));
         self.write_conversation(Some(change), true);
+        self.note_agent_prompt(shown);
+        self.start_agent();
         if starts {
             let waits = self.save_before_prompt();
             if let Some(open) = &mut self.agents.open {
@@ -185,9 +187,15 @@ impl Editor {
         if self.may_open_question(now) {
             self.open_agent_question(now);
         } else if !self.agent_question_is_open() {
-            self.set_message(format!(
-                "{NAME} asks a question, ret in its conversation answers it"
-            ));
+            let others = !self.agents.parked.is_empty();
+            let message = match &self.agents.open {
+                Some(open) if others => format!(
+                    "{} asks a question, exp_agents_next_waiting goes there",
+                    open.label()
+                ),
+                _ => format!("{NAME} asks a question, ret in its conversation answers it"),
+            };
+            self.set_message(message);
         }
     }
 
@@ -220,7 +228,7 @@ impl Editor {
 
     /// Opens the first question without an answer, or whether to trust
     /// the folder.
-    fn open_agent_question(&mut self, now: Instant) {
+    pub(super) fn open_agent_question(&mut self, now: Instant) {
         let Some(open) = &self.agents.open else {
             return;
         };
@@ -265,6 +273,7 @@ impl Editor {
     /// `y` starts the agent, `n` and `esc` close the conversation; other
     /// keys do nothing.
     pub(crate) fn agent_trust_key(&mut self, press: &KeyPress) {
+        self.follow_agent_focus();
         match answer_of(press) {
             Some(Answer::Yes) => {
                 self.window.prompt = None;
@@ -276,7 +285,7 @@ impl Editor {
                 self.write_conversation(Some(cleared), true);
                 self.requests
                     .push(Request::Agent(AgentRequest::Trust { root }));
-                self.start_agent();
+                self.agent_is_trusted();
             }
             Some(Answer::No | Answer::Later) => {
                 self.window.prompt = None;
@@ -295,6 +304,7 @@ impl Editor {
         since: Instant,
         now: Instant,
     ) {
+        self.follow_agent_focus();
         let answer = answer_of(press);
         if answer != Some(Answer::Later) && now.saturating_duration_since(since) < DEAF {
             if let Some(prompt) = &mut self.window.prompt {
@@ -322,6 +332,7 @@ impl Editor {
 
     /// The line typed for a no, sent to the agent with it.
     pub(crate) fn accept_agent_refusal(&mut self, id: &str, line: &str, now: Instant) {
+        self.follow_agent_focus();
         let why = match line.trim() {
             "" => REFUSED,
             why => why,

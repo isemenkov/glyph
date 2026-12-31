@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::comment_box::Writing;
 use super::message::{self, Subject, Told, numbers};
-use super::{NAME, State, conversation, place};
+use super::{NAME, conversation, place};
 use crate::command::Context;
 use crate::cursor;
 use crate::document::DocumentId;
@@ -163,6 +163,8 @@ pub(super) struct Comment {
     pub(super) lines: Range<usize>,
     pub(super) place: Place,
     pub(super) stage: Stage,
+    /// The conversation it was sent in.
+    pub(super) to: Option<u64>,
 }
 
 impl Comment {
@@ -229,8 +231,9 @@ pub(crate) struct Comments {
     /// The texts the places in open documents are of.
     texts: BTreeMap<DocumentId, Rope>,
     last_id: u64,
-    /// Comments sent in this conversation.
-    told: usize,
+    /// The current conversation, and the comments sent in each.
+    current: u64,
+    told: BTreeMap<u64, usize>,
     /// Raised on every change the panel must show.
     pub(crate) serial: u64,
     /// What is kept is not what there is.
@@ -259,11 +262,25 @@ impl Comments {
             .all
             .iter_mut()
             .filter(|comment| comment.stage == Stage::Draft);
-        for (comment, number) in drafts.zip(self.told + 1..) {
+        let told = self.told.get(&self.current).copied().unwrap_or_default();
+        for (comment, number) in drafts.zip(told + 1..) {
             comment.number = number;
         }
         self.unkept = true;
         self.touched();
+    }
+
+    /// Another conversation is the current one: comments not sent are
+    /// numbered on from those sent there.
+    pub(super) fn go_to(&mut self, conversation: u64) {
+        let told = |id| self.told.get(id).copied().unwrap_or_default();
+        let same = told(&self.current) == told(&conversation);
+        self.current = conversation;
+        if !same {
+            let unkept = self.unkept;
+            self.changed();
+            self.unkept = unkept;
+        }
     }
 
     pub(super) fn add(&mut self, mut comment: Comment, text: Option<&Rope>) -> u64 {
@@ -459,38 +476,38 @@ impl Comments {
     }
 
     /// The comments the agent never came to are not sent after all.
-    pub(super) fn agent_gone(&mut self) {
+    pub(super) fn agent_gone(&mut self, conversation: u64) {
         let mut back = 0;
         for comment in &mut self.all {
-            if comment.stage == Stage::Queued {
+            if comment.stage == Stage::Queued && comment.to == Some(conversation) {
                 comment.stage = Stage::Draft;
+                comment.to = None;
                 back += 1;
             }
         }
         if back > 0 {
-            self.told -= back.min(self.told);
+            let told = self.told.entry(conversation).or_default();
+            *told = told.saturating_sub(back);
             self.changed();
         }
     }
 
     /// Forgets the comments sent, whose conversation is over.
-    pub(super) fn conversation_over(&mut self) {
-        self.agent_gone();
-        if self.told == 0 {
+    pub(super) fn conversation_over(&mut self, conversation: u64) {
+        self.agent_gone(conversation);
+        if self.told.remove(&conversation).is_none() {
             return;
         }
-        self.all
-            .retain(|comment| matches!(comment.stage, Stage::New | Stage::Draft));
-        self.told = 0;
+        self.all.retain(|comment| comment.to != Some(conversation));
         self.changed();
     }
 
     /// The next turn takes up those that waited for it.
-    pub(super) fn turn_ended(&mut self) {
+    pub(super) fn turn_ended(&mut self, conversation: u64) {
         let queued = self
             .all
             .iter_mut()
-            .filter(|comment| comment.stage == Stage::Queued);
+            .filter(|comment| comment.stage == Stage::Queued && comment.to == Some(conversation));
         for comment in queued {
             comment.stage = Stage::Sent;
         }
@@ -594,6 +611,7 @@ impl Editor {
         *comments = Comments {
             serial: comments.serial + 1,
             last_id: comments.last_id,
+            current: comments.current,
             reading: root.is_some(),
             root: root.clone(),
             ..Comments::default()
@@ -652,6 +670,7 @@ impl Editor {
                 lines: saved.lines,
                 place: saved.place.map_or(Place::File, Place::Closed),
                 stage: Stage::Draft,
+                to: None,
             });
         }
         comments.all.extend(written);
@@ -932,24 +951,13 @@ impl Editor {
     }
 
     fn send_comments(&mut self) {
+        if !self.agent_takes_prompts() {
+            return;
+        }
         let Some(open) = &self.agents.open else {
-            self.set_message("no conversation is open, exp_agents_new starts one");
             return;
         };
-        let (state, root) = (open.state, open.root.clone());
-        match state {
-            State::Untrusted => {
-                self.set_message("answer first whether to start the agent here");
-                return;
-            }
-            State::Ended => {
-                self.set_message(format!(
-                    "{NAME} has ended, exp_agents_new starts a new conversation"
-                ));
-                return;
-            }
-            State::Ready | State::Working | State::Stopping => {}
-        }
+        let (id, state, root) = (open.id, open.state, open.root.clone());
         let drafts: Vec<&Comment> = self
             .agents
             .comments
@@ -975,18 +983,21 @@ impl Editor {
             1 => "1 comment".to_owned(),
             n => format!("{n} comments"),
         };
-        let waits = state != State::Ready;
+        let waits = !state.rests();
         self.tell_agent_text(&message::message(&told));
         let comments = &mut self.agents.comments;
         if !waits {
-            comments.all.retain(|comment| comment.stage != Stage::Sent);
+            comments
+                .all
+                .retain(|comment| comment.stage != Stage::Sent || comment.to != Some(id));
         }
         for comment in &mut comments.all {
             if comment.stage == Stage::Draft {
                 comment.stage = if waits { Stage::Queued } else { Stage::Sent };
+                comment.to = Some(id);
             }
         }
-        comments.told += told.len();
+        *comments.told.entry(id).or_default() += told.len();
         comments.changed();
         let said = if waits {
             format!("{sent} queued, {NAME} is working")
@@ -1023,12 +1034,20 @@ impl Editor {
             .path
             .as_deref()
             .map_or_default(|path| shown_path(path, root));
+        let here = match &comment.place {
+            Place::Open { document, .. } => self
+                .agents
+                .open
+                .as_ref()
+                .is_some_and(|open| open.document == *document),
+            Place::Closed(_) | Place::File => false,
+        };
         let subject = match comment.on {
             CommentOn::File => Subject::File { path },
             CommentOn::Removed => Subject::Removed { path, lines },
             CommentOn::Lines if comment.is_gone() => Subject::Gone { path, lines },
             CommentOn::Lines => Subject::Lines { path, lines },
-            CommentOn::Answer if comment.is_gone() => Subject::EarlierAnswer,
+            CommentOn::Answer if comment.is_gone() || !here => Subject::EarlierAnswer,
             CommentOn::Answer => Subject::Answer,
         };
         let around = match &comment.place {

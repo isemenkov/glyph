@@ -61,6 +61,8 @@ pub enum PickerKind {
     Files { root: PathBuf },
     /// As `Files`, to name one in the prompt to an agent.
     AgentFile { root: PathBuf },
+    /// The conversations with the agent, open and earlier ones.
+    Agents,
     /// The open documents.
     Buffers,
     /// Every registered and `:` command, given the count and register the
@@ -173,6 +175,12 @@ pub enum RefsMode {
 }
 
 const FILES: [Column; 2] = [Column::icon(), Column::fill(Cut::Left).named("path")];
+const AGENTS: [Column; 4] = [
+    Column::up_to(17).named("state"),
+    Column::fill(Cut::Right).named("prompt"),
+    Column::up_to(9).right(),
+    Column::up_to(10).right(),
+];
 const PROJECTS: [Column; 2] = [Column::inline_icon(), Column::fill(Cut::Left).named("path")];
 const BUFFERS: [Column; 5] = [
     Column::icon(),
@@ -290,6 +298,7 @@ impl PickerKind {
     pub const fn columns(&self) -> &'static [Column] {
         match self {
             Self::Files { .. } | Self::AgentFile { .. } => &FILES,
+            Self::Agents => &AGENTS,
             Self::Projects => &PROJECTS,
             Self::Buffers => &BUFFERS,
             Self::Commands { .. } => &COMMANDS,
@@ -327,7 +336,8 @@ impl PickerKind {
             | Self::WorkspaceSymbols { .. }
             | Self::Hierarchy { .. }
             | Self::Grep { .. } => Source::Streamed,
-            Self::Buffers
+            Self::Agents
+            | Self::Buffers
             | Self::Commands { .. }
             | Self::Jumps
             | Self::Marks
@@ -358,6 +368,7 @@ impl PickerKind {
     pub const fn name(&self) -> &'static str {
         match self {
             Self::Files { .. } | Self::AgentFile { .. } => "files",
+            Self::Agents => "agents",
             Self::Buffers => "buffers",
             Self::Commands { .. } => "commands",
             Self::Jumps => "jumps",
@@ -1067,6 +1078,9 @@ impl Picker {
         }
         if let PickerKind::Hierarchy { view } = &self.kind {
             return Some(vec![part(view.title().to_owned(), None)]);
+        }
+        if self.kind == PickerKind::Agents {
+            return Some(vec![part("Conversations with Claude".to_owned(), None)]);
         }
         if let PickerKind::AgentFile { .. } = self.kind {
             return Some(vec![part("File for the prompt".to_owned(), None)]);

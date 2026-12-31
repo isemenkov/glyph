@@ -1,4 +1,4 @@
-//! Runs the coding agent of a conversation: the folders it may start in,
+//! Runs the coding agents of the conversations: the folders it may start in,
 //! its process and what goes through its pipes.
 
 use std::collections::BTreeMap;
@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use glyph_agent::Event;
 use glyph_editor::{
-    AgentEnd, AgentRequest, CommitText, Editor, FileFacts, ObjectId, ReviewFile, ReviewList,
-    SavedComment, Snapshot,
+    AgentEnd, AgentRequest, CommitText, Editor, FileFacts, Found, ObjectId, Resumed, ReviewFile,
+    ReviewList, SavedComment, Snapshot,
 };
 use log::{info, warn};
 use smol::channel::{self, Receiver, Sender};
@@ -19,11 +19,13 @@ use crate::git::snapshot::Store;
 use crate::lsp::Groups;
 use crate::paths::Paths;
 use crate::workers::{self, Workers};
+use records::{Records, Texts};
 use store::CommentStore;
 use task::Task;
 
 mod look;
 pub(crate) mod processes;
+mod records;
 mod store;
 mod task;
 mod trust;
@@ -45,12 +47,24 @@ pub(crate) enum AgentDone {
     Kept(Result<(), String>),
     Events {
         conversation: u64,
+        run: u64,
         events: Vec<Event>,
     },
     Ended {
         conversation: u64,
+        run: u64,
         end: AgentEnd,
     },
+    /// The earlier conversations of a project.
+    Listed {
+        ask: u64,
+        result: Result<Vec<Found>, String>,
+    },
+    Resumed {
+        conversation: u64,
+        result: Result<Box<Resumed>, String>,
+    },
+    ConversationKept(Result<(), String>),
     Saved {
         step: u64,
         result: Result<Snapshot, String>,
@@ -84,6 +98,7 @@ pub(crate) enum AgentDone {
 /// An agent running. Dropping it ends the agent.
 #[derive(Debug)]
 struct Running {
+    run: u64,
     messages: Sender<Vec<u8>>,
     /// Closed with this, which ends the agent.
     _open: Sender<()>,
@@ -96,10 +111,13 @@ struct Running {
 pub(crate) struct AgentFiles {
     /// The file of the folders an agent may start in.
     trusted: Option<PathBuf>,
-    /// The folder of the projects' states saved for reviews.
+    /// The folder of the conversations kept and of the projects' states
+    /// saved for their reviews.
     snapshots: Option<PathBuf>,
     /// The folder of the comments not sent yet.
     comments: Option<PathBuf>,
+    /// Where the agent keeps the texts of its conversations.
+    texts: Texts,
 }
 
 impl AgentFiles {
@@ -108,6 +126,7 @@ impl AgentFiles {
             trusted: Some(paths.trusted_folders_file()),
             snapshots: Some(paths.snapshots_dir()),
             comments: Some(paths.agent_comments_dir()),
+            texts: Texts::find(),
         }
     }
 }
@@ -119,21 +138,28 @@ pub(crate) struct Agents {
     /// The file of trusted folders.
     trusted: Option<PathBuf>,
     running: BTreeMap<u64, Running>,
+    runs: u64,
     ending: Vec<Receiver<()>>,
-    /// The project's states saved for the conversation.
-    store: Store,
+    /// The folder of the conversations kept.
+    kept: Option<PathBuf>,
+    texts: Texts,
+    /// What is kept of each open conversation.
+    records: BTreeMap<u64, Records>,
     comments: CommentStore,
 }
 
 impl Agents {
     pub(crate) fn new(groups: Groups, files: AgentFiles) -> Self {
         Self {
-            store: Store::new(files.snapshots, Runner::new(groups.clone())),
+            kept: files.snapshots,
+            texts: files.texts,
+            records: BTreeMap::new(),
             comments: CommentStore::new(files.comments),
             groups,
             program: PathBuf::from(PROGRAM),
             trusted: files.trusted,
             running: BTreeMap::new(),
+            runs: 0,
             ending: Vec::new(),
         }
     }
@@ -147,42 +173,33 @@ impl Agents {
         T: From<AgentDone> + Send + 'static,
     {
         match request {
-            AgentRequest::Trusted { root } => {
-                let file = self.trusted.clone();
-                let failed = root.clone();
-                let started = workers.blocking(
-                    move || {
-                        let trusted = file.map_or(Ok(false), |file| trust::holds(&file, &root));
-                        T::from(AgentDone::Trusted { root, trusted })
-                    },
-                    move |message| {
-                        T::from(AgentDone::Trusted {
-                            root: failed,
-                            trusted: Err(message),
-                        })
-                    },
+            AgentRequest::Trusted { root } => self.is_trusted(editor, workers, root),
+            AgentRequest::Trust { root } => self.trust(editor, workers, root),
+            AgentRequest::Start {
+                conversation,
+                root,
+                session,
+            } => self.start(workers, conversation, root, session),
+            AgentRequest::List { ask, root } => self.list(editor, workers, ask, root),
+            AgentRequest::Resume {
+                conversation,
+                root,
+                session,
+                kept,
+            } => self.resume(editor, workers, conversation, root, session, kept),
+            AgentRequest::Keep {
+                conversation,
+                root,
+                saved,
+            } => {
+                self.records(conversation).note(root, *saved);
+                self.job(
+                    editor,
+                    workers,
+                    conversation,
+                    Records::write,
+                    AgentDone::ConversationKept,
                 );
-                if let Err(message) = started {
-                    editor.set_message(message);
-                }
-            }
-            AgentRequest::Trust { root } => {
-                let file = self.trusted.clone();
-                let started = workers.blocking(
-                    move || {
-                        let kept = file
-                            .ok_or_else(|| "there is no state directory".to_owned())
-                            .and_then(|file| trust::add(&file, &root));
-                        T::from(AgentDone::Kept(kept))
-                    },
-                    |message| T::from(AgentDone::Kept(Err(message))),
-                );
-                if let Err(message) = started {
-                    editor.set_message(message);
-                }
-            }
-            AgentRequest::Start { conversation, root } => {
-                self.start(workers, conversation, root);
             }
             AgentRequest::Send {
                 conversation,
@@ -193,44 +210,57 @@ impl Agents {
                 }
             }
             AgentRequest::End { conversation } => self.end(conversation),
-            AgentRequest::Snapshot { step, root } => self.store_job(
+            AgentRequest::Snapshot {
+                conversation,
+                step,
+                root,
+            } => self.job(
                 editor,
                 workers,
-                move |store| store.take(&root),
+                conversation,
+                move |records| records.store.take(&root),
                 move |result| AgentDone::Saved { step, result },
             ),
-            AgentRequest::Review(ask) => {
+            AgentRequest::Review { conversation, ask } => {
                 let seq = ask.seq;
-                self.store_job(
+                self.job(
                     editor,
                     workers,
-                    move |store| store.review(*ask),
+                    conversation,
+                    move |records| records.store.review(*ask),
                     move |result| AgentDone::Compared { seq, result },
                 );
             }
-            AgentRequest::ReviewFile { seq, file } => {
+            AgentRequest::ReviewFile {
+                conversation,
+                seq,
+                file,
+            } => {
                 let read = file.clone();
-                self.store_job(
+                self.job(
                     editor,
                     workers,
-                    move |store| store.read(&read),
+                    conversation,
+                    move |records| records.store.read(&read),
                     move |result| AgentDone::Read { seq, file, result },
                 );
             }
             AgentRequest::Reviewed {
+                conversation,
                 seq,
                 root,
                 tree,
                 files,
-            } => self.store_job(
+            } => self.job(
                 editor,
                 workers,
-                move |store| store.mark(&root, &tree, &files),
+                conversation,
+                move |records| records.store.mark(&root, &tree, &files),
                 move |result| AgentDone::Marked { seq, result },
             ),
-            AgentRequest::ForgetSnapshots => {
-                let folder = self.store.take_folder();
-                if let Err(message) = workers::detached(move || drop(folder)) {
+            AgentRequest::Leave { conversation } => {
+                let records = self.records.remove(&conversation);
+                if let Err(message) = workers::detached(move || drop(records)) {
                     warn!("{message}");
                 }
             }
@@ -316,21 +346,121 @@ impl Agents {
         }
     }
 
-    /// Runs `job` on a worker; a failure to start or a panic is its answer
-    /// too.
-    fn store_job<T, R>(
+    fn is_trusted<T>(&self, editor: &mut Editor, workers: &Workers<T>, root: PathBuf)
+    where
+        T: From<AgentDone> + Send + 'static,
+    {
+        let file = self.trusted.clone();
+        let failed = root.clone();
+        let started = workers.blocking(
+            move || {
+                let trusted = file.map_or(Ok(false), |file| trust::holds(&file, &root));
+                T::from(AgentDone::Trusted { root, trusted })
+            },
+            move |message| {
+                T::from(AgentDone::Trusted {
+                    root: failed,
+                    trusted: Err(message),
+                })
+            },
+        );
+        if let Err(message) = started {
+            editor.set_message(message);
+        }
+    }
+
+    fn trust<T>(&self, editor: &mut Editor, workers: &Workers<T>, root: PathBuf)
+    where
+        T: From<AgentDone> + Send + 'static,
+    {
+        let file = self.trusted.clone();
+        let started = workers.blocking(
+            move || {
+                let kept = file
+                    .ok_or_else(|| "there is no state directory".to_owned())
+                    .and_then(|file| trust::add(&file, &root));
+                T::from(AgentDone::Kept(kept))
+            },
+            |message| T::from(AgentDone::Kept(Err(message))),
+        );
+        if let Err(message) = started {
+            editor.set_message(message);
+        }
+    }
+
+    fn resume<T>(
         &mut self,
         editor: &mut Editor,
         workers: &Workers<T>,
-        job: impl FnOnce(&Store) -> Result<R, String> + Send + 'static,
+        conversation: u64,
+        root: PathBuf,
+        session: String,
+        kept: Option<String>,
+    ) where
+        T: From<AgentDone> + Send + 'static,
+    {
+        let texts = self.texts.clone();
+        self.job(
+            editor,
+            workers,
+            conversation,
+            move |records| {
+                records
+                    .resume(&texts, &root, &session, kept.as_deref())
+                    .map(Box::new)
+            },
+            move |result| AgentDone::Resumed {
+                conversation,
+                result,
+            },
+        );
+    }
+
+    fn records(&mut self, conversation: u64) -> &Records {
+        self.records.entry(conversation).or_insert_with(|| {
+            let runner = Runner::new(self.groups.clone());
+            Records::new(Store::new(self.kept.clone(), runner))
+        })
+    }
+
+    fn list<T>(&self, editor: &mut Editor, workers: &Workers<T>, ask: u64, root: PathBuf)
+    where
+        T: From<AgentDone> + Send + 'static,
+    {
+        let (kept, texts) = (self.kept.clone(), self.texts.clone());
+        let started = workers.blocking(
+            move || {
+                let result = Ok(records::list(kept.as_deref(), &texts, &root));
+                T::from(AgentDone::Listed { ask, result })
+            },
+            move |message| {
+                T::from(AgentDone::Listed {
+                    ask,
+                    result: Err(message),
+                })
+            },
+        );
+        if let Err(message) = started {
+            editor.agent_conversations(ask, Err(message));
+        }
+    }
+
+    /// Runs `job` with what is kept of the conversation on a worker; a
+    /// failure to start or a panic is its answer too.
+    fn job<T, R>(
+        &mut self,
+        editor: &mut Editor,
+        workers: &Workers<T>,
+        conversation: u64,
+        job: impl FnOnce(&Records) -> Result<R, String> + Send + 'static,
         done: impl FnOnce(Result<R, String>) -> AgentDone + Clone + Send + 'static,
     ) where
         T: From<AgentDone> + Send + 'static,
     {
-        let store = self.store.clone();
+        let records = self.records(conversation).clone();
         let (panicked, not_started) = (done.clone(), done.clone());
         let started = workers.blocking(
-            move || T::from(done(job(&store))),
+            move || T::from(done(job(&records))),
             move |message| T::from(panicked(Err(message))),
         );
         if let Err(message) = started {
@@ -338,11 +468,19 @@ impl Agents {
         }
     }
 
-    fn start<T>(&mut self, workers: &Workers<T>, conversation: u64, root: PathBuf)
-    where
+    fn start<T>(
+        &mut self,
+        workers: &Workers<T>,
+        conversation: u64,
+        root: PathBuf,
+        session: Option<String>,
+    ) where
         T: From<AgentDone> + Send + 'static,
     {
         info!("starting an agent in {}", root.display());
+        self.end(conversation);
+        self.runs += 1;
+        let run = self.runs;
         let (messages, received) = channel::unbounded();
         let (open, closed) = channel::bounded(1);
         let (left, gone) = channel::bounded(1);
@@ -350,6 +488,8 @@ impl Agents {
             conversation,
             program: self.program.clone(),
             root,
+            session,
+            run,
             messages: received,
             closed,
             events: workers.spawner(),
@@ -359,6 +499,7 @@ impl Agents {
         self.running.insert(
             conversation,
             Running {
+                run,
                 messages,
                 _open: open,
                 gone,
@@ -367,6 +508,7 @@ impl Agents {
         workers.spawn(task.run(), move |message| {
             T::from(AgentDone::Ended {
                 conversation,
+                run,
                 end: AgentEnd::NotStarted(message),
             })
         });
@@ -389,18 +531,45 @@ impl Agents {
                 });
                 editor.agent_trust(&root, trusted);
             }
-            AgentDone::Kept(Ok(())) | AgentDone::CommentsKept(Ok(())) => {}
+            AgentDone::Kept(Ok(()))
+            | AgentDone::CommentsKept(Ok(()))
+            | AgentDone::ConversationKept(Ok(())) => {}
             AgentDone::Kept(Err(message)) => {
                 warn!("cannot keep the trusted folder: {message}");
                 editor.set_message(format!("cannot remember that you trust this: {message}"));
             }
             AgentDone::Events {
                 conversation,
+                run,
                 events,
-            } => editor.agent_events(conversation, events, now),
-            AgentDone::Ended { conversation, end } => {
-                self.running.remove(&conversation);
-                editor.agent_ended(conversation, end);
+            } => {
+                if self.runs_as(conversation, run) {
+                    editor.agent_events(conversation, events, now);
+                }
+            }
+            AgentDone::Ended {
+                conversation,
+                run,
+                end,
+            } => {
+                if self.runs_as(conversation, run) {
+                    self.running.remove(&conversation);
+                    editor.agent_ended(conversation, end);
+                }
+            }
+            AgentDone::Listed { ask, result } => editor.agent_conversations(ask, result),
+            AgentDone::Resumed {
+                conversation,
+                result,
+            } => {
+                if let Err(message) = &result {
+                    warn!("cannot take up a conversation: {message}");
+                }
+                editor.agent_resumed(conversation, result.map(|resumed| *resumed));
+            }
+            AgentDone::ConversationKept(Err(message)) => {
+                warn!("cannot keep the conversation: {message}");
+                editor.set_message(format!("cannot keep the conversation: {message}"));
             }
             AgentDone::Saved { step, result } => {
                 if let Err(message) = &result {
@@ -431,11 +600,23 @@ impl Agents {
         }
     }
 
-    /// Writes the comments not written yet, ends every agent and waits for
+    /// Whether `run` is the process the conversation has now.
+    fn runs_as(&self, conversation: u64, run: u64) -> bool {
+        self.running
+            .get(&conversation)
+            .is_some_and(|running| running.run == run)
+    }
+
+    /// Writes what is not kept yet, ends every agent and waits for
     /// them, at most `QUIT_WAIT`; what is left then goes with the process
     /// groups.
     pub(crate) fn stop(&mut self) {
         self.comments.finish();
+        for records in self.records.values() {
+            if let Err(message) = records.write() {
+                warn!("cannot keep the conversation: {message}");
+            }
+        }
         let running: Vec<u64> = self.running.keys().copied().collect();
         for conversation in running {
             self.end(conversation);
@@ -444,7 +625,7 @@ impl Agents {
         while self.ending.iter().any(|gone| !gone.is_closed()) && Instant::now() < deadline {
             thread::sleep(Duration::from_millis(5));
         }
-        drop(self.store.take_folder());
+        self.records.clear();
     }
 }
 

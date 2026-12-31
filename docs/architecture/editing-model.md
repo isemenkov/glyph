@@ -2187,7 +2187,8 @@ and `:exp_…` alike. The default keymap binds no `exp_` command.
 `:` commands named `exp_…` are gated the same way (`ExperimentOff`,
 left out of completion and the palette). Current: `exp_snippets_next`,
 `exp_snippets_prev`, `exp_snippets_end` (experiment `snippets`,
-[popups](#popups)), `exp_agents_new`, `exp_agents_stop`,
+[popups](#popups)), `exp_agents_new`, `exp_agents_list`,
+`exp_agents_next_waiting`, `exp_agents_stop`,
 `exp_agents_review`, `exp_agents_reviewed`, `exp_agents_comment`,
 `exp_agents_ask`, `exp_agents_comment_file`, `exp_agents_comment_edit`,
 `exp_agents_comment_delete`, `exp_agents_comment_next`,
@@ -2624,8 +2625,9 @@ do nothing.
   `Target::Symbol { symbol, spot }`), `Grep { root, options, frozen }`,
   `Line { document }` and `Prefixes` (change
   [082](../plans/changes/082-picker-grep-and-prefixes.md), below, with
-  `Target::Prefix`) and `ServerMessages` ([server
-  messages](#server-messages)).
+  `Target::Prefix`), `ServerMessages` ([server
+  messages](#server-messages)) and `Agents`, the conversations with
+  `Target::Agent` ([agents.md](agents.md#several-conversations)).
   `Item { cells, target, bonus }` (change
   [081](../plans/changes/081-picker-foundation.md)) with `Target::Path`
   (absolute), `Target::Document`, `Target::Command(CommandEntry { run,

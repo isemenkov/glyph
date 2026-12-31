@@ -492,11 +492,11 @@ impl Editor {
     }
 
     /// The experimental features that are on. Turning `agents` off closes
-    /// its conversation.
+    /// its conversations.
     pub fn set_experiments(&mut self, experiments: Experiments) {
         self.settings.set_experiments(experiments);
         if self.has_agent() && !self.experiment(crate::agent::EXPERIMENT) {
-            self.close_agent();
+            self.close_agents();
         }
         self.in_every_window(Self::place_panels);
     }
@@ -531,6 +531,7 @@ impl Editor {
         self.sync_change_blocks();
         self.sync_diagnostic_blocks();
         self.sync_lens_blocks();
+        self.sync_agents();
         self.sync_agent_files();
         self.sync_comments();
         self.queue_document_colors();

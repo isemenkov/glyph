@@ -42,9 +42,9 @@ pub enum ActionId {
     /// Show the other calls, or the other types, from the same symbol, or
     /// the next range of a review.
     SwitchView,
-    /// Add the rows' files to the conversation with the agent.
+    /// Add the rows' files to the current conversation with the agent.
     AddToAgent,
-    /// As `AddToAgent`, and go to the conversation.
+    /// As `AddToAgent`, to a new conversation, which is gone to.
     OpenAgentWith,
 }
 
@@ -122,6 +122,8 @@ const FILES: [Action; 3] = [
     SPLITS_MANY[1],
 ];
 
+const AGENTS: [Action; 1] = [action(RET, "go to", ActionId::Accept, Marks::One)];
+
 const AGENT_FILE: [Action; 1] = [action(RET, "add", ActionId::Accept, Marks::One)];
 
 /// Beside a kind's own actions while files can be added for an agent.
@@ -129,7 +131,7 @@ const FOR_AGENT: [Action; 2] = [
     action(A_I, "add to Claude", ActionId::AddToAgent, Marks::Many),
     action(
         A_SHIFT_I,
-        "open Claude with",
+        "new with Claude",
         ActionId::OpenAgentWith,
         Marks::Many,
     ),
@@ -264,6 +266,7 @@ impl PickerKind {
         match self {
             Self::Files { .. } => &FILES,
             Self::AgentFile { .. } => &AGENT_FILE,
+            Self::Agents => &AGENTS,
             Self::Buffers => &BUFFERS,
             Self::Commands { .. } => &COMMANDS,
             Self::Jumps => &JUMPS,

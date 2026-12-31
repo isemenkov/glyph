@@ -76,7 +76,7 @@ impl Talk {
 
     /// The conversation gone to, its views given their sizes.
     fn at_prompt(&mut self) {
-        self.open();
+        self.back();
         self.size(30);
         assert_eq!(self.editor.mode(), Mode::Insert);
     }
@@ -572,7 +572,12 @@ fn without_a_conversation_adding_starts_one_and_sends_nothing() {
         );
         talk.keys("y");
         talk.size(30);
-        assert_eq!(talk.requests().len(), 2);
+        assert_eq!(
+            talk.all_requests(),
+            [AgentRequest::Trust {
+                root: PathBuf::from(ROOT)
+            }]
+        );
         assert_eq!(talk.file_rows(), ["net.rs"]);
         assert_eq!(talk.sent().len(), 0);
     }
@@ -600,17 +605,30 @@ fn a_no_to_the_folder_forgets_the_files() {
 }
 
 #[test]
-fn new_with_goes_to_the_open_conversation() {
+fn new_with_starts_a_conversation_unless_one_is_unused() {
     let mut talk = Talk::with_file(NET, TEXT);
     talk.do_command("exp_agents_new_with");
     talk.looked();
     assert_eq!(talk.editor.focused_document().name(), PROMPT);
     assert_eq!(talk.editor.mode(), Mode::Insert);
     assert_eq!(talk.file_rows(), ["net.rs"]);
+    talk.keys("h i ret");
+    talk.sent();
+    talk.keys("esc");
+    talk.show("/w/b.rs", "b\n");
+    talk.do_command("exp_agents_new_with");
+    talk.requests();
+    talk.editor.agent_trust(Path::new(ROOT), true);
+    talk.looked();
+    assert_eq!(talk.editor.focused_document().name(), PROMPT);
+    assert_eq!(
+        talk.editor.message(),
+        Some("added b.rs to a new conversation")
+    );
 }
 
 #[test]
-fn files_go_along_when_a_new_conversation_takes_the_place_of_an_ended_one() {
+fn files_go_along_when_the_agent_starts_again() {
     let mut talk = Talk::with_file(NET, TEXT);
     talk.do_command("exp_agents_add");
     talk.looked();
@@ -618,21 +636,8 @@ fn files_go_along_when_a_new_conversation_takes_the_place_of_an_ended_one() {
     talk.requests();
     talk.show("/w/b.rs", "b\n");
     talk.do_command("exp_agents_add");
-    talk.requests();
-    talk.editor.agent_trust(Path::new(ROOT), true);
-    let look = talk.requests();
-    let [
-        AgentRequest::LookAt { ask, paths, .. },
-        AgentRequest::Start {
-            conversation: 2, ..
-        },
-    ] = look.as_slice()
-    else {
-        panic!("{look:?}");
-    };
-    let facts = paths.iter().map(|path| plain(path)).collect();
-    talk.editor.agent_files(*ask, Ok(facts));
-    talk.size(30);
+    talk.looked();
+    talk.at_prompt();
     assert_eq!(talk.file_rows(), ["net.rs · b.rs"]);
 }
 
@@ -708,7 +713,7 @@ fn marked_files_of_the_picker_are_added() {
         .picker()
         .map_or_default(glyph_editor::Picker::hints);
     assert!(
-        hints.contains("A-i add to Claude  A-I open Claude with"),
+        hints.contains("A-i add to Claude  A-I new with Claude"),
         "{hints}"
     );
     talk.keys("tab tab A-i");

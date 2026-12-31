@@ -16,7 +16,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use super::comments::selected_lines;
 use super::message::numbers;
 use super::prompt::{Answer, DEAF, answer_of};
-use super::{NAME, State, conversation, is_on, place};
+use super::{Conversation, NAME, conversation, is_on, place};
 use crate::command::Context;
 use crate::cursor;
 use crate::document::{Document, DocumentId, ReadOnly};
@@ -161,12 +161,20 @@ impl Wanted {
 #[derive(Debug)]
 pub(super) struct Adding {
     window: WindowId,
+    /// The conversation they go to, once there is one.
+    to: Option<u64>,
     files: VecDeque<Wanted>,
     /// The question about what the disk holds, once asked.
     ask: Option<u64>,
     facts: Option<BTreeMap<PathBuf, FileFacts>>,
     added: Vec<String>,
     left_out: Vec<String>,
+}
+
+impl Adding {
+    pub(super) fn is_not_for(&self, conversation: u64) -> bool {
+        self.to != Some(conversation)
+    }
 }
 
 /// The picker a typed `@` opened, and that char's place in the prompt.
@@ -359,37 +367,33 @@ impl Editor {
         self.add_files(paths.into_iter().map(Wanted::new).collect(), show)
     }
 
-    /// Adds the files to the conversation, a new one when there is none;
-    /// with `show` it is gone to.
-    fn add_files(&mut self, files: Vec<Wanted>, show: bool) -> Result<(), EditorError> {
+    /// Adds the files to the current conversation, a new one when there is
+    /// none; with `new` to a new one, which is gone to.
+    fn add_files(&mut self, files: Vec<Wanted>, new: bool) -> Result<(), EditorError> {
         if files.is_empty() || !self.offers_agent() {
             return Ok(());
         }
         self.agents.adding.push_back(Adding {
             window: self.window.id,
+            to: None,
             files: files.into(),
             ask: None,
             facts: None,
             added: Vec::new(),
             left_out: Vec::new(),
         });
-        let running = self
-            .agents
-            .open
-            .as_ref()
-            .is_some_and(|open| open.state != State::Ended);
-        if running {
-            if show {
-                self.show_agent();
+        if new || self.agents.open.is_none() {
+            let opened = self.open_agent();
+            if self.agents.checking.is_some() {
+                return opened;
             }
-            self.look_at_added();
-            return Ok(());
+            if opened.is_err() || self.agents.open.is_none() {
+                self.agents.adding.retain(|adding| adding.to.is_some());
+                return opened;
+            }
         }
-        let opened = self.open_agent();
-        if self.agents.checking.is_none() {
-            self.agents.adding.clear();
-        }
-        opened
+        self.look_at_added();
+        Ok(())
     }
 
     /// Asks what the disk holds of the files added since the last time.
@@ -397,11 +401,12 @@ impl Editor {
         let Some(open) = &self.agents.open else {
             return;
         };
-        let root = open.root.clone();
+        let (id, root) = (open.id, open.root.clone());
         for adding in &mut self.agents.adding {
             if adding.ask.is_some() {
                 continue;
             }
+            adding.to = Some(id);
             self.agents.asks += 1;
             adding.ask = Some(self.agents.asks);
             let mut paths: Vec<PathBuf> =
@@ -445,16 +450,12 @@ impl Editor {
     /// Adds files until one needs an answer or a free window to ask in.
     fn go_on_adding(&mut self) {
         while let Some(adding) = self.agents.adding.front() {
-            if self.agents.open.is_none() {
-                if self.agents.checking.is_none() {
-                    self.agents.adding.clear();
-                }
+            let (Some(to), Some(_)) = (adding.to, &adding.facts) else {
                 return;
-            }
-            if adding.facts.is_none() {
-                return;
-            }
-            match self.in_window(adding.window, Self::add_next) {
+            };
+            let window = adding.window;
+            let added = self.in_conversation(to, |editor| editor.in_window(window, Self::add_next));
+            match added.flatten() {
                 Some(true) => {}
                 Some(false) => return,
                 None => {
@@ -473,7 +474,13 @@ impl Editor {
         };
         let Some(file) = adding.files.pop_front() else {
             if let Some(adding) = self.agents.adding.pop_front() {
-                self.set_message(said(&adding));
+                let to = self
+                    .agents
+                    .open
+                    .as_ref()
+                    .filter(|_| !self.agents.parked.is_empty())
+                    .map(Conversation::label);
+                self.set_message(said(&adding, to.as_deref()));
             }
             return true;
         };
@@ -592,7 +599,10 @@ impl Editor {
             return;
         };
         self.window.prompt = None;
-        let root = self.agent_root();
+        let to = self.agents.adding.front().and_then(|adding| adding.to);
+        let root = to
+            .and_then(|to| self.agents.all().find(|open| open.id == to))
+            .map_or_default(|open| open.root.clone());
         let Some(mut file) = self
             .agents
             .adding
@@ -855,27 +865,49 @@ impl Editor {
     }
 
     pub(super) fn agent_files_renamed(&mut self, rename: impl Fn(&Path) -> Option<PathBuf>) {
-        if let Some(open) = &mut self.agents.open {
-            open.files.renamed(rename);
+        for (open, _) in self.agents.reviews_mut() {
+            open.files.renamed(&rename);
         }
     }
 
     /// Once per round of input: files that wait are added and the rows
-    /// above the prompt brought up to date.
+    /// above the prompts brought up to date.
     pub(crate) fn sync_agent_files(&mut self) {
         self.go_on_adding();
         let focused = self.focused_view().document;
-        let prompt = self.agents.open.as_mut().map(|open| {
-            if focused != open.prompt {
-                open.files.selected = None;
-            }
-            open.prompt
-        });
+        let prompts: Vec<(u64, DocumentId)> = self
+            .agents
+            .all()
+            .map(|open| (open.id, open.prompt))
+            .collect();
         self.in_every_window(|editor| {
             for view in editor.window.layout.leaves() {
-                editor.sync_file_rows(view, prompt);
+                let shown = editor.views.get(&view).map(|view| view.document);
+                if !prompts.iter().any(|(_, prompt)| Some(*prompt) == shown) {
+                    editor.sync_file_rows(view, None);
+                }
             }
         });
+        for (id, prompt) in prompts {
+            self.in_conversation(id, |editor| {
+                if let Some(open) = &mut editor.agents.open
+                    && focused != prompt
+                {
+                    open.files.selected = None;
+                }
+                editor.in_every_window(|editor| {
+                    for view in editor.window.layout.leaves() {
+                        if editor
+                            .views
+                            .get(&view)
+                            .is_some_and(|view| view.document == prompt)
+                        {
+                            editor.sync_file_rows(view, Some(prompt));
+                        }
+                    }
+                });
+            });
+        }
     }
 
     fn sync_file_rows(&mut self, view: ViewId, prompt: Option<DocumentId>) {
@@ -1059,15 +1091,14 @@ fn named_in(names: &[String], width: usize) -> VirtualRow {
 }
 
 /// What came of adding files.
-fn said(adding: &Adding) -> String {
+/// `to` names the conversation when there are several.
+fn said(adding: &Adding, to: Option<&str>) -> String {
+    let to = to.map_or_else(|| format!("the conversation with {NAME}"), str::to_owned);
     let mut parts = Vec::new();
     match adding.added.as_slice() {
         [] => {}
-        [name] => parts.push(format!("added {name} to the conversation with {NAME}")),
-        names => parts.push(format!(
-            "added {} to the conversation with {NAME}",
-            counted(names)
-        )),
+        [name] => parts.push(format!("added {name} to {to}")),
+        names => parts.push(format!("added {} to {to}", counted(names))),
     }
     parts.extend(adding.left_out.iter().take(NAMED).cloned());
     let more = adding.left_out.len().saturating_sub(NAMED);

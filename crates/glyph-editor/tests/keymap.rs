@@ -858,6 +858,7 @@ fn picker_row(kind: &PickerKind) -> &'static str {
     match kind {
         PickerKind::Files { .. } => "Files",
         PickerKind::AgentFile { .. } => "File for the prompt",
+        PickerKind::Agents => "Conversations",
         PickerKind::Buffers => "Tabs",
         PickerKind::Commands { .. } => "Commands",
         PickerKind::Jumps | PickerKind::Marks => "Jumps",
@@ -888,6 +889,7 @@ fn picker_kinds() -> Vec<PickerKind> {
     vec![
         PickerKind::Files { root: root.clone() },
         PickerKind::AgentFile { root: root.clone() },
+        PickerKind::Agents,
         PickerKind::Buffers,
         PickerKind::Review {
             range: ReviewRange::Reviewed,
