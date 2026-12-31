@@ -72,6 +72,8 @@ pub enum PickerKind {
     },
     /// The modes that act unasked, to accept the plan `id` in one.
     AgentPlanMode { id: String },
+    /// The accounts of the agent the user named.
+    AgentAccount,
     /// The open documents.
     Buffers,
     /// Every registered and `:` command, given the count and register the
@@ -184,13 +186,19 @@ pub enum RefsMode {
 }
 
 const FILES: [Column; 2] = [Column::icon(), Column::fill(Cut::Left).named("path")];
-const AGENTS: [Column; 4] = [
+const AGENTS: [Column; 5] = [
     Column::up_to(30).named("state"),
     Column::fill(Cut::Right).named("prompt"),
+    Column::up_to(25).named("account"),
     Column::up_to(9).right(),
     Column::up_to(10).right(),
 ];
 const AGENT_CHOICE: [Column; 2] = [Column::up_to(40).named("answer"), Column::fill(Cut::Right)];
+const AGENT_ACCOUNT: [Column; 3] = [
+    Column::up_to(40).named("account"),
+    Column::fill(Cut::Left),
+    Column::up_to(6).right(),
+];
 const PROJECTS: [Column; 2] = [Column::inline_icon(), Column::fill(Cut::Left).named("path")];
 const BUFFERS: [Column; 5] = [
     Column::icon(),
@@ -310,6 +318,7 @@ impl PickerKind {
             Self::Files { .. } | Self::AgentFile { .. } => &FILES,
             Self::Agents => &AGENTS,
             Self::AgentChoice { .. } | Self::AgentPlanMode { .. } => &AGENT_CHOICE,
+            Self::AgentAccount => &AGENT_ACCOUNT,
             Self::Projects => &PROJECTS,
             Self::Buffers => &BUFFERS,
             Self::Commands { .. } => &COMMANDS,
@@ -350,6 +359,7 @@ impl PickerKind {
             Self::Agents
             | Self::AgentChoice { .. }
             | Self::AgentPlanMode { .. }
+            | Self::AgentAccount
             | Self::Buffers
             | Self::Commands { .. }
             | Self::Jumps
@@ -384,6 +394,7 @@ impl PickerKind {
             Self::Agents => "agents",
             Self::AgentChoice { .. } => "agent-choice",
             Self::AgentPlanMode { .. } => "agent-plan-mode",
+            Self::AgentAccount => "agent-account",
             Self::Buffers => "buffers",
             Self::Commands { .. } => "commands",
             Self::Jumps => "jumps",
@@ -1103,6 +1114,9 @@ impl Picker {
         if let PickerKind::AgentPlanMode { .. } = self.kind {
             return Some(vec![part("Accept the plan in the mode".to_owned(), None)]);
         }
+        if self.kind == PickerKind::AgentAccount {
+            return Some(vec![part("Claude account".to_owned(), None)]);
+        }
         if let PickerKind::AgentFile { .. } = self.kind {
             return Some(vec![part("File for the prompt".to_owned(), None)]);
         }
@@ -1654,7 +1668,10 @@ impl Picker {
             self.generation += 1;
             // An answer cannot be taken back, so `ret` never meets rows of
             // an older query.
-            if let PickerKind::AgentChoice { .. } | PickerKind::AgentPlanMode { .. } = self.kind {
+            if let PickerKind::AgentChoice { .. }
+            | PickerKind::AgentPlanMode { .. }
+            | PickerKind::AgentAccount = self.kind
+            {
                 let ranked = rank(&self.items, self.query(), &self.kind, RANK_CAP);
                 self.asked = self.generation;
                 self.take_ranking(self.generation, ranked);

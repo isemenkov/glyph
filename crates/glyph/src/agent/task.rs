@@ -14,6 +14,7 @@ use smol::future::{self, FutureExt};
 use smol::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use smol::process::{Child, ChildStderr, ChildStdin, ChildStdout};
 
+use super::accounts::{self, ConfigFolders};
 use super::{AgentDone, processes};
 use crate::lsp::{Groups, Tail, kill_group};
 use crate::workers::Spawner;
@@ -49,6 +50,10 @@ pub(super) struct Task<T> {
     pub(super) root: PathBuf,
     /// The conversation to go on with.
     pub(super) session: Option<String>,
+    /// The config folder of its account; `None` leaves the environment as
+    /// it is.
+    pub(super) account: Option<PathBuf>,
+    pub(super) folders: ConfigFolders,
     /// Tells it from earlier processes of its conversation.
     pub(super) run: u64,
     pub(super) messages: Receiver<Vec<u8>>,
@@ -79,6 +84,11 @@ impl<T: From<AgentDone> + Send + 'static> Task<T> {
     }
 
     async fn serve(&self) -> AgentEnd {
+        if let Some(folder) = &self.account
+            && let Err(why) = accounts::is_there(folder)
+        {
+            return AgentEnd::NotStarted(why);
+        }
         let mut child = match self.spawn() {
             Ok(child) => child,
             Err(err) if err.kind() == io::ErrorKind::NotFound && self.root.is_dir() => {
@@ -163,6 +173,15 @@ impl<T: From<AgentDone> + Send + 'static> Task<T> {
         command.args(ARGS);
         if let Some(session) = &self.session {
             command.args(["--resume", session]);
+        }
+        if let Some(named) = &self.folders.named {
+            command.env(accounts::VARIABLE, named);
+        }
+        if let Some(folder) = &self.account {
+            match self.folders.variable(folder) {
+                Some(value) => command.env(accounts::VARIABLE, value),
+                None => command.env_remove(accounts::VARIABLE),
+            };
         }
         command.current_dir(&self.root).process_group(0);
         smol::process::Command::from(command)

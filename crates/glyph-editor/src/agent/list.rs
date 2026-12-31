@@ -44,6 +44,9 @@ pub struct Found {
     pub kept: Option<String>,
     /// Whether the agent still has its text.
     pub resumable: bool,
+    /// The config folder of its account; `None` for the one the agent takes
+    /// by itself.
+    pub account: Option<PathBuf>,
 }
 
 /// What there is of an earlier conversation.
@@ -64,11 +67,17 @@ pub enum AgentRow {
     Earlier(String),
 }
 
+/// A row as last shown: its state, account, files and time.
+pub(super) type Listed = (AgentRow, String, Option<String>, usize, i64);
+
 /// A folder asked about, and the earlier conversation to go on with there.
 #[derive(Debug)]
 pub(super) struct Checking {
     pub(super) root: PathBuf,
     pub(super) resumes: Option<Found>,
+    pub(super) account: Option<PathBuf>,
+    /// The account is still to be found out.
+    pub(super) asks_account: bool,
 }
 
 /// A conversation that is not the current one.
@@ -296,6 +305,7 @@ impl Editor {
                 session: session.clone(),
                 first: conversation::name_of(first, ROW_CHARS),
                 used: open.used,
+                account: open.account.clone(),
                 review: review.saved(),
             }),
         };
@@ -456,8 +466,12 @@ impl Editor {
         }
         let ask = self.agents.next_ask();
         self.agents.listing = Some(ask);
-        self.requests
-            .push(Request::Agent(AgentRequest::List { ask, root }));
+        let accounts = self.agents.accounts.folders();
+        self.requests.push(Request::Agent(AgentRequest::List {
+            ask,
+            root,
+            accounts,
+        }));
         let items = self.agent_items();
         self.place_picker(|id| Picker::new(id, PickerKind::Agents, items, false));
     }
@@ -490,6 +504,14 @@ impl Editor {
         })
     }
 
+    /// The account an earlier conversation is taken up with, as its row
+    /// names it; none for one no account has.
+    fn account_of(&self, found: &Found) -> Option<String> {
+        let account = found.account.as_deref();
+        self.account_shown(account)
+            .filter(|_| found.resumable || account.is_some())
+    }
+
     /// The open conversations, those that wait and work first, then the
     /// earlier ones.
     pub(crate) fn agent_items(&self) -> Items {
@@ -499,11 +521,17 @@ impl Editor {
             1 => "1 file".to_owned(),
             count => format!("{count} files"),
         };
-        let row = |(state, style): (String, _), first: &str, count: usize, used, target| {
+        let row = |(state, style): (String, _),
+                   first: &str,
+                   account: Option<String>,
+                   count: usize,
+                   used,
+                   target| {
             Item::new(
                 [
                     Cell::new(state, style, true),
                     Cell::matched(conversation::name_of(first, ROW_CHARS)),
+                    Cell::new(account.unwrap_or_default(), CellStyle::Dim, true),
                     Cell::styled(files(count), CellStyle::Dim),
                     Cell::styled(age(now, used), CellStyle::Dim),
                 ],
@@ -532,6 +560,7 @@ impl Editor {
             row(
                 open.row_state(self.agents.clock),
                 first,
+                self.account_shown(open.account.as_deref()),
                 edited,
                 open.used,
                 target,
@@ -548,6 +577,7 @@ impl Editor {
             row(
                 (state.to_owned(), CellStyle::Dim),
                 &found.first,
+                self.account_of(found),
                 found.edited.unwrap_or_default(),
                 found.used,
                 AgentRow::Earlier(found.session.clone()),
@@ -576,11 +606,13 @@ impl Editor {
         };
         let open = self.agents.all().map(|open| {
             let state = open.row_state(self.agents.clock).0;
-            (AgentRow::Open(open.id), state, edited(open.id), open.used)
+            let account = self.account_shown(open.account.as_deref());
+            let row = AgentRow::Open(open.id);
+            (row, state, account, edited(open.id), open.used)
         });
         let earlier = self.earlier().map(|found| {
             let row = AgentRow::Earlier(found.session.clone());
-            (row, String::new(), 0, found.used)
+            (row, String::new(), self.account_of(found), 0, found.used)
         });
         let listed: Vec<_> = open.chain(earlier).collect();
         if listed == self.agents.listed {
@@ -609,7 +641,10 @@ impl Editor {
             AgentRow::Earlier(session) => {
                 let found = self.earlier().find(|found| found.session == *session);
                 match found.cloned() {
-                    Some(found) => self.check_agent(Some(found)),
+                    Some(found) => {
+                        let account = found.account.clone();
+                        self.check_agent(Some(found), account)
+                    }
                     None => Ok(()),
                 }
             }
@@ -647,6 +682,7 @@ impl Editor {
         };
         let unread = past.is_empty();
         let calls = self.show_past(past, resumed.cut);
+        self.say_login_variable();
         if unread {
             self.say(format!(
                 "The earlier text cannot be shown. {NAME} still knows it: your next prompt goes on with it."

@@ -81,6 +81,40 @@ and again.
 - **A question that waits** stays for the user; Claude Code does not
   withdraw it when the mode changes.
 
+## Accounts
+
+`agent/account.rs`, change
+[365](../plans/changes/365-agent-accounts.md). Claude Code keeps an account,
+its settings and conversations in a config folder, `CLAUDE_CONFIG_DIR`.
+[`[agent-accounts]`](config.md#agent-accounts) names such folders, and each
+conversation uses one. Without the table the environment decides, as in a
+terminal. Glyph reads and stores no login.
+
+- **Starting**: the process gets the account's folder in the variable, but
+  for `~/.claude`: for that one it is removed. With it Claude Code 2.1.358
+  looks for its state in `~/.claude/.claude.json` instead of
+  `~/.claude.json` and finds no account. This was seen and is not
+  documented. A folder that is missing starts nothing, since Claude Code
+  would make it and ask for a login.
+- **A new conversation** takes the account last chosen in the project
+  ([files.md](files.md)). With several and none chosen there, a list
+  (`PickerKind::AgentAccount`) asks first; `esc` opens nothing and forgets
+  files that waited for it. A single one is taken without asking.
+- **`exp_agents_account`** changes the account of a conversation without a
+  prompt. After that it starts a new one: the text is in the folder of its
+  account, and Glyph never writes there. Files and comments not sent stay.
+- **Which one** is in the status line of the prompt (`Claude work · manual
+  · ready`) and in the rows of the list, with two or more, or when a
+  conversation uses one that is not named; that shows its folder.
+- **Not signed in** names the account and the command that signs in to it
+  (`CLAUDE_CONFIG_DIR=~/.claude-2 claude auth login`).
+- **A login in the environment** goes before that of any account:
+  `CLAUDE_CODE_USE_BEDROCK`, `_VERTEX` or `_FOUNDRY`,
+  `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`,
+  `ANTHROPIC_PROFILE`. Glyph leaves them, and with several accounts each
+  conversation says once which one decides, never its value. An
+  `apiKeyHelper` in the settings of Claude Code is not noticed.
+
 ## What it does
 
 `agent/progress.rs`, change
@@ -214,20 +248,27 @@ An earlier conversation chosen in the list opens after the question about
 the folder, with what was said. Its process starts with the next prompt,
 as `claude … --resume <id>`.
 
-- **What Glyph keeps** ([files.md](files.md)): id, folder, first prompt cut
-  to 200 chars, time and the state of the review, never the text. So a
-  review goes on where it was.
-- **The text** is read from the file Claude Code keeps,
-  `<config folder>/projects/<folder, chars other than letters and digits
-  as ->/<id>.jsonl`, `<config folder>` being `CLAUDE_CONFIG_DIR` or
-  `~/.claude`. It is not documented, so `History` in `glyph-agent` passes
-  over what it does not know; Glyph never writes it. The last 2 000 items
-  are shown. Without the file the conversation takes no prompt, its review
-  still works; with one that cannot be understood it goes on and says that
-  the earlier text cannot be shown.
+- **What Glyph keeps** ([files.md](files.md)): id, folder, the config
+  folder of its [account](#accounts), first prompt cut to 200 chars, time
+  and the state of the review, never the text. So a review goes on where it
+  was.
+- **The text** is read from the file Claude Code keeps, `<config
+  folder>/projects/<folder, chars other than letters and digits as
+  ->/<id>.jsonl`, `<config folder>` being that of its [account](#accounts),
+  else `CLAUDE_CONFIG_DIR` or `~/.claude`. It is not documented, so
+  `History` in `glyph-agent` passes over what it does not know; Glyph never
+  writes it. The last 2 000 items are shown. Without the file the
+  conversation takes no prompt, its review still works; with one that
+  cannot be understood it goes on and says that the earlier text cannot be
+  shown.
 - **From a terminal**: the newest 200 begun at the project's root in the
   interactive `claude` are listed too, those begun by `claude -p` outside
   Glyph are not.
+- **Of several accounts**: the list has the conversations of all, and each
+  goes on with its own. One Glyph kept without an account is looked for in
+  every account and in the folder of Glyph's environment; there, and for
+  those from a terminal, the file written last decides. Those kept with an
+  account no longer named stay, those from a terminal there go.
 - **A step without a known end**, cut off by a crash or by the end of the
   process, is marked `may have run`. Glyph compares the project with the
   last state saved and names what changed since, whoever did it. It

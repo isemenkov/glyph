@@ -582,14 +582,21 @@ restore and history merge, pure); the recent projects since change
 - **Trusted folders**, those the user lets a coding agent start in
   ([agents.md](agents.md#trust)): `<state dir>/trusted-folders.json`, a
   list of paths with links resolved, written only on a yes.
+- **Accounts of a coding agent** last chosen in each project
+  ([agents.md](agents.md#accounts)): `<state dir>/agent-accounts.json`, an
+  object of project root to config folder, both encoded as below. Written
+  on a choice only. It holds no login.
 - **Conversations with an agent** and the states of the project saved for
   their reviews ([agents.md](agents.md#resuming)):
   `<state dir>/agent-snapshots/<time>-<pid>/`, mode `0700`, one folder
   for a conversation, with git objects and copies of the index. They hold
   the project's untracked files that are not ignored.
   `conversation.json` there, `{"version": 1, "root": …, "conversation":
-  {"session": …, "first": …, "used": …, "review": …}}`, holds what is needed
-  to take the conversation up again, not its text. It is written on a
+  {"session": …, "first": …, "used": …, "account": …, "review": …}}`, holds
+  what is needed to take the conversation up again, not its text.
+  `account` is the config folder of its account, left out when no accounts
+  were named; a Glyph from before change
+  [365](../plans/changes/365-agent-accounts.md) leaves a file with it alone. It is written on a
   worker when something of it changed, and by the quit when that did not
   run yet. One of another version, or that cannot be read, is left alone
   with a log line. Glyph holds the folder's `lock` while the conversation

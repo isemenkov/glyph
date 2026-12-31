@@ -19,6 +19,13 @@ pub struct SavedConversation {
     pub first: String,
     /// When it was last used, in seconds since 1970.
     pub used: i64,
+    /// The config folder of its account, once accounts are named.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "path_text::optional"
+    )]
+    pub account: Option<PathBuf>,
     pub review: SavedReview,
 }
 

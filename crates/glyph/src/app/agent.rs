@@ -48,6 +48,8 @@ pub(crate) fn shown(request: &AgentRequest) -> Shown {
         AgentRequest::Reviewed { .. } => Shown::Label("marking as reviewed".to_owned()),
         AgentRequest::Trusted { .. }
         | AgentRequest::Trust { .. }
+        | AgentRequest::Account { .. }
+        | AgentRequest::UseAccount { .. }
         | AgentRequest::Start { .. }
         | AgentRequest::Send { .. }
         | AgentRequest::End { .. }

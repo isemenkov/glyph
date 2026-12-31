@@ -166,10 +166,18 @@ what is remembered for the project, status line, rows and messages.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `[agent-accounts]` has a place in `settings()` | It has none; `:set` knows the table by its name and says to edit the file | `settings()` lists single values, each of which `:set` must take |
+| `~` expanded and two names for one folder refused in `glyph-config` | `glyph-config` compares the paths as written; `glyph` replaces `~` and leaves out the second of two that are one only then, with a log line | `glyph-config` reads no environment |
+| Three variables that go before a login | Also `CLAUDE_CODE_USE_BEDROCK`, `_VERTEX`, `_FOUNDRY` and `ANTHROPIC_PROFILE` | The documentation of Claude Code puts them before a login too |
+| Conversations kept before are looked for in all accounts | Also in the folder of Glyph's environment | It may not be among the accounts named |
+| The account is shown with two or more | Also when a conversation uses one that is not named, by its folder | After a change of the config it would not be visible |
+| Files listed | Also `crates/glyph-config/src/accounts.rs` (new, the table), `path_text.rs`, `typed.rs`, `error.rs`, `editor/prompt.rs`, `agent/files.rs`, `app.rs`, `editing-model.md` | Where the parts belong |
 
 ## Status
 
-Planned, waiting for approval.
+Done, except for a prompt in each of the maintainer's accounts with the
+real `claude`, which uses both plans and waits for approval. `CI` runs with
+the push.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

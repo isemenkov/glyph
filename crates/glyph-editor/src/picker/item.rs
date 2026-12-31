@@ -403,6 +403,8 @@ pub enum Target {
     /// Option of a question the agent asks; `None` for an answer of the
     /// user's own.
     AgentOption(Option<usize>),
+    /// An account of the agent, by its config folder.
+    AgentAccount(PathBuf),
     /// A stash, to apply, pop or drop.
     Stash(Box<glyph_git::Stash>),
     /// A folder of the files a commit changed, `path` absolute.

@@ -14,6 +14,7 @@ use glyph_editor::{Found, Resumed, SavedConversation};
 use log::warn;
 use serde::{Deserialize, Serialize};
 
+use super::accounts::ConfigFolders;
 use crate::git::snapshot::{self, Store};
 
 const VERSION: u32 = 1;
@@ -135,20 +136,12 @@ fn read_past(file: &Path) -> std::io::Result<(Vec<Past>, bool)> {
 /// folder for each project and a file for each conversation. None of it is
 /// documented.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct Texts(Option<PathBuf>);
+pub(super) struct Texts(Option<PathBuf>);
 
 impl Texts {
-    pub(super) fn find() -> Self {
-        let config = std::env::var_os("CLAUDE_CONFIG_DIR")
-            .filter(|dir| !dir.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".claude")));
-        Self(config.map(|config| config.join("projects")))
-    }
-
-    #[cfg(test)]
-    pub(super) const fn at(folder: PathBuf) -> Self {
-        Self(Some(folder))
+    /// Those of the account in the config folder `folder`.
+    pub(super) fn in_folder(folder: Option<&Path>) -> Self {
+        Self(folder.map(|folder| folder.join("projects")))
     }
 
     /// The folders that may hold those of the project at `root`.
@@ -181,39 +174,6 @@ impl Texts {
                 .map(|dir| dir.path().join(&name))
                 .find(|file| file.is_file())
         })
-    }
-
-    /// The conversations begun in the terminal at `root`, but for `known`.
-    fn begun_in_terminal(&self, root: &Path, known: &BTreeSet<String>) -> Vec<Found> {
-        let mut files: Vec<(i64, String, PathBuf)> = self
-            .folders(root)
-            .iter()
-            .filter_map(|dir| fs::read_dir(dir).ok())
-            .flatten()
-            .flatten()
-            .filter_map(|entry| {
-                let path = entry.path();
-                let session = path.file_stem()?.to_str()?.to_owned();
-                let used = seconds(entry.metadata().ok()?.modified().ok()?);
-                let text = path.extension().is_some_and(|kind| kind == "jsonl");
-                (text && !known.contains(&session)).then_some((used, session, path))
-            })
-            .collect();
-        files.sort_unstable_by(|a, b| b.cmp(a));
-        files
-            .into_iter()
-            .filter_map(|(used, session, path)| {
-                Some(Found {
-                    session,
-                    first: first_prompt(&path, root)?,
-                    used,
-                    edited: None,
-                    kept: None,
-                    resumable: true,
-                })
-            })
-            .take(LISTED)
-            .collect()
     }
 }
 
@@ -257,9 +217,32 @@ fn seconds(time: SystemTime) -> i64 {
         .unwrap_or_default()
 }
 
+/// Where an earlier conversation may be: the folder of its account, `None`
+/// for the one used when nothing is chosen, and the texts there.
+type Place = (Option<PathBuf>, Texts);
+
 /// The earlier conversations in `root`, those Glyph kept something of and
-/// those begun in a terminal, newest first.
-pub(super) fn list(kept: Option<&Path>, texts: &Texts, root: &Path) -> Vec<Found> {
+/// those begun in a terminal with one of `accounts`, newest first; without
+/// accounts, with the one used when nothing is chosen.
+pub(super) fn list(
+    kept: Option<&Path>,
+    folders: &ConfigFolders,
+    accounts: &[PathBuf],
+    root: &Path,
+) -> Vec<Found> {
+    let place = |folder: &Path| (Some(folder.to_path_buf()), folders.texts(Some(folder)));
+    let named: Vec<Place> = if accounts.is_empty() {
+        vec![(None, folders.texts(None))]
+    } else {
+        accounts.iter().map(|folder| place(folder)).collect()
+    };
+    // Kept before the accounts were named, perhaps with one not among them.
+    let own = folders
+        .own()
+        .filter(|own| {
+            !accounts.is_empty() && own.is_absolute() && !accounts.iter().any(|a| a == own)
+        })
+        .map(place);
     let mut found: Vec<Found> = kept
         .map_or_default(snapshot::kept)
         .into_iter()
@@ -267,21 +250,88 @@ pub(super) fn list(kept: Option<&Path>, texts: &Texts, root: &Path) -> Vec<Found
             let kept = parse(&record)
                 .map_err(|err| warn!("the conversation kept in {name} is left alone: {err}"))
                 .ok()?;
+            if kept.root != root {
+                return None;
+            }
             let conversation = kept.conversation;
-            (kept.root == root).then(|| Found {
+            let (account, resumable) = match conversation.account {
+                Some(folder) => {
+                    let texts = folders.texts(Some(&folder));
+                    let resumable = texts.file(root, &conversation.session).is_some();
+                    (Some(folder), resumable)
+                }
+                None => named
+                    .iter()
+                    .chain(&own)
+                    .filter_map(|(folder, texts)| {
+                        let file = texts.file(root, &conversation.session)?;
+                        Some((changed(&file), folder.clone()))
+                    })
+                    .max_by_key(|(changed, _)| *changed)
+                    .map_or((None, false), |(_, folder)| (folder, true)),
+            };
+            Some(Found {
                 edited: Some(conversation.review.edited()),
-                resumable: texts.file(root, &conversation.session).is_some(),
+                resumable,
                 session: conversation.session,
                 first: conversation.first,
                 used: conversation.used,
                 kept: Some(name),
+                account,
             })
         })
         .collect();
     found.sort_by_key(|found| Reverse(found.used));
     let mut known = BTreeSet::new();
     found.retain(|found| known.insert(found.session.clone()));
-    found.extend(texts.begun_in_terminal(root, &known));
+    found.extend(begun_in_terminal(&named, root, known));
     found.sort_by_key(|found| Reverse(found.used));
     found
+}
+
+/// When the file was last written, in seconds since 1970.
+fn changed(file: &Path) -> i64 {
+    fs::metadata(file)
+        .and_then(|meta| meta.modified())
+        .map_or(0, seconds)
+}
+
+/// The conversations begun in the terminal at `root`, but for `known`; one
+/// that is in two folders is taken from where it was last written.
+fn begun_in_terminal(places: &[Place], root: &Path, mut known: BTreeSet<String>) -> Vec<Found> {
+    let mut files: Vec<(i64, String, PathBuf, Option<&Path>)> = places
+        .iter()
+        .flat_map(|(account, texts)| {
+            texts
+                .folders(root)
+                .into_iter()
+                .map(|dir| (dir, account.as_deref()))
+        })
+        .filter_map(|(dir, account)| Some((fs::read_dir(dir).ok()?, account)))
+        .flat_map(|(entries, account)| entries.flatten().map(move |entry| (entry, account)))
+        .filter_map(|(entry, account)| {
+            let path = entry.path();
+            let session = path.file_stem()?.to_str()?.to_owned();
+            let used = seconds(entry.metadata().ok()?.modified().ok()?);
+            let text = path.extension().is_some_and(|kind| kind == "jsonl");
+            text.then_some((used, session, path, account))
+        })
+        .collect();
+    files.sort_unstable_by(|a, b| b.cmp(a));
+    files.retain(|(_, session, ..)| known.insert(session.clone()));
+    files
+        .into_iter()
+        .filter_map(|(used, session, path, account)| {
+            Some(Found {
+                session,
+                first: first_prompt(&path, root)?,
+                used,
+                edited: None,
+                kept: None,
+                resumable: true,
+                account: account.map(Path::to_path_buf),
+            })
+        })
+        .take(LISTED)
+        .collect()
 }

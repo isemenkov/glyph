@@ -181,6 +181,7 @@ fn every_experimental_builtin_command_has_its_experiment() {
     assert_eq!(
         experimental,
         [
+            "exp_agents_account",
             "exp_agents_add",
             "exp_agents_ask",
             "exp_agents_comment",

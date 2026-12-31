@@ -604,6 +604,7 @@ goes there:
 | Conversations (`exp_agents_list`) | `ret` go to it, or take it up again |
 | Choice (a question of the agent, [agents.md](architecture/agents.md#choices)) | `ret` answer with the row, or with those marked where several are possible (many); `something else…`, or text that fits no row, asks for your own answer; `esc` leave it for later |
 | Modes for a plan (`A` on a plan) | `ret` accept the plan in the mode; `esc` go back to the plan |
+| Claude account (`exp_agents_account`) | `ret` use the account; `esc` change nothing, or open no conversation when it asks for a new one |
 | Tabs (`space b`) | `ret` show, `C-v` / `C-s` split, `A-d` close, `A-w` save (many); `A-i` / `A-I` add to Claude |
 | Commands (`space ?`) | `ret` run |
 | Jumps (`space j`), marks (`space '`) | `ret` go to, `C-v` / `C-s` split, `C-q` keep in Locations, `A-d` remove / delete |

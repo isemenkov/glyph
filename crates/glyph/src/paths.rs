@@ -75,6 +75,11 @@ impl Paths {
         self.state.join("trusted-folders.json")
     }
 
+    /// The account last chosen for a coding agent in each project.
+    pub(crate) fn agent_accounts_file(&self) -> PathBuf {
+        self.state.join("agent-accounts.json")
+    }
+
     /// The states of projects saved for reviews of an agent's changes.
     pub(crate) fn snapshots_dir(&self) -> PathBuf {
         self.state.join("agent-snapshots")

@@ -178,6 +178,13 @@ impl Adding {
     }
 }
 
+impl super::Agents {
+    /// Forgets the files that wait for a conversation to open.
+    pub(super) fn forget_unplaced_files(&mut self) {
+        self.adding.retain(|adding| adding.to.is_some());
+    }
+}
+
 /// The picker a typed `@` opened, and that char's place in the prompt.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Naming {
@@ -389,7 +396,7 @@ impl Editor {
                 return opened;
             }
             if opened.is_err() || self.agents.open.is_none() {
-                self.agents.adding.retain(|adding| adding.to.is_some());
+                self.agents.forget_unplaced_files();
                 return opened;
             }
         }

@@ -209,8 +209,12 @@ impl Editor {
             .flatten();
         if let PickerKind::AgentFile { .. }
         | PickerKind::AgentChoice { .. }
-        | PickerKind::AgentPlanMode { .. } = picker.kind()
+        | PickerKind::AgentPlanMode { .. }
+        | PickerKind::AgentAccount = picker.kind()
         {
+            if *picker.kind() == PickerKind::AgentAccount {
+                self.accounts_closed();
+            }
             return Some(picker);
         }
         self.pickers.last = Some(Resume {
@@ -555,6 +559,7 @@ impl Editor {
             | PickerKind::AgentFile { .. }
             | PickerKind::AgentChoice { .. }
             | PickerKind::AgentPlanMode { .. }
+            | PickerKind::AgentAccount
             | PickerKind::Locations { .. }
             | PickerKind::CodeActions
             | PickerKind::CodeLenses
@@ -591,6 +596,7 @@ impl Editor {
             | PickerKind::AgentFile { .. }
             | PickerKind::AgentChoice { .. }
             | PickerKind::AgentPlanMode { .. }
+            | PickerKind::AgentAccount
             | PickerKind::Remotes { .. } => {
                 self.set_message("nothing to resume");
                 return;
@@ -1188,6 +1194,7 @@ impl Editor {
             | Target::ReviewFile(_)
             | Target::Agent(_)
             | Target::AgentOption(_)
+            | Target::AgentAccount(_)
             | Target::Stash(_)
             | Target::CommitDir { .. } => Ok(()),
         }
@@ -1235,6 +1242,10 @@ impl Editor {
             (_, Target::Agent(row)) => {
                 self.close_picker();
                 Some(self.choose_agent(row))
+            }
+            (_, Target::AgentAccount(folder)) => {
+                self.choose_account(folder.clone());
+                Some(Ok(()))
             }
             _ => None,
         }
@@ -1326,7 +1337,8 @@ impl Editor {
             | Target::CommitDir { .. }
             | Target::Stash(_)
             | Target::Agent(_)
-            | Target::AgentOption(_) => {}
+            | Target::AgentOption(_)
+            | Target::AgentAccount(_) => {}
             Target::CommitFile(file) => {
                 self.close_picker();
                 self.open_commit_file(*file);
@@ -1596,6 +1608,7 @@ impl Editor {
             Target::AgentOption(option) => self.choice_preview(*option),
             Target::Project(_)
             | Target::Agent(_)
+            | Target::AgentAccount(_)
             | Target::Action { .. }
             | Target::Lens { .. }
             | Target::Ref { .. }

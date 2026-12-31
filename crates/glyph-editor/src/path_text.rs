@@ -94,6 +94,35 @@ pub mod serde {
     }
 }
 
+/// For `#[serde(with = "path_text::optional")]` on an `Option<PathBuf>`.
+pub mod optional {
+    use std::path::PathBuf;
+
+    use serde::de::Error as _;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    /// # Errors
+    ///
+    /// The serializer's own.
+    pub fn serialize<S: Serializer>(
+        path: &Option<PathBuf>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        path.as_deref().map(super::encode).serialize(serializer)
+    }
+
+    /// # Errors
+    ///
+    /// Neither nothing nor an encoded path.
+    pub fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Option<PathBuf>, D::Error> {
+        Option::<String>::deserialize(deserializer)?
+            .map(|text| super::decode(text.as_bytes()).map_err(D::Error::custom))
+            .transpose()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;

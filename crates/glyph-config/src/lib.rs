@@ -1,3 +1,4 @@
+mod accounts;
 mod color;
 mod config;
 mod error;
@@ -9,6 +10,7 @@ mod settings;
 pub mod snippets;
 mod theme;
 
+pub use accounts::{AGENT_ACCOUNTS, AgentAccount, UserAgentAccounts};
 pub use color::Color;
 pub use config::{
     BOTTOM_DOCK_MAX, BOTTOM_DOCK_MIN, BottomDockSize, Breadcrumbs, COMPLETION_DELAY_MAX, Colors,

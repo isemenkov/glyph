@@ -11,6 +11,7 @@ use crate::command::{Context, Invocation, Registry};
 use crate::edit::surround;
 use crate::error::EditorError;
 use crate::input::{KeyPress, Named, has_command_modifier, printable, register_named};
+use crate::picker::PickerKind;
 use crate::prompt::{Prompt, PromptKind, TagAction};
 use crate::register::{CLIPBOARD, SelectionTarget};
 use crate::request::{Request, SessionRequest, UiRequest};
@@ -109,7 +110,14 @@ impl Editor {
     pub(crate) fn open_prompt(&mut self, prompt: Prompt) {
         self.displace_question();
         self.end_preview();
-        self.window.picker = None;
+        let accounts = self
+            .window
+            .picker
+            .take()
+            .is_some_and(|picker| *picker.kind() == PickerKind::AgentAccount);
+        if accounts {
+            self.accounts_closed();
+        }
         self.close_explorer_for_overlay();
         self.window.prompt = Some(prompt);
         self.window.message = None;

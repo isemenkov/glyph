@@ -14,6 +14,7 @@ use glyph_remote::Target;
 
 use crate::common::{EditorBuilder, run};
 
+mod accounts;
 mod comments;
 mod files;
 mod modes;
@@ -302,6 +303,7 @@ fn nothing_starts_without_a_yes() {
             conversation: 1,
             root,
             session: None,
+            account: None,
         }
     );
 }
@@ -723,6 +725,7 @@ fn a_process_that_ended_leaves_the_text_and_the_prompt() {
                 conversation: 1,
                 root: PathBuf::from(ROOT),
                 session: None,
+                account: None,
             }
         );
         assert!(talk.said().contains(said), "{}", talk.said());

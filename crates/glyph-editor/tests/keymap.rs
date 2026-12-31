@@ -861,6 +861,7 @@ fn picker_row(kind: &PickerKind) -> &'static str {
         PickerKind::Agents => "Conversations",
         PickerKind::AgentChoice { .. } => "Choice",
         PickerKind::AgentPlanMode { .. } => "Modes for a plan",
+        PickerKind::AgentAccount => "Claude account",
         PickerKind::Buffers => "Tabs",
         PickerKind::Commands { .. } => "Commands",
         PickerKind::Jumps | PickerKind::Marks => "Jumps",
@@ -898,6 +899,7 @@ fn picker_kinds() -> Vec<PickerKind> {
             several: true,
         },
         PickerKind::AgentPlanMode { id: String::new() },
+        PickerKind::AgentAccount,
         PickerKind::Buffers,
         PickerKind::Review {
             range: ReviewRange::Reviewed,

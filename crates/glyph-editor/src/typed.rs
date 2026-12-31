@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use glyph_config::setting;
+use glyph_config::{AGENT_ACCOUNTS, setting};
 
 use crate::command::Context;
 use crate::edit::history::{self, Way};
@@ -675,6 +675,9 @@ fn set(ctx: &mut Context<'_>, line: Line<'_>) -> Result<(), EditorError> {
         .map_or((argument, None), |(key, value)| {
             (key, Some(value.trim_start()))
         });
+    if key.split('.').next() == Some(AGENT_ACCOUNTS) {
+        return Err(EditorError::OnlyInFile(AGENT_ACCOUNTS));
+    }
     if setting(key).is_none() {
         return Err(EditorError::NoSetting(key.to_owned()));
     }

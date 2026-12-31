@@ -30,6 +30,8 @@ pub enum EditorError {
     NoPath,
     NoArgument(String),
     NoSetting(String),
+    /// A table of `config.toml` that `:set` does not take.
+    OnlyInFile(&'static str),
     MissingArgument {
         command: String,
         what: &'static str,
@@ -107,6 +109,9 @@ impl fmt::Display for EditorError {
             Self::NoPath => write!(f, "the document has no file to save to"),
             Self::NoArgument(name) => write!(f, "{name} takes no argument"),
             Self::NoSetting(key) => write!(f, "no setting named {key}"),
+            Self::OnlyInFile(table) => {
+                write!(f, "[{table}] cannot be set here, edit config.toml")
+            }
             Self::MissingArgument { command, what } => write!(f, "{command} needs a {what}"),
             Self::UnknownRegister(name) => write!(f, "no register named {name}"),
             Self::EmptyRegister(name) => write!(f, "register {name} is empty"),
@@ -227,6 +232,14 @@ mod tests {
         assert_eq!(
             EditorError::NotAHistoryDistance("x".into()).to_string(),
             "not a number of changes or a time such as 10m: x"
+        );
+    }
+
+    #[test]
+    fn a_table_is_left_to_the_file() {
+        assert_eq!(
+            EditorError::OnlyInFile("x").to_string(),
+            "[x] cannot be set here, edit config.toml"
         );
     }
 

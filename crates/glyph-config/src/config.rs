@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use toml::de::{DeTable, DeValue};
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::accounts::{AgentAccount, UserAgentAccounts};
 use crate::color::Color;
 use crate::error::ConfigError;
 use crate::experimental::{EXPERIMENTS, Experiment, Experiments, UserExperiments};
@@ -984,6 +985,10 @@ pub struct Config {
     pub diagnostics: Diagnostics,
     pub lsp: LspSettings,
     pub experimental: Experiments,
+    /// The accounts of the coding agent, in the file's order. No setting:
+    /// `:set` takes single values.
+    #[serde(skip)]
+    pub agent_accounts: Vec<AgentAccount>,
 }
 
 /// `value` as the shortest decimal that reads back as it, not the longer
@@ -1041,6 +1046,7 @@ impl Config {
             diagnostics: Diagnostics::default(),
             lsp: LspSettings::default(),
             experimental: Experiments::default(),
+            agent_accounts: Vec::new(),
         }
     }
 }
@@ -1094,6 +1100,7 @@ pub struct UserConfig {
     pub lsp: Option<UserLspSettings>,
     /// Unlike every other table, unknown names in it are warnings.
     pub experimental: Option<UserExperiments>,
+    pub agent_accounts: Option<UserAgentAccounts>,
 }
 
 /// The `[colors]` table; unset keys keep the color below.
@@ -1335,6 +1342,9 @@ impl UserConfig {
         known: &[Experiment],
     ) -> Result<(Self, Vec<ConfigError>), ConfigError> {
         let user: Self = parse_toml(source, file)?;
+        if let Some(accounts) = &user.agent_accounts {
+            accounts.check(source, file)?;
+        }
         let warnings = user
             .experimental
             .as_ref()
@@ -1409,6 +1419,10 @@ impl UserConfig {
                 || below.experimental.clone(),
                 |table| table.apply(&below.experimental),
             ),
+            agent_accounts: self
+                .agent_accounts
+                .as_ref()
+                .map_or_else(|| below.agent_accounts.clone(), UserAgentAccounts::get),
         }
     }
 }
@@ -1474,7 +1488,7 @@ mod tests {
     use super::*;
 
     const FILE: &str = "/c/glyph/config.toml";
-    const KEYS: &str = "`log-level`, `font-family`, `font-size`, `line-height`, `tab-width`, `ligatures`, `primary-selection`, `auto-pairs`, `soft-wrap`, `code-blocks`, `color-preview`, `mouse`, `scroll-lines`, `jump-labels`, `search-labels`, `auto-completion`, `completion-trigger-len`, `completion-delay`, `word-completion`, `path-completion`, `syntax-completion`, `restore-session`, `undo-history`, `dashboard-on-last-close`, `auto-format`, `shell`, `line-numbers`, `tab-bar`, `breadcrumbs`, `picker-preview`, `picker-hints`, `icons`, `theme`, `colors`, `panels`, `diagnostics`, `lsp`, `experimental`";
+    const KEYS: &str = "`log-level`, `font-family`, `font-size`, `line-height`, `tab-width`, `ligatures`, `primary-selection`, `auto-pairs`, `soft-wrap`, `code-blocks`, `color-preview`, `mouse`, `scroll-lines`, `jump-labels`, `search-labels`, `auto-completion`, `completion-trigger-len`, `completion-delay`, `word-completion`, `path-completion`, `syntax-completion`, `restore-session`, `undo-history`, `dashboard-on-last-close`, `auto-format`, `shell`, `line-numbers`, `tab-bar`, `breadcrumbs`, `picker-preview`, `picker-hints`, `icons`, `theme`, `colors`, `panels`, `diagnostics`, `lsp`, `experimental`, `agent-accounts`";
     const COLOR_KEYS: &str = "`background`, `foreground`, `current-line`, `selection`, `search-hit`, `cursor`, `secondary-cursor`, `status-background`, `status-foreground`, `status-inactive-foreground`, `separator`, `border`, `error`, `warning`, `info`, `hint`, `picker-background`, `picker-group`, `picker-match`, `tree-guide`, `gutter-background`, `line-number`, `line-number-current`, `mark`, `scrollbar`, `scrollbar-focused`, `scrollbar-hit`, `popup-background`, `markup-heading`, `markup-code`, `markup-link`, `signature-active`, `explorer-dir`, `explorer-error`, `panel-background`, `git-lane-1`, `git-lane-2`, `git-lane-3`, `git-lane-4`, `git-lane-5`, `git-lane-6`, `git-lane-7`, `git-lane-8`, `git-head`, `git-branch`, `git-remote`, `git-tag`, `diff-added`, `diff-changed`, `diff-deleted`, `diff-added-background`, `diff-added-word`, `diff-deleted-background`, `diff-deleted-word`, `conflict`, `conflict-ours-background`, `conflict-theirs-background`, `conflict-base-background`, `code-block-1`, `code-block-2`, `code-block-3`, `code-block-4`, `code-block-scope`, `jump-label`, `jump-label-background`, `jump-label-preview`, `jump-target`, `snippet-tabstop`, `inlay-foreground`, `inlay-background`, `file-icon`, `file-icon-rust`, `file-icon-config`, `file-icon-json`, `file-icon-markdown`, `file-icon-shell`, `file-icon-python`, `file-icon-javascript`, `file-icon-typescript`, `file-icon-vue`, `file-icon-html`, `file-icon-css`, `file-icon-c`, `file-icon-go`, `file-icon-lua`, `file-icon-php`, `file-icon-git`, `file-icon-docker`, `file-icon-make`, `file-icon-image`, `file-icon-archive`, `file-icon-lock`, `file-icon-license`";
 
     fn parse(source: &str) -> Result<UserConfig, String> {

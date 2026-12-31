@@ -2,6 +2,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::SystemTime;
 
 use glyph_agent::Mode;
 use glyph_config::{EXPERIMENTS, Experiments, KeySequence};
@@ -69,7 +70,11 @@ impl Fixture {
                 trusted: Some(trusted),
                 snapshots: Some(dir.path().join("state/snapshots")),
                 comments: Some(dir.path().join("state/comments")),
-                texts: Texts::at(dir.path().join("claude/projects")),
+                accounts: Some(dir.path().join("state/accounts.json")),
+                folders: ConfigFolders {
+                    named: None,
+                    default: Some(dir.path().join("claude")),
+                },
             },
         );
         agents.program = program;
@@ -780,7 +785,7 @@ fn conversations_from_a_terminal_are_listed_and_others_left_out() {
 
 #[test]
 fn a_session_that_is_no_name_is_not_looked_for() {
-    let texts = Texts::at(PathBuf::from("/"));
+    let texts = records::Texts::in_folder(Some(Path::new("/")));
     let records = Records::new(Store::new(None, Runner::new(Groups::default())));
     for session in ["../etc/passwd", "--help", "a b"] {
         let resumed = records
@@ -807,4 +812,262 @@ fn what_a_process_that_was_replaced_says_is_dropped() {
     fixture.agents.finished(&mut fixture.editor, late(run), now);
     assert!(fixture.said().contains("not found"));
     fixture.agents.stop();
+}
+
+impl Fixture {
+    /// As `new`, with the accounts `one` in the default folder and `two` in
+    /// another, and Glyph's environment naming a third folder.
+    fn accounts(script: &str) -> Self {
+        let mut fixture = Self::new(script);
+        fixture.agents.folders.named = Some(fixture.config("third"));
+        fixture.name_accounts(&["claude", "two"]);
+        fixture
+    }
+
+    fn config(&self, folder: &str) -> PathBuf {
+        let folder = self.dir.path().join(folder);
+        fs::create_dir_all(&folder).unwrap_or_else(|err| panic!("{err}"));
+        folder
+    }
+
+    /// Accounts named after their folders.
+    fn name_accounts(&mut self, folders: &[&str]) {
+        let named = folders
+            .iter()
+            .map(|folder| glyph_config::AgentAccount {
+                name: (*folder).to_owned(),
+                folder: self.config(folder),
+            })
+            .collect();
+        self.editor.set_agent_accounts(glyph_editor::AgentAccounts {
+            named,
+            own: self.agents.folders.own().map(Path::to_path_buf),
+            default: self.agents.folders.default.clone(),
+            login: None,
+        });
+    }
+
+    fn picks_account(&mut self, keys: &str) {
+        self.until("the accounts", |f| f.editor.picker().is_some());
+        self.keys(keys);
+    }
+
+    fn opens(&mut self, account_keys: Option<&str>) {
+        self.open();
+        if let Some(keys) = account_keys {
+            self.picks_account(keys);
+        }
+        self.until("the prompt", |f| {
+            f.asked_trust() || f.focused("prompt to Claude")
+        });
+        if self.asked_trust() {
+            self.keys("y");
+        }
+    }
+
+    /// Waits for the prompt of a conversation without a first one.
+    fn until_new_prompt(&mut self) {
+        self.until("the new conversation", |f| {
+            f.editor.focused_document().name() == "prompt to Claude"
+        });
+    }
+
+    fn keep_text_in(&self, config: &str, session: &str, prompt: &str) -> PathBuf {
+        let project = self.dir.path().join("project");
+        let name: String = project
+            .to_string_lossy()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect();
+        let folder = self.config(config).join("projects").join(name);
+        fs::create_dir_all(&folder).unwrap_or_else(|err| panic!("{err}"));
+        let file = folder.join(format!("{session}.jsonl"));
+        let text = line("user", "cli", &project, &format!("{prompt:?}"));
+        fs::write(&file, text).unwrap_or_else(|err| panic!("{err}"));
+        file
+    }
+
+    /// The first prompt, account and state of each row.
+    fn rows_of_accounts(&mut self, n: usize) -> Vec<[String; 3]> {
+        self.conversations(n);
+        let Some(picker) = self.editor.picker() else {
+            return Vec::new();
+        };
+        let mut rows: Vec<_> = (0..n)
+            .filter_map(|n| {
+                let cells = &picker.row(n)?.0.cells;
+                Some([1, 2, 0].map(|cell: usize| cells[cell].text.to_string()))
+            })
+            .collect();
+        rows.sort_unstable();
+        rows
+    }
+
+    fn keep_record(&self, name: &str, session: &str, account: Option<&Path>) {
+        let folder = self.dir.path().join("state/snapshots").join(name);
+        fs::create_dir_all(&folder).unwrap_or_else(|err| panic!("{err}"));
+        let account =
+            account.map_or_default(|account| format!(r#""account":"{}","#, account.display()));
+        let record = format!(
+            r#"{{"version":1,"root":"{}","conversation":{{"session":"{session}","first":"{session}","used":5,{account}"review":{{"states":{{}},"first":null,"before":null,"after":null,"reviewed":null,"marked":[],"edits":[]}}}}}}"#,
+            self.dir.path().join("project").display()
+        );
+        fs::write(folder.join("conversation.json"), record).unwrap_or_else(|err| panic!("{err}"));
+    }
+}
+
+/// An agent that writes the variable down at its start and at each prompt.
+fn telling() -> String {
+    format!(
+        "while read -r line; do\necho \"${{CLAUDE_CONFIG_DIR-none}}\" >> folders\n{}{}done\n",
+        say(&text("Done.")),
+        say(DONE)
+    )
+}
+
+fn row_of(first: &str, account: &str, state: &str) -> [String; 3] {
+    [first, account, state].map(str::to_owned)
+}
+
+#[test]
+fn each_account_gets_its_folder_and_the_default_one_no_variable() {
+    let mut fixture = Fixture::accounts(&telling());
+    let two = fixture.config("two").display().to_string();
+    fixture.opens(Some("ret"));
+    fixture.send("hi");
+    fixture.until_said("Done.");
+    fixture.command("exp_agents_account");
+    fixture.picks_account("down ret");
+    fixture.until_new_prompt();
+    fixture.send("hi");
+    fixture.until("the second answer", |f| {
+        f.file("folders") == format!("none\n{two}\n")
+    });
+    fixture.command("normal_mode");
+    fixture.open();
+    fixture.until_new_prompt();
+    fixture.send("hi");
+    fixture.until("the last choice", |f| {
+        f.file("folders") == format!("none\n{two}\n{two}\n")
+    });
+    fixture.agents.stop();
+}
+
+#[test]
+fn without_accounts_the_environment_of_glyph_is_passed_on() {
+    let mut fixture = Fixture::new(&telling());
+    let third = fixture.config("third");
+    fixture.agents.folders.named = Some(third.clone());
+    fixture.opens(None);
+    fixture.send("hi");
+    fixture.until("the folder", |f| {
+        f.file("folders") == format!("{}\n", third.display())
+    });
+    assert!(!fixture.dir.path().join("state/accounts.json").exists());
+    fixture.agents.stop();
+}
+
+#[test]
+fn an_account_without_its_folder_starts_nothing() {
+    let mut fixture = Fixture::accounts(&telling());
+    let two = fixture.config("two");
+    fs::remove_dir(&two).unwrap_or_else(|err| panic!("{err}"));
+    fixture.open();
+    fixture.picks_account("down ret");
+    fixture.until("the message", |f| {
+        f.editor
+            .message()
+            .is_some_and(|message| message.starts_with("the folder of the account does not exist"))
+    });
+    assert_eq!(fixture.editor.documents().count(), 1);
+
+    fixture.opens(Some("ret"));
+    let one = fixture.config("claude");
+    fs::remove_dir_all(&one).unwrap_or_else(|err| panic!("{err}"));
+    fixture.send("hi");
+    fixture.until_said("claude did not start: the folder of the account does not exist");
+    assert!(!one.exists() && !two.exists());
+    assert_eq!(fixture.file("folders"), "");
+    fixture.agents.stop();
+}
+
+#[test]
+fn the_list_has_the_conversations_of_every_account() {
+    let mut fixture = Fixture::accounts(&format!("echo \"$@\" > args\n{}", telling()));
+    fixture.keep_text_in("claude", "a1", "at home");
+    fixture.keep_text_in("two", "a2", "at work");
+    let old = fixture.keep_text_in("claude", "a3", "copied");
+    let time = SystemTime::now() - Duration::from_hours(1);
+    fs::File::options()
+        .write(true)
+        .open(old)
+        .and_then(|file| file.set_modified(time))
+        .unwrap_or_else(|err| panic!("{err}"));
+    fixture.keep_text_in("two", "a3", "copied");
+    fixture.keep_text_in("gone", "a4", "in a terminal, removed");
+    fixture.keep_text_in("two", "k1", "k1");
+    fixture.keep_text_in("third", "k2", "k2");
+    fixture.keep_text_in("gone", "k3", "k3");
+    fixture.keep_text_in("two", "k4", "k4");
+    let folder = |name: &str| fixture.dir.path().join(name);
+    fixture.keep_record("1-1", "k1", None);
+    fixture.keep_record("2-1", "k2", None);
+    fixture.keep_record("3-1", "k3", Some(&folder("gone")));
+    fixture.keep_record("4-1", "k4", Some(&folder("claude")));
+    let label = |name: &str| {
+        let label = folder(name).display().to_string();
+        let cut: String = label.chars().take(24).collect();
+        if cut == label {
+            label
+        } else {
+            format!("{cut}…")
+        }
+    };
+    let (gone, third) = (label("gone"), label("third"));
+    let expected = [
+        row_of("at home", "claude", "from a terminal"),
+        row_of("at work", "two", "from a terminal"),
+        row_of("copied", "two", "from a terminal"),
+        row_of("k1", "two", "closed"),
+        row_of("k2", &third, "closed"),
+        row_of("k3", &gone, "closed"),
+        row_of("k4", "claude", "cannot be resumed"),
+    ];
+    assert_eq!(fixture.rows_of_accounts(7), expected);
+    let two = fixture.config("two").display().to_string();
+    fixture.keys("esc");
+    fixture.name_accounts(&["two"]);
+    let only = fixture.rows_of_accounts(6);
+    assert!(
+        only.contains(&row_of("at work", "", "from a terminal")),
+        "{only:?}"
+    );
+    assert!(only.contains(&row_of("k3", &gone, "closed")), "{only:?}");
+    let at = (0..6)
+        .find(|n| {
+            let picker = fixture.editor.picker();
+            picker
+                .and_then(|picker| picker.row(*n))
+                .is_some_and(|row| &*row.0.cells[1].text == "k1")
+        })
+        .unwrap_or_else(|| panic!("no k1"));
+    for _ in 0..at {
+        fixture.keys("down");
+    }
+    fixture.keys("ret");
+    fixture.until("the trust question", Fixture::asked_trust);
+    fixture.keys("y");
+    fixture.until_said("> k1");
+    fixture.send("more");
+    fixture.until("the prompt is not sent", |f| {
+        f.file("folders") == format!("{two}\n")
+    });
+    assert!(fixture.file("args").contains("--resume k1"));
+    fixture.agents.stop();
+    let record = fixture
+        .dir
+        .path()
+        .join("state/snapshots/1-1/conversation.json");
+    let kept = fs::read_to_string(record).unwrap_or_default();
+    assert!(kept.contains(&format!(r#""account":"{two}""#)), "{kept}");
 }

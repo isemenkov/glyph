@@ -33,7 +33,7 @@ use winit::platform::wayland::WindowAttributesExtWayland;
 use winit::window::{ActivationToken, CursorIcon, Window, WindowId};
 
 use crate::activity::{Guard, Loader};
-use crate::agent::AgentFiles;
+use crate::agent::{AgentFiles, accounts};
 use crate::blink::Blink;
 use crate::config_files::{Settings, Snippets};
 use crate::files::disk::QuitStep;
@@ -493,6 +493,9 @@ fn apply_settings(editor: &mut Editor, config: &Config) {
     editor.set_panel_settings(panel_settings(config));
     editor.set_completion_settings(completion_settings(config));
     editor.set_inline_diagnostics(inline_diagnostics(config));
+    editor.set_agent_accounts(accounts::accounts(&config.agent_accounts, |name| {
+        std::env::var_os(name)
+    }));
     editor.set_experiments(config.experimental.clone());
 }
 

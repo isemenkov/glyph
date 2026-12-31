@@ -19,10 +19,12 @@ use crate::git::snapshot::Store;
 use crate::lsp::Groups;
 use crate::paths::Paths;
 use crate::workers::{self, Workers};
-use records::{Records, Texts};
+use accounts::{Chosen, ConfigFolders};
+use records::Records;
 use store::CommentStore;
 use task::Task;
 
+pub(crate) mod accounts;
 mod look;
 pub(crate) mod processes;
 mod records;
@@ -42,6 +44,17 @@ pub(crate) enum AgentDone {
     Trusted {
         root: PathBuf,
         trusted: Result<bool, String>,
+    },
+    /// The account last chosen in the project at `root`.
+    Account {
+        root: PathBuf,
+        last: Result<Option<PathBuf>, String>,
+    },
+    /// Whether the account chosen can be used, and is remembered.
+    AccountFound {
+        folder: PathBuf,
+        found: Result<(), String>,
+        kept: Result<(), String>,
     },
     /// Whether the trusted folder is remembered.
     Kept(Result<(), String>),
@@ -116,8 +129,10 @@ pub(crate) struct AgentFiles {
     snapshots: Option<PathBuf>,
     /// The folder of the comments not sent yet.
     comments: Option<PathBuf>,
-    /// Where the agent keeps the texts of its conversations.
-    texts: Texts,
+    /// The file of the account last chosen in each project.
+    accounts: Option<PathBuf>,
+    /// Where the agent keeps its accounts and conversations.
+    folders: ConfigFolders,
 }
 
 impl AgentFiles {
@@ -126,7 +141,8 @@ impl AgentFiles {
             trusted: Some(paths.trusted_folders_file()),
             snapshots: Some(paths.snapshots_dir()),
             comments: Some(paths.agent_comments_dir()),
-            texts: Texts::find(),
+            accounts: Some(paths.agent_accounts_file()),
+            folders: ConfigFolders::find(|name| std::env::var_os(name)),
         }
     }
 }
@@ -142,7 +158,8 @@ pub(crate) struct Agents {
     ending: Vec<Receiver<()>>,
     /// The folder of the conversations kept.
     kept: Option<PathBuf>,
-    texts: Texts,
+    folders: ConfigFolders,
+    chosen: Chosen,
     /// What is kept of each open conversation.
     records: BTreeMap<u64, Records>,
     comments: CommentStore,
@@ -152,7 +169,8 @@ impl Agents {
     pub(crate) fn new(groups: Groups, files: AgentFiles) -> Self {
         Self {
             kept: files.snapshots,
-            texts: files.texts,
+            folders: files.folders,
+            chosen: Chosen::new(files.accounts),
             records: BTreeMap::new(),
             comments: CommentStore::new(files.comments),
             groups,
@@ -175,18 +193,44 @@ impl Agents {
         match request {
             AgentRequest::Trusted { root } => self.is_trusted(editor, workers, root),
             AgentRequest::Trust { root } => self.trust(editor, workers, root),
+            AgentRequest::Account { root } => self.last_account(editor, workers, root),
+            AgentRequest::UseAccount { root, folder } => {
+                self.use_account(editor, workers, root, folder);
+            }
             AgentRequest::Start {
                 conversation,
                 root,
                 session,
-            } => self.start(workers, conversation, root, session),
-            AgentRequest::List { ask, root } => self.list(editor, workers, ask, root),
+                account,
+            } => self.start(workers, conversation, root, session, account),
+            AgentRequest::List {
+                ask,
+                root,
+                accounts,
+            } => self.list(editor, workers, ask, root, accounts),
             AgentRequest::Resume {
                 conversation,
                 root,
                 session,
                 kept,
-            } => self.resume(editor, workers, conversation, root, session, kept),
+                account,
+            } => {
+                let texts = self.folders.texts(account.as_deref());
+                self.job(
+                    editor,
+                    workers,
+                    conversation,
+                    move |records| {
+                        records
+                            .resume(&texts, &root, &session, kept.as_deref())
+                            .map(Box::new)
+                    },
+                    move |result| AgentDone::Resumed {
+                        conversation,
+                        result,
+                    },
+                );
+            }
             AgentRequest::Keep {
                 conversation,
                 root,
@@ -210,6 +254,32 @@ impl Agents {
                 }
             }
             AgentRequest::End { conversation } => self.end(conversation),
+            AgentRequest::Snapshot { .. }
+            | AgentRequest::Review { .. }
+            | AgentRequest::ReviewFile { .. }
+            | AgentRequest::Reviewed { .. } => self.review(editor, workers, request),
+            AgentRequest::Leave { conversation } => {
+                let records = self.records.remove(&conversation);
+                if let Err(message) = workers::detached(move || drop(records)) {
+                    warn!("{message}");
+                }
+            }
+            AgentRequest::LookAt { ask, root, paths } => {
+                self.look_at(editor, workers, ask, root, paths);
+            }
+            AgentRequest::ReadComments { root } => self.read_comments(editor, workers, root),
+            AgentRequest::KeepComments { root, comments } => {
+                self.keep_comments(editor, workers, root, comments);
+            }
+        }
+    }
+
+    /// Saves and compares the project's states; other requests do nothing.
+    fn review<T>(&mut self, editor: &mut Editor, workers: &Workers<T>, request: AgentRequest)
+    where
+        T: From<AgentDone> + Send + 'static,
+    {
+        match request {
             AgentRequest::Snapshot {
                 conversation,
                 step,
@@ -258,19 +328,7 @@ impl Agents {
                 move |records| records.store.mark(&root, &tree, &files),
                 move |result| AgentDone::Marked { seq, result },
             ),
-            AgentRequest::Leave { conversation } => {
-                let records = self.records.remove(&conversation);
-                if let Err(message) = workers::detached(move || drop(records)) {
-                    warn!("{message}");
-                }
-            }
-            AgentRequest::LookAt { ask, root, paths } => {
-                self.look_at(editor, workers, ask, root, paths);
-            }
-            AgentRequest::ReadComments { root } => self.read_comments(editor, workers, root),
-            AgentRequest::KeepComments { root, comments } => {
-                self.keep_comments(editor, workers, root, comments);
-            }
+            _ => {}
         }
     }
 
@@ -388,32 +446,64 @@ impl Agents {
         }
     }
 
-    fn resume<T>(
-        &mut self,
+    fn last_account<T>(&self, editor: &mut Editor, workers: &Workers<T>, root: PathBuf)
+    where
+        T: From<AgentDone> + Send + 'static,
+    {
+        let chosen = self.chosen.clone();
+        let failed = root.clone();
+        let started = workers.blocking(
+            move || {
+                let last = chosen.last(&root);
+                T::from(AgentDone::Account { root, last })
+            },
+            move |message| {
+                T::from(AgentDone::Account {
+                    root: failed,
+                    last: Err(message),
+                })
+            },
+        );
+        if let Err(message) = started {
+            editor.set_message(message);
+        }
+    }
+
+    fn use_account<T>(
+        &self,
         editor: &mut Editor,
         workers: &Workers<T>,
-        conversation: u64,
         root: PathBuf,
-        session: String,
-        kept: Option<String>,
+        folder: PathBuf,
     ) where
         T: From<AgentDone> + Send + 'static,
     {
-        let texts = self.texts.clone();
-        self.job(
-            editor,
-            workers,
-            conversation,
-            move |records| {
-                records
-                    .resume(&texts, &root, &session, kept.as_deref())
-                    .map(Box::new)
+        let chosen = self.chosen.clone();
+        let failed = folder.clone();
+        let started = workers.blocking(
+            move || {
+                let found = accounts::is_there(&folder);
+                let kept = match found {
+                    Ok(()) => chosen.choose(&root, &folder),
+                    Err(_) => Ok(()),
+                };
+                T::from(AgentDone::AccountFound {
+                    folder,
+                    found,
+                    kept,
+                })
             },
-            move |result| AgentDone::Resumed {
-                conversation,
-                result,
+            move |message| {
+                T::from(AgentDone::AccountFound {
+                    folder: failed,
+                    found: Err(message),
+                    kept: Ok(()),
+                })
             },
         );
+        if let Err(message) = started {
+            editor.set_message(message);
+        }
     }
 
     fn records(&mut self, conversation: u64) -> &Records {
@@ -423,14 +513,20 @@ impl Agents {
         })
     }
 
-    fn list<T>(&self, editor: &mut Editor, workers: &Workers<T>, ask: u64, root: PathBuf)
-    where
+    fn list<T>(
+        &self,
+        editor: &mut Editor,
+        workers: &Workers<T>,
+        ask: u64,
+        root: PathBuf,
+        accounts: Vec<PathBuf>,
+    ) where
         T: From<AgentDone> + Send + 'static,
     {
-        let (kept, texts) = (self.kept.clone(), self.texts.clone());
+        let (kept, folders) = (self.kept.clone(), self.folders.clone());
         let started = workers.blocking(
             move || {
-                let result = Ok(records::list(kept.as_deref(), &texts, &root));
+                let result = Ok(records::list(kept.as_deref(), &folders, &accounts, &root));
                 T::from(AgentDone::Listed { ask, result })
             },
             move |message| {
@@ -474,6 +570,7 @@ impl Agents {
         conversation: u64,
         root: PathBuf,
         session: Option<String>,
+        account: Option<PathBuf>,
     ) where
         T: From<AgentDone> + Send + 'static,
     {
@@ -489,6 +586,8 @@ impl Agents {
             program: self.program.clone(),
             root,
             session,
+            account,
+            folders: self.folders.clone(),
             run,
             messages: received,
             closed,
@@ -530,6 +629,24 @@ impl Agents {
                     false
                 });
                 editor.agent_trust(&root, trusted);
+            }
+            AgentDone::Account { root, last } => {
+                let last = last.unwrap_or_else(|err| {
+                    warn!("cannot read the accounts chosen: {err}");
+                    None
+                });
+                editor.agent_account(&root, last.as_deref());
+            }
+            AgentDone::AccountFound {
+                folder,
+                found,
+                kept,
+            } => {
+                editor.agent_account_found(&folder, found);
+                if let Err(message) = kept {
+                    warn!("cannot keep the account chosen: {message}");
+                    editor.set_message(format!("cannot remember the account: {message}"));
+                }
             }
             AgentDone::Kept(Ok(()))
             | AgentDone::CommentsKept(Ok(()))

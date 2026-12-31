@@ -60,6 +60,7 @@ mod wrap;
 pub use activity::{
     Activities, ActivityId, LOADER_DELAY, LOADER_HOLD, LOADER_SECONDS, Loader, Origin, ServerId,
 };
+pub use agent::account::AgentAccounts;
 pub use agent::comment_box::CommentBox;
 pub use agent::comments::{CommentKind, CommentOn, SavedComment, SavedPlace};
 pub use agent::files::{FileFacts, FileQuestion, OnDisk};

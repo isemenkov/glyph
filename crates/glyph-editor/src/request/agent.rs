@@ -14,21 +14,35 @@ pub enum AgentRequest {
     Trusted { root: PathBuf },
     /// Remember that the user trusts the folder `root`.
     Trust { root: PathBuf },
-    /// Start the agent in `root`, to go on with `session` if given; what it
+    /// Say which account was last chosen in the project at `root`; the answer
+    /// goes to `Editor::agent_account`.
+    Account { root: PathBuf },
+    /// Look for `folder`, the account chosen in the project at `root`, and
+    /// remember it if it is there; the answer goes to
+    /// `Editor::agent_account_found`.
+    UseAccount { root: PathBuf, folder: PathBuf },
+    /// Start the agent in `root` with the account in the folder `account`,
+    /// or the one it takes by itself, to go on with `session` if given; what it
     /// says goes to `Editor::agent_events` with `conversation`, its end to
     /// `Editor::agent_ended`.
     Start {
         conversation: u64,
         root: PathBuf,
         session: Option<String>,
+        account: Option<PathBuf>,
     },
     /// Give the agent this message.
     Send { conversation: u64, message: Vec<u8> },
     /// End the agent and what it runs; it answers nothing any more.
     End { conversation: u64 },
-    /// List the earlier conversations in `root`; the answer goes to
-    /// `Editor::agent_conversations` with `ask`.
-    List { ask: u64, root: PathBuf },
+    /// List the earlier conversations in `root` of the accounts in these
+    /// folders, or without any of the one the agent takes by itself; the
+    /// answer goes to `Editor::agent_conversations` with `ask`.
+    List {
+        ask: u64,
+        root: PathBuf,
+        accounts: Vec<PathBuf>,
+    },
     /// Read what there is of the earlier conversation `session` in `root`,
     /// `kept` naming what Glyph kept of it; the answer goes to
     /// `Editor::agent_resumed`.
@@ -37,6 +51,7 @@ pub enum AgentRequest {
         root: PathBuf,
         session: String,
         kept: Option<String>,
+        account: Option<PathBuf>,
     },
     /// Keep this of the conversation in place of what was kept before.
     Keep {

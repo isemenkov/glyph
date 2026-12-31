@@ -77,6 +77,7 @@ error.
 | `[diagnostics]` | table of the [inline diagnostics keys](#diagnostics); each is optional (change [136](../plans/changes/136-inline-diagnostics.md)) | as listed there |
 | `[lsp]` | table of the [language server keys](#language-servers); each is optional (change [285](../plans/changes/285-semantic-tokens.md)) | as listed there |
 | `[experimental]` | table of [experiment](#experimental-features) name to `true` / `false` (change [043](../plans/changes/043-experimental-features.md)) | every one off |
+| `[agent-accounts]` | table of [account](#agent-accounts) name to its config folder (change [365](../plans/changes/365-agent-accounts.md)) | none |
 
 The font keys are read since change 014; line height follows the size
 (`round(font-size × line-height)`, `line-height` since change 118).
@@ -153,6 +154,27 @@ A language's server entry can leave any out with
 `except-features = ["semantic-tokens", "inlay-hints", "code-lens"]`, and with
 `call-hierarchy` and `type-hierarchy` those pickers. Some servers
 send hints only when their own settings ask for them.
+
+### Agent accounts
+
+Change [365](../plans/changes/365-agent-accounts.md), read by the
+experiment `agents` ([agents.md](agents.md#accounts)). A name and the
+folder Claude Code keeps the account in, in the order they are listed:
+
+```toml
+[agent-accounts]
+personal = "~/.claude"
+work = "~/.claude-2"
+```
+
+An empty name, one with control characters, a path that starts with
+neither `/` nor `~/`, and a folder named twice are errors with their line
+(`config.toml:3: agent-accounts.work: the account personal has the same
+folder`). `~` is replaced when the settings are applied; two accounts that
+are one only then keep the first, with a log line. It is no key of
+`settings()`, and `:set` refuses it: `[agent-accounts] cannot be set here,
+edit config.toml`. A reload counts for new conversations; open ones keep
+their account.
 
 ### Experimental features
 

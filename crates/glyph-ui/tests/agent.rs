@@ -9,11 +9,11 @@ use glyph_agent::{
     Action, End, Event, Mode, Part, Plan, Question, Reader, Session, Step, Text, Tool, ToolCall,
     ToolResult,
 };
-use glyph_config::{EXPERIMENTS, Experiments};
+use glyph_config::{AgentAccount, EXPERIMENTS, Experiments};
 use glyph_core::Rope;
 use glyph_editor::{
-    AgentRequest, Changes, FileFacts, FileText, Found, GitRequest, Invocation, OnDisk, Place,
-    Request,
+    AgentAccounts, AgentRequest, Changes, FileFacts, FileText, Found, GitRequest, Invocation,
+    OnDisk, Place, Request,
 };
 use insta::assert_snapshot;
 
@@ -270,6 +270,70 @@ fn the_list_of_conversations() {
         edited: None,
         kept: None,
         resumable: true,
+        account: None,
+    };
+    case.editor
+        .agent_conversations(ask.unwrap_or_default(), Ok(vec![earlier]));
+    case.resize();
+    assert_snapshot!(case.snapshot(true));
+}
+
+/// A conversation of the account `personal`, a second one named.
+fn with_accounts() -> Case {
+    let mut case = conversation(true).with_picker();
+    let account = |name: &str, folder: &str| AgentAccount {
+        name: name.to_owned(),
+        folder: PathBuf::from(folder),
+    };
+    case.editor.set_home(Some(PathBuf::from("/h")));
+    case.editor.set_agent_accounts(AgentAccounts {
+        named: vec![
+            account("personal", "/h/.claude"),
+            account("work", "/h/.claude-2"),
+        ],
+        own: Some(PathBuf::from("/h/.claude")),
+        default: Some(PathBuf::from("/h/.claude")),
+        login: None,
+    });
+    case
+}
+
+#[test]
+fn the_accounts_with_the_one_in_use() {
+    let mut case = with_accounts();
+    case.editor
+        .run("exp_agents_account", Invocation::new(Instant::now()))
+        .unwrap_or_else(|err| panic!("{err}"));
+    case.resize();
+    assert_snapshot!(case.snapshot(true));
+}
+
+#[test]
+fn the_list_of_conversations_names_their_accounts() {
+    let mut case = with_accounts();
+    case.editor.take_requests();
+    case.editor
+        .run("exp_agents_list", Invocation::new(Instant::now()))
+        .unwrap_or_else(|err| panic!("{err}"));
+    let ask = case
+        .editor
+        .take_requests()
+        .into_iter()
+        .find_map(|request| match request {
+            Request::Agent(AgentRequest::List { ask, .. }) => Some(ask),
+            _ => None,
+        });
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let earlier = Found {
+        session: "s".to_owned(),
+        first: "Rename the module.".to_owned(),
+        used: i64::try_from(now.as_secs()).unwrap_or_default(),
+        edited: None,
+        kept: None,
+        resumable: true,
+        account: Some(PathBuf::from("/h/.claude-2")),
     };
     case.editor
         .agent_conversations(ask.unwrap_or_default(), Ok(vec![earlier]));

@@ -21,6 +21,7 @@ use crate::request::{AgentRequest, Request};
 use crate::rows::Top;
 use crate::view::ViewId;
 
+pub(crate) mod account;
 pub(crate) mod choice;
 pub(crate) mod comment_box;
 pub(crate) mod comments;
@@ -35,11 +36,12 @@ mod progress;
 mod prompt;
 pub(crate) mod review;
 
+use account::AgentAccounts;
 use choice::Choosing;
 use comments::{CommentOn, Comments};
 use conversation::{Change, Key, Transcript};
 use files::{Adding, Attachments, Naming};
-use list::{AgentRow, Checking, Found, Parked};
+use list::{Checking, Found, Listed, Parked};
 use mode::Modes;
 use plan::Plans;
 use progress::{Over, Progress, STATUS_CHARS};
@@ -70,7 +72,7 @@ const MODE_ID: &str = "glyph-mode-";
 /// What the agent reads when its request cannot be shown.
 const UNREADABLE: &str = "Glyph cannot read this request, so it was refused.";
 
-pub(crate) const BUILTIN: [Command; 22] = [
+pub(crate) const BUILTIN: [Command; 23] = [
     Command {
         name: "exp_agents_new",
         doc: "Start a conversation with Claude in the project.",
@@ -117,6 +119,12 @@ pub(crate) const BUILTIN: [Command; 22] = [
         name: "exp_agents_list",
         doc: "Pick a conversation with Claude in the project: an open one, an earlier one or one from the terminal.",
         run: list::list,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "exp_agents_account",
+        doc: "Pick the Claude account of the conversation; one that has begun keeps its own, and a new one starts.",
+        run: account::choose,
         scope: Scope::Global,
     },
     Command {
@@ -331,6 +339,11 @@ enum Writes {
 struct Conversation {
     id: u64,
     root: PathBuf,
+    /// The config folder of its account; `None` for the one the agent
+    /// takes by itself.
+    account: Option<PathBuf>,
+    /// It was said that a variable decides which login is used.
+    told_login: bool,
     /// What the agent knows it by, once it said so.
     session: Option<String>,
     /// The first prompt, which names it.
@@ -374,6 +387,9 @@ pub(crate) struct Agents {
     serial: u64,
     /// The folder asked about, until it is known whether it is trusted.
     checking: Option<Checking>,
+    accounts: AgentAccounts,
+    /// The folder of the account chosen, until it is known to be there.
+    choosing: Option<PathBuf>,
     /// The current one: the one last looked at or written to. `review` is
     /// its review.
     open: Option<Conversation>,
@@ -383,7 +399,7 @@ pub(crate) struct Agents {
     found: Vec<Found>,
     listing: Option<u64>,
     /// The rows an open list shows, and what they say.
-    listed: Vec<(AgentRow, String, usize, i64)>,
+    listed: Vec<Listed>,
     /// The conversations whose states are being saved, by step.
     saving: BTreeMap<u64, u64>,
     /// When a key was pressed last.
@@ -445,8 +461,11 @@ impl Editor {
             State::Stopping => "stopping".to_owned(),
         };
         let asks = !open.questions.is_empty() || open.state == State::Untrusted;
+        let account = self
+            .account_shown(open.account.as_deref())
+            .map_or_default(|account| format!(" {account}"));
         Some(AgentStatus {
-            text: format!("{NAME} · {} · {state}", open.mode_shown()),
+            text: format!("{NAME}{account} · {} · {state}", open.mode_shown()),
             hints: if open.plans.waits.is_some() {
                 "ret open · or send what to change".to_owned()
             } else if asks {
@@ -460,22 +479,22 @@ impl Editor {
     /// Opens a new conversation; one without a prompt yet is gone to
     /// instead.
     fn open_agent(&mut self) -> Result<(), EditorError> {
-        let unused = |open: &Conversation| open.first.is_none() && open.session.is_none();
-        let unused = self
-            .agents
-            .all()
-            .find(|open| unused(open))
-            .map(|open| open.id);
-        if let Some(id) = unused {
+        if let Some(id) = self.agents.unused() {
             self.go_to_agent(id);
             return Ok(());
         }
-        self.check_agent(None)
+        let only = self.agents.accounts.only();
+        self.check_agent(None, only)
     }
 
     /// Asks whether the project's folder is trusted, for a new conversation
-    /// or to go on with an earlier one.
-    fn check_agent(&mut self, resumes: Option<Found>) -> Result<(), EditorError> {
+    /// or to go on with an earlier one. With several accounts and none given
+    /// for a new one, that is found out first.
+    fn check_agent(
+        &mut self,
+        resumes: Option<Found>,
+        account: Option<PathBuf>,
+    ) -> Result<(), EditorError> {
         let root = self.project_root().to_path_buf();
         if root.as_os_str().is_empty() {
             self.set_message("open a project first, the agent works in its folder");
@@ -484,12 +503,25 @@ impl Editor {
         if self.agent_views().is_none() {
             self.room(self.window.focused, Axis::Horizontal)?;
         }
+        let asks_account = resumes.is_none() && account.is_none() && self.agents.accounts.several();
+        self.agents.choosing = None;
         self.agents.checking = Some(Checking {
             root: root.clone(),
             resumes,
+            account,
+            asks_account,
         });
-        self.request(Request::Agent(AgentRequest::Trusted { root }));
+        if asks_account {
+            self.request(Request::Agent(AgentRequest::Account { root }));
+        } else {
+            self.ask_trusted(root);
+        }
         Ok(())
+    }
+
+    fn ask_trusted(&mut self, root: PathBuf) {
+        self.requests
+            .push(Request::Agent(AgentRequest::Trusted { root }));
     }
 
     /// Whether the user trusts `root`, asked for by a conversation to open:
@@ -498,7 +530,7 @@ impl Editor {
         let Some(checking) = self
             .agents
             .checking
-            .take_if(|checking| checking.root == root)
+            .take_if(|checking| checking.root == root && !checking.asks_account)
         else {
             return;
         };
@@ -513,6 +545,8 @@ impl Editor {
         self.agents.open = Some(Conversation {
             id,
             root: root.to_path_buf(),
+            account: checking.account,
+            told_login: false,
             session: resumes.as_ref().map(|found| found.session.clone()),
             first: resumes.as_ref().map(|found| found.first.clone()),
             used: resumes
@@ -588,7 +622,10 @@ impl Editor {
                 root: open.root.clone(),
                 session: found.session.clone(),
                 kept: found.kept.clone(),
+                account: open.account.clone(),
             }));
+        } else {
+            self.say_login_variable();
         }
     }
 
@@ -609,8 +646,10 @@ impl Editor {
             conversation: open.id,
             root: open.root.clone(),
             session: open.session.clone(),
+            account: open.account.clone(),
         };
         self.requests.push(Request::Agent(request));
+        self.say_login_variable();
         self.start_agent_mode();
     }
 
@@ -968,9 +1007,7 @@ impl Editor {
             End::Failed { kind, message } => {
                 let said = conversation::verbatim(message.trim());
                 let text = match kind {
-                    FailureKind::Login => format!(
-                        "**{NAME} is not signed in: sign in by running claude in a terminal.**\n\n{said}"
-                    ),
+                    FailureKind::Login => format!("{}\n\n{said}", self.sign_in_text()),
                     FailureKind::Limit => {
                         let until = resets
                             .and_then(clock_time)
@@ -1236,6 +1273,7 @@ impl Editor {
     /// Opens no conversation for a folder asked about but left.
     pub(crate) fn forget_agent_check(&mut self) {
         self.agents.checking = None;
+        self.agents.choosing = None;
         self.agents.adding.clear();
         self.agents.found.clear();
         self.agents.listing = None;

@@ -4,6 +4,24 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.120] - 2026-12-31 (untagged)
+
+### Added
+
+- **Experimental:** `agents`, several Claude accounts. Name their config
+  folders under `[agent-accounts]` in `config.toml` (`work =
+  "~/.claude-2"`) and pick one with `exp_agents_account`: conversations of
+  different accounts can be open together. A new conversation takes the
+  account last chosen in the project and asks when there is none. The
+  status line of the prompt and the list name the account; the list has the
+  earlier conversations of all, and each goes on with its own. Without the
+  table nothing changes.
+
+### Changed
+
+- **Experimental:** `agents`: a conversation kept with an account is not
+  listed by older versions of Glyph.
+
 ## [0.13.119] - 2026-12-31 (untagged)
 
 ### Added

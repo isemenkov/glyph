@@ -51,6 +51,7 @@ fn earlier(session: &str, first: &str) -> Found {
         edited: Some(2),
         kept: Some("folder".to_owned()),
         resumable: true,
+        account: None,
     }
 }
 
@@ -150,6 +151,7 @@ impl Talk {
                 root: PathBuf::from(ROOT),
                 session: "s1".to_owned(),
                 kept: Some("folder".to_owned()),
+                account: None,
             }]
         );
         assert!(talk.state().ends_with("reads the earlier text"));
@@ -347,6 +349,7 @@ fn an_unused_process_ends_and_the_next_prompt_goes_on() {
             conversation: 1,
             root: PathBuf::from(ROOT),
             session: Some("s1".to_owned()),
+            account: None,
         }
     );
 }
@@ -459,6 +462,7 @@ fn an_earlier_conversation_is_shown_and_goes_on() {
             conversation: 1,
             root: PathBuf::from(ROOT),
             session: Some("s1".to_owned()),
+            account: None,
         }
     );
 }
