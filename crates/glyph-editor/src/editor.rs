@@ -531,6 +531,7 @@ impl Editor {
         self.sync_change_blocks();
         self.sync_diagnostic_blocks();
         self.sync_lens_blocks();
+        self.sync_agent_files();
         self.sync_comments();
         self.queue_document_colors();
         self.queue_semantic_tokens();

@@ -4,8 +4,8 @@ use std::ops::Range;
 use glyph_core::RopeSlice;
 use glyph_core::grapheme::{snap_to_grapheme_next, snap_to_grapheme_prev};
 use glyph_core::position::line_content_len;
+use glyph_editor::explorer::EXPLORER_COLUMNS;
 use glyph_editor::explorer::EditRow;
-use glyph_editor::explorer::{EXPLORER_COLUMNS, EXPLORER_HINTS, EXPLORER_KEYS};
 use glyph_editor::lsp::symbols::kind_capture;
 use glyph_editor::picker::{Align, GAP, layout, unknown_column};
 use glyph_editor::{
@@ -113,8 +113,8 @@ impl<'a> Shown<'a> {
         };
         if explorer.help() {
             return Some(
-                EXPLORER_KEYS
-                    .iter()
+                explorer
+                    .keys()
                     .map(|(keys, does)| ((*keys).to_owned(), Some((*does).to_owned())))
                     .collect(),
             );
@@ -587,7 +587,7 @@ impl Component for Picker {
                 Shown::Picker(picker) => picker.hints(),
                 Shown::Explorer(explorer) => explorer
                     .question()
-                    .map_or_else(|| EXPLORER_HINTS.to_owned(), str::to_owned),
+                    .map_or_else(|| explorer.hints(), str::to_owned),
             };
             let room = Picker::cells(geometry.frame_box.width, frame);
             lines.push(index, &cut_right(&hints, room).0);

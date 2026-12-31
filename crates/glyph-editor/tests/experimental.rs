@@ -181,6 +181,7 @@ fn every_experimental_builtin_command_has_its_experiment() {
     assert_eq!(
         experimental,
         [
+            "exp_agents_add",
             "exp_agents_ask",
             "exp_agents_comment",
             "exp_agents_comment_delete",
@@ -190,6 +191,7 @@ fn every_experimental_builtin_command_has_its_experiment() {
             "exp_agents_comment_prev",
             "exp_agents_comments",
             "exp_agents_new",
+            "exp_agents_new_with",
             "exp_agents_review",
             "exp_agents_reviewed",
             "exp_agents_send",

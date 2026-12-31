@@ -42,6 +42,10 @@ pub enum ActionId {
     /// Show the other calls, or the other types, from the same symbol, or
     /// the next range of a review.
     SwitchView,
+    /// Add the rows' files to the conversation with the agent.
+    AddToAgent,
+    /// As `AddToAgent`, and go to the conversation.
+    OpenAgentWith,
 }
 
 /// The rows an action applies to.
@@ -76,6 +80,8 @@ const A_D: Key = key(KeyCode::Char('d'), Modifiers::ALT);
 const A_W: Key = key(KeyCode::Char('w'), Modifiers::ALT);
 const C_Q: Key = key(KeyCode::Char('q'), Modifiers::CTRL);
 const C_O: Key = key(KeyCode::Char('o'), Modifiers::CTRL);
+const A_I: Key = key(KeyCode::Char('i'), Modifiers::ALT);
+const A_SHIFT_I: Key = key(KeyCode::Char('I'), Modifiers::ALT);
 const A_O: Key = key(KeyCode::Char('o'), Modifiers::ALT);
 const A_S: Key = key(KeyCode::Char('s'), Modifiers::ALT);
 const A_U: Key = key(KeyCode::Char('u'), Modifiers::ALT);
@@ -114,6 +120,19 @@ const FILES: [Action; 3] = [
     action(RET, "open", ActionId::Accept, Marks::Many),
     SPLITS_MANY[0],
     SPLITS_MANY[1],
+];
+
+const AGENT_FILE: [Action; 1] = [action(RET, "add", ActionId::Accept, Marks::One)];
+
+/// Beside a kind's own actions while files can be added for an agent.
+const FOR_AGENT: [Action; 2] = [
+    action(A_I, "add to Claude", ActionId::AddToAgent, Marks::Many),
+    action(
+        A_SHIFT_I,
+        "open Claude with",
+        ActionId::OpenAgentWith,
+        Marks::Many,
+    ),
 ];
 
 const BUFFERS: [Action; 5] = [
@@ -244,6 +263,7 @@ impl PickerKind {
     pub const fn actions(&self) -> &'static [Action] {
         match self {
             Self::Files { .. } => &FILES,
+            Self::AgentFile { .. } => &AGENT_FILE,
             Self::Buffers => &BUFFERS,
             Self::Commands { .. } => &COMMANDS,
             Self::Jumps => &JUMPS,
@@ -291,6 +311,17 @@ impl PickerKind {
         self.actions().iter().find(|action| action.key == key)
     }
 
+    /// The actions that give the rows' files to an agent.
+    #[must_use]
+    pub const fn agent_actions(&self) -> &'static [Action] {
+        match self {
+            Self::Files { .. } | Self::Buffers | Self::Grep { .. } | Self::GitStatus { .. } => {
+                &FOR_AGENT
+            }
+            _ => &[],
+        }
+    }
+
     /// Whether rows can be marked: some action applies to marked rows.
     #[must_use]
     pub fn marks(&self) -> bool {
@@ -335,9 +366,14 @@ impl PickerKind {
     /// `A-p preview` last when rows have previews.
     #[must_use]
     pub fn hints(&self) -> String {
+        self.hints_with(&[])
+    }
+
+    /// As `hints`, those of `more` after the kind's own actions.
+    pub(crate) fn hints_with(&self, more: &[Action]) -> String {
         let mut parts: Vec<(String, &str)> = Vec::new();
         let mut marked = !self.marks();
-        for action in self.actions() {
+        for action in self.actions().iter().chain(more) {
             let opening = matches!(action.id, ActionId::Accept | ActionId::Split(_));
             if !opening && !marked {
                 parts.push(("tab".to_owned(), "mark"));

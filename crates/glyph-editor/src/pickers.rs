@@ -2,7 +2,7 @@
 //! their rows, the preview of the selected row, resuming the last one,
 //! query histories and the visits that put recent files first.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
@@ -166,6 +166,11 @@ impl Editor {
         if self.window.mode == Mode::Insert {
             return None;
         }
+        Some(self.place_picker(make))
+    }
+
+    /// As `open_picker_with`, in insert mode too, which it leaves on.
+    pub(crate) fn place_picker(&mut self, make: impl FnOnce(PickerId) -> Picker) -> PickerId {
         if self.window.prompt.is_some() {
             self.displace_question();
             self.window.prompt = None;
@@ -178,10 +183,11 @@ impl Editor {
         let id = self.serials.next_picker();
         let mut picker = make(id);
         picker.set_height(self.window.picker_height);
+        picker.set_for_agent(self.offers_agent());
         self.window.picker = Some(picker);
         self.window.message = None;
         self.window.pending.clear();
-        Some(id)
+        id
     }
 
     /// Closes the picker, keeping it to resume; the outline puts the
@@ -201,6 +207,9 @@ impl Editor {
         let changes = matches!(picker.kind(), PickerKind::CommitFiles { .. })
             .then(|| picker.changes().cloned())
             .flatten();
+        if let PickerKind::AgentFile { .. } = picker.kind() {
+            return Some(picker);
+        }
         self.pickers.last = Some(Resume {
             kind: picker.kind().clone(),
             query: picker.query().to_owned(),
@@ -539,6 +548,7 @@ impl Editor {
             PickerKind::Projects => Some((self.project_items(), Vec::new())),
             PickerKind::Replace { .. } => self.review_items().map(|items| (items, Vec::new())),
             PickerKind::Files { .. }
+            | PickerKind::AgentFile { .. }
             | PickerKind::Locations { .. }
             | PickerKind::CodeActions
             | PickerKind::CodeLenses
@@ -570,22 +580,16 @@ impl Editor {
             return;
         };
         let opened = match &resume.kind {
-            PickerKind::CodeActions | PickerKind::CodeLenses | PickerKind::Remotes { .. } => {
+            PickerKind::CodeActions
+            | PickerKind::CodeLenses
+            | PickerKind::AgentFile { .. }
+            | PickerKind::Remotes { .. } => {
                 self.set_message("nothing to resume");
                 return;
             }
             PickerKind::Files { root } => {
                 let root = root.clone();
-                let id = self.open_picker(resume.kind.clone(), resume.items.clone(), true);
-                if let (Some(id), Some(picker)) = (id, &mut self.window.picker) {
-                    picker.replace_on_next_chunk();
-                    self.requests
-                        .push(Request::Search(SearchRequest::ListFiles {
-                            picker: id,
-                            root,
-                        }));
-                }
-                id
+                self.resume_files(&resume, root)
             }
             PickerKind::Locations { .. } => {
                 self.open_picker(resume.kind.clone(), resume.items.clone(), false)
@@ -666,6 +670,16 @@ impl Editor {
         self.put_back(resume);
     }
 
+    fn resume_files(&mut self, resume: &Resume, root: PathBuf) -> Option<PickerId> {
+        let picker = self.open_picker(resume.kind.clone(), resume.items.clone(), true)?;
+        if let Some(open) = &mut self.window.picker {
+            open.replace_on_next_chunk();
+            self.requests
+                .push(Request::Search(SearchRequest::ListFiles { picker, root }));
+        }
+        Some(picker)
+    }
+
     /// What reopens the picker closed last.
     pub(crate) fn last_closed(&self) -> Option<Resume> {
         self.pickers.last.clone()
@@ -731,7 +745,9 @@ impl Editor {
         labels: Vec<String>,
         done: bool,
     ) -> bool {
-        let Some(PickerKind::Files { root }) = self.open_picker_id(picker).map(Picker::kind) else {
+        let Some(PickerKind::Files { root } | PickerKind::AgentFile { root }) =
+            self.open_picker_id(picker).map(Picker::kind)
+        else {
             return self.explorer_files(picker, labels, done);
         };
         let now = (self.pickers.clock)();
@@ -891,6 +907,22 @@ impl Editor {
         picker.target().cloned().into_iter().collect()
     }
 
+    /// The files of the open picker's rows, each once.
+    pub(crate) fn files_of_rows(&self, targets: &[Target]) -> Vec<PathBuf> {
+        let mut paths = self.status_paths(targets);
+        paths.extend(targets.iter().filter_map(|target| match target {
+            Target::Path(path) => Some(path.clone()),
+            Target::Document(id) => self.documents.get(id)?.path().map(Path::to_path_buf),
+            _ => match row_file(&self.documents, target)? {
+                RowFile::Path(path) => Some(path.to_path_buf()),
+                RowFile::Document(_) => None,
+            },
+        }));
+        let mut seen = BTreeSet::new();
+        paths.retain(|path| seen.insert(path.clone()));
+        paths
+    }
+
     /// Runs the open picker's action `id` on its rows.
     ///
     /// # Errors
@@ -901,9 +933,14 @@ impl Editor {
             return Ok(());
         };
         let kind = picker.kind().clone();
-        let Some(action) = kind.actions().iter().find(|action| action.id == id) else {
+        let Some(action) = picker.action_of(id) else {
             return Ok(());
         };
+        if let ActionId::AddToAgent | ActionId::OpenAgentWith = id {
+            let targets = self.action_targets(action.marks);
+            self.remember_picker_query();
+            return self.add_rows_to_agent(&targets, id == ActionId::OpenAgentWith);
+        }
         if id == ActionId::SendToList {
             self.send_picker_rows();
             return Ok(());
@@ -979,6 +1016,17 @@ impl Editor {
         if let [target] = targets.as_slice() {
             return self.accept_target(&kind, target.clone(), place, now);
         }
+        self.open_rows(targets, selected, place)
+    }
+
+    /// Closes the picker and opens its marked rows, the `selected` one
+    /// first.
+    fn open_rows(
+        &mut self,
+        targets: Vec<Target>,
+        selected: Option<Target>,
+        place: Place,
+    ) -> Result<(), EditorError> {
         let first = selected
             .filter(|target| targets.contains(target))
             .unwrap_or_else(|| targets[0].clone());
@@ -1159,6 +1207,11 @@ impl Editor {
         place: Place,
         now: Instant,
     ) -> Result<(), EditorError> {
+        if let (PickerKind::AgentFile { .. }, Target::Path(path)) = (kind, &target) {
+            let picker = self.window.picker.as_ref().map(Picker::id);
+            self.close_picker();
+            return picker.map_or(Ok(()), |picker| self.name_agent_file(picker, path.clone()));
+        }
         match target {
             Target::Command(entry) => {
                 let name = self
@@ -1337,6 +1390,8 @@ impl Editor {
             | ActionId::DeleteBranch
             | ActionId::RenameBranch
             | ActionId::SwitchView
+            | ActionId::AddToAgent
+            | ActionId::OpenAgentWith
             | ActionId::Replace => {}
         }
     }

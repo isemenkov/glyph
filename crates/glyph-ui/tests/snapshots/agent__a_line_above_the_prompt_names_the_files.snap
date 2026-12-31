@@ -1,0 +1,50 @@
+---
+source: crates/glyph-ui/tests/agent.rs
+expression: case.snapshot(true)
+---
+view top 0 skip 0
+background #1e1f22ff
+layer 0
+  under 0.00 0.00 560.00 24.00 #2b2d30ff
+  under 67.20 0.00 1.00 24.00 #393b40ff
+  under 135.40 0.00 1.00 24.00 #393b40ff
+  under 220.40 0.00 1.00 24.00 #393b40ff
+  text 0..1 at 8.40 2.00 clip 0.00 0.00 67.20 24.00 #9da0a8ff
+    0 "Claude"
+  text 1..2 at 76.60 2.00 clip 68.20 0.00 67.20 24.00 #6f737aff
+    1 "net.rs"
+  text 2..3 at 144.80 2.00 clip 136.40 0.00 84.00 24.00 #6f737aff
+    2 "retry.rs"
+  text 3..4 at 229.80 2.00 clip 221.40 0.00 126.00 24.00 #6f737aff
+    3 "config.rs [+]"
+layer 1
+  base #1e1f22ff
+  base 70.80 349.00 489.20 20.00 #26282eff
+  under 0.00 24.00 70.80 277.00 #1e1f22ff
+  under 70.80 28.00 8.40 20.00 #43454aff
+  under 0.00 301.00 560.00 24.00 #2b2d30ff
+  under 0.00 325.00 70.80 87.00 #1e1f22ff
+  under 0.00 349.00 70.80 20.00 #26282eff
+  under 0.00 412.00 560.00 24.00 #2b2d30ff
+  text 5..6 at 24.80 28.00 clip 0.00 24.00 70.80 277.00 #4b5059ff
+    0 "  1"
+  text 6..7 at 70.80 28.00 clip 70.80 24.00 489.20 277.00 #bcbec4ff
+    0 ""
+  text 7..8 at 8.00 303.00 clip 0.00 301.00 560.00 24.00 #6f737aff
+    0 "Claude [RO]"
+  text 8..9 at 526.80 303.00 clip 0.00 301.00 560.00 24.00 #6f737aff
+    1 "1:1"
+  text 9..10 at 24.80 349.00 clip 0.00 325.00 70.80 87.00 #a1a3abff
+    0 "  1"
+  text 10..12 at 70.80 329.00 clip 70.80 325.00 489.20 87.00 #bcbec4ff
+    0 "net.rs · retry.rs:1-2 · config.rs (unsaved text)"
+      0..50 #6f737aff
+    0 "Take the count from the settings."
+  text 12..13 at 8.00 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
+    0 "INS  net  Claude · manual · ready"
+  text 13..14 at 182.40 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
+    1 "1:34  ret send · A-ret new line · up 3 files"
+  over 348.00 349.00 2.00 20.00 #5a5d63ff
+layer 2
+  text 14..15 at 8.00 438.00 clip 0.00 436.00 560.00 24.00 #bcbec4ff
+    0 "added src/config.rs to the conversation with Claude"

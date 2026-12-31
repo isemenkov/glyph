@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 use common::Case;
 use glyph_agent::{Action, End, Event, Part, Question, Text, ToolCall};
 use glyph_config::{EXPERIMENTS, Experiments};
-use glyph_editor::Invocation;
+use glyph_core::Rope;
+use glyph_editor::{AgentRequest, FileFacts, FileText, Invocation, OnDisk, Place, Request};
 use insta::assert_snapshot;
 
 const SIZE: (f32, f32) = (560.0, 460.0);
@@ -123,5 +124,63 @@ fn a_long_command_wraps_with_wrapping_off() {
         careful: false,
     });
     events(&mut case, vec![question]);
+    assert_snapshot!(case.snapshot(true));
+}
+
+/// Files added to the conversation: a link, two lines and an unsaved text.
+fn with_files() -> Case {
+    let mut case = conversation(true);
+    let text = "fn retry() {\n    again();\n}\n";
+    case = case.keys("esc C-w k");
+    for (n, path) in [
+        "/w/net/src/net.rs",
+        "/w/net/src/net/retry.rs",
+        "/w/net/src/config.rs",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let file = FileText::new(Rope::from_str(text));
+        case.editor
+            .open_file(PathBuf::from(path), file, Place::Focused);
+        if n > 0 {
+            case = case.keys(["x x", "i a esc"][n - 1]);
+        }
+        case.editor
+            .run("exp_agents_add", Invocation::new(Instant::now()))
+            .unwrap_or_else(|err| panic!("{err}"));
+        for request in case.editor.take_requests() {
+            if let Request::Agent(AgentRequest::LookAt { ask, paths, .. }) = request {
+                let facts = paths.into_iter().map(|path| FileFacts {
+                    path,
+                    on_disk: OnDisk::Text,
+                    ignored: n == 0,
+                    real: None,
+                    outside: false,
+                });
+                case.editor.agent_files(ask, Ok(facts.collect()));
+            }
+        }
+    }
+    let mut case = case.keys("n");
+    case.editor
+        .run("exp_agents_new", Invocation::new(Instant::now()))
+        .unwrap_or_else(|err| panic!("{err}"));
+    case.editor.take_requests();
+    case.resize();
+    case
+}
+
+#[test]
+fn a_line_above_the_prompt_names_the_files() {
+    let mut case = with_files();
+    type_text(&mut case, "Take the count from the settings.");
+    assert_snapshot!(case.snapshot(true));
+}
+
+#[test]
+fn up_opens_a_row_for_each_file() {
+    let mut case = with_files().keys("up");
+    case.editor.take_requests();
     assert_snapshot!(case.snapshot(true));
 }

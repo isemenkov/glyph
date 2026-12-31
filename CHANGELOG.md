@@ -4,6 +4,20 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.115] - 2026-12-31 (untagged)
+
+### Added
+
+- **Experimental:** `agents`, files for Claude. `exp_agents_add` adds the
+  current file, or its selected lines, to the conversation, and
+  `exp_agents_new_with` goes there too; `A-i` / `A-I` do so for the marked
+  rows of files, tabs, project search and Git status, `i` / `I` in the
+  explorer. With no conversation yet, both start one. Nothing is sent
+  until you send a prompt: a line above it names the files, `up` shows
+  what is sent of each, `A-d` removes one. `@` in the prompt picks a file.
+  A file with unsaved changes is saved first or sent as its text; one that
+  may hold secrets or is outside the project is asked about.
+
 ## [0.13.114] - 2026-12-30 (untagged)
 
 ### Added

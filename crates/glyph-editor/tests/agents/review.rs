@@ -139,7 +139,7 @@ impl Talk {
         }
     }
 
-    fn message(&self) -> &str {
+    pub(super) fn message(&self) -> &str {
         self.editor.message().unwrap_or_default()
     }
 

@@ -691,12 +691,14 @@ impl Editor {
 
     /// Files moved in Glyph.
     pub(crate) fn comments_moved(&mut self, rename: impl Fn(&Path) -> Option<PathBuf>) {
+        self.agent_files_renamed(&rename);
         self.agents.comments.renamed(false, rename);
     }
 
     /// Files moved on the disk, as git tells; an open document stays where
     /// it is.
     pub(super) fn comments_renamed(&mut self, rename: impl Fn(&Path) -> Option<PathBuf>) {
+        self.agent_files_renamed(&rename);
         self.agents.comments.renamed(true, rename);
         let open: Vec<DocumentId> = self.documents.keys().copied().collect();
         for document in open {

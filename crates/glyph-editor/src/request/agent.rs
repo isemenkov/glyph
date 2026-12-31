@@ -39,6 +39,13 @@ pub enum AgentRequest {
     },
     /// Delete the saved states.
     ForgetSnapshots,
+    /// Say what the disk holds at `paths`, added in a conversation in
+    /// `root`; the answer goes to `Editor::agent_files` with `ask`.
+    LookAt {
+        ask: u64,
+        root: PathBuf,
+        paths: Vec<PathBuf>,
+    },
     /// Read the comments not sent yet of the project at `root`; the answer
     /// goes to `Editor::agent_comments`.
     ReadComments { root: PathBuf },

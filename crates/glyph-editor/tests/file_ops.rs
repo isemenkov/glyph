@@ -17,7 +17,7 @@ fn path(text: &str) -> PathBuf {
 }
 
 /// The file operation requests asked for, the others dropped.
-fn asked(editor: &mut Editor) -> Vec<Request> {
+pub(crate) fn asked(editor: &mut Editor) -> Vec<Request> {
     editor
         .take_requests()
         .into_iter()
@@ -41,7 +41,7 @@ fn batch(editor: &mut Editor) -> (u64, Vec<FileOp>) {
 }
 
 /// The renames asked about, answered with `edits`, then the batch.
-fn renamed(editor: &mut Editor, edits: Vec<WorkspaceEdit>) -> (u64, Vec<FileOp>) {
+pub(crate) fn renamed(editor: &mut Editor, edits: Vec<WorkspaceEdit>) -> (u64, Vec<FileOp>) {
     let requests = asked(editor);
     let [Request::Lsp(LspRequest::WillRenameFiles { op, .. })] = requests.as_slice() else {
         panic!("{requests:?}");
@@ -50,7 +50,7 @@ fn renamed(editor: &mut Editor, edits: Vec<WorkspaceEdit>) -> (u64, Vec<FileOp>)
     batch(editor)
 }
 
-fn all_done(editor: &mut Editor, op: u64, ops: Vec<FileOp>) {
+pub(crate) fn all_done(editor: &mut Editor, op: u64, ops: Vec<FileOp>) {
     editor.file_ops_done(
         op,
         FileOpsOutcome {

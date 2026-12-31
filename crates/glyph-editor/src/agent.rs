@@ -24,6 +24,7 @@ use crate::view::ViewId;
 pub(crate) mod comment_box;
 pub(crate) mod comments;
 mod conversation;
+pub(crate) mod files;
 mod message;
 mod place;
 mod prompt;
@@ -31,6 +32,7 @@ pub(crate) mod review;
 
 use comments::Comments;
 use conversation::{Change, Key, Transcript};
+use files::{Adding, Attachments, Naming};
 use review::Review;
 
 /// The experiment that turns the conversation on.
@@ -56,7 +58,7 @@ const UNREADABLE: &str = "Glyph cannot read this request, so it was refused.";
 const NO_CHOICES: &str =
     "Glyph cannot show a choice yet. Ask in plain text and end the turn to wait for the answer.";
 
-pub(crate) const BUILTIN: [Command; 13] = [
+pub(crate) const BUILTIN: [Command; 15] = [
     Command {
         name: "exp_agents_new",
         doc: "Start a conversation with Claude in the project, or go to the open one.",
@@ -135,6 +137,18 @@ pub(crate) const BUILTIN: [Command; 13] = [
         run: comments::send,
         scope: Scope::Global,
     },
+    Command {
+        name: "exp_agents_add",
+        doc: "Add the file or its selected lines to the conversation with Claude; nothing is sent yet.",
+        run: files::add,
+        scope: Scope::Text,
+    },
+    Command {
+        name: "exp_agents_new_with",
+        doc: "Start a conversation with the file or its selected lines, or go to the open one and add them.",
+        run: files::new_with,
+        scope: Scope::Text,
+    },
 ];
 
 /// What a document of a conversation is.
@@ -164,7 +178,7 @@ pub struct AgentStatus {
     /// The agent, what it may do and what it does now.
     pub text: String,
     /// The keys that do something now.
-    pub hints: &'static str,
+    pub hints: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -205,6 +219,8 @@ struct Conversation {
     /// The saving of the project's state the messages in `held` wait for.
     waits: Option<u64>,
     held: Vec<Vec<u8>>,
+    /// The files that go with the next prompt.
+    files: Attachments,
 }
 
 /// The conversation open, if any.
@@ -218,6 +234,9 @@ pub(crate) struct Agents {
     last_key: Option<Instant>,
     review: Option<Review>,
     pub(crate) comments: Comments,
+    /// Files on their way to the conversation, in the order added.
+    adding: VecDeque<Adding>,
+    naming: Option<Naming>,
     /// States of the project asked to be saved so far.
     steps: u64,
     /// Other questions of reviews asked so far.
@@ -262,9 +281,9 @@ impl Editor {
         Some(AgentStatus {
             text: format!("{NAME} · {} · {state}", mode_name(&open.mode)),
             hints: match open.state {
-                State::Ended => "",
-                _ if asks => "ret answer",
-                _ => "ret send · A-ret new line",
+                State::Ended => String::new(),
+                _ if asks => "ret answer".to_owned(),
+                _ => open.files.hints(),
             },
         })
     }
@@ -309,7 +328,8 @@ impl Editor {
             || self.open_agent_documents(),
             |ended| (ended.document, ended.prompt),
         );
-        let mut transcript = before.map_or_default(|ended| ended.transcript);
+        let (mut transcript, files) =
+            before.map_or_default(|ended| (ended.transcript, ended.files));
         let cleared = transcript.clear();
         self.agents.open = Some(Conversation {
             id,
@@ -325,10 +345,12 @@ impl Editor {
             resets: None,
             waits: None,
             held: Vec::new(),
+            files,
         });
         self.begin_review(root);
         self.write_conversation(Some(cleared), true);
         self.show_agent();
+        self.look_at_added();
         if trusted {
             self.start_agent();
         } else {
@@ -826,6 +848,7 @@ impl Editor {
                 conversation: open.id,
             }));
         }
+        self.agents.adding.clear();
         self.agents.comments.conversation_over();
         self.end_review();
         for window in self.all_windows_mut() {
@@ -875,6 +898,7 @@ impl Editor {
     /// Opens no conversation for a folder asked about but left.
     pub(crate) fn forget_agent_check(&mut self) {
         self.agents.checking = None;
+        self.agents.adding.clear();
     }
 
     /// Closes the conversation, as when its experiment is turned off.

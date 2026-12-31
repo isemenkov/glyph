@@ -62,6 +62,7 @@ pub use activity::{
 };
 pub use agent::comment_box::CommentBox;
 pub use agent::comments::{CommentKind, CommentOn, SavedComment, SavedPlace};
+pub use agent::files::{FileFacts, FileQuestion, OnDisk};
 pub use agent::review::{ChangedBy, ReviewAsk, ReviewFile, ReviewList, ReviewRange, Snapshot};
 pub use agent::{AgentEnd, AgentStatus};
 pub use breadcrumbs::{BreadcrumbPart, Breadcrumbs, Crumb, SYMBOLS_DEBOUNCE};

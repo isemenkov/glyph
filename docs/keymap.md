@@ -481,6 +481,8 @@ With the experiment `agents`
 |---|---|
 | `ret` in insert mode of the prompt | Send the text; with none, open the question waiting |
 | `A-ret` in insert mode of the prompt | Break the line |
+| `@` at the start of a word, in insert mode of the prompt | Pick a file to add; its name takes the place of the `@` |
+| `up` on the prompt's first row, files added | A row for each file: `up` / `down` choose one, `A-d` removes it, `down` from the last or `esc` goes back; any other key goes back and does what it does |
 | `ret` in normal mode of either, a question waiting | Open the question |
 | `y` / `n` on an open question | Allow / refuse, `n` asks for a reason first |
 | `esc`, `C-c` on an open question | Leave it for later |
@@ -488,6 +490,15 @@ With the experiment `agents`
 
 An open question takes no answer in its first 0.3 s, counted again from
 each key pressed meanwhile.
+
+A question about a file to add takes no `y` in its first 0.3 s:
+
+| Keys | May hold secrets, or is outside the project | Has unsaved changes |
+|---|---|---|
+| `y` | Add it | Save it, then add it |
+| `n` | Do not add it | Add its unsaved text |
+| `ret` | Do not add it | Nothing |
+| `esc`, `C-c` | Do not add it | Do not add it |
 
 ### Comment for an agent
 
@@ -565,12 +576,16 @@ switches the picker; `backspace` at its start goes back to files, and
 | `?` | List these prefixes |
 
 The actions of each kind (`ret` first; with marked rows, an action
-marked *many* applies to all of them):
+marked *many* applies to all of them). `A-i` and `A-I` are there only with
+the experiment `agents` on
+([agents.md](architecture/agents.md#files-for-the-agent)): they add the
+rows' files to the conversation (many), `A-I` goes there too:
 
 | Picker | Keys |
 |---|---|
-| Files (`space f`) | `ret` open, `C-v` / `C-s` open in a split right / below (many) |
-| Tabs (`space b`) | `ret` show, `C-v` / `C-s` split, `A-d` close, `A-w` save (many) |
+| Files (`space f`) | `ret` open, `C-v` / `C-s` open in a split right / below (many); `A-i` / `A-I` add to Claude |
+| File for the prompt (`@` in the prompt to an agent) | `ret` add |
+| Tabs (`space b`) | `ret` show, `C-v` / `C-s` split, `A-d` close, `A-w` save (many); `A-i` / `A-I` add to Claude |
 | Commands (`space ?`) | `ret` run |
 | Jumps (`space j`), marks (`space '`) | `ret` go to, `C-v` / `C-s` split, `C-q` keep in Locations, `A-d` remove / delete |
 | Projects (`space o`) | `ret` switch this Glyph to it, `C-o` open in a new window, `A-d` forget |
@@ -579,8 +594,8 @@ marked *many* applies to all of them):
 | Code lenses (`space A`) | `ret` run |
 | Hierarchies (`space C`, `space T`) | `ret` go to the call or type, `C-v` / `C-s` split, `A-o` calls out / in, subtypes / supertypes; `A-h` / `A-l` fold / unfold the row (the first `A-l` asks for what is under it), `A-H` / `A-L` fold / unfold all loaded |
 | Symbols (`space s`, `space S`) | `ret` go to, `C-v` / `C-s` split; outline: `A-h` / `A-l` fold / unfold the symbol, `A-H` / `A-L` fold / unfold all |
-| Project search (`space /`) | `ret` go to, `C-v` / `C-s` split, `C-q` keep in Locations, `A-R` replace across files (many, else every row); `A-r` regex, `A-c` case, `A-w` whole word, `A-f` freeze / search again; `A-J` / `A-K` first match of the next / previous file |
-| Git status (`space g g`) | `ret` open, `C-v` open beside its base (one file; many or untracked: split), `C-s` split, `A-s` stage, `A-u` unstage (many; a folder row takes its files); `A-h` / `A-l` fold / unfold the folder, `A-H` / `A-L` fold / unfold all; `A-j` / `A-k` next / previous group; `A-J` / `A-K` next / previous file |
+| Project search (`space /`) | `ret` go to, `C-v` / `C-s` split, `C-q` keep in Locations, `A-R` replace across files (many, else every row); `A-r` regex, `A-c` case, `A-w` whole word, `A-f` freeze / search again; `A-J` / `A-K` first match of the next / previous file; `A-i` / `A-I` add each file once to Claude |
+| Git status (`space g g`) | `ret` open, `C-v` open beside its base (one file; many or untracked: split), `C-s` split, `A-s` stage, `A-u` unstage (many; a folder row takes its files); `A-h` / `A-l` fold / unfold the folder, `A-H` / `A-L` fold / unfold all; `A-j` / `A-k` next / previous group; `A-J` / `A-K` next / previous file; `A-i` / `A-I` add to Claude (a folder row its files) |
 | Replace review (after `A-R`) | `ret` apply every change listed, `A-d` drop (many), `esc` cancel; `A-J` / `A-K` first change of the next / previous file |
 | Commit files (log `d`) | `ret` open (a folder: fold); `A-h` / `A-l` fold / unfold the folder, `A-H` / `A-L` fold / unfold all; `A-J` / `A-K` next / previous file |
 | Agent review (`exp_agents_review`) | `ret` open with its changes (a folder: fold); `A-o` since the last review → the last answer → the whole conversation; `A-h` / `A-l` fold / unfold the folder, `A-H` / `A-L` fold / unfold all; `A-J` / `A-K` next / previous file |
@@ -613,6 +628,7 @@ marked *many* applies to all of them):
 | `y` / `x` | Take the marked rows, else the row, to copy / to move |
 | `p` | Paste what was taken here |
 | `d` | Move the marked rows, else the row, to the trash, after asking |
+| `i` / `I` | Add the marked rows, else the row, to the conversation with Claude / and go there; only with the experiment `agents` on |
 | `q`, `esc`, `C-c` | Close; `esc` first leaves a rename, then clears the filter, then the taken entries and marks |
 
 ### Dashboard

@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use glyph_agent::Event;
 use glyph_editor::{
-    AgentEnd, AgentRequest, CommitText, Editor, ObjectId, ReviewFile, ReviewList, SavedComment,
-    Snapshot,
+    AgentEnd, AgentRequest, CommitText, Editor, FileFacts, ObjectId, ReviewFile, ReviewList,
+    SavedComment, Snapshot,
 };
 use log::{info, warn};
 use smol::channel::{self, Receiver, Sender};
@@ -22,6 +22,7 @@ use crate::workers::{self, Workers};
 use store::CommentStore;
 use task::Task;
 
+mod look;
 pub(crate) mod processes;
 mod store;
 mod task;
@@ -73,6 +74,11 @@ pub(crate) enum AgentDone {
         result: Result<Vec<SavedComment>, String>,
     },
     CommentsKept(Result<(), String>),
+    /// What the disk holds of the files to add.
+    Looked {
+        ask: u64,
+        result: Result<Vec<FileFacts>, String>,
+    },
 }
 
 /// An agent running. Dropping it ends the agent.
@@ -228,10 +234,42 @@ impl Agents {
                     warn!("{message}");
                 }
             }
+            AgentRequest::LookAt { ask, root, paths } => {
+                self.look_at(editor, workers, ask, root, paths);
+            }
             AgentRequest::ReadComments { root } => self.read_comments(editor, workers, root),
             AgentRequest::KeepComments { root, comments } => {
                 self.keep_comments(editor, workers, root, comments);
             }
+        }
+    }
+
+    /// Finds what the disk holds at `paths` on a worker.
+    fn look_at<T>(
+        &self,
+        editor: &mut Editor,
+        workers: &Workers<T>,
+        ask: u64,
+        root: PathBuf,
+        paths: Vec<PathBuf>,
+    ) where
+        T: From<AgentDone> + Send + 'static,
+    {
+        let runner = Runner::new(self.groups.clone());
+        let started = workers.blocking(
+            move || {
+                let result = Ok(look::look(&runner, &root, paths));
+                T::from(AgentDone::Looked { ask, result })
+            },
+            move |message| {
+                T::from(AgentDone::Looked {
+                    ask,
+                    result: Err(message),
+                })
+            },
+        );
+        if let Err(message) = started {
+            editor.agent_files(ask, Err(message));
         }
     }
 
@@ -385,6 +423,7 @@ impl Agents {
                 }
                 editor.agent_comments(&root, result);
             }
+            AgentDone::Looked { ask, result } => editor.agent_files(ask, result),
             AgentDone::CommentsKept(Err(message)) => {
                 warn!("cannot keep the comments: {message}");
                 editor.set_message(format!("cannot keep the comments: {message}"));

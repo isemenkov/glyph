@@ -132,7 +132,7 @@ impl StatusBar {
         parts.push(format!("{line}:{column}"));
         if let Some(agent) = &agent {
             if !agent.hints.is_empty() {
-                parts.push(agent.hints.to_owned());
+                parts.push(agent.hints.clone());
             }
         } else {
             if let Some(language) = document.language() {

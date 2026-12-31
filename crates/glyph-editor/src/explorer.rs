@@ -67,6 +67,13 @@ pub const EXPLORER_KEYS: &[(&str, &str)] = &[
     ),
 ];
 
+/// The keys there are while files can be added for an agent, as
+/// `EXPLORER_KEYS`.
+pub const EXPLORER_AGENT_KEYS: &[(&str, &str)] = &[(
+    "i  I",
+    "add the marked rows, else the row, to Claude / and go there",
+)];
+
 /// The cells of a row: the entry's type icon (`▸` for a directory with
 /// icons off), the name, a symlink's target, the git state, `●` open or
 /// `●+` modified, errors and warnings counted.
@@ -216,11 +223,19 @@ enum Step {
     PreviewLines(isize),
     PreviewPages(isize),
     Create,
-    Rename { end: bool },
+    Rename {
+        end: bool,
+    },
     Apply,
-    Take { copy: bool },
+    Take {
+        copy: bool,
+    },
     Paste,
     Delete,
+    /// Give the chosen entries to the agent, `show`ing its conversation.
+    ForAgent {
+        show: bool,
+    },
     Escape,
     Answer(bool),
     Edited,
@@ -229,6 +244,7 @@ enum Step {
 
 /// The open explorer: the directory listed, its rows and the filter.
 #[derive(Debug, Clone)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct Explorer {
     id: PickerId,
     dir: PathBuf,
@@ -270,6 +286,8 @@ pub struct Explorer {
     /// The generation of the newest `GitRequest::ExplorerStatus`.
     git_read: u64,
     opened: Opened,
+    /// Whether its entries can be added for an agent.
+    for_agent: bool,
 }
 
 /// What the explorer was opened on, for opening it again.
@@ -311,6 +329,7 @@ impl Explorer {
             git: None,
             git_read: 0,
             opened: Opened::Dir,
+            for_agent: false,
         }
     }
 
@@ -409,6 +428,26 @@ impl Explorer {
             inserted,
             error: edit.error.as_deref(),
         })
+    }
+
+    /// The hint row.
+    #[must_use]
+    pub fn hints(&self) -> String {
+        if self.for_agent {
+            format!("{EXPLORER_HINTS}  i add to Claude")
+        } else {
+            EXPLORER_HINTS.to_owned()
+        }
+    }
+
+    /// Every key and what it does, as `?` lists them.
+    pub fn keys(&self) -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+        let more = if self.for_agent {
+            EXPLORER_AGENT_KEYS
+        } else {
+            &[]
+        };
+        EXPLORER_KEYS.iter().chain(more)
     }
 
     fn path_of(&self, item: usize) -> Option<&Path> {
@@ -983,6 +1022,7 @@ impl Editor {
             self.window.picker_height,
         );
         explorer.keep = keep;
+        explorer.for_agent = self.offers_agent();
         let request = explorer.list();
         let git = explorer.read_git();
         self.window.explorer = Some(explorer);

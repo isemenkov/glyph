@@ -343,7 +343,7 @@ impl Editor {
     /// The absolute paths of the files the status rows `targets` stand
     /// for, each once, in order: a folder or header row stands for every
     /// file under it in its group.
-    fn status_paths(&self, targets: &[Target]) -> Vec<PathBuf> {
+    pub(crate) fn status_paths(&self, targets: &[Target]) -> Vec<PathBuf> {
         self.status_bases(targets)
             .into_iter()
             .map(|(path, _)| path)

@@ -375,7 +375,9 @@ commands. It builds on `glyph-core` for text and transactions,
   (change [136](../plans/changes/136-inline-diagnostics.md)), ordered
   before `GitRequest::Diff` so its rows touch their line,
   `BlockSource::Comments` for the comments for an agent on the line above
-  ([agents.md](agents.md#comments)),
+  ([agents.md](agents.md#comments)), `BlockSource::AgentFiles` for the
+  files above an agent's prompt
+  ([agents.md](agents.md#files-for-the-agent)),
   `BlockSource::GitDiff` for the inline changes (change
   [065](../plans/changes/065-inline-changes.md),
   [git.md](git.md#inline-changes)), `BlockSource::DiffSplit` for the
@@ -2189,7 +2191,8 @@ left out of completion and the palette). Current: `exp_snippets_next`,
 `exp_agents_review`, `exp_agents_reviewed`, `exp_agents_comment`,
 `exp_agents_ask`, `exp_agents_comment_file`, `exp_agents_comment_edit`,
 `exp_agents_comment_delete`, `exp_agents_comment_next`,
-`exp_agents_comment_prev`, `exp_agents_comments` and `exp_agents_send`
+`exp_agents_comment_prev`, `exp_agents_comments`, `exp_agents_send`,
+`exp_agents_add` and `exp_agents_new_with`
 (experiment `agents`,
 [agents.md](agents.md#in-the-editor)).
 
@@ -2461,7 +2464,7 @@ not used; the keys are fixed:
 prompt that takes text (`PromptKind::takes_text`: all but `Quit`,
 `Recover`, `FileQuestion`, `GitAbort`, `GitDetach`, `GitReword`,
 `StashDrop`, `BranchDelete`, `KeepPassword`,
-`ForgetPassword`, `AgentTrust`, `AgentQuestion`) takes `C-v` / `C-V` and `C-r`,
+`ForgetPassword`, `AgentTrust`, `AgentQuestion`, `AgentFile`) takes `C-v` / `C-V` and `C-r`,
 `Answer` and `Secret` too. `Prompt::insert_pasted` makes the text one
 line: one trailing line break is cut, every other break (`\r\n`, `\n`,
 lone `\r`) and tab becomes a space, other control characters are

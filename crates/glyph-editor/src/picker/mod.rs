@@ -59,6 +59,8 @@ impl fmt::Display for PickerId {
 pub enum PickerKind {
     /// The files under `root`, by their path relative to it.
     Files { root: PathBuf },
+    /// As `Files`, to name one in the prompt to an agent.
+    AgentFile { root: PathBuf },
     /// The open documents.
     Buffers,
     /// Every registered and `:` command, given the count and register the
@@ -287,7 +289,7 @@ impl PickerKind {
     #[must_use]
     pub const fn columns(&self) -> &'static [Column] {
         match self {
-            Self::Files { .. } => &FILES,
+            Self::Files { .. } | Self::AgentFile { .. } => &FILES,
             Self::Projects => &PROJECTS,
             Self::Buffers => &BUFFERS,
             Self::Commands { .. } => &COMMANDS,
@@ -319,6 +321,7 @@ impl PickerKind {
                 debounce: GREP_PAUSE,
             },
             Self::Files { .. }
+            | Self::AgentFile { .. }
             | Self::GitStatus { .. }
             | Self::Symbols { .. }
             | Self::WorkspaceSymbols { .. }
@@ -354,7 +357,7 @@ impl PickerKind {
     #[must_use]
     pub const fn name(&self) -> &'static str {
         match self {
-            Self::Files { .. } => "files",
+            Self::Files { .. } | Self::AgentFile { .. } => "files",
             Self::Buffers => "buffers",
             Self::Commands { .. } => "commands",
             Self::Jumps => "jumps",
@@ -520,6 +523,8 @@ pub struct Picker {
     /// What the count says in place of the matches, as grep's.
     note: Option<String>,
     live: Live,
+    /// Whether its files can be added for an agent.
+    for_agent: bool,
 }
 
 impl Picker {
@@ -552,6 +557,7 @@ impl Picker {
             prefix: None,
             note: None,
             live: Live::default(),
+            for_agent: false,
         }
     }
 
@@ -868,9 +874,33 @@ impl Picker {
             && changes.is_header(n)
             && let Some(group) = changes.group(n)
         {
-            return action::group_hints(group);
+            let hints = action::group_hints(group);
+            return self.agent_actions().iter().fold(hints, |hints, action| {
+                format!("{hints}  {} {}", action.key, action.label)
+            });
         }
-        self.kind.hints()
+        self.kind.hints_with(self.agent_actions())
+    }
+
+    pub(crate) const fn set_for_agent(&mut self, on: bool) {
+        self.for_agent = on;
+    }
+
+    const fn agent_actions(&self) -> &'static [Action] {
+        if self.for_agent {
+            self.kind.agent_actions()
+        } else {
+            &[]
+        }
+    }
+
+    /// The action `id` of the kind, or of those for an agent.
+    pub(crate) fn action_of(&self, id: ActionId) -> Option<&'static Action> {
+        self.kind
+            .actions()
+            .iter()
+            .chain(self.agent_actions())
+            .find(|action| action.id == id)
     }
 
     /// Moves the selection off a context row, the way `forward` says,
@@ -1037,6 +1067,9 @@ impl Picker {
         }
         if let PickerKind::Hierarchy { view } = &self.kind {
             return Some(vec![part(view.title().to_owned(), None)]);
+        }
+        if let PickerKind::AgentFile { .. } = self.kind {
+            return Some(vec![part("File for the prompt".to_owned(), None)]);
         }
         let label = self.kind.label()?;
         let always = matches!(self.kind, PickerKind::Line { .. } | PickerKind::Prefixes);
@@ -1702,7 +1735,8 @@ impl Picker {
             KeyCode::Char('c') if ctrl => return KeyResult::Close,
             _ => {}
         }
-        if let Some(action) = self.kind.action(key) {
+        let for_agent = self.agent_actions().iter().find(|action| action.key == key);
+        if let Some(action) = self.kind.action(key).or(for_agent) {
             return KeyResult::Action(action.id);
         }
         if let Some(result) = self.fold_key(key) {

@@ -857,6 +857,7 @@ fn the_keymap_doc_lists_every_typed_command() {
 fn picker_row(kind: &PickerKind) -> &'static str {
     match kind {
         PickerKind::Files { .. } => "Files",
+        PickerKind::AgentFile { .. } => "File for the prompt",
         PickerKind::Buffers => "Tabs",
         PickerKind::Commands { .. } => "Commands",
         PickerKind::Jumps | PickerKind::Marks => "Jumps",
@@ -886,6 +887,7 @@ fn picker_kinds() -> Vec<PickerKind> {
     assert!(id.is_some());
     vec![
         PickerKind::Files { root: root.clone() },
+        PickerKind::AgentFile { root: root.clone() },
         PickerKind::Buffers,
         PickerKind::Review {
             range: ReviewRange::Reviewed,
@@ -968,6 +970,7 @@ fn the_keymap_doc_lists_every_picker_action() {
         let missing: Vec<String> = kind
             .actions()
             .iter()
+            .chain(kind.agent_actions())
             .filter(|action| !listed.contains(&action.key))
             .map(|action| action.key.to_string())
             .collect();
@@ -1003,6 +1006,7 @@ fn the_keymap_doc_lists_the_explorer_keys_its_help_lists() {
         .collect();
     let help: BTreeSet<String> = glyph_editor::explorer::EXPLORER_KEYS
         .iter()
+        .chain(glyph_editor::explorer::EXPLORER_AGENT_KEYS)
         .flat_map(|(keys, _)| keys.split_whitespace().map(str::to_owned))
         .collect();
     let missing: Vec<_> = help.difference(&documented).collect();

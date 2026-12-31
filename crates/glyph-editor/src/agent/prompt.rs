@@ -21,7 +21,7 @@ use crate::request::{AgentRequest, Request};
 const IDLE: Duration = Duration::from_secs(1);
 /// How long an open question takes no key, counted again from each one
 /// pressed meanwhile, so that keys meant for a text answer nothing.
-const DEAF: Duration = Duration::from_millis(300);
+pub(super) const DEAF: Duration = Duration::from_millis(300);
 /// What the agent reads for a no without a reason.
 const REFUSED: &str = "The user refused this.";
 
@@ -53,18 +53,33 @@ impl Editor {
                 }
             })
         };
+        if in_prompt && let Some(result) = self.agent_files_key(press) {
+            return Some(result);
+        }
+        if inserting && let Some(result) = self.agent_name_key(press, now) {
+            return Some(result);
+        }
         if inserting && is(Modifiers::ALT) {
             return Some(self.run("insert_newline", Invocation::new(now)));
         }
         if !is(Modifiers::NONE) {
             return None;
         }
-        if inserting && !self.agent_prompt_is_blank() && open.state != State::Untrusted {
+        let untrusted = self.agents.open.as_ref()?.state == State::Untrusted;
+        if inserting && !self.agent_prompt_is_blank() && !untrusted {
             return Some(self.send_agent_prompt(now));
         }
         if waits {
             self.open_agent_question(now);
             return Some(Ok(()));
+        }
+        let files = self
+            .agents
+            .open
+            .as_ref()
+            .is_some_and(|open| !open.files.is_empty());
+        if inserting && files {
+            self.set_message("write what to do with the files first");
         }
         inserting.then_some(Ok(()))
     }
@@ -94,7 +109,21 @@ impl Editor {
         let len = doc.rope.len_chars();
         let text = doc.rope.to_string();
         let text = text.trim_end();
-        self.tell_agent_text(text);
+        let (files, named) = match self.files_to_send() {
+            Ok(files) => files,
+            Err(why) => {
+                self.set_message(why);
+                return Ok(());
+            }
+        };
+        if files.is_empty() {
+            self.tell_agent_text(text);
+        } else {
+            self.tell_agent_shown(&format!("{text}\n\n{files}"), &format!("{text}\n\n{named}"));
+        }
+        if let Some(open) = &mut self.agents.open {
+            open.files.clear();
+        }
         self.window.popups.close_completion();
         self.seal_focused();
         let changes = ChangeSet::from_edits(len, [Edit::delete(0, len)])?;
@@ -107,6 +136,11 @@ impl Editor {
     /// Sends the text, shown in the conversation; it starts a turn, or
     /// waits for the end of the one under way.
     pub(super) fn tell_agent_text(&mut self, text: &str) {
+        self.tell_agent_shown(text, text);
+    }
+
+    /// As `tell_agent_text`, the conversation showing `shown` for it.
+    fn tell_agent_shown(&mut self, text: &str, shown: &str) {
         let Some(open) = &mut self.agents.open else {
             return;
         };
@@ -116,7 +150,7 @@ impl Editor {
         }
         let change = open
             .transcript
-            .push(Key::Note, false, conversation::quoted(text));
+            .push(Key::Note, false, conversation::quoted(shown));
         self.write_conversation(Some(change), true);
         if starts {
             let waits = self.save_before_prompt();
@@ -364,13 +398,13 @@ impl Editor {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Answer {
+pub(super) enum Answer {
     Yes,
     No,
     Later,
 }
 
-fn answer_of(press: &KeyPress) -> Option<Answer> {
+pub(super) fn answer_of(press: &KeyPress) -> Option<Answer> {
     std::iter::once(press.key)
         .chain(press.fallback)
         .find_map(|key| match key.code {

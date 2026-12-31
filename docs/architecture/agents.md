@@ -147,6 +147,53 @@ comments (change
 [339](../plans/changes/339-research-agents.md)); those of files, answers,
 lines that are gone, changed and repeated texts were not in them.
 
+## Files for the agent
+
+`agent/files.rs`, change [353](../plans/changes/353-files-for-the-agent.md).
+Files are added to the next prompt; adding sends nothing. A message names
+what was added.
+
+- **From where**: `exp_agents_add` takes the current file, or its selected
+  lines when more than the cursor's char is selected; `A-i` the marked
+  rows of files, tabs, project search and Git status (each file once, a
+  folder row of Git status its files); `i` those of the explorer.
+  `exp_agents_new_with`, `A-I` and `I` go to the conversation too. With
+  none open, each of them starts one, after the question about the folder;
+  a `no` there forgets the files. While the experiment is off, or over
+  ssh, these keys are neither there nor listed.
+- **The prompt**: a line above it (`BlockSource::AgentFiles`) names the
+  files; `up` on the first row opens a row for each, with what is sent and
+  its size ([keymap.md](../keymap.md#conversation-with-an-agent)). Files
+  alone are not sent. Once sent, they are gone from the list; undo brings
+  back the text only.
+- **`@`** at the start of a word picks a file (`PickerKind::AgentFile`),
+  adds it and puts its name in place of the `@`. The name stands without
+  the `@`: Claude Code reads `@path` by itself, and would take the older
+  text on the disk of a file with unsaved changes.
+
+| File | What is sent |
+|---|---|
+| Saved, any size | Its path; the agent reads it |
+| Selected lines, up to 256 KB | Their text as it was when added, path and line numbers; whole lines, an entry for each range |
+| With unsaved changes, up to 256 KB | Glyph offers to save it first; else its text when the prompt is sent, and that the file on the disk is older and not to be edited. Saved meanwhile: its path |
+| With more unsaved or selected | Refused, with what to do instead |
+| Image or other binary | Its path; the latter marked `binary` |
+| Ignored by git | Its path, marked `ignored` |
+| Folder | Its path |
+| May hold secrets (`.env*`, `*.pem`, `*.key`, `id_*`, `credentials*`), also behind a link | Asked about each time, `no` first; the question says that the agent can read it by itself |
+| Outside the project, also through a link | Asked about with its full path |
+| Missing, neither file nor folder, or a name that is no UTF-8 | Left out, and named |
+
+Paths are told from the project's root, one to a line. One with chars
+other than letters, digits and a few signs stands in quotes as in JSON, so
+that a line break in a name cannot start another entry. Texts are fenced
+with more backticks than they hold.
+
+What the disk holds is found off the UI thread (`AgentRequest::LookAt`,
+`agent/look.rs` in `glyph`): kind, a NUL in the first 8 KB, the real path,
+and `git check-ignore`. The wording of the message has not been tried with
+the real `claude` yet.
+
 ## Trust
 
 `claude -p` runs the hooks of a project without asking, so Glyph asks

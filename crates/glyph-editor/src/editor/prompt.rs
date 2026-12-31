@@ -268,6 +268,10 @@ impl Editor {
                 self.agent_question_key(press, id, *since, now);
                 Ok(())
             }
+            PromptKind::AgentFile { question, since } => {
+                self.agent_file_key(press, *question, *since, now);
+                Ok(())
+            }
             PromptKind::AgentComment { dropping, .. } => self
                 .comment_box_key(press, *dropping)
                 .unwrap_or_else(|| self.line_key(press, now)),
@@ -539,6 +543,7 @@ impl Editor {
             | PromptKind::BranchDelete { .. }
             | PromptKind::AgentTrust
             | PromptKind::AgentQuestion { .. }
+            | PromptKind::AgentFile { .. }
             | PromptKind::AgentComment { .. }
             | PromptKind::Answer
             | PromptKind::Secret => {

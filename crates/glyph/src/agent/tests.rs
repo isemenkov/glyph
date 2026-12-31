@@ -567,3 +567,30 @@ fn a_comment_not_sent_reaches_the_agent_after_a_restart() {
     fixture.until("the comment sent is still kept", |_| kept() == 0);
     fixture.agents.stop();
 }
+
+#[test]
+fn a_file_added_reaches_the_agent_with_the_prompt() {
+    let script = "while read -r line; do printf '%s\\n' \"$line\" >> got; done\n";
+    let mut fixture = Fixture::new(script);
+    let project = fixture.dir.path().join("project");
+    let path = project.join("a b.txt");
+    fs::write(&path, "one\n").unwrap_or_else(|err| panic!("{err}"));
+    let text = FileText::new(Rope::from_str("one\n"));
+    fixture.editor.open_file(path, text, Place::Focused);
+    fixture.command("exp_agents_add");
+    fixture.until("the trust question", Fixture::asked_trust);
+    fixture.keys("y");
+    fixture.until("the file is not added", |f| {
+        f.editor
+            .message()
+            .is_some_and(|message| message.starts_with("added a b.txt"))
+    });
+    fixture.send("Look.");
+    fixture.until("nothing sent", |f| f.file("got").contains("Look."));
+    assert!(
+        fixture
+            .file("got")
+            .contains(r#"Look.\n\nThe user added these files:\n- \"a b.txt\""#)
+    );
+    fixture.agents.stop();
+}

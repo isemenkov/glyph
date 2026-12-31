@@ -84,6 +84,8 @@ impl Explorer {
             KeyCode::Char('x') => return Step::Take { copy: false },
             KeyCode::Char('p') => return Step::Paste,
             KeyCode::Char('d') => return Step::Delete,
+            KeyCode::Char('i') if self.for_agent => return Step::ForAgent { show: false },
+            KeyCode::Char('I') if self.for_agent => return Step::ForAgent { show: true },
             KeyCode::Char('j') => self.step_by(1),
             KeyCode::Char('k') => self.step_by(-1),
             KeyCode::Char('g') if g => self.go_to(0),
@@ -274,6 +276,15 @@ impl Editor {
             Step::Take { copy } => self.explorer_take(copy),
             Step::Paste => self.explorer_paste(),
             Step::Delete => self.explorer_delete(),
+            Step::ForAgent { show } => {
+                let Some(explorer) = &self.window.explorer else {
+                    return Ok(());
+                };
+                let paths = explorer.chosen().into_iter().map(|(path, _)| path);
+                let paths = paths.collect();
+                self.close_explorer();
+                return self.add_paths_to_agent(paths, show);
+            }
             Step::Answer(yes) => self.answer_file_question(yes),
             Step::Escape => {
                 let marked = self

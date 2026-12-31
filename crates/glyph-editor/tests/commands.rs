@@ -13,7 +13,7 @@ use proptest::prelude::*;
 const N: Mode = Mode::Normal;
 const I: Mode = Mode::Insert;
 
-const NAMES: [&str; 282] = [
+const NAMES: [&str; 284] = [
     "move_char_left",
     "move_char_right",
     "move_line_down",
@@ -55,6 +55,7 @@ const NAMES: [&str; 282] = [
     "exp_snippets_next",
     "exp_snippets_prev",
     "exp_snippets_end",
+    "exp_agents_add",
     "exp_agents_ask",
     "exp_agents_comment",
     "exp_agents_comment_delete",
@@ -65,6 +66,7 @@ const NAMES: [&str; 282] = [
     "exp_agents_comments",
     "exp_agents_send",
     "exp_agents_new",
+    "exp_agents_new_with",
     "exp_agents_review",
     "exp_agents_reviewed",
     "exp_agents_stop",

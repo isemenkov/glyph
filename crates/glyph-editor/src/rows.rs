@@ -130,6 +130,8 @@ pub enum BlockSource {
     Diagnostics,
     /// The comments for an agent on the line above.
     Comments,
+    /// The files that go with an agent's prompt, above its first line.
+    AgentFiles,
     /// The lines at `HEAD` of the changed hunks, with the inline changes
     /// shown.
     GitDiff,

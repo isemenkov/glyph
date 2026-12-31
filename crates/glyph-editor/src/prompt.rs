@@ -6,6 +6,7 @@ use std::time::Instant;
 use glyph_git::{ObjectId, Repo};
 
 use crate::agent::comments::CommentKind;
+use crate::agent::files::FileQuestion;
 use crate::line::{self, LineInput};
 use crate::shell::ShellAction;
 
@@ -124,6 +125,12 @@ pub enum PromptKind {
     AgentQuestion { id: String, since: Instant },
     /// Why the agent's request with this id is refused.
     AgentRefusal { id: String },
+    /// Whether to add a file for the agent, or to save it first; open, or
+    /// last pressed a `y` too soon, `since` then.
+    AgentFile {
+        question: FileQuestion,
+        since: Option<Instant>,
+    },
     /// A comment for the agent, of any number of lines, written in its box
     /// in the text; with `dropping`, whether to drop it.
     AgentComment {
@@ -168,6 +175,7 @@ impl PromptKind {
             | Self::StashDrop { .. }
             | Self::BranchDelete { .. }
             | Self::AgentTrust
+            | Self::AgentFile { .. }
             | Self::AgentQuestion { .. } => false,
         }
     }
@@ -178,7 +186,10 @@ impl PromptKind {
     pub(crate) const fn is_of_agent(&self) -> bool {
         matches!(
             self,
-            Self::AgentTrust | Self::AgentQuestion { .. } | Self::AgentRefusal { .. }
+            Self::AgentTrust
+                | Self::AgentQuestion { .. }
+                | Self::AgentRefusal { .. }
+                | Self::AgentFile { .. }
         )
     }
 

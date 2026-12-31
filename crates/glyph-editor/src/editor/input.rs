@@ -520,7 +520,7 @@ impl Editor {
         typed
     }
 
-    fn type_text(&mut self, text: &str, now: Instant) -> Result<bool, EditorError> {
+    pub(crate) fn type_text(&mut self, text: &str, now: Instant) -> Result<bool, EditorError> {
         if let Some(picker) = &mut self.window.picker {
             let typed = printable(Some(text)).is_some();
             if typed {

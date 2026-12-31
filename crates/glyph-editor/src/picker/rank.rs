@@ -143,6 +143,7 @@ fn ranked_on(
 ) -> Ranked {
     let config = match kind {
         PickerKind::Files { .. }
+        | PickerKind::AgentFile { .. }
         | PickerKind::Projects
         | PickerKind::GitStatus { .. }
         | PickerKind::CommitFiles { .. }

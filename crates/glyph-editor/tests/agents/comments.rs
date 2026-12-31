@@ -57,7 +57,7 @@ impl Talk {
             .unwrap_or_else(|err| panic!("{err}"));
     }
 
-    fn do_command(&mut self, name: &str) {
+    pub(super) fn do_command(&mut self, name: &str) {
         run(&mut self.editor, name, 1, self.now);
     }
 
