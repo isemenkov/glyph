@@ -1,0 +1,86 @@
+---
+source: crates/glyph-ui/tests/agent.rs
+expression: page(&answers)
+---
+view top 0
+background #1e1f22ff
+layer 0
+  under 0.00 0.00 700.00 24.00 #2b2d30ff
+  under 285.60 0.00 1.00 24.00 #393b40ff
+  under 286.60 0.00 117.60 24.00 #1e1f22ff
+  under 286.60 22.00 117.60 2.00 #a1a3abff
+  text 0..1 at 8.40 2.00 clip 0.00 0.00 285.60 24.00 #6f737aff
+    0 "…ad the retry count from the se…"
+  text 1..2 at 295.00 2.00 clip 286.60 0.00 117.60 24.00 #9da0a8ff
+    1 "Claude usage"
+layer 1
+  base #1e1f22ff
+  base 70.80 28.00 629.20 20.00 #26282eff
+  under 0.00 24.00 70.80 435.00 #1e1f22ff
+  under 0.00 28.00 70.80 20.00 #26282eff
+  under 70.80 28.00 8.40 20.00 #5a5d63ff
+  under 0.00 459.00 700.00 24.00 #2b2d30ff
+  under 0.00 483.00 70.80 89.00 #1e1f22ff
+  under 70.80 487.00 8.40 20.00 #43454aff
+  under 0.00 572.00 700.00 24.00 #2b2d30ff
+  text 3..4 at 24.80 28.00 clip 0.00 24.00 70.80 435.00 #a1a3abff
+    0 "  1"
+  text 4..25 at 24.80 48.00 clip 0.00 24.00 70.80 435.00 #4b5059ff
+    1 "  2"
+    2 "  3"
+    3 "  4"
+    4 "  5"
+    5 "  6"
+    6 "  7"
+    7 "  8"
+    8 "  9"
+    9 " 10"
+    10 " 11"
+    11 " 12"
+    12 " 13"
+    13 " 14"
+    14 " 15"
+    15 " 16"
+    16 " 17"
+    17 " 18"
+    18 " 19"
+    19 " 20"
+    20 " 21"
+    21 " 22"
+  text 25..47 at 70.80 28.00 clip 70.80 24.00 629.20 435.00 #bcbec4ff
+    0 "# Claude usage"
+    1 ""
+    2 "Plan Pro · as of 14:05 · r asks again"
+    3 ""
+    4 "## Limits"
+    5 ""
+    6 "five hours      ████████░░░░░░░░░░░░  42%"
+    7 "week            ███░░░░░░░░░░░░░░░░░  18%"
+    8 "extra usage     off"
+    9 ""
+    10 "## This conversation: Read the retry count from the settings."
+    11 ""
+    12 "context         31%, 62k of 200k tokens"
+    13 "time            12 min, Claude answered for 7 min"
+    14 "lines           +48 -12"
+    15 "at API prices   about $1.84, not billed: your plan pays"
+    16 ""
+    17 "model           read     from cache   written"
+    18 "Opus 5.6        12k      840k         9k"
+    19 "Haiku 5.5       3k       0            400"
+    20 ""
+    21 "## What used the limits"
+  text 47..48 at 8.00 461.00 clip 0.00 459.00 700.00 24.00 #9da0a8ff
+    0 "NOR  net  Claude usage [RO]"
+  text 48..49 at 490.40 461.00 clip 0.00 459.00 700.00 24.00 #9da0a8ff
+    1 "1:1  markdown  UTF-8  LF"
+  text 49..50 at 24.80 487.00 clip 0.00 483.00 70.80 89.00 #4b5059ff
+    0 "  1"
+  text 50..51 at 70.80 487.00 clip 70.80 483.00 629.20 89.00 #bcbec4ff
+    0 ""
+  text 51..52 at 8.00 574.00 clip 0.00 572.00 700.00 24.00 #6f737aff
+    0 "Claude · manual · ready · 5h 42% · week 18% · context 31%"
+  text 52..53 at 666.80 574.00 clip 0.00 572.00 700.00 24.00 #6f737aff
+    1 "1:1"
+  over 692.00 24.00 6.00 304.50 #ffffff4d
+layer 2

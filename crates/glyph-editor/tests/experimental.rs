@@ -204,6 +204,7 @@ fn every_experimental_builtin_command_has_its_experiment() {
             "exp_agents_reviewed",
             "exp_agents_send",
             "exp_agents_stop",
+            "exp_agents_usage",
             "exp_snippets_end",
             "exp_snippets_next",
             "exp_snippets_prev"

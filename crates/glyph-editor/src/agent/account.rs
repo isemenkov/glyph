@@ -83,7 +83,7 @@ impl Editor {
 
     /// The name of the account in `folder`, or of the one the agent takes
     /// when it is told none; the folder for one without a name.
-    fn account_name(&self, folder: Option<&Path>) -> Option<String> {
+    pub(super) fn account_name(&self, folder: Option<&Path>) -> Option<String> {
         let accounts = &self.agents.accounts;
         let folder = folder.or(accounts.own.as_deref())?;
         let name = accounts.of(folder).map_or_else(
@@ -121,16 +121,28 @@ impl Editor {
             );
         };
         let name = self.account_name(Some(folder)).unwrap_or_default();
+        format!(
+            "**{NAME} is not signed in to the account {name}: sign in by running this in a \
+             terminal.**\n\n    {}",
+            self.sign_in_command(Some(folder))
+        )
+    }
+
+    /// What signs in to the account in `folder` in a terminal.
+    pub(super) fn sign_in_command(&self, folder: Option<&Path>) -> String {
+        let accounts = &self.agents.accounts;
+        let Some(folder) = folder.filter(|folder| {
+            accounts.of(folder).is_some() || accounts.own.as_deref() != Some(folder)
+        }) else {
+            return "claude auth login".to_owned();
+        };
         let variable = if self.agents.accounts.default.as_deref() == Some(folder) {
             "env -u CLAUDE_CONFIG_DIR".to_owned()
         } else {
             let folder = in_shell(&self.root_label(folder), folder);
             format!("CLAUDE_CONFIG_DIR={folder}")
         };
-        format!(
-            "**{NAME} is not signed in to the account {name}: sign in by running this in a \
-             terminal.**\n\n    {variable} claude auth login"
-        )
+        format!("{variable} claude auth login")
     }
 
     /// Says once in the conversation that a variable decides which login is

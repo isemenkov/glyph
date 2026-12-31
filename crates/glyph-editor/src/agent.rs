@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use glyph_agent::{Action, End, Event, FailureKind, LimitState, Part, Question, Text};
+use glyph_agent::{Action, End, Event, FailureKind, Fill, LimitState, Part, Question, Taken, Text};
 use glyph_config::Experiments;
 use glyph_core::{Assoc, ChangeSet, Edit, Rope, Selection};
 
@@ -30,11 +30,13 @@ pub(crate) mod files;
 pub(crate) mod list;
 mod message;
 mod mode;
+mod page;
 mod place;
 mod plan;
 mod progress;
 mod prompt;
 pub(crate) mod review;
+mod usage;
 
 use account::AgentAccounts;
 use choice::Choosing;
@@ -46,6 +48,7 @@ use mode::Modes;
 use plan::Plans;
 use progress::{Over, Progress, STATUS_CHARS};
 use review::Review;
+use usage::Usages;
 
 /// The experiment that turns the conversation on.
 pub const EXPERIMENT: &str = "agents";
@@ -72,7 +75,7 @@ const MODE_ID: &str = "glyph-mode-";
 /// What the agent reads when its request cannot be shown.
 const UNREADABLE: &str = "Glyph cannot read this request, so it was refused.";
 
-pub(crate) const BUILTIN: [Command; 23] = [
+pub(crate) const BUILTIN: [Command; 24] = [
     Command {
         name: "exp_agents_new",
         doc: "Start a conversation with Claude in the project.",
@@ -125,6 +128,12 @@ pub(crate) const BUILTIN: [Command; 23] = [
         name: "exp_agents_account",
         doc: "Pick the Claude account of the conversation; one that has begun keeps its own, and a new one starts.",
         run: account::choose,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "exp_agents_usage",
+        doc: "Show how much of the limits of each Claude account is used, when they reset, and what the conversation took.",
+        run: usage::show,
         scope: Scope::Global,
     },
     Command {
@@ -221,6 +230,8 @@ pub(crate) enum AgentPart {
     Prompt(DocumentId),
     /// The last plan offered in it.
     Plan(DocumentId),
+    /// The page with usage and limits, of no conversation.
+    Usage,
 }
 
 /// How the agent's process ended by itself.
@@ -241,6 +252,9 @@ pub enum AgentEnd {
 pub struct AgentStatus {
     /// The agent, what it may do and what it does now.
     pub text: String,
+    /// The limits and the context, each part to stand after `text`; what
+    /// does not fit is left out from the end.
+    pub usage: Vec<String>,
     /// The keys that do something now.
     pub hints: String,
 }
@@ -282,7 +296,7 @@ impl AgentPart {
         match self {
             Self::Conversation => Some(CommentOn::Answer),
             Self::Plan(_) => Some(CommentOn::Plan),
-            Self::Prompt(_) => None,
+            Self::Prompt(_) | Self::Usage => None,
         }
     }
 }
@@ -379,6 +393,9 @@ struct Conversation {
     held: Vec<Vec<u8>>,
     /// The files that go with the next prompt.
     files: Attachments,
+    /// What it took and how full its context is, as last told.
+    taken: Option<Taken>,
+    context: Option<Fill>,
 }
 
 /// The conversations open.
@@ -388,6 +405,7 @@ pub(crate) struct Agents {
     /// The folder asked about, until it is known whether it is trusted.
     checking: Option<Checking>,
     accounts: AgentAccounts,
+    usages: Usages,
     /// The folder of the account chosen, until it is known to be there.
     choosing: Option<PathBuf>,
     /// The current one: the one last looked at or written to. `review` is
@@ -466,6 +484,7 @@ impl Editor {
             .map_or_default(|account| format!(" {account}"));
         Some(AgentStatus {
             text: format!("{NAME}{account} · {} · {state}", open.mode_shown()),
+            usage: self.usage_status(open),
             hints: if open.plans.waits.is_some() {
                 "ret open · or send what to change".to_owned()
             } else if asks {
@@ -573,6 +592,8 @@ impl Editor {
             waits: None,
             held: Vec::new(),
             files: Attachments::default(),
+            taken: None,
+            context: None,
         });
         self.agents.review = Some(Review::new(root.to_path_buf()));
         self.agents.comments.go_to(id);
@@ -854,7 +875,15 @@ impl Editor {
                         .filter_map(|window| window.resets)
                         .max();
                 }
+                self.note_limits(&limits);
             }
+            Event::Usage { usage, .. } => self.agent_usage(usage.map(|usage| *usage)),
+            Event::Context { context, .. } => {
+                if let (Some(open), Ok(context)) = (&mut self.agents.open, context) {
+                    open.context = Some(context);
+                }
+            }
+            Event::Login { .. } => {}
             Event::End(end) => self.agent_turn_ended(end),
             Event::Unknown { request, .. } => {
                 if request.is_some() {
@@ -1002,6 +1031,7 @@ impl Editor {
             End::Stopped => Over::Stopped,
             End::Failed { .. } => Over::Failed,
         });
+        self.ask_usage_after_turn();
         match end {
             End::Done | End::Stopped => {}
             End::Failed { kind, message } => {
@@ -1056,6 +1086,7 @@ impl Editor {
         }
         let unknown = !std::mem::take(&mut open.calls).is_empty();
         self.agents.comments.agent_gone(self.agents.current());
+        self.usage_agent_gone();
         self.withdraw_questions();
         self.end_agent_turn(Over::Gone);
         let again = match &self.agents.open {
@@ -1192,6 +1223,7 @@ impl Editor {
     /// used before becomes the current one.
     pub(crate) fn agent_document_closed(&mut self, document: DocumentId) {
         self.plan_closed(document);
+        self.usage_page_closed(document);
         let closed = self
             .agents
             .all()
@@ -1204,6 +1236,7 @@ impl Editor {
 
     fn agent_closed(&mut self) {
         self.keep_conversation();
+        self.usage_agent_gone();
         let Some(open) = self.agents.open.take() else {
             return;
         };
@@ -1265,9 +1298,9 @@ impl Editor {
         self.remove_document(prompt);
     }
 
-    /// Whether a conversation is open or about to be.
+    /// Whether a conversation is open or about to be, or the page with usage.
     pub(crate) const fn has_agent(&self) -> bool {
-        self.agents.open.is_some() || self.agents.checking.is_some()
+        self.agents.open.is_some() || self.agents.checking.is_some() || self.has_usage_page()
     }
 
     /// Opens no conversation for a folder asked about but left.
@@ -1292,6 +1325,7 @@ impl Editor {
         for _ in 0..=self.agents.parked.len() {
             self.close_agent();
         }
+        self.close_usage_page();
     }
 
     fn trust_text(&self, root: &Path) -> String {

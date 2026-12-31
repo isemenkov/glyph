@@ -47,6 +47,9 @@ struct Fixture {
     workers: Workers<AgentDone>,
     /// The project's states saved.
     saved: usize,
+    /// Hands on what is asked about usage, which most scripts would take
+    /// for a prompt.
+    asks: bool,
 }
 
 impl Fixture {
@@ -71,6 +74,7 @@ impl Fixture {
                 snapshots: Some(dir.path().join("state/snapshots")),
                 comments: Some(dir.path().join("state/comments")),
                 accounts: Some(dir.path().join("state/accounts.json")),
+                usage: Some(dir.path().join("state/usage")),
                 folders: ConfigFolders {
                     named: None,
                     default: Some(dir.path().join("claude")),
@@ -84,6 +88,7 @@ impl Fixture {
             agents,
             workers: Workers::new(2, Arc::new(|| {})).unwrap_or_else(|err| panic!("{err}")),
             saved: 0,
+            asks: false,
         }
     }
 
@@ -160,7 +165,9 @@ impl Fixture {
 
     fn step(&mut self) {
         for request in self.editor.take_requests() {
-            if let Request::Agent(request) = request {
+            if let Request::Agent(request) = request
+                && (self.asks || !matches!(request, AgentRequest::Ask { .. }))
+            {
                 self.agents
                     .request(&mut self.editor, &self.workers, request);
             }
@@ -1070,4 +1077,133 @@ fn the_list_has_the_conversations_of_every_account() {
         .join("state/snapshots/1-1/conversation.json");
     let kept = fs::read_to_string(record).unwrap_or_default();
     assert!(kept.contains(&format!(r#""account":"{two}""#)), "{kept}");
+}
+
+const LOGIN: &str = r#"{"type":"control_response","response":{"subtype":"success","request_id":"glyph-login-limits","response":{"account":{"subscriptionType":"Claude Pro"}}}}"#;
+
+/// An answer to the request for usage `id`.
+fn usage(id: &str) -> String {
+    format!(
+        r#"{{"type":"control_response","response":{{"subtype":"success","request_id":"glyph-usage-{id}","response":{{"subscription_type":"pro","rate_limits_available":true,"rate_limits":{{"five_hour":{{"utilization":42,"resets_at":null}}}},"behaviors":{{"day":{{"behaviors":[{{"key":"long_context","pct":38}}]}}}}}}}}}}"#
+    )
+}
+
+/// Reads the three questions into `got`, the arguments and the pid beside.
+const TAKE: &str = "echo \"$@\" > args\necho $$ > pid\nfor n in 1 2 3; do read -r line; printf '%s\\n' \"$line\" >> got; done\n";
+
+impl Fixture {
+    fn page(&self) -> String {
+        self.editor
+            .documents()
+            .find(|(_, doc)| doc.name() == "Claude usage")
+            .map_or_default(|(_, doc)| doc.text().to_string())
+    }
+
+    /// What the agent that is only asked wrote to `name` in its folder.
+    fn aside(&self, name: &str) -> String {
+        let folder = self.dir.path().join("state/usage");
+        fs::read_to_string(folder.join(name)).unwrap_or_default()
+    }
+
+    fn aside_pid(&mut self) -> i32 {
+        self.until("the pid", |f| f.aside("pid").ends_with('\n'));
+        self.aside("pid").trim_end().parse().unwrap_or_default()
+    }
+
+    fn until_nobody_is_asked(&mut self) {
+        self.until("an agent is still asked", |f| {
+            f.agents.asked.is_empty() && f.agents.ending.iter().all(Receiver::is_closed)
+        });
+    }
+}
+
+#[test]
+fn an_agent_only_asked_gets_no_prompt_and_ends_with_its_answers() {
+    let script = format!(
+        "{TAKE}{}{}{}cat > /dev/null",
+        say(LOGIN),
+        say(&usage("limits")),
+        say(&usage("causes"))
+    );
+    let mut fixture = Fixture::new(&script);
+    fs::create_dir(fixture.dir.path().join("claude")).unwrap_or_else(|err| panic!("{err}"));
+    fixture.command("exp_agents_usage");
+    let pid = fixture.aside_pid();
+    fixture.until("the page", |f| {
+        f.page().contains("42%") && f.page().contains("long conversations")
+    });
+    fixture.until_nobody_is_asked();
+    assert!(!alive(pid));
+    let asked = [
+        glyph_agent::login("limits"),
+        glyph_agent::usage("limits", false),
+        glyph_agent::usage("causes", true),
+    ];
+    assert_eq!(fixture.aside("got").as_bytes(), asked.concat());
+    let args = fixture.aside("args");
+    assert!(
+        args.ends_with("--safe-mode --no-session-persistence\n"),
+        "{args}"
+    );
+    assert!(!fixture.asked_trust());
+    assert_eq!(fixture.file("args"), "");
+}
+
+#[test]
+fn an_agent_only_asked_ends_when_the_page_closes_and_when_glyph_quits() {
+    let mut fixture = Fixture::new(&format!("{TAKE}sleep 60"));
+    fixture.command("exp_agents_usage");
+    let pid = fixture.aside_pid();
+    fixture.close();
+    fixture.until_nobody_is_asked();
+    assert!(!alive(pid));
+    let folder = fixture.dir.path().join("state/usage/pid");
+    fs::remove_file(folder).unwrap_or_else(|err| panic!("{err}"));
+    fixture.command("exp_agents_usage");
+    let pid = fixture.aside_pid();
+    assert!(alive(pid));
+    fixture.agents.stop();
+    assert!(!alive(pid));
+}
+
+#[test]
+fn an_agent_only_asked_that_says_nothing_is_named_on_the_page() {
+    let mut fixture = Fixture::new("echo broken >&2\nexit 3");
+    fixture.command("exp_agents_usage");
+    fixture.until("the reason", |f| {
+        let page = f.page();
+        page.contains("exit status: 3, broken") || page.contains("cannot write to it")
+    });
+    fixture.until_nobody_is_asked();
+    fixture.agents.program = fixture.dir.path().join("missing");
+    fixture.keys("r");
+    fixture.until("the reason", |f| f.page().contains("claude was not found"));
+}
+
+#[test]
+fn an_agent_only_asked_uses_the_account() {
+    let script = format!("echo \"${{CLAUDE_CONFIG_DIR-none}}\" >> folders\n{TAKE}sleep 60");
+    let mut fixture = Fixture::accounts(&script);
+    let two = fixture.config("two").display().to_string();
+    fixture.command("exp_agents_usage");
+    fixture.until("the folders", |f| f.aside("folders").lines().count() == 2);
+    let folders = fixture.aside("folders");
+    let mut folders: Vec<&str> = folders.lines().collect();
+    folders.sort_unstable();
+    let mut expected = ["none", two.as_str()];
+    expected.sort_unstable();
+    assert_eq!(folders, expected);
+    fixture.agents.stop();
+}
+
+#[test]
+fn asking_an_agent_that_rests_does_not_keep_it_from_ending() {
+    let mut fixture = Fixture::answered("while read -r line; do echo \"$line\" >> got; done");
+    fixture.asks = true;
+    fixture.command("exp_agents_usage");
+    fixture.until("the questions", |f| {
+        f.file("got").contains("get_usage") && f.file("got").contains("get_context_usage")
+    });
+    fixture.agents.stop();
+    assert!(!fixture.file("got").contains("interrupt"));
 }

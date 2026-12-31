@@ -284,6 +284,7 @@ impl Editor {
             self.in_conversation(id, Self::keep_conversation);
         }
         self.refresh_agent_list();
+        self.sync_usage_page();
     }
 
     /// Has what changed of the current conversation kept, once it has

@@ -1,0 +1,2 @@
+{"request":{"subtype":"initialize"},"request_id":"glyph-login-1","type":"control_request"}
+{"request":{"skip_behaviors":true,"subtype":"get_usage"},"request_id":"glyph-usage-limits","type":"control_request"}

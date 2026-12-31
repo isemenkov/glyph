@@ -19,7 +19,7 @@ use super::{AgentDone, processes};
 use crate::lsp::{Groups, Tail, kill_group};
 use crate::workers::Spawner;
 
-const ARGS: [&str; 11] = [
+pub(super) const ARGS: [&str; 11] = [
     "-p",
     "--input-format",
     "stream-json",
@@ -37,11 +37,18 @@ const ARGS: [&str; 11] = [
 /// stdin closed.
 const PATIENCE: Duration = Duration::from_secs(2);
 /// How long an agent that closed its stdout gets to end.
-const EXIT_WAIT: Duration = Duration::from_secs(1);
+pub(super) const EXIT_WAIT: Duration = Duration::from_secs(1);
 /// How long the rest of its stderr is waited for after it ended.
-const STDERR_WAIT: Duration = Duration::from_millis(200);
-const READ_CHUNK: usize = 64 * 1024;
+pub(super) const STDERR_WAIT: Duration = Duration::from_millis(200);
+pub(super) const READ_CHUNK: usize = 64 * 1024;
 const LAST_STOP: &str = "glyph-end";
+
+/// What is said to an agent.
+pub(super) struct Message {
+    pub(super) bytes: Vec<u8>,
+    /// A turn may be under way from it on.
+    pub(super) works: bool,
+}
 
 /// One agent process and its pipes, run on the workers.
 pub(super) struct Task<T> {
@@ -56,7 +63,7 @@ pub(super) struct Task<T> {
     pub(super) folders: ConfigFolders,
     /// Tells it from earlier processes of its conversation.
     pub(super) run: u64,
-    pub(super) messages: Receiver<Vec<u8>>,
+    pub(super) messages: Receiver<Message>,
     /// Closes when the agent is to end.
     pub(super) closed: Receiver<()>,
     pub(super) events: Spawner<T>,
@@ -174,15 +181,7 @@ impl<T: From<AgentDone> + Send + 'static> Task<T> {
         if let Some(session) = &self.session {
             command.args(["--resume", session]);
         }
-        if let Some(named) = &self.folders.named {
-            command.env(accounts::VARIABLE, named);
-        }
-        if let Some(folder) = &self.account {
-            match self.folders.variable(folder) {
-                Some(value) => command.env(accounts::VARIABLE, value),
-                None => command.env_remove(accounts::VARIABLE),
-            };
-        }
+        self.folders.set(&mut command, self.account.as_deref());
         command.current_dir(&self.root).process_group(0);
         smol::process::Command::from(command)
             .stdin(Stdio::piped())
@@ -194,8 +193,10 @@ impl<T: From<AgentDone> + Send + 'static> Task<T> {
     /// Hands the messages to the agent until a write fails.
     async fn talk(&self, stdin: &mut ChildStdin, working: &AtomicBool) -> Over {
         while let Ok(message) = self.messages.recv().await {
-            working.store(true, Ordering::Release);
-            if let Err(err) = write(stdin, &message).await {
+            if message.works {
+                working.store(true, Ordering::Release);
+            }
+            if let Err(err) = write(stdin, &message.bytes).await {
                 return Over::Write(err);
             }
         }
@@ -242,7 +243,7 @@ impl<T: From<AgentDone> + Send + 'static> Task<T> {
     }
 }
 
-async fn write(stdin: &mut ChildStdin, message: &[u8]) -> io::Result<()> {
+pub(super) async fn write(stdin: &mut ChildStdin, message: &[u8]) -> io::Result<()> {
     stdin.write_all(message).await?;
     stdin.flush().await
 }
@@ -259,7 +260,7 @@ async fn stop_turn(stdin: &mut ChildStdin, turns: &Receiver<()>) {
 }
 
 /// `None` when `future` takes longer.
-async fn within<R>(time: Duration, future: impl Future<Output = R>) -> Option<R> {
+pub(super) async fn within<R>(time: Duration, future: impl Future<Output = R>) -> Option<R> {
     async { Some(future.await) }
         .or(async {
             smol::Timer::after(time).await;
@@ -268,7 +269,7 @@ async fn within<R>(time: Duration, future: impl Future<Output = R>) -> Option<R>
         .await
 }
 
-async fn read_errors(errors: &mut smol::io::Split<BufReader<ChildStderr>>, tail: &Tail) {
+pub(super) async fn read_errors(errors: &mut smol::io::Split<BufReader<ChildStderr>>, tail: &Tail) {
     while let Some(Ok(line)) = smol::stream::StreamExt::next(errors).await {
         let line = String::from_utf8_lossy(&line);
         let line = line.trim_end_matches('\r');

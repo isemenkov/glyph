@@ -1,0 +1,19 @@
+---
+source: crates/glyph-ui/tests/agent.rs
+expression: "rows.join(\"\\n\")"
+---
+1100
+      0 "INS  net  Claude · manual · ready · 5h 42% · week 18% · context 31%"
+      1 "1:1  ret send · S-tab edits unasked · A-ret new line · @ file"
+1000
+      0 "INS  net  Claude · manual · ready · 5h 42% · week 18%"
+      1 "1:1  ret send · S-tab edits unasked · A-ret new line · @ file"
+900
+      0 "INS  net  Claude · manual · ready · 5h 42%"
+      1 "1:1  ret send · S-tab edits unasked · A-ret new line · @ file"
+760
+      0 "INS  net  Claude · manual · ready"
+      1 "1:1  ret send · S-tab edits unasked · A-ret new line"
+540
+      0 "INS  net  Claude · manual · ready"
+      1 "1:1  ret send"

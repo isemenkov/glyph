@@ -80,6 +80,11 @@ impl Paths {
         self.state.join("agent-accounts.json")
     }
 
+    /// An empty folder, for an agent that is only asked about usage.
+    pub(crate) fn agent_usage_dir(&self) -> PathBuf {
+        self.state.join("agent-usage")
+    }
+
     /// The states of projects saved for reviews of an agent's changes.
     pub(crate) fn snapshots_dir(&self) -> PathBuf {
         self.state.join("agent-snapshots")

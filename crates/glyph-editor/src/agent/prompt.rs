@@ -41,6 +41,9 @@ impl Editor {
     ) -> Option<Result<(), EditorError>> {
         self.follow_agent_focus();
         let document = self.focused_view().document;
+        if let Some(result) = self.usage_key(press, document, now) {
+            return Some(result);
+        }
         let open = self.agents.open.as_mut()?;
         if !open.shows(document) {
             return None;

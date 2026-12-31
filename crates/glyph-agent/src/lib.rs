@@ -3,13 +3,17 @@ mod history;
 mod incoming;
 mod lines;
 mod outgoing;
+mod usage;
 
 pub use event::{
-    Action, Choice, ChoiceOption, ChoiceQuestion, End, Event, FailureKind, LimitState, Limits,
-    Mode, Part, Plan, Purpose, Question, Session, Span, Step, Text, Tool, ToolCall, ToolResult,
+    Action, Cause, Causes, Choice, ChoiceOption, ChoiceQuestion, End, Event, Extra, FailureKind,
+    Fill, Filled, LimitState, Limits, Login, Mode, ModelTokens, Part, Plan, PlanLimits, PlanUse,
+    Purpose, Question, Session, Share, Span, Step, Taken, Text, Tool, ToolCall, ToolResult, Usage,
     Window,
 };
 pub use history::{History, Past};
 pub use incoming::Reader;
 pub use lines::MAX_LINE;
-pub use outgoing::{allow, choose, deny, interrupt, prompt, refuse, set_mode};
+pub use outgoing::{
+    allow, choose, context, deny, interrupt, login, prompt, refuse, set_mode, usage,
+};

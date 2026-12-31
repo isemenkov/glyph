@@ -22,6 +22,7 @@ mod plans;
 mod progress;
 mod review;
 mod several;
+mod usage;
 
 const ROOT: &str = "/w";
 /// Longer than an open question ignores keys and than typing pauses.
@@ -156,14 +157,14 @@ impl Talk {
         self.keys("ret");
     }
 
-    /// Those made since the last call, but for the start of the process
-    /// and what is to be kept.
+    /// Those made since the last call, but for the start of the process,
+    /// what is to be kept and what is asked about usage.
     fn requests(&mut self) -> Vec<AgentRequest> {
         let mut requests = self.all_requests();
         requests.retain(|request| {
             !matches!(
                 request,
-                AgentRequest::Start { .. } | AgentRequest::Keep { .. }
+                AgentRequest::Start { .. } | AgentRequest::Keep { .. } | AgentRequest::Ask { .. }
             )
         });
         requests
@@ -676,6 +677,7 @@ fn failures_say_what_to_do() {
             span: glyph_agent::Span::FiveHours,
             used: Some(1.0),
             resets: Some(1_800_000_000),
+            state: None,
         }],
         extra: false,
     }));

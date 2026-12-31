@@ -42,7 +42,8 @@ pub enum HostState {
 /// `diagnostic-error`, or `<host> is not answering  12s` in
 /// `diagnostic-warning`), dimmed. The commit
 /// message document shows as `commit`, the prompt to an agent as what the
-/// agent is and does, with its keys in place of the language, encoding and
+/// agent is and does, how much of its limits and context is used (the
+/// first to go where there is no room), with its keys in place of the language, encoding and
 /// line ending. A conversation with an agent that waits for the user
 /// elsewhere stands before the right text, cut to the room there is, and
 /// takes that of the language, encoding and line ending. A view waiting
@@ -69,6 +70,12 @@ impl StatusBar {
     /// for a view that does not exist.
     #[must_use]
     pub fn texts(editor: &Editor, id: ViewId, icons: bool) -> (String, String) {
+        Self::texts_with(editor, id, icons, usize::MAX)
+    }
+
+    /// As `texts`, with at most the first `usage` parts about the limits
+    /// and the context of an agent.
+    fn texts_with(editor: &Editor, id: ViewId, icons: bool, usage: usize) -> (String, String) {
         let Some((view, document)) = editor
             .view(id)
             .ok()
@@ -78,7 +85,11 @@ impl StatusBar {
         };
         let agent = editor.agent_status(view.document());
         let file = match (&agent, editor.git_message_name(view.document())) {
-            (Some(agent), _) => agent.text.clone(),
+            (Some(agent), _) => std::iter::once(&agent.text)
+                .chain(agent.usage.iter().take(usage))
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(" · "),
             (None, Some(name)) => name.to_owned(),
             (None, None) => editor.waiting_name(id).unwrap_or_else(|| document.name()),
         };
@@ -269,14 +280,23 @@ impl Component for StatusBar {
         if is_empty(area) {
             return;
         }
-        let (left, right) = Self::texts(editor, self.view, frame.options.icons);
-        let hints = editor
+        let (hints, usage) = editor
             .view(self.view)
             .ok()
             .and_then(|view| editor.agent_status(view.document()))
-            .map_or_default(|agent| agent.hints);
+            .map_or_default(|agent| (agent.hints, agent.usage.len()));
         #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
         let cells = ((area.width - 2.0 * PADDING.0) / frame.cell_width).max(0.0) as usize;
+        let waiting = Self::waiting(editor, self.view);
+        let taken = waiting
+            .as_ref()
+            .map_or(0, |waiting| waiting.chars().count() + 4);
+        let icons = frame.options.icons;
+        let (left, right) = (1..=usage)
+            .rev()
+            .map(|usage| Self::texts_with(editor, self.view, icons, usage))
+            .find(|(left, right)| left.chars().count() + right.chars().count() + taken < cells)
+            .unwrap_or_else(|| Self::texts_with(editor, self.view, icons, 0));
         let room = cells.saturating_sub(left.chars().count() + 1);
         lines.push(0, &left);
         lines.push(1, fitting(&right, &hints, room));
@@ -289,7 +309,7 @@ impl Component for StatusBar {
         if let Some(mark) = Self::server_mark(editor, self.view, frame.options.icons) {
             lines.push(4, mark);
         }
-        if let Some(waiting) = Self::waiting(editor, self.view) {
+        if let Some(waiting) = waiting {
             lines.push(5, &waiting);
         }
     }

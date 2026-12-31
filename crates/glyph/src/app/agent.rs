@@ -52,6 +52,9 @@ pub(crate) fn shown(request: &AgentRequest) -> Shown {
         | AgentRequest::UseAccount { .. }
         | AgentRequest::Start { .. }
         | AgentRequest::Send { .. }
+        | AgentRequest::Ask { .. }
+        | AgentRequest::AskUsage { .. }
+        | AgentRequest::EndUsage { .. }
         | AgentRequest::End { .. }
         | AgentRequest::Snapshot { .. }
         | AgentRequest::Leave { .. }

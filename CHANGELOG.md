@@ -4,6 +4,19 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.121] - 2026-12-31 (untagged)
+
+### Added
+
+- **Experimental:** `agents`, see usage and limits. The status line of the
+  prompt shows how much of Claude's five-hour and weekly limits is used and
+  how full the conversation's context is (`5h 42% · week 18% · context
+  31%`), and a message says once when a limit is near.
+  `exp_agents_usage` opens a page with the limits of each account and when
+  they reset, the time, tokens and estimated price of the conversation,
+  and what used the limits in the last day and week. `r` there asks
+  again. Asking uses nothing of the plan.
+
 ## [0.13.120] - 2026-12-31 (untagged)
 
 ### Added

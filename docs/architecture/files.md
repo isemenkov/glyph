@@ -586,6 +586,9 @@ restore and history merge, pure); the recent projects since change
   ([agents.md](agents.md#accounts)): `<state dir>/agent-accounts.json`, an
   object of project root to config folder, both encoded as below. Written
   on a choice only. It holds no login.
+- **An empty folder** `<state dir>/agent-usage/`, mode `0700`, in which an
+  agent runs that is only asked about usage
+  ([agents.md](agents.md#usage-and-limits)). Glyph writes nothing there.
 - **Conversations with an agent** and the states of the project saved for
   their reviews ([agents.md](agents.md#resuming)):
   `<state dir>/agent-snapshots/<time>-<pid>/`, mode `0700`, one folder

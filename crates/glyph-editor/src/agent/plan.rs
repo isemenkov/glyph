@@ -98,7 +98,7 @@ fn text_of(plan: &Plan) -> Rope {
 }
 
 /// The change that makes `new` of `old`, line by line.
-fn line_changes(old: &Rope, new: &Rope) -> Option<ChangeSet> {
+pub(super) fn line_changes(old: &Rope, new: &Rope) -> Option<ChangeSet> {
     let edits = diff::lines(old, new).into_iter().map(|hunk| {
         let text =
             new.slice(new.line_to_char(hunk.current.start)..new.line_to_char(hunk.current.end));
@@ -161,6 +161,7 @@ impl Editor {
         }
         Some(AgentStatus {
             text: format!("Plan · version {} · {state}", plans.version()),
+            usage: Vec::new(),
             hints: hints.join(" · "),
         })
     }

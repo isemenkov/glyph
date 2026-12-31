@@ -22,7 +22,8 @@ use crate::workers::{self, Workers};
 use accounts::{Chosen, ConfigFolders};
 use records::Records;
 use store::CommentStore;
-use task::Task;
+use task::{Message, Task};
+use usage::Asking;
 
 pub(crate) mod accounts;
 mod look;
@@ -31,6 +32,7 @@ mod records;
 mod store;
 mod task;
 mod trust;
+mod usage;
 
 const PROGRAM: &str = "claude";
 /// How long quitting waits for the agents to end before what is left of
@@ -67,6 +69,16 @@ pub(crate) enum AgentDone {
         conversation: u64,
         run: u64,
         end: AgentEnd,
+    },
+    /// What the agent that is only asked said.
+    UsageEvents {
+        ask: u64,
+        events: Vec<Event>,
+    },
+    /// It ended, for this reason unless it answered everything.
+    UsageOver {
+        ask: u64,
+        end: Option<AgentEnd>,
     },
     /// The earlier conversations of a project.
     Listed {
@@ -112,7 +124,16 @@ pub(crate) enum AgentDone {
 #[derive(Debug)]
 struct Running {
     run: u64,
-    messages: Sender<Vec<u8>>,
+    messages: Sender<Message>,
+    /// Closed with this, which ends the agent.
+    _open: Sender<()>,
+    /// Closed once the agent and what it ran are gone.
+    gone: Receiver<()>,
+}
+
+/// An agent that is only asked. Dropping it ends the agent.
+#[derive(Debug)]
+struct Asked {
     /// Closed with this, which ends the agent.
     _open: Sender<()>,
     /// Closed once the agent and what it ran are gone.
@@ -131,6 +152,8 @@ pub(crate) struct AgentFiles {
     comments: Option<PathBuf>,
     /// The file of the account last chosen in each project.
     accounts: Option<PathBuf>,
+    /// The empty folder an agent that is only asked runs in.
+    usage: Option<PathBuf>,
     /// Where the agent keeps its accounts and conversations.
     folders: ConfigFolders,
 }
@@ -142,6 +165,7 @@ impl AgentFiles {
             snapshots: Some(paths.snapshots_dir()),
             comments: Some(paths.agent_comments_dir()),
             accounts: Some(paths.agent_accounts_file()),
+            usage: Some(paths.agent_usage_dir()),
             folders: ConfigFolders::find(|name| std::env::var_os(name)),
         }
     }
@@ -155,7 +179,11 @@ pub(crate) struct Agents {
     trusted: Option<PathBuf>,
     running: BTreeMap<u64, Running>,
     runs: u64,
+    /// Those only asked, by what they were asked with.
+    asked: BTreeMap<u64, Asked>,
     ending: Vec<Receiver<()>>,
+    /// The empty folder those run in.
+    usage: Option<PathBuf>,
     /// The folder of the conversations kept.
     kept: Option<PathBuf>,
     folders: ConfigFolders,
@@ -169,6 +197,8 @@ impl Agents {
     pub(crate) fn new(groups: Groups, files: AgentFiles) -> Self {
         Self {
             kept: files.snapshots,
+            usage: files.usage,
+            asked: BTreeMap::new(),
             folders: files.folders,
             chosen: Chosen::new(files.accounts),
             records: BTreeMap::new(),
@@ -248,11 +278,18 @@ impl Agents {
             AgentRequest::Send {
                 conversation,
                 message,
-            } => {
-                if let Some(running) = self.running.get(&conversation) {
-                    running.messages.try_send(message).ok();
-                }
-            }
+            } => self.tell(conversation, message, true),
+            AgentRequest::Ask {
+                conversation,
+                message,
+            } => self.tell(conversation, message, false),
+            AgentRequest::AskUsage {
+                ask,
+                account,
+                first,
+                last,
+            } => self.ask_usage(workers, ask, account, first, last),
+            AgentRequest::EndUsage { ask } => self.end_asked(ask),
             AgentRequest::End { conversation } => self.end(conversation),
             AgentRequest::Snapshot { .. }
             | AgentRequest::Review { .. }
@@ -613,6 +650,61 @@ impl Agents {
         });
     }
 
+    fn tell(&self, conversation: u64, bytes: Vec<u8>, works: bool) {
+        if let Some(running) = self.running.get(&conversation) {
+            running.messages.try_send(Message { bytes, works }).ok();
+        }
+    }
+
+    fn ask_usage<T>(
+        &mut self,
+        workers: &Workers<T>,
+        ask: u64,
+        account: Option<PathBuf>,
+        first: Vec<Vec<u8>>,
+        last: Vec<u8>,
+    ) where
+        T: From<AgentDone> + Send + 'static,
+    {
+        info!("asking an agent about usage");
+        let (open, closed) = channel::bounded(1);
+        let (left, gone) = channel::bounded(1);
+        let asking = Asking {
+            ask,
+            program: self.program.clone(),
+            folder: self.usage.clone(),
+            account,
+            folders: self.folders.clone(),
+            first,
+            last,
+            closed,
+            events: workers.spawner(),
+            groups: self.groups.clone(),
+            _left: left,
+        };
+        self.asked.insert(ask, Asked { _open: open, gone });
+        workers.spawn(asking.run(), move |message| {
+            T::from(AgentDone::UsageOver {
+                ask,
+                end: Some(AgentEnd::NotStarted(message)),
+            })
+        });
+    }
+
+    fn asked_is_over(&mut self, editor: &mut Editor, ask: u64, end: Option<AgentEnd>) {
+        if self.asked.contains_key(&ask) {
+            self.end_asked(ask);
+            editor.agent_usage_over(ask, end);
+        }
+    }
+
+    fn end_asked(&mut self, ask: u64) {
+        self.ending.retain(|gone| !gone.is_closed());
+        if let Some(asked) = self.asked.remove(&ask) {
+            self.ending.push(asked.gone);
+        }
+    }
+
     fn end(&mut self, conversation: u64) {
         self.ending.retain(|gone| !gone.is_closed());
         if let Some(running) = self.running.remove(&conversation) {
@@ -674,6 +766,12 @@ impl Agents {
                     editor.agent_ended(conversation, end);
                 }
             }
+            AgentDone::UsageEvents { ask, events } => {
+                if self.asked.contains_key(&ask) {
+                    editor.agent_usage_events(ask, events);
+                }
+            }
+            AgentDone::UsageOver { ask, end } => self.asked_is_over(editor, ask, end),
             AgentDone::Listed { ask, result } => editor.agent_conversations(ask, result),
             AgentDone::Resumed {
                 conversation,
@@ -737,6 +835,10 @@ impl Agents {
         let running: Vec<u64> = self.running.keys().copied().collect();
         for conversation in running {
             self.end(conversation);
+        }
+        let asked: Vec<u64> = self.asked.keys().copied().collect();
+        for ask in asked {
+            self.end_asked(ask);
         }
         let deadline = Instant::now() + QUIT_WAIT;
         while self.ending.iter().any(|gone| !gone.is_closed()) && Instant::now() < deadline {

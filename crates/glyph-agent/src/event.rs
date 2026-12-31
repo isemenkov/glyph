@@ -34,6 +34,21 @@ pub enum Event {
         error: Option<String>,
     },
     Limits(Limits),
+    /// The answer to `usage` with this id, or why there is none.
+    Usage {
+        id: String,
+        usage: Result<Box<Usage>, String>,
+    },
+    /// The answer to `context` with this id, or why there is none.
+    Context {
+        id: String,
+        context: Result<Fill, String>,
+    },
+    /// The answer to `login` with this id, or why there is none.
+    Login {
+        id: String,
+        login: Result<Login, String>,
+    },
     /// The end of a turn.
     End(End),
     Unknown {
@@ -276,12 +291,16 @@ pub struct Window {
     pub used: Option<f64>,
     /// Seconds since 1970.
     pub resets: Option<u64>,
+    /// How this window stands, where the agent says so.
+    pub state: Option<LimitState>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Span {
     FiveHours,
     Week,
+    /// A week of one model alone, by its name.
+    WeekOf(String),
     Other(String),
 }
 
@@ -300,5 +319,132 @@ pub enum End {
 pub enum FailureKind {
     Login,
     Limit,
+    Other,
+}
+
+/// What an account and a conversation used. A part the agent did not give,
+/// or gave in another shape, is left out alone.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Usage {
+    pub taken: Option<Taken>,
+    pub plan: PlanUse,
+    pub causes: Option<Causes>,
+}
+
+/// What a conversation took.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Taken {
+    /// How long it was open.
+    pub time: Option<Duration>,
+    /// How long the model answered.
+    pub answering: Option<Duration>,
+    /// Lines added and removed.
+    pub lines: Option<(u64, u64)>,
+    /// In dollars, an estimate.
+    pub price: Option<f64>,
+    /// The most expensive first.
+    pub models: Vec<ModelTokens>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ModelTokens {
+    /// The agent's id of the model.
+    pub model: String,
+    pub read: u64,
+    /// Read again at a lower price.
+    pub cached: u64,
+    pub written: u64,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum PlanUse {
+    #[default]
+    Unknown,
+    /// The login has no plan with limits, or there is none.
+    None,
+    Plan(PlanLimits),
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct PlanLimits {
+    pub name: Option<String>,
+    pub windows: Vec<Window>,
+    pub extra: Option<Extra>,
+}
+
+/// Use paid for beyond the plan.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Extra {
+    pub on: bool,
+    /// From 0 to 1.
+    pub used: Option<f64>,
+    pub spent: Option<f64>,
+    /// The most that may be spent in a month.
+    pub limit: Option<f64>,
+    pub currency: Option<String>,
+}
+
+/// What used the limits, by the conversations on this computer.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Causes {
+    pub day: Vec<Share>,
+    pub week: Vec<Share>,
+}
+
+/// Shares overlap.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Share {
+    pub cause: Cause,
+    /// From 0 to 1.
+    pub share: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Cause {
+    /// Text read again that was no longer in the cache.
+    Uncached,
+    LongConversations,
+    Helpers,
+    /// Several conversations at the same time.
+    Parallel,
+    Scheduled,
+    HighEffort,
+    Workflows,
+    /// What goes along with every prompt, such as skills.
+    AlwaysSent,
+    LongResults,
+    Helper(String),
+    Skill(String),
+    Plugin(String),
+    Server(String),
+}
+
+/// How full the context of a conversation is.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Fill {
+    pub tokens: Option<u64>,
+    pub room: Option<u64>,
+    /// From 0 to 1.
+    pub share: Option<f64>,
+    /// In the order of `Filled`, those without tokens left out.
+    pub parts: Vec<(Filled, u64)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Filled {
+    Messages,
+    Tools,
+    Memory,
+    Other,
+}
+
+/// What the agent signs in with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Login {
+    /// Not signed in.
+    None,
+    Plan,
+    /// A key or a cloud service, paid by use.
+    Paid,
     Other,
 }

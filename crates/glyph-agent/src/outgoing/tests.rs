@@ -155,3 +155,18 @@ fn a_prompt_of_several_lines_is_one_line() {
         "a\n\"b\"\r\né"
     );
 }
+
+#[test]
+fn what_is_asked_about_usage_as_recorded() {
+    let (sent, _) = session!("usage");
+    assert_eq!(
+        [
+            parsed(&login("1")),
+            parsed(&usage("limits", false)),
+            parsed(&usage("causes", true))
+        ],
+        recorded(sent).as_slice()
+    );
+    let (sent, _) = session!("context");
+    assert_eq!([parsed(&context("1"))], recorded(sent).as_slice());
+}

@@ -143,6 +143,24 @@ Uses two or three short prompts of the maintainer's plan, asked for first.
 The results go into this plan before the code; one that contradicts a
 decision above is brought to the maintainer.
 
+### Results
+
+Claude Code 2.1.358, a Pro plan, 2026-12-31. Two short prompts.
+
+| Question | Seen |
+|---|---|
+| Before the first prompt, during a turn, after one | Both requests are answered at once each time, also during a turn. The numbers of a turn count once it is over |
+| Taken up again | The session's numbers go on, those by model too |
+| `get_usage` without `behaviors` | Under 1.1 s from the start of the process |
+| With `behaviors` | 38 s and 46 s the first time on two accounts, 0.9 s when asked again. 20 s are too short |
+| `--safe-mode --no-session-persistence` | A `SessionStart` hook of the folder does not run, it does without the flag. No conversation is left. The login is found |
+| Signed out, and with a wrong API key | The same answer to `get_usage`: no plan, no windows. `initialize` tells them apart (`tokenSource`, `apiKeySource`) and uses nothing of the plan |
+| Windows of single models | Neither account has one; read as the types say |
+
+Decided with the maintainer from this: the causes are read by the process
+that is only asked, for at most 2 min; that process also sends
+`initialize`.
+
 ## Phase B — Messages
 
 The two requests, their answers as events, the lenient reading.
@@ -207,7 +225,19 @@ part that comes later, several accounts.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| The process that is only asked runs when no agent does, and ends after 20 s | It runs for each account whenever the page asks, for the login and for what used the limits, at most 2 min; for the limits only without an agent under way, at most 20 s | Phase A: the scan takes longer than 20 s, and an agent under way cannot be kept from finishing it when the page closes |
+| Reading the answers in `incoming.rs`, the page in `agent/usage.rs` | `glyph-agent/src/usage.rs` and `glyph-editor/src/agent/page.rs` | Both files would have grown too long |
+| The page lists the behaviours of the last 24 hours | Those of the last week beside them, and helper agents, skills, plugins and MCP servers by name | Claude Code gives them with the same answer |
+| Going to the page again only shows it | It also asks again when the numbers are over a minute old | Else a page left open shows old numbers |
+| How the questions reach an agent under way was left open | A request of its own, `AgentRequest::Ask` | `Send` counts as a turn under way, and ending the agent would then wait 2 s for a turn that never ends |
+| An empty answer means an API key | `initialize` is sent too, and the page tells `not signed in` from `paid by use` | Phase A: the answer is the same for both |
 
 ## Status
 
-Planned, waiting for approval.
+Done, approved 2026-12-31, except for comparing the page with `/usage` and
+`/context` in the window by hand. The full check is left to `CI`, which
+runs with the push.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| Windows of single models and extra usage against a real answer | Neither of the maintainer's accounts has them; read as the types say | A recording, once an account has one |

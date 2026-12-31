@@ -33,6 +33,22 @@ pub enum AgentRequest {
     },
     /// Give the agent this message.
     Send { conversation: u64, message: Vec<u8> },
+    /// Give the agent this message, which starts no turn; without a process
+    /// it is dropped.
+    Ask { conversation: u64, message: Vec<u8> },
+    /// Start an agent that is only asked, with the account in the folder
+    /// `account` or the one it takes by itself: the messages `first`, whose
+    /// answers come soon, and `last`, which may take minutes. What it says
+    /// goes to `Editor::agent_usage_events` with `ask`, its end to
+    /// `Editor::agent_usage_over`.
+    AskUsage {
+        ask: u64,
+        account: Option<PathBuf>,
+        first: Vec<Vec<u8>>,
+        last: Vec<u8>,
+    },
+    /// End the agent that is only asked; it answers nothing any more.
+    EndUsage { ask: u64 },
     /// End the agent and what it runs; it answers nothing any more.
     End { conversation: u64 },
     /// List the earlier conversations in `root` of the accounts in these

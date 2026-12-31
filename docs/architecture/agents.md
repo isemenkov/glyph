@@ -9,7 +9,8 @@ Three parts: `glyph-agent` reads and writes the messages (change
 [348](../plans/changes/348-agent-messages.md)), `glyph-editor` holds the
 conversation, `glyph` runs the process. `glyph-agent` is sans-io: bytes
 in, events out, and functions that return the bytes to send. It starts no
-process and depends on `serde` and `serde_json` only.
+process and depends on `serde`, `serde_json` and `jiff` (times of day in
+answers) only.
 
 ## In the editor
 
@@ -133,6 +134,49 @@ says the step of a turn and its time: `Claude · manual · thinking 0:08 ·
   (`Agents::clock`); nothing in the editor reads it. A frame is asked for
   once a second, only while a turn is under way and its prompt or the list
   is on the screen (`agents_second`).
+
+## Usage and limits
+
+`agent/usage.rs` and `agent/page.rs`, change
+[367](../plans/changes/367-agent-usage.md). All numbers come from Claude
+Code, asked through its messages: Glyph calls no service and reads no
+login. Asking uses nothing of the plan.
+
+- **The status line** of the prompt ends with what is known: `5h 42% ·
+  week 18% · context 31%`. Where there is too little room `context` goes
+  first, then `week`, then `5h`, then the keys on the right. A number not
+  known, or of a window past its reset, is left out.
+- **Limits belong to the account**: the newest answer or event of any of
+  its conversations counts for all of them. Context and what was taken
+  belong to the conversation.
+- **A warning** comes in a message when Claude Code says that a window is
+  near its limit (`allowed_warning`), once until that window resets.
+- **`exp_agents_usage`** opens the page `Claude usage`, a read-only
+  generated document, or goes to it: the limits of each account named (else
+  the one Claude Code takes by itself) and of those in use, what the current
+  conversation took, and what used the limits in the last day and week.
+  `r` asks again. It works without a conversation or a project. A refresh
+  keeps the cursor on its line. The price is an estimate at API prices,
+  and the page says so.
+- **When Glyph asks**: for the context after each turn; for the limits when
+  the page is opened, on `r`, when it is gone back to after a minute, and
+  after a turn while it is in view, at most once a minute. There is no
+  timer.
+- **Who is asked**: for the limits and the conversation an agent under way
+  (`AgentRequest::Ask`, which starts no turn). For the rest, and for the
+  limits where none runs, a process of its own for each account
+  (`AgentRequest::AskUsage`, `agent/usage.rs` in `glyph`): `claude` with
+  `--safe-mode --no-session-persistence` in an empty folder
+  ([files.md](files.md)). It gets no prompt, runs no hooks and keeps no
+  conversation, so no trust is asked for. The first answers may take 20 s,
+  the last one, for which it reads every conversation of a week, 2 min more
+  (38 s and 46 s were seen, 0.9 s when asked again). It ends with its last
+  answer, when the page closes and when Glyph quits.
+- **Without a plan** the page says `paid by use` for a key or a cloud
+  service, and how to sign in when nobody is.
+- **A part missing** from an answer, or of another shape, says that Claude
+  Code did not say; the others are shown. When no answer comes the last
+  numbers stay, with their time and the reason.
 
 ## Rows of calls
 
@@ -503,6 +547,12 @@ another agent can give the same events.
   is still under way (`tool_progress`). Those are not documented and only
   the first is in a recording, so one that cannot be read is passed over.
   The text of the thinking is empty in every recording.
+- **`Usage`, `Context` and `Login`** answer `usage`, `context` and `login`.
+  The ids of those requests start with a fixed word each
+  (`glyph-usage-`, …), by which `usage.rs` knows the answers; the events
+  have the id without it. Each part is read alone, since Claude Code marks
+  `get_usage` as experimental.
+- **`Window::state`** says of which window a `Limits` warns.
 - **A line over 64 MiB** is skipped with `TooLong`. If it was a question,
   `TooLong` carries the id for `refuse`, read from the first 4 KiB of the
   line: `type` and `request_id` of the outermost object, in any order, up
@@ -517,14 +567,18 @@ another agent can give the same events.
 told), `allow`, `deny` (the agent reads the message and goes on),
 `choose` (the choice's input goes back with the answers, several labels
 joined by a comma), `refuse`, `interrupt` (answered by `Answered`, then
-the turn ends). Each returns one line with its break.
+the turn ends), `usage` (with or without what used the limits), `context`
+and `login` (`initialize`, for the account's kind only). Each returns one
+line with its break.
 
 ## Recordings
 
 `crates/glyph-agent/tests/fixtures/<session>.out.jsonl` is what Claude
 Code printed, `.in.jsonl` what it was sent: text, an edit with and without
 pieces, commands run, refused, failing and interrupted, a plan refused
-once, a choice, the mode set twice, a turn without a login and one with a wrong API key.
+once, a choice, the mode set twice, a turn without a login and one with a
+wrong API key, and the answers about usage, context and login (`usage`,
+`context`, `usage-none`), put together from several sessions.
 Content is invented; ids and paths are replaced, usage and long lists cut.
 Recording again uses the maintainer's plan and needs their approval,
 except for the two failed logins: they need no account, only an empty

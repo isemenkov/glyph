@@ -14,6 +14,8 @@ const PLANNED: &str = include_str!("../../tests/fixtures/plan.out.jsonl");
 const CHOSEN: &str = include_str!("../../tests/fixtures/choice.out.jsonl");
 const LOGIN_NONE: &str = include_str!("../../tests/fixtures/login-none.out.jsonl");
 const LOGIN_WRONG_KEY: &str = include_str!("../../tests/fixtures/login-wrong-key.out.jsonl");
+const USAGE: &str = include_str!("../../tests/fixtures/usage.out.jsonl");
+const CONTEXT: &str = include_str!("../../tests/fixtures/context.out.jsonl");
 const FILE: &str = "/work/colors/colors.txt";
 const PLAN_FILE: &str = "/home/user/.claude/plans/plan.md";
 
@@ -135,6 +137,7 @@ fn window(span: Span) -> Window {
         span,
         used: Some(0.25),
         resets: Some(1_800_000_000),
+        state: Some(LimitState::Allowed),
     }
 }
 
@@ -1083,9 +1086,10 @@ fn limits_without_a_list_of_windows() {
         Event::Limits(Limits {
             state,
             windows: vec![Window {
-                span: Span::Other("seven_day_opus".to_owned()),
+                span: Span::WeekOf("Opus".to_owned()),
                 used: Some(0.9),
                 resets: Some(5),
+                state: Some(state),
             }],
             extra: true,
         })
@@ -1093,6 +1097,22 @@ fn limits_without_a_list_of_windows() {
     assert_eq!(event("allowed_warning"), limits(LimitState::Warning));
     assert_eq!(event("rejected"), limits(LimitState::Reached));
     assert_eq!(malformed(&event("news")).0, "unknown limit status \"news\"");
+}
+
+#[test]
+fn the_window_a_warning_is_about_is_marked() {
+    let event = one(&json!({"type": "rate_limit_event", "rate_limit_info": {
+        "status": "allowed_warning", "rateLimitType": "five_hour", "unifiedWindows": {
+            "five_hour": {"utilization": 0.8},
+            "seven_day": {"utilization": 0.2, "status": "allowed"}}}}));
+    let Event::Limits(limits) = event else {
+        panic!("{event:?}");
+    };
+    let states: Vec<_> = limits.windows.iter().map(|window| window.state).collect();
+    assert_eq!(
+        states,
+        [Some(LimitState::Warning), Some(LimitState::Allowed)]
+    );
 }
 
 #[test]
@@ -1268,7 +1288,7 @@ proptest! {
     fn any_split_gives_the_same_events(
         session in proptest::sample::select(vec![
             TEXT, EDIT, EDIT_WHOLE, SHELL, FAILURE, INTERRUPT, PLANNED, CHOSEN, LOGIN_NONE,
-            LOGIN_WRONG_KEY,
+            LOGIN_WRONG_KEY, USAGE, CONTEXT,
         ]),
         cuts in proptest::collection::vec(any::<proptest::sample::Index>(), 0..12),
     ) {

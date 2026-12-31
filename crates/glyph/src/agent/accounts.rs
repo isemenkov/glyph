@@ -6,6 +6,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use glyph_config::AgentAccount;
@@ -54,6 +55,20 @@ impl ConfigFolders {
     /// nothing is chosen.
     pub(super) fn texts(&self, folder: Option<&Path>) -> Texts {
         Texts::in_folder(folder.or_else(|| self.own()))
+    }
+
+    /// Has `command` use the account in `folder`, or the one it takes by
+    /// itself.
+    pub(super) fn set(&self, command: &mut Command, folder: Option<&Path>) {
+        if let Some(named) = &self.named {
+            command.env(VARIABLE, named);
+        }
+        if let Some(folder) = folder {
+            match self.variable(folder) {
+                Some(value) => command.env(VARIABLE, value),
+                None => command.env_remove(VARIABLE),
+            };
+        }
     }
 
     /// What the variable is to be for the account in `folder`. Claude Code

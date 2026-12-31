@@ -6,8 +6,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use common::Case;
 use glyph_agent::{
-    Action, End, Event, Mode, Part, Plan, Question, Reader, Session, Step, Text, Tool, ToolCall,
-    ToolResult,
+    Action, End, Event, Fill, LimitState, Limits, Login, Mode, Part, Plan, PlanUse, Question,
+    Reader, Session, Span, Step, Text, Tool, ToolCall, ToolResult, Usage, Window,
 };
 use glyph_config::{AgentAccount, EXPERIMENTS, Experiments};
 use glyph_core::Rope;
@@ -30,7 +30,16 @@ const SIZE: (f32, f32) = (560.0, 460.0);
 
 /// A conversation in `/w/net`, in a trusted folder with `trusted`.
 fn conversation(trusted: bool) -> Case {
-    let mut case = Case::sized("", None, SIZE).wrapped();
+    conversation_of(SIZE, trusted)
+}
+
+/// The same in a trusted folder, the window of another size.
+fn conversation_in(size: (f32, f32)) -> Case {
+    conversation_of(size, true)
+}
+
+fn conversation_of(size: (f32, f32), trusted: bool) -> Case {
+    let mut case = Case::sized("", None, size).wrapped();
     case.editor.set_soft_wrap(false);
     let mut experiments = Experiments::none(EXPERIMENTS);
     experiments.set("agents", true);
@@ -512,4 +521,125 @@ fn the_modes_to_accept_a_plan_in() {
         .unwrap_or_else(|err| panic!("{err}"));
     case.resize();
     assert_snapshot!(case.snapshot(true));
+}
+
+fn context() -> Event {
+    Event::Context {
+        id: "1".to_owned(),
+        context: Ok(Fill {
+            tokens: Some(62_000),
+            room: Some(200_000),
+            share: Some(0.31),
+            parts: Vec::new(),
+        }),
+    }
+}
+
+fn limits() -> Event {
+    let window = |span, used| Window {
+        span,
+        used: Some(used),
+        resets: None,
+        state: None,
+    };
+    Event::Limits(Limits {
+        state: LimitState::Allowed,
+        windows: vec![window(Span::FiveHours, 0.42), window(Span::Week, 0.18)],
+        extra: false,
+    })
+}
+
+/// The status line of the prompt at each width: the context goes first,
+/// then the week, then the five hours, then the keys.
+#[test]
+fn the_status_line_with_the_usage_in_less_and_less_room() {
+    let mut rows = Vec::new();
+    for width in [1100.0, 1000.0, 900.0, 760.0, 540.0] {
+        let mut case = conversation_in((width, 460.0));
+        events(&mut case, vec![limits(), context()]);
+        let snapshot = case.snapshot(true);
+        let row = snapshot
+            .lines()
+            .find(|line| line.contains("manual"))
+            .unwrap_or_default();
+        let keys = snapshot
+            .lines()
+            .find(|line| line.contains("ret send"))
+            .unwrap_or("no keys");
+        rows.push(format!("{width}\n  {row}\n  {keys}"));
+    }
+    assert_snapshot!(rows.join("\n"));
+}
+
+/// The page of the current conversation, `answers` given to the agent that
+/// is only asked; the time of day in it is taken out.
+fn page(answers: &[Event]) -> String {
+    let mut case = conversation_in((700.0, 620.0));
+    type_text(&mut case, "Read the retry count from the settings.");
+    let mut case = case.keys("ret");
+    events(&mut case, vec![Event::End(End::Done)]);
+    case.editor
+        .run("exp_agents_usage", Invocation::new(Instant::now()))
+        .unwrap_or_else(|err| panic!("{err}"));
+    let ask = case
+        .editor
+        .take_requests()
+        .into_iter()
+        .find_map(|request| match request {
+            Request::Agent(AgentRequest::AskUsage { ask, .. }) => Some(ask),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("nobody was asked"));
+    let told = answers.iter().filter(|answer| match answer {
+        Event::Usage { id, .. } => id == "limits",
+        _ => true,
+    });
+    events(&mut case, told.cloned().chain([context()]).collect());
+    case.editor.agent_usage_events(ask, answers.to_vec());
+    case.editor.agent_usage_over(ask, None);
+    case.editor.take_requests();
+    case.resize();
+    let snapshot = case.snapshot(true);
+    let Some((before, after)) = snapshot.split_once("as of ") else {
+        return snapshot;
+    };
+    let after: String = after.chars().skip(5).collect();
+    format!("{before}as of 14:05{after}")
+}
+
+#[test]
+fn the_page_with_a_plan() {
+    let mut answers = Reader::new().feed(include_bytes!(
+        "../../glyph-agent/tests/fixtures/usage.out.jsonl"
+    ));
+    for answer in &mut answers {
+        if let Event::Usage {
+            usage: Ok(usage), ..
+        } = answer
+            && let PlanUse::Plan(plan) = &mut usage.plan
+        {
+            for window in &mut plan.windows {
+                window.resets = None;
+            }
+        }
+    }
+    assert_snapshot!(page(&answers));
+}
+
+#[test]
+fn the_page_with_an_api_key() {
+    let answers = [
+        Event::Login {
+            id: "limits".to_owned(),
+            login: Ok(Login::Paid),
+        },
+        Event::Usage {
+            id: "limits".to_owned(),
+            usage: Ok(Box::new(Usage {
+                plan: PlanUse::None,
+                ..Usage::default()
+            })),
+        },
+    ];
+    assert_snapshot!(page(&answers));
 }

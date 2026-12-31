@@ -515,6 +515,13 @@ A question about a file to add takes no `y` in its first 0.3 s:
 | `ret` | Do not add it | Nothing |
 | `esc`, `C-c` | Do not add it | Do not add it |
 
+On the page of `exp_agents_usage`
+([agents.md](architecture/agents.md#usage-and-limits)), in normal mode:
+
+| Keys | What it does |
+|---|---|
+| `r` | Ask for the numbers again |
+
 ### Comment for an agent
 
 In the box `exp_agents_comment`, `exp_agents_ask`,

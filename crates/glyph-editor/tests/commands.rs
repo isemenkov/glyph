@@ -13,7 +13,7 @@ use proptest::prelude::*;
 const N: Mode = Mode::Normal;
 const I: Mode = Mode::Insert;
 
-const NAMES: [&str; 292] = [
+const NAMES: [&str; 293] = [
     "move_char_left",
     "move_char_right",
     "move_line_down",
@@ -78,6 +78,7 @@ const NAMES: [&str; 292] = [
     "exp_agents_review",
     "exp_agents_reviewed",
     "exp_agents_stop",
+    "exp_agents_usage",
     "ssh_connect",
     "ssh_reconnect",
     "hex_toggle",
@@ -310,7 +311,7 @@ const NAMES: [&str; 292] = [
 
 /// The commands that run from a panel too; every other one edits or
 /// moves in the text.
-const GLOBAL: [&str; 108] = [
+const GLOBAL: [&str; 109] = [
     "exp_agents_account",
     "exp_agents_comment_delete",
     "exp_agents_comment_edit",
@@ -329,6 +330,7 @@ const GLOBAL: [&str; 108] = [
     "exp_agents_review",
     "exp_agents_reviewed",
     "exp_agents_stop",
+    "exp_agents_usage",
     "ssh_connect",
     "ssh_reconnect",
     "write",
@@ -1150,7 +1152,7 @@ fn piece() -> impl Strategy<Value = &'static str> {
 
 fn step() -> impl Strategy<Value = Step> {
     prop_oneof![
-        4 => (prop::sample::select(NAMES.into_iter().filter(|&name| name != "write" && name != "buffer_close" && name != "dashboard" && !FINDS.contains(&name) && !OBJECTS.contains(&name) && !SURROUNDS.contains(&name) && !PICKERS.contains(&name) && !MARKS.contains(&name)).collect::<Vec<_>>()), 1..4_usize)
+        4 => (prop::sample::select(NAMES.into_iter().filter(|&name| name != "write" && name != "buffer_close" && name != "dashboard" && name != "exp_agents_usage" && !FINDS.contains(&name) && !OBJECTS.contains(&name) && !SURROUNDS.contains(&name) && !PICKERS.contains(&name) && !MARKS.contains(&name)).collect::<Vec<_>>()), 1..4_usize)
             .prop_map(|(name, count)| Step::Run(name, count)),
         1 => (prop::sample::select(FINDS.to_vec()), 1..4_usize, prop::sample::select(FIND_CHARS.to_vec()))
             .prop_map(|(name, count, c)| Step::Find(name, count, c)),

@@ -13,6 +13,7 @@ use crate::event::{
     Window,
 };
 use crate::lines::{Lines, TooLong};
+use crate::usage;
 
 const PLAN: &str = "ExitPlanMode";
 /// The argument of `PLAN` naming the file Claude Code keeps the plan in.
@@ -548,6 +549,10 @@ fn control_response(raw: &str, out: &mut Vec<Event>) -> Read {
         "success" => None,
         _ => Some(response.error.unwrap_or(response.subtype)),
     };
+    if let Some(answer) = usage::answer(&response.request_id, response.content, error.as_deref()) {
+        out.push(answer);
+        return Ok(());
+    }
     out.push(Event::Answered {
         id: response.request_id,
         error,
@@ -563,15 +568,11 @@ fn withdrawn(raw: &str, out: &mut Vec<Event>) -> Read {
 
 fn limits(raw: &str, out: &mut Vec<Event>) -> Read {
     let info = serde_json::from_str::<RateLimit>(raw)?.rate_limit_info;
-    let state = match info.status.as_str() {
-        "allowed" => LimitState::Allowed,
-        "allowed_warning" => LimitState::Warning,
-        "rejected" => LimitState::Reached,
-        status => {
-            return Err(serde_json::Error::custom(format!(
-                "unknown limit status {status:?}"
-            )));
-        }
+    let Some(state) = limit_state(&info.status) else {
+        return Err(serde_json::Error::custom(format!(
+            "unknown limit status {:?}",
+            info.status
+        )));
     };
     let mut windows: Vec<Window> = info
         .unified_windows
@@ -581,16 +582,20 @@ fn limits(raw: &str, out: &mut Vec<Event>) -> Read {
             span: span(name),
             used: window.utilization,
             resets: window.resets_at,
+            state: window.status.as_deref().and_then(limit_state),
         })
         .collect();
     windows.sort_by(|a, b| a.span.cmp(&b.span));
     if let Some(name) = info.rate_limit_type {
         let span = span(name);
-        if windows.iter().all(|window| window.span != span) {
+        if let Some(window) = windows.iter_mut().find(|window| window.span == span) {
+            window.state.get_or_insert(state);
+        } else {
             windows.push(Window {
                 span,
                 used: info.utilization,
                 resets: info.resets_at,
+                state: Some(state),
             });
         }
     }
@@ -602,10 +607,21 @@ fn limits(raw: &str, out: &mut Vec<Event>) -> Read {
     Ok(())
 }
 
-fn span(name: String) -> Span {
+fn limit_state(status: &str) -> Option<LimitState> {
+    match status {
+        "allowed" => Some(LimitState::Allowed),
+        "allowed_warning" => Some(LimitState::Warning),
+        "rejected" => Some(LimitState::Reached),
+        _ => None,
+    }
+}
+
+pub(crate) fn span(name: String) -> Span {
     match name.as_str() {
         "five_hour" => Span::FiveHours,
         "seven_day" => Span::Week,
+        "seven_day_opus" => Span::WeekOf("Opus".to_owned()),
+        "seven_day_sonnet" => Span::WeekOf("Sonnet".to_owned()),
         _ => Span::Other(name),
     }
 }
@@ -919,6 +935,8 @@ struct Response {
     subtype: String,
     request_id: String,
     error: Option<String>,
+    #[serde(rename = "response")]
+    content: Option<Box<RawValue>>,
 }
 
 #[derive(Deserialize)]
@@ -945,6 +963,7 @@ struct RateLimitInfo {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct WireWindow {
+    status: Option<String>,
     utilization: Option<f64>,
     resets_at: Option<u64>,
 }

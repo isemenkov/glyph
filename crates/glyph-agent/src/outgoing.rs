@@ -1,6 +1,7 @@
 use serde_json::{Value, json};
 
 use crate::event::{Choice, Mode};
+use crate::usage::{CONTEXT_ID, LOGIN_ID, USAGE_ID};
 
 /// Starts a turn, or queues one while a turn runs.
 #[must_use]
@@ -73,6 +74,42 @@ pub fn set_mode(id: &str, mode: &Mode) -> Vec<u8> {
         "type": "control_request",
         "request_id": id,
         "request": {"subtype": "set_permission_mode", "mode": mode.name()},
+    }))
+}
+
+/// Asks what the account and the conversation used, `Event::Usage` comes
+/// back with `id`. With `causes` every conversation of the last week on
+/// this computer is read for it, which can take a minute.
+#[must_use]
+pub fn usage(id: &str, causes: bool) -> Vec<u8> {
+    ask(
+        USAGE_ID,
+        id,
+        &json!({"subtype": "get_usage", "skip_behaviors": !causes}),
+    )
+}
+
+/// Asks how full the context is, `Event::Context` comes back with `id`.
+#[must_use]
+pub fn context(id: &str) -> Vec<u8> {
+    ask(
+        CONTEXT_ID,
+        id,
+        &json!({"subtype": "get_context_usage", "detail": "summary"}),
+    )
+}
+
+/// Asks what the agent signs in with, `Event::Login` comes back with `id`.
+#[must_use]
+pub fn login(id: &str) -> Vec<u8> {
+    ask(LOGIN_ID, id, &json!({"subtype": "initialize"}))
+}
+
+fn ask(kind: &str, id: &str, request: &Value) -> Vec<u8> {
+    line(&json!({
+        "type": "control_request",
+        "request_id": format!("{kind}{id}"),
+        "request": request,
     }))
 }
 
