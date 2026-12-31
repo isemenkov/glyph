@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use glyph_agent::{Action, Question, Step, Tool, ToolCall};
+use glyph_agent::{Action, Question, Step, TakenBack, Tool, ToolCall};
 use glyph_core::Selection;
 
 use super::conversation::{self, Key};
@@ -52,6 +52,16 @@ enum Verdict {
     Unanswered,
 }
 
+/// Whether the agent took a call back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Back {
+    No,
+    /// It ran or may have run, so its row stays.
+    Marked,
+    /// It changed nothing and has no row.
+    Dropped,
+}
+
 /// What a call gave back.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Output {
@@ -79,6 +89,7 @@ pub(super) struct Call {
     about: Option<String>,
     verdict: Option<Verdict>,
     stand: Stand,
+    back: Back,
     background: bool,
     since: Option<Instant>,
     took: Duration,
@@ -111,6 +122,7 @@ impl Call {
             about: None,
             verdict: None,
             stand: Stand::Unsaid,
+            back: Back::No,
             background,
             since: None,
             took: Duration::ZERO,
@@ -204,6 +216,9 @@ impl Call {
             Stand::Background => parts.push("started in the background".to_owned()),
             Stand::Unknown => parts.push("may have run".to_owned()),
             Stand::Unsaid => {}
+        }
+        if self.back == Back::Marked {
+            parts.push("taken back".to_owned());
         }
         if self.output == Output::GivenUp {
             parts.push("output no longer kept".to_owned());
@@ -360,6 +375,7 @@ impl Progress {
             helper: call.helper,
             calls: call.calls,
             shown: call.shown,
+            back: call.back,
             stand: Stand::Asks,
             reason: question.reason.clone(),
             about: about.map(ToOwned::to_owned),
@@ -465,6 +481,25 @@ impl Progress {
         }
     }
 
+    /// The agent took the call back. Its row stays unless it surely
+    /// changed nothing; true when it goes.
+    fn take_back(&mut self, id: &str, now: Instant) -> bool {
+        let Some(call) = self.get_mut(id) else {
+            return false;
+        };
+        let ran = call.stand == Stand::Runs;
+        let refused = matches!(call.verdict, Some(Verdict::Refused(_)));
+        let drops = refused || ran && !call.acts();
+        call.back = if drops { Back::Dropped } else { Back::Marked };
+        if ran {
+            call.lose();
+            if self.turn.is_some() && self.running().next().is_none() {
+                self.waits_for_model(now);
+            }
+        }
+        drops
+    }
+
     /// Gives up what is kept of the oldest calls until the rest fits; the
     /// calls whose rows change by it. Those shown stay.
     pub(super) fn make_room(&mut self) -> Vec<String> {
@@ -502,7 +537,7 @@ impl Progress {
         let mut changed = Vec::new();
         let calls_made = self.calls[turn.first..]
             .iter()
-            .filter(|call| !call.helper)
+            .filter(|call| !call.helper && call.back != Back::Dropped)
             .count();
         for call in &mut self.calls[turn.first..] {
             if call.stand != Stand::Runs {
@@ -559,7 +594,8 @@ impl Progress {
     }
 
     pub(super) fn row(&self, id: &str, root: &Path) -> Option<String> {
-        Some(self.calls.get(*self.index.get(id)?)?.row(root))
+        let call = self.calls.get(*self.index.get(id)?)?;
+        (call.back != Back::Dropped).then(|| call.row(root))
     }
 
     /// Shows what is kept of the call under its row, or hides it; false
@@ -677,6 +713,25 @@ impl Editor {
                 Some(open.transcript.push(key, true, row))
             }
         });
+    }
+
+    /// Takes out the texts and the calls that no longer count. Calls that
+    /// may have changed something stay, marked: that is not undone.
+    pub(super) fn agent_takes_back(&mut self, back: &TakenBack, now: Instant) {
+        for &block in &back.texts {
+            self.with_transcript(|open| open.transcript.remove(&Key::Text(block)));
+        }
+        for call in &back.calls {
+            let Some(open) = &mut self.agents.open else {
+                return;
+            };
+            if open.progress.take_back(call, now) {
+                let key = Key::Call(call.clone());
+                self.with_transcript(|open| open.transcript.remove(&key));
+            } else {
+                self.write_call(call);
+            }
+        }
     }
 
     /// Whether the user is waited for, by the questions there are.

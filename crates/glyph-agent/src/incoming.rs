@@ -9,8 +9,8 @@ use serde_json::{Map, Value};
 
 use crate::event::{
     Action, Choice, ChoiceOption, ChoiceQuestion, End, Event, FailureKind, Keep, LimitState,
-    Limits, Mode, Part, Plan, Purpose, Question, Rule, Session, Span, Step, Text, Tool, ToolCall,
-    ToolResult, Window,
+    Limits, Mode, Part, Plan, Purpose, Question, Rule, Session, Span, Step, TakenBack, Text, Tool,
+    ToolCall, ToolResult, Window,
 };
 use crate::lines::{Lines, TooLong};
 use crate::outgoing::{OWN_RULES, SHARED_RULES};
@@ -36,6 +36,33 @@ pub struct Reader {
     held: Vec<Text>,
     /// The calls of the tasks under way, by task.
     tasks: HashMap<String, String>,
+    /// What each message of the turn gave, by its id.
+    given: HashMap<String, Given>,
+    /// Blocks begun in pieces for a message that another one followed
+    /// before their whole texts came, by the model's id of the message.
+    cut_off: HashMap<String, Vec<u64>>,
+}
+
+#[derive(Debug)]
+struct Given {
+    /// The model's id of the message, which several share.
+    message: Option<String>,
+    what: TakenBack,
+}
+
+impl Given {
+    fn new<'a>(message: Option<String>, events: impl Iterator<Item = &'a Event>) -> Self {
+        let mut what = TakenBack::default();
+        for event in events {
+            match event {
+                Event::Text(text) => what.texts.push(text.block),
+                Event::ToolCall(call) => what.calls.push(call.id.clone()),
+                Event::ToolResult(result) => what.results.push(result.call.clone()),
+                _ => {}
+            }
+        }
+        Self { message, what }
+    }
 }
 
 #[derive(Debug, Default)]
@@ -92,6 +119,7 @@ impl Reader {
         let mut said = Vec::new();
         self.line(line.to_vec(), &mut said);
         said.extend(self.held.drain(..).map(Event::Text));
+        self.given.clear();
         KeptEvents {
             said,
             failed: self.failure.take().is_some(),
@@ -125,7 +153,7 @@ impl Reader {
         let request = head.request_id.filter(|_| head.kind == "control_request");
         let read = match (head.kind.as_str(), head.subtype.as_deref()) {
             ("assistant", _) => self.assistant(&raw, out),
-            ("user", _) => user(&raw, out),
+            ("user", _) => self.user(&raw, out),
             ("stream_event", _) => self.stream(&raw, out),
             ("control_request", _) => control_request(&raw, out),
             ("control_response", _) => control_response(&raw, out),
@@ -134,6 +162,9 @@ impl Reader {
             ("result", _) => self.result(&raw, out),
             ("system", Some("init")) => started(&raw, out),
             ("system", Some("status")) => status(&raw, out),
+            ("system", Some("model_refusal_fallback" | "model_refusal_no_fallback")) => {
+                self.refusal(&raw, out)
+            }
             ("system", Some("thinking_tokens")) => {
                 out.extend(thinking(&raw));
                 Ok(())
@@ -170,6 +201,20 @@ impl Reader {
 
     fn assistant(&mut self, raw: &str, out: &mut Vec<Event>) -> Read {
         let wire: Assistant = serde_json::from_str(raw)?;
+        out.extend(self.take_back(wire.supersedes.as_ref()));
+        let (id, message) = (wire.uuid.clone(), wire.message.id.clone());
+        let (said, held) = (out.len(), self.held.len());
+        let read = self.answer(wire, out);
+        if let Some(id) = id {
+            let mut given = Given::new(message, out[said..].iter());
+            let held = self.held[held..].iter().map(|text| text.block);
+            given.what.texts.extend(held);
+            self.given.insert(id, given);
+        }
+        read
+    }
+
+    fn answer(&mut self, wire: Assistant, out: &mut Vec<Event>) -> Read {
         let made_up = wire.error.is_some() && wire.message.model.as_deref() == Some(MADE_UP);
         if let Some(error) = wire.error {
             self.failure = Some(match error.as_str() {
@@ -219,6 +264,60 @@ impl Reader {
         Ok(())
     }
 
+    fn user(&mut self, raw: &str, out: &mut Vec<Event>) -> Read {
+        let wire: User = serde_json::from_str(raw)?;
+        let id = wire.uuid.clone();
+        let said = out.len();
+        let read = results(&wire, out);
+        if let Some(id) = id.filter(|_| out.len() > said) {
+            self.given.insert(id, Given::new(None, out[said..].iter()));
+        }
+        read
+    }
+
+    fn refusal(&mut self, raw: &str, out: &mut Vec<Event>) -> Read {
+        let wire: Refusal = serde_json::from_str(raw)?;
+        out.extend(self.take_back(wire.retracted_message_uuids.as_ref()));
+        let text = wire.content.filter(|text| !text.trim().is_empty());
+        out.extend(text.map(Event::Notice));
+        Ok(())
+    }
+
+    /// Forgets the messages with these ids; what they gave, if anything.
+    /// Ids that are not known are passed over.
+    fn take_back(&mut self, ids: Option<&Value>) -> Option<Event> {
+        let ids = ids.and_then(Value::as_array).into_iter().flatten();
+        let mut back = TakenBack::default();
+        for id in ids.filter_map(Value::as_str) {
+            let Some(Given { message, what }) = self.given.remove(id) else {
+                continue;
+            };
+            back.texts.extend(what.texts);
+            back.calls.extend(what.calls);
+            back.results.extend(what.results);
+            let Some(message) = message else {
+                continue;
+            };
+            back.texts
+                .extend(self.cut_off.remove(&message).unwrap_or_default());
+            for stream in self.streams.values_mut() {
+                if stream.message.as_ref() == Some(&message) {
+                    stream.open = None;
+                    back.texts.extend(stream.pending.drain(..));
+                }
+            }
+        }
+        // A text still held was never given.
+        let held = &mut self.held;
+        back.texts.retain(|block| {
+            let before = held.len();
+            held.retain(|text| text.block != *block);
+            held.len() == before
+        });
+        back.texts.sort_unstable();
+        (back != TakenBack::default()).then_some(Event::TakenBack(back))
+    }
+
     fn stream(&mut self, raw: &str, out: &mut Vec<Event>) -> Read {
         let wire: StreamEvent = serde_json::from_str(raw)?;
         let parent = wire.parent_tool_use_id;
@@ -229,7 +328,13 @@ impl Reader {
                     message: event.message.and_then(|message| message.id),
                     ..Stream::default()
                 };
-                self.streams.insert(parent, stream);
+                if let Some(before) = self.streams.insert(parent, stream)
+                    && let Some(message) = before.message
+                    && !before.pending.is_empty()
+                {
+                    let blocks = self.cut_off.entry(message).or_default();
+                    blocks.extend(before.pending);
+                }
             }
             "content_block_start" => {
                 let block = event.content_block;
@@ -324,6 +429,8 @@ impl Reader {
                 out.push(Event::Text(text));
             }
         }
+        self.given.clear();
+        self.cut_off.clear();
         out.push(Event::End(end));
         Ok(())
     }
@@ -457,8 +564,7 @@ fn mode(name: String) -> Mode {
 
 /// Results of tools; other texts of this kind are the user's own prompts
 /// and notes for the model.
-fn user(raw: &str, out: &mut Vec<Event>) -> Read {
-    let wire: User = serde_json::from_str(raw)?;
+fn results(wire: &User, out: &mut Vec<Event>) -> Read {
     if is_string(wire.message.content) {
         return Ok(());
     }
@@ -876,6 +982,14 @@ struct Assistant<'a> {
     message: AssistantMessage<'a>,
     parent_tool_use_id: Option<String>,
     error: Option<String>,
+    uuid: Option<String>,
+    supersedes: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct Refusal {
+    content: Option<String>,
+    retracted_message_uuids: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -904,6 +1018,7 @@ struct User<'a> {
     #[serde(borrow)]
     message: UserMessage<'a>,
     parent_tool_use_id: Option<String>,
+    uuid: Option<String>,
 }
 
 #[derive(Deserialize)]

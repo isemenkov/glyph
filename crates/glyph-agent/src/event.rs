@@ -12,6 +12,11 @@ pub enum Event {
     Text(Text),
     ToolCall(ToolCall),
     ToolResult(ToolResult),
+    /// What it names no longer counts, as after a refused answer that
+    /// another model begins again.
+    TakenBack(TakenBack),
+    /// Said to the user beside the answer.
+    Notice(String),
     /// What the agent does from now on, helper agents left out.
     Step(Step),
     /// The call with this id goes on without the agent waiting for it.
@@ -221,6 +226,18 @@ pub struct ToolResult {
     /// Failed, refused or stopped.
     pub failed: bool,
     pub parent: Option<String>,
+}
+
+/// Said or done earlier in the turn; each is named once. A call that ran
+/// is not undone by it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TakenBack {
+    /// The blocks of `Text`.
+    pub texts: Vec<u64>,
+    /// The ids of `ToolCall`.
+    pub calls: Vec<String>,
+    /// The calls of `ToolResult`.
+    pub results: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

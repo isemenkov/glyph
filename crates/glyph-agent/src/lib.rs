@@ -8,8 +8,8 @@ mod usage;
 pub use event::{
     Action, Cause, Causes, Choice, ChoiceOption, ChoiceQuestion, End, Event, Extra, FailureKind,
     Fill, Filled, Keep, LimitState, Limits, Login, Mode, ModelTokens, Part, Plan, PlanLimits,
-    PlanUse, Purpose, Question, Rule, Session, Share, Span, Step, Taken, Text, Tool, ToolCall,
-    ToolResult, Usage, Window,
+    PlanUse, Purpose, Question, Rule, Session, Share, Span, Step, Taken, TakenBack, Text, Tool,
+    ToolCall, ToolResult, Usage, Window,
 };
 pub use history::{History, Past};
 pub use incoming::Reader;

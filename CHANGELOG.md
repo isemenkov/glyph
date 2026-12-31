@@ -4,6 +4,16 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.123] - 2026-12-31 (untagged)
+
+### Fixed
+
+- **Experimental:** `agents`, an answer the model refused half-way and
+  another model began again no longer shows twice. Text taken back goes;
+  calls that ran or may have run stay, marked `taken back`, since what
+  they changed is not undone. What Claude Code says about a refusal shows
+  as a line. Made after its types, not yet seen with the real `claude`.
+
 ## [0.13.122] - 2026-12-31 (untagged)
 
 ### Added

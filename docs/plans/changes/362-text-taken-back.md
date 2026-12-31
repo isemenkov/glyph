@@ -94,7 +94,21 @@ Both lists to one event, the notices.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Showing it is out of scope, left to 349 | The conversation takes the text out, marks or drops the rows of calls and shows the notices: `agent.rs` and `agent/progress.rs` of `glyph-editor`, `tests/agents/progress.rs` | 349 had landed without it, so the event alone would have changed nothing for users; decided with the maintainer |
+| Kind: core code of `glyph-agent` | Also part of the experiment `agents`, and so in the changelog | Follows from the row above |
+| Not planned | A made-up error held back until the end of a turn is dropped when its message is taken back | It was never given |
+| Not planned | A list of ids of another shape is passed over, and the message read | It was never recorded, and the answer must not be lost for it |
 
 ## Status
 
-Planned, waiting for approval.
+Implemented 2026-12-31, 0.13.123 (untagged). The tests of `glyph-agent`,
+`glyph-editor`, `glyph-ui` and `glyph` pass, `make lint` is clean, and the
+fuzz target `agent_messages` ran for a minute without a crash. The full
+check is left to `CI`, which has not run on it. Never seen with the real
+`claude`.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| Comparing it with a real refused answer | None was recorded, and provoking one is out of scope | A recording, when one turns up |
+| An answer refused before any whole text or call came, only pieces | The lists name whole messages; which pieces belong is a guess | With a recording |
+| Taken back text in conversations taken up again | Not known whether the file Claude Code keeps still has it | With a recording |

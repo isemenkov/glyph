@@ -1303,8 +1303,10 @@ proptest! {
     #[test]
     fn any_split_gives_the_same_events(
         session in proptest::sample::select(vec![
-            TEXT, EDIT, EDIT_WHOLE, SHELL, FAILURE, INTERRUPT, PLANNED, CHOSEN, LOGIN_NONE,
-            LOGIN_WRONG_KEY, USAGE, CONTEXT,
+            TEXT.to_owned(), EDIT.to_owned(), EDIT_WHOLE.to_owned(), SHELL.to_owned(),
+            FAILURE.to_owned(), INTERRUPT.to_owned(), PLANNED.to_owned(), CHOSEN.to_owned(),
+            LOGIN_NONE.to_owned(), LOGIN_WRONG_KEY.to_owned(), USAGE.to_owned(),
+            CONTEXT.to_owned(), refused_and_begun_again(),
         ]),
         cuts in proptest::collection::vec(any::<proptest::sample::Index>(), 0..12),
     ) {
@@ -1318,7 +1320,7 @@ proptest! {
             events.extend(reader.feed(&bytes[pair[0]..pair[1]]));
         }
         events.extend(reader.finish());
-        prop_assert_eq!(events, read_all(session));
+        prop_assert_eq!(events, read_all(&session));
     }
 }
 
@@ -1577,5 +1579,236 @@ fn rules_are_kept_in_the_project_only_when_all_are_offered_there() {
             (both.clone(), keeps),
             "{first} {second}"
         );
+    }
+}
+
+// No recording has an answer taken back: the messages below are made up
+// after the types of `@anthropic-ai/claude-agent-sdk` 0.3.355.
+
+/// `message` with the ids Claude Code gives it and those it replaces.
+fn sent_as(message: &str, id: &str, supersedes: &[&str]) -> String {
+    let mut message: Value = serde_json::from_str(message).unwrap();
+    message["uuid"] = json!(id);
+    if !supersedes.is_empty() {
+        message["supersedes"] = json!(supersedes);
+    }
+    message.to_string()
+}
+
+fn calls(message: &str, call: &str) -> String {
+    json!({"type": "assistant", "message": {"id": message, "content": [
+        {"type": "tool_use", "id": call, "name": "Read", "input": {"file_path": FILE}},
+    ]}})
+    .to_string()
+}
+
+fn gives_back(call: &str) -> String {
+    json!({"type": "user", "message": {"content": [
+        {"type": "tool_result", "tool_use_id": call, "content": "blue"},
+    ]}})
+    .to_string()
+}
+
+fn fallback(ids: &[&str]) -> String {
+    json!({"type": "system", "subtype": "model_refusal_fallback", "trigger": "refusal",
+        "direction": "retry", "original_model": "a", "fallback_model": "b", "request_id": null,
+        "retracted_message_uuids": ids, "content": "Another model answers."})
+    .to_string()
+}
+
+fn turn_end() -> String {
+    json!({"type": "result", "subtype": "success", "is_error": false}).to_string()
+}
+
+fn back(texts: &[u64], calls: &[&str], results: &[&str]) -> Event {
+    let owned = |ids: &[&str]| ids.iter().map(|&id| id.to_owned()).collect();
+    Event::TakenBack(TakenBack {
+        texts: texts.to_vec(),
+        calls: owned(calls),
+        results: owned(results),
+    })
+}
+
+fn notice() -> Event {
+    Event::Notice("Another model answers.".to_owned())
+}
+
+/// A text, a call with its result and a text cut off, all replaced.
+fn refused_and_begun_again() -> String {
+    [
+        message_start("a", None),
+        text_start(None),
+        text_delta("I wi", None),
+        sent_as(&assistant("a", None, &["I will."]), "u1", &[]),
+        stop("content_block_stop", None),
+        sent_as(&calls("a", "toolu_1"), "u2", &[]),
+        sent_as(&gives_back("toolu_1"), "u3", &[]),
+        text_start(None),
+        text_delta("It is", None),
+        message_start("b", None),
+        text_start(None),
+        text_delta("Bl", None),
+        sent_as(&assistant("b", None, &["Blue."]), "u4", &["u1", "u2", "u3"]),
+        stop("content_block_stop", None),
+        stop("message_stop", None),
+        fallback(&["u1", "u2", "u3"]),
+        turn_end(),
+    ]
+    .join("\n")
+}
+
+#[test]
+fn a_refused_answer_is_taken_back_once() {
+    let events = read(&refused_and_begun_again());
+    assert_eq!(
+        events,
+        vec![
+            piece(0, "I wi"),
+            whole(0, "I will."),
+            call("toolu_1", read_colors()),
+            result("toolu_1", "blue", false),
+            piece(1, "It is"),
+            piece(2, "Bl"),
+            back(&[0, 1], &["toolu_1"], &["toolu_1"]),
+            whole(2, "Blue."),
+            notice(),
+            Event::End(End::Done),
+        ]
+    );
+}
+
+#[test]
+fn the_notice_alone_takes_back_too() {
+    let stream = [
+        message_start("a", None),
+        text_start(None),
+        sent_as(&assistant("a", None, &["one"]), "u1", &[]),
+        text_start(None),
+        text_delta("tw", None),
+        fallback(&["u1", "u1", "unknown"]),
+        text_delta("o", None),
+        fallback(&["u1"]),
+    ]
+    .join("\n");
+    assert_eq!(
+        read(&stream),
+        vec![
+            whole(0, "one"),
+            piece(1, "tw"),
+            back(&[0, 1], &[], &[]),
+            notice(),
+            notice(),
+        ]
+    );
+}
+
+#[test]
+fn only_the_messages_named_are_taken_back() {
+    let stream = [
+        sent_as(&assistant("a", None, &["one", "two"]), "u1", &[]),
+        sent_as(&assistant("b", None, &["three"]), "u2", &[]),
+        sent_as(&assistant("c", None, &["four"]), "u3", &["u1"]),
+    ]
+    .join("\n");
+    assert_eq!(
+        read(&stream),
+        vec![
+            whole(0, "one"),
+            whole(1, "two"),
+            whole(2, "three"),
+            back(&[0, 1], &[], &[]),
+            whole(3, "four"),
+        ]
+    );
+}
+
+#[test]
+fn a_helper_agents_text_stays_when_the_answer_is_taken_back() {
+    let helper = Some("toolu_9");
+    let stream = [
+        message_start("a", None),
+        text_start(None),
+        message_start("h", helper),
+        text_start(helper),
+        sent_as(&assistant("a", None, &["outer"]), "u1", &[]),
+        fallback(&["u1"]),
+        text_delta("in", helper),
+        sent_as(&assistant("h", helper, &["inner"]), "u2", &[]),
+    ]
+    .join("\n");
+    let within = |part| {
+        Event::Text(Text {
+            block: 1,
+            part,
+            parent: helper.map(ToOwned::to_owned),
+        })
+    };
+    assert_eq!(
+        read(&stream),
+        vec![
+            whole(0, "outer"),
+            back(&[0], &[], &[]),
+            notice(),
+            within(Part::Piece("in".to_owned())),
+            within(Part::Whole("inner".to_owned())),
+        ]
+    );
+}
+
+#[test]
+fn nothing_of_an_earlier_turn_is_taken_back() {
+    let mut reader = Reader::new();
+    let turn = [
+        message_start("a", None),
+        text_start(None),
+        message_start("b", None),
+        sent_as(&assistant("b", None, &["one"]), "u1", &[]),
+        sent_as(&gives_back("toolu_1"), "u2", &[]),
+        turn_end(),
+    ]
+    .join("\n");
+    reader.feed(format!("{turn}\n").as_bytes());
+    assert!(reader.given.is_empty());
+    assert!(reader.cut_off.is_empty());
+    let late = format!("{}\n", fallback(&["u1", "u2"]));
+    assert_eq!(reader.feed(late.as_bytes()), [notice()]);
+}
+
+#[test]
+fn a_held_error_taken_back_is_never_given() {
+    let error = error_text(MADE_UP, "server_error", "Broken.");
+    let stream = [
+        sent_as(&error, "u1", &[]),
+        sent_as(&assistant("b", None, &["Fine."]), "u2", &["u1"]),
+        turn_end(),
+    ]
+    .join("\n");
+    assert_eq!(
+        read(&stream),
+        vec![whole(1, "Fine."), Event::End(End::Done)]
+    );
+}
+
+#[test]
+fn a_refusal_without_another_try_is_told() {
+    let refusal = json!({"type": "system", "subtype": "model_refusal_no_fallback",
+        "original_model": "a", "request_id": null, "content": "The model refused."});
+    assert_eq!(
+        one(&refusal),
+        Event::Notice("The model refused.".to_owned())
+    );
+    let silent = json!({"type": "system", "subtype": "model_refusal_no_fallback", "content": " "});
+    assert_eq!(read(&silent.to_string()), []);
+}
+
+#[test]
+fn lists_of_another_shape_do_not_lose_the_message() {
+    for ids in [json!(null), json!("u1"), json!(7), json!([7, null])] {
+        let mut answer: Value = serde_json::from_str(&assistant("a", None, &["one"])).unwrap();
+        answer["supersedes"] = ids.clone();
+        assert_eq!(one(&answer), whole(0, "one"), "{ids}");
+        let mut told: Value = serde_json::from_str(&fallback(&[])).unwrap();
+        told["retracted_message_uuids"] = ids;
+        assert_eq!(one(&told), notice());
     }
 }

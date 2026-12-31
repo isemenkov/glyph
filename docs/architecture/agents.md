@@ -30,6 +30,13 @@ and ends the agent; closing only the views keeps it.
   adds one, or changes the one with its key in place: pieces of an answer,
   then the whole of it. Tool calls are [one row each](#rows-of-calls).
   Texts of helper agents are left out, their calls are set in.
+- **Taken back**: when another model begins a refused answer again, its
+  text goes (`Event::TakenBack`, change
+  [362](../plans/changes/362-text-taken-back.md)). A call that ran or may
+  have run keeps its row, marked `taken back`: its edits and commands are
+  not undone. The row of a call the user refused, or of a read without a
+  result, goes. A question that waits stays until it is answered or
+  withdrawn. What Claude Code says about the refusal is a line of its own.
 - **Following**: a view whose cursor is in sight on the last line goes
   along with new text. Any other stays on the lines it shows. Sending a
   prompt goes to the end.
@@ -568,6 +575,15 @@ another agent can give the same events.
   as `Text` before `End`, or from `finish` when no end came. An `error` on
   an answer of a real model, such as one cut for its length, leaves the
   text in place.
+- **`TakenBack`** names the blocks of text, the calls and the results that
+  no longer count, each once. Claude Code names messages, in `supersedes`
+  of the answer that replaces them and again in
+  `system/model_refusal_fallback`, so the reader remembers what each
+  message of a turn gave until the turn ends. Pieces without a whole text
+  go with the message they were streamed for; they stay when no message
+  of that answer is named. Unknown ids are passed over. Nothing is undone.
+- **`Notice`** is what `model_refusal_fallback` and
+  `model_refusal_no_fallback` say to the user.
 - **`Unknown`** keeps the kind and raw text of anything else, `Malformed`
   the raw text of what cannot be read. When the agent waits for an answer,
   both carry the id for `refuse`.
@@ -621,6 +637,10 @@ except for the two failed logins: they need no account, only an empty
 `kept-crash.jsonl` and `kept-terminal.jsonl` are files Claude Code kept of
 a conversation: one killed during a command and resumed, one begun in the
 interactive terminal.
+
+No recording of a refused answer exists: `TakenBack` and `Notice`
+are read as the types say and tested on made-up messages. When one turns
+up, it goes first.
 
 No recording of a reached limit exists, since provoking one would use up
 the plan. When one happens, keep what Claude Code printed, replace ids and

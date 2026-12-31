@@ -1,4 +1,4 @@
-use glyph_agent::{Reader, Step, Tool};
+use glyph_agent::{Reader, Step, TakenBack, Tool};
 
 use super::*;
 
@@ -519,4 +519,79 @@ fn a_result_before_the_question_is_taken_back_stays() {
     talk.event(result("a", "", false));
     talk.event(Event::Withdrawn("q".to_owned()));
     assert_eq!(talk.said(), "- One · not answered · done");
+}
+
+fn taken_back(texts: &[u64], calls: &[&str]) -> Event {
+    Event::TakenBack(TakenBack {
+        texts: texts.to_vec(),
+        calls: calls.iter().map(|&id| id.to_owned()).collect(),
+        results: Vec::new(),
+    })
+}
+
+fn read_x() -> Action {
+    Action::Read {
+        path: "/w/x".to_owned(),
+    }
+}
+
+#[test]
+fn text_taken_back_goes_and_the_new_answer_stands_alone() {
+    let mut talk = Talk::started();
+    talk.event(whole(0, "Before."));
+    talk.event(whole(1, "I will"));
+    talk.event(piece(2, "no"));
+    talk.event(taken_back(&[1, 2, 9], &["unknown"]));
+    assert_eq!(talk.said(), "Before.");
+    talk.event(whole(3, "Again."));
+    talk.event(Event::Notice(" Another model answers.\n".to_owned()));
+    assert_eq!(
+        talk.said(),
+        "Before.\n\nAgain.\n\n**Claude Code:** Another model answers."
+    );
+}
+
+#[test]
+fn a_call_taken_back_keeps_its_row_when_it_may_have_changed_something() {
+    let mut talk = Talk::started();
+    talk.event(call("a", bash("make", "Make it")));
+    talk.after(0, result("a", "", false));
+    talk.event(call("b", bash("touch x", "Touch it")));
+    talk.event(call("c", read_x()));
+    talk.event(taken_back(&[], &["a", "b", "c"]));
+    assert_eq!(
+        talk.said(),
+        "- Make it · done · taken back\n- Touch it · may have run · taken back"
+    );
+    assert_eq!(talk.later(0), "waiting for the model");
+    talk.after(0, result("c", "text", false));
+    talk.after(0, result("b", "", false));
+    assert_eq!(
+        talk.said(),
+        "- Make it · done · taken back\n- Touch it · done · taken back"
+    );
+    talk.event(Event::End(End::Done));
+    assert!(talk.said().ends_with(" · 2 calls"), "{}", talk.said());
+}
+
+#[test]
+fn a_refused_call_taken_back_loses_its_row() {
+    let mut talk = Talk::started();
+    talk.event(asked("q", "a", bash("make", "Make it")));
+    talk.keys("n n o ret");
+    assert!(talk.said().contains("refused: no"), "{}", talk.said());
+    talk.event(taken_back(&[], &["a"]));
+    assert_eq!(talk.said(), "");
+}
+
+#[test]
+fn a_question_about_a_call_taken_back_waits_for_its_answer() {
+    let mut talk = Talk::started();
+    talk.event(call("a", bash("make", "Make it")));
+    talk.event(asked("q", "a", bash("make", "Make it")));
+    talk.event(taken_back(&[], &["a"]));
+    assert!(talk.question_is_open());
+    talk.event(Event::Withdrawn("q".to_owned()));
+    assert!(!talk.question_is_open());
+    assert_eq!(talk.said(), "- Make it · not answered · taken back");
 }

@@ -843,6 +843,8 @@ impl Editor {
                     self.write_call(&call);
                 }
             }
+            Event::TakenBack(back) => self.agent_takes_back(&back, now),
+            Event::Notice(text) => self.agent_notice(&text),
             Event::Step(step) => {
                 if let Some(open) = &mut self.agents.open {
                     open.progress.step(step, now);
@@ -1131,6 +1133,11 @@ impl Editor {
         if worked {
             self.save_after_answer();
         }
+    }
+
+    fn agent_notice(&mut self, text: &str) {
+        let text = conversation::prose(text.trim());
+        self.say(format!("**Claude Code:** {text}"));
     }
 
     /// Adds a note of Glyph's own to the conversation.
