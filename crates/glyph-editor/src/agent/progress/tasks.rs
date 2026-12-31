@@ -1,0 +1,316 @@
+//! What goes on in the background: how many tasks there are, and how the
+//! calls that started them end.
+
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
+
+use glyph_agent::{Event, Task, TaskEnd};
+
+use super::{Call, Progress, Stand, after_space};
+use crate::agent::{Conversation, Process};
+use crate::editor::Editor;
+
+/// The tasks of one process of the agent.
+#[derive(Debug, Default)]
+pub(super) struct Tasks {
+    /// Those alive, each with whether it is ambient.
+    live: HashMap<String, bool>,
+    /// The agent tells the whole list, so starts and ends do not count.
+    listed: bool,
+    /// Those that were alive and left the list.
+    left: HashSet<String>,
+    /// The call that started each.
+    calls: HashMap<String, String>,
+}
+
+/// How a call in the background ended, `None` when nobody said, and how
+/// long it took.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Ended {
+    how: Option<TaskEnd>,
+    took: Duration,
+}
+
+impl Ended {
+    /// Whether it may still go on or its end may still be told.
+    const fn is_open(self) -> bool {
+        matches!(self.how, None | Some(TaskEnd::Paused))
+    }
+}
+
+impl Call {
+    /// Whether it goes on in the background now.
+    const fn goes_on(&self) -> bool {
+        self.background && self.ended.is_none()
+    }
+
+    fn end_in_background(&mut self, how: Option<TaskEnd>, now: Instant) {
+        if self.background && self.ended.is_none_or(Ended::is_open) {
+            let took = self
+                .since
+                .map_or(Duration::ZERO, |since| now.saturating_duration_since(since));
+            let left = self.ended.filter(|ended| ended.how.is_none());
+            let took = left.map_or(took, |ended| ended.took);
+            self.ended = Some(Ended { how, took });
+        }
+    }
+
+    /// Notes that its process is gone; true when that changes its row.
+    fn process_gone(&mut self) -> bool {
+        let open = self
+            .ended
+            .is_none_or(|ended| ended.how == Some(TaskEnd::Paused));
+        match self.stand {
+            Stand::Runs => self.cut_off(),
+            Stand::Background if open => self.lose(),
+            _ => return false,
+        }
+        true
+    }
+
+    /// As `lose`, for one that ran just now.
+    pub(super) fn cut_off(&mut self) {
+        self.stand = if self.acts() {
+            Stand::Unknown
+        } else {
+            Stand::Stopped
+        };
+    }
+
+    /// Marks one of an earlier process that started something in the
+    /// background as one without a known end.
+    pub(in crate::agent) fn lose_background(&mut self) {
+        if self.stand == Stand::Background {
+            self.lose();
+        }
+    }
+
+    pub(super) fn in_background(&self) -> String {
+        let Some(Ended { how, took }) = self.ended else {
+            return "started in the background".to_owned();
+        };
+        let took = after_space(took);
+        match how {
+            Some(TaskEnd::Done) => format!("done in the background{took}"),
+            Some(TaskEnd::Failed) => format!("failed in the background{took}"),
+            Some(TaskEnd::Stopped) => "stopped".to_owned(),
+            Some(TaskEnd::Paused) => "paused in the background".to_owned(),
+            None => "ended in the background".to_owned(),
+        }
+    }
+}
+
+impl Progress {
+    /// Notes what the agent told about its tasks; the calls whose rows
+    /// change by it.
+    fn tasks(&mut self, event: &Event, now: Instant) -> Vec<String> {
+        match event {
+            Event::Background { task, call } => self.task_goes_on(task, call.as_deref(), now),
+            Event::Tasks(tasks) => self.tasks_are(tasks, now),
+            Event::TaskEnded { task, call, how } => {
+                self.task_ended(task, call.as_deref(), *how, now)
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    fn task_goes_on(&mut self, task: &Task, call: Option<&str>, now: Instant) -> Vec<String> {
+        if !self.tasks.listed {
+            self.tasks.live.insert(task.id.clone(), task.ambient);
+        }
+        let Some(id) = call else {
+            return Vec::new();
+        };
+        self.tasks.calls.insert(task.id.clone(), id.to_owned());
+        let left = self.tasks.left.contains(&task.id);
+        let Some(call) = self.get_mut(id) else {
+            return Vec::new();
+        };
+        call.background = true;
+        if call.stand == Stand::Done {
+            call.stand = Stand::Background;
+        }
+        if call.ended.take().is_some_and(|ended| !ended.is_open()) {
+            call.since = Some(now);
+        }
+        if left {
+            call.end_in_background(None, now);
+        }
+        vec![id.to_owned()]
+    }
+
+    fn tasks_are(&mut self, tasks: &[Task], now: Instant) -> Vec<String> {
+        self.tasks.listed = true;
+        let live = tasks.iter().map(|task| (task.id.clone(), task.ambient));
+        let before = std::mem::replace(&mut self.tasks.live, live.collect());
+        let mut changed = Vec::new();
+        for task in tasks {
+            self.tasks.left.remove(&task.id);
+            if before.contains_key(&task.id) {
+                continue;
+            }
+            let Some(id) = self.tasks.calls.get(&task.id).cloned() else {
+                continue;
+            };
+            if let Some(call) = self.get_mut(&id)
+                && call.ended.take_if(|ended| ended.is_open()).is_some()
+            {
+                changed.push(id);
+            }
+        }
+        for task in before.into_keys() {
+            if self.tasks.live.contains_key(&task) {
+                continue;
+            }
+            if let Some(id) = self.tasks.calls.get(&task).cloned()
+                && let Some(call) = self.get_mut(&id)
+                && call.goes_on()
+            {
+                call.end_in_background(None, now);
+                changed.extend(self.cut_helper(&id));
+                changed.push(id);
+            }
+            self.tasks.left.insert(task);
+        }
+        changed
+    }
+
+    fn task_ended(
+        &mut self,
+        task: &str,
+        call: Option<&str>,
+        how: Option<TaskEnd>,
+        now: Instant,
+    ) -> Vec<String> {
+        if !self.tasks.listed {
+            self.tasks.live.remove(task);
+        }
+        let known = self.tasks.calls.get(task).map(String::as_str);
+        let Some(id) = known.or(call).map(ToOwned::to_owned) else {
+            return Vec::new();
+        };
+        let Some(call) = self.get_mut(&id) else {
+            return Vec::new();
+        };
+        call.end_in_background(how, now);
+        let mut changed = if how == Some(TaskEnd::Paused) {
+            Vec::new()
+        } else {
+            self.cut_helper(&id)
+        };
+        changed.push(id);
+        changed
+    }
+
+    /// Ends the calls still running of a helper agent that is gone, but for
+    /// what goes on without it.
+    fn cut_helper(&mut self, helper: &str) -> Vec<String> {
+        let mut gone = HashSet::from([helper.to_owned()]);
+        let mut changed = Vec::new();
+        for call in &mut self.calls {
+            let of_it = call.parent.as_ref().is_some_and(|of| gone.contains(of));
+            if !of_it || call.goes_on() {
+                continue;
+            }
+            gone.insert(call.id.clone());
+            if call.stand == Stand::Runs {
+                call.cut_off();
+                changed.push(call.id.clone());
+            }
+        }
+        changed
+    }
+
+    /// Whether the call is one of a helper agent in the background, which
+    /// is no part of the turn.
+    pub(super) fn is_aside(&self, call: &Call) -> bool {
+        let mut parent = call.parent.as_ref();
+        let mut before = self.calls.len();
+        // A helper agent's call stands before those it makes.
+        while let Some(&n) = parent.and_then(|id| self.index.get(id))
+            && n < before
+        {
+            let helper = &self.calls[n];
+            if helper.goes_on() {
+                return true;
+            }
+            before = n;
+            parent = helper.parent.as_ref();
+        }
+        false
+    }
+
+    /// Whether the call with this id is one of a helper agent in the
+    /// background.
+    pub(in crate::agent) fn asks_aside(&self, id: &str) -> bool {
+        let call = self.index.get(id).and_then(|&n| self.calls.get(n));
+        call.is_some_and(|call| self.is_aside(call))
+    }
+
+    /// Whether anything at all goes on in the background.
+    pub(in crate::agent) fn has_tasks(&self) -> bool {
+        !self.tasks.live.is_empty()
+    }
+
+    /// `state`, and after it how many tasks do work in the background.
+    pub(in crate::agent) fn with_tasks(&self, state: String) -> String {
+        match self
+            .tasks
+            .live
+            .values()
+            .filter(|&&ambient| !ambient)
+            .count()
+        {
+            0 => state,
+            count => format!("{state} · {count} in background"),
+        }
+    }
+
+    /// The process is gone and with it all it ran; the calls whose rows
+    /// change by it.
+    fn process_gone(&mut self) -> Vec<String> {
+        self.tasks = Tasks::default();
+        let gone = self.calls.iter_mut().filter_map(|call| {
+            let changed = call.process_gone();
+            changed.then(|| call.id.clone())
+        });
+        gone.collect()
+    }
+}
+
+impl Conversation {
+    /// The questions of the turn; those of helper agents in the background
+    /// wait on after it.
+    pub(in crate::agent) fn questions_of_turn(&self) -> Vec<String> {
+        let asked = self.questions.iter();
+        asked
+            .filter(|asked| !self.progress.asks_aside(&asked.call))
+            .map(|asked| asked.id.clone())
+            .collect()
+    }
+}
+
+impl Editor {
+    /// Notes what the agent told about its tasks in the background.
+    pub(in crate::agent) fn agent_tasks(&mut self, event: &Event, now: Instant) {
+        let changed = self
+            .agents
+            .open
+            .as_mut()
+            .map_or_default(|open| open.progress.tasks(event, now));
+        for call in changed {
+            self.write_call(&call);
+        }
+    }
+
+    /// The process of the current conversation is gone, or about to be.
+    pub(in crate::agent) fn agent_process_gone(&mut self) {
+        let Some(open) = &mut self.agents.open else {
+            return;
+        };
+        open.process = Process::None;
+        for call in open.progress.process_gone() {
+            self.write_call(&call);
+        }
+    }
+}

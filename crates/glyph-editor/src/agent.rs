@@ -366,8 +366,6 @@ enum Asks {
 enum Process {
     None,
     Runs,
-    /// A command it started in the background would end with it.
-    RunsMore,
 }
 
 /// Which views go to the end when the conversation changes.
@@ -537,7 +535,11 @@ impl Editor {
             .account_shown(open.account.as_deref())
             .map_or_default(|account| format!(" {account}"));
         Some(AgentStatus {
-            text: format!("{NAME}{account} · {} · {state}", open.mode_shown()),
+            text: format!(
+                "{NAME}{account} · {} · {}",
+                open.mode_shown(),
+                open.progress.with_tasks(state)
+            ),
             usage: self.usage_status(open),
             hints: if open.plans.waits.is_some() {
                 "ret open · or send what to change".to_owned()
@@ -937,12 +939,12 @@ impl Editor {
                 self.agent_mode(session.mode);
             }
             Event::Mode(mode) => self.agent_mode(mode),
-            Event::Text(text) => {
-                self.agent_works();
-                self.agent_text(&text);
-            }
+            Event::Text(text) => self.agent_text(&text),
             Event::ToolCall(call) => {
-                self.agent_works();
+                // A helper agent in the background goes on after the turn.
+                if call.parent.is_none() {
+                    self.agent_works();
+                }
                 self.note_agent_call(&call.id, &call.action);
                 self.note_agent_step(&call);
                 if let Some(open) = &mut self.agents.open {
@@ -975,11 +977,8 @@ impl Editor {
                     open.progress.step(step, now);
                 }
             }
-            Event::Background(call) => {
-                if let Some(open) = &mut self.agents.open {
-                    open.progress.background(&call);
-                }
-                self.write_call(&call);
+            Event::Background { .. } | Event::Tasks(_) | Event::TaskEnded { .. } => {
+                self.agent_tasks(&event, now);
             }
             Event::Runs { call, took } => {
                 if let Some(open) = &mut self.agents.open {
@@ -1033,7 +1032,7 @@ impl Editor {
     }
 
     fn agent_question(&mut self, question: &Question, now: Instant) {
-        self.agent_works();
+        self.agent_works_on(&question.call);
         if matches!(
             question.action,
             Action::Command { .. } | Action::Edit { .. } | Action::Write { .. }
@@ -1083,12 +1082,22 @@ impl Editor {
         }
     }
 
+    /// As `agent_works`, unless the call is one of a helper agent in the
+    /// background, which needs no turn.
+    fn agent_works_on(&mut self, call: &str) {
+        let open = self.agents.open.as_ref();
+        if !open.is_some_and(|open| open.progress.asks_aside(call)) {
+            self.agent_works();
+        }
+    }
+
     /// Text of a helper agent stays out: its calls show what it does, and
     /// its answer goes to the agent that asked.
     fn agent_text(&mut self, text: &Text) {
         if text.parent.is_some() {
             return;
         }
+        self.agent_works();
         let key = Key::Text(text.block);
         self.with_transcript(|open| match &text.part {
             Part::Piece(piece) => {
@@ -1156,7 +1165,7 @@ impl Editor {
     }
 
     fn agent_turn_ended(&mut self, end: End) {
-        self.withdraw_questions();
+        self.withdraw_questions_of_turn();
         self.agents.comments.turn_ended(self.agents.current());
         self.save_after_answer();
         let resets = self.agents.open.as_mut().and_then(|open| {
@@ -1251,7 +1260,6 @@ impl Editor {
         };
         let worked = matches!(open.state, State::Working | State::Stopping);
         open.state = state;
-        open.process = Process::None;
         open.waits = None;
         open.held.clear();
         open.unkept = true;
@@ -1263,6 +1271,7 @@ impl Editor {
         self.usage_agent_gone();
         self.withdraw_questions();
         self.end_agent_turn(Over::Gone);
+        self.agent_process_gone();
         self.say(text);
         if unknown {
             self.ask_since();

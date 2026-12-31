@@ -19,8 +19,23 @@ pub enum Event {
     Notice(String),
     /// What the agent does from now on, helper agents left out.
     Step(Step),
-    /// The call with this id goes on without the agent waiting for it.
-    Background(String),
+    /// The task goes on without the agent waiting for it, started by the
+    /// call with this id.
+    Background {
+        task: Task,
+        call: Option<String>,
+    },
+    /// Every task in the background from now on, in place of those told
+    /// before. Not every version of the agent tells it; it may come before
+    /// the `Background` of a task or after.
+    Tasks(Vec<Task>),
+    /// The task no longer runs in the background; how it ended, if that was
+    /// said. It may come before the result of its call.
+    TaskEnded {
+        task: String,
+        call: Option<String>,
+        how: Option<TaskEnd>,
+    },
     /// The call with this id is still under way, for this long.
     Runs {
         call: String,
@@ -80,6 +95,23 @@ pub enum Event {
         /// The agent waits for `refuse` with this id.
         request: Option<String>,
     },
+}
+
+/// What goes on in the background.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Task {
+    pub id: String,
+    /// It is no work, such as one that only watches.
+    pub ambient: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskEnd {
+    Done,
+    Failed,
+    Stopped,
+    /// It may go on later.
+    Paused,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

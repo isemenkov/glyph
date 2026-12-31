@@ -203,14 +203,14 @@ impl Conversation {
 
     fn row_state(&self, now: Option<Instant>) -> (String, CellStyle) {
         let (state, style) = match self.state {
-            _ if self.waits_for_user() => ("waits for you", CellStyle::Warning),
-            _ if self.lost => ("cannot be resumed", CellStyle::Dim),
-            State::Working => return (self.step(STEP_CHARS, now), CellStyle::Normal),
-            State::Stopping => ("stopping", CellStyle::Normal),
-            State::Failed => ("failed", CellStyle::Error),
-            State::Ready | State::Untrusted => ("ready", CellStyle::Dim),
+            _ if self.waits_for_user() => ("waits for you".to_owned(), CellStyle::Warning),
+            _ if self.lost => ("cannot be resumed".to_owned(), CellStyle::Dim),
+            State::Working => (self.step(STEP_CHARS, now), CellStyle::Normal),
+            State::Stopping => ("stopping".to_owned(), CellStyle::Normal),
+            State::Failed => ("failed".to_owned(), CellStyle::Error),
+            State::Ready | State::Untrusted => ("ready".to_owned(), CellStyle::Dim),
         };
-        (state.to_owned(), style)
+        (self.progress.with_tasks(state), style)
     }
 
     /// When its process ends for want of use.
@@ -218,7 +218,9 @@ impl Conversation {
         let rests = self.process == Process::Runs
             && self.state.rests()
             && self.waits.is_none()
-            && self.held.is_empty();
+            && self.held.is_empty()
+            && self.questions.is_empty()
+            && !self.progress.has_tasks();
         self.seen.filter(|_| rests).map(|seen| seen + UNUSED)
     }
 }
@@ -396,12 +398,8 @@ impl Editor {
         let Some(open) = &mut self.agents.open else {
             return;
         };
-        match &call.action {
-            Action::Read { .. } => return,
-            Action::Command {
-                background: true, ..
-            } => open.process = Process::RunsMore,
-            _ => {}
+        if matches!(call.action, Action::Read { .. }) {
+            return;
         }
         open.calls.insert(call.id.clone());
         if matches!(call.action, Action::Edit { .. } | Action::Write { .. }) {
@@ -742,7 +740,7 @@ impl Editor {
                 }
                 Past::Said(Event::ToolCall(call)) => {
                     let acts = !matches!(call.action, Action::Read { .. });
-                    let mut row = Call::new(call.id.clone(), call.action, &open.root, false);
+                    let mut row = Call::new(call.id.clone(), call.action, &open.root, None);
                     row.lose();
                     transcript.push(Key::Call(call.id.clone()), true, row.row(&open.root));
                     calls.insert(call.id.clone(), row);
@@ -754,6 +752,7 @@ impl Editor {
                     unknown.remove(&result.call);
                     if let Some(mut call) = calls.remove(&result.call) {
                         call.ends(&result.text, result.failed, false);
+                        call.lose_background();
                         transcript.replace(&Key::Call(result.call), &call.row(&open.root));
                     }
                 }
@@ -791,11 +790,7 @@ impl Editor {
             .map(|open| open.id)
             .collect();
         for conversation in unused {
-            self.in_conversation(conversation, |editor| {
-                if let Some(open) = &mut editor.agents.open {
-                    open.process = Process::None;
-                }
-            });
+            self.in_conversation(conversation, Self::agent_process_gone);
             self.end_agent(conversation);
         }
     }

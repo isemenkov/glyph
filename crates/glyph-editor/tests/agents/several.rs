@@ -6,7 +6,7 @@ use super::review::{changed, id, snapshot};
 use super::*;
 use crate::picker::{answer, type_text};
 
-const HALF_HOUR: Duration = Duration::from_mins(30);
+pub(super) const HALF_HOUR: Duration = Duration::from_mins(30);
 
 fn command(id: &str, command: &str) -> Event {
     Event::ToolCall(ToolCall {
@@ -74,7 +74,7 @@ impl Talk {
         talk
     }
 
-    fn another(&mut self) {
+    pub(super) fn another(&mut self) {
         self.open();
         self.requests();
         self.editor.agent_trust(Path::new(ROOT), true);
@@ -87,7 +87,7 @@ impl Talk {
     }
 
     /// The states and first prompts listed.
-    fn listed(&self) -> Vec<(String, String)> {
+    pub(super) fn listed(&self) -> Vec<(String, String)> {
         let Some(picker) = self.editor.picker() else {
             return Vec::new();
         };
@@ -353,16 +353,6 @@ fn an_unused_process_ends_and_the_next_prompt_goes_on() {
             rules: Vec::new(),
         }
     );
-}
-
-#[test]
-fn a_background_command_keeps_the_process() {
-    let mut talk = Talk::started();
-    talk.keys("o n e ret");
-    talk.sent();
-    talk.event(command("c", "serve &"));
-    talk.event(Event::End(End::Done));
-    assert_eq!(talk.editor.deadline(), None);
 }
 
 #[test]

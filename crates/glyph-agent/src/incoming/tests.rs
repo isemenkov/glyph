@@ -10,6 +10,8 @@ const EDIT_WHOLE: &str = include_str!("../../tests/fixtures/edit-whole.out.jsonl
 const SHELL: &str = include_str!("../../tests/fixtures/shell.out.jsonl");
 const FAILURE: &str = include_str!("../../tests/fixtures/failure.out.jsonl");
 const INTERRUPT: &str = include_str!("../../tests/fixtures/interrupt.out.jsonl");
+const BACKGROUND: &str = include_str!("../../tests/fixtures/background.out.jsonl");
+const BACKGROUND_ASKS: &str = include_str!("../../tests/fixtures/background-asks.out.jsonl");
 const RULE: &str = include_str!("../../tests/fixtures/rule.out.jsonl");
 const RULE_KEPT: &str = include_str!("../../tests/fixtures/rule-kept.out.jsonl");
 const PLANNED: &str = include_str!("../../tests/fixtures/plan.out.jsonl");
@@ -850,7 +852,17 @@ fn cut(start: &str) -> Option<String> {
 #[test]
 fn every_recorded_question_cut_short_keeps_its_id() {
     let mut questions = 0;
-    for stream in [EDIT, EDIT_WHOLE, SHELL, FAILURE, INTERRUPT, PLANNED, CHOSEN] {
+    for stream in [
+        EDIT,
+        EDIT_WHOLE,
+        SHELL,
+        FAILURE,
+        INTERRUPT,
+        PLANNED,
+        CHOSEN,
+        BACKGROUND,
+        BACKGROUND_ASKS,
+    ] {
         for line in stream.lines() {
             let message: Value = serde_json::from_str(line).unwrap();
             let asks = message["type"] == "control_request";
@@ -859,7 +871,7 @@ fn every_recorded_question_cut_short_keeps_its_id() {
             assert_eq!(cut(&line[..line.floor_char_boundary(200)]), id, "{line}");
         }
     }
-    assert_eq!(questions, 10);
+    assert_eq!(questions, 12);
 }
 
 #[test]
@@ -1305,6 +1317,7 @@ proptest! {
         session in proptest::sample::select(vec![
             TEXT.to_owned(), EDIT.to_owned(), EDIT_WHOLE.to_owned(), SHELL.to_owned(),
             FAILURE.to_owned(), INTERRUPT.to_owned(), PLANNED.to_owned(), CHOSEN.to_owned(),
+            BACKGROUND.to_owned(), BACKGROUND_ASKS.to_owned(),
             LOGIN_NONE.to_owned(), LOGIN_WRONG_KEY.to_owned(), USAGE.to_owned(),
             CONTEXT.to_owned(), refused_and_begun_again(),
         ]),
@@ -1413,12 +1426,177 @@ fn a_call_that_goes_on_in_the_background_is_told() {
         &json!({ "patch": { "is_backgrounded": true } }),
     );
     let ended = task("task_notification", &json!({ "status": "completed" }));
-    let background = [Event::Background("a".to_owned())];
+    let background = [goes_on("t", Some("a"))];
     assert_eq!(read_all(&started(true)), background);
     assert_eq!(read_all(&started(false)), []);
     assert_eq!(read_all(&format!("{}{moved}", started(false))), background);
     assert_eq!(read_all(&format!("{}{ended}{moved}", started(false))), []);
     assert_eq!(read_all(&moved), []);
+    let alone = json!({ "is_backgrounded": true, "ambient": true });
+    let ambient = Task {
+        id: "t".to_owned(),
+        ambient: true,
+    };
+    assert_eq!(
+        read_all(&task("task_started", &alone)),
+        [Event::Background {
+            task: ambient,
+            call: None
+        }]
+    );
+}
+
+fn goes_on(task: &str, call: Option<&str>) -> Event {
+    Event::Background {
+        task: listed(task),
+        call: call.map(ToOwned::to_owned),
+    }
+}
+
+fn listed(id: &str) -> Task {
+    Task {
+        id: id.to_owned(),
+        ambient: false,
+    }
+}
+
+fn task_ended(task: &str, call: Option<&str>, how: Option<TaskEnd>) -> Event {
+    Event::TaskEnded {
+        task: task.to_owned(),
+        call: call.map(ToOwned::to_owned),
+        how,
+    }
+}
+
+/// The events about tasks in the background.
+fn about_tasks(stream: &str) -> Vec<Event> {
+    let mut events = read_all(stream);
+    events.retain(|event| {
+        matches!(
+            event,
+            Event::Background { .. } | Event::Tasks(_) | Event::TaskEnded { .. }
+        )
+    });
+    events
+}
+
+#[test]
+fn tasks_in_the_background_as_recorded() {
+    let list = |ids: &[&str]| Event::Tasks(ids.iter().map(|id| listed(id)).collect());
+    assert_eq!(
+        about_tasks(BACKGROUND),
+        [
+            list(&["task_1"]),
+            goes_on("task_1", Some("toolu_1")),
+            list(&["task_1", "task_2"]),
+            goes_on("task_2", Some("toolu_2")),
+            task_ended("task_1", Some("toolu_1"), Some(TaskEnd::Done)),
+            list(&["task_2"]),
+            task_ended("task_2", Some("toolu_2"), Some(TaskEnd::Failed)),
+            list(&[]),
+            list(&["task_3"]),
+            goes_on("task_3", Some("toolu_3")),
+            task_ended("task_3", Some("toolu_3"), Some(TaskEnd::Done)),
+            list(&[]),
+        ]
+    );
+    assert_eq!(
+        about_tasks(BACKGROUND_ASKS),
+        [
+            list(&["task_1"]),
+            goes_on("task_1", Some("toolu_1")),
+            task_ended("task_1", Some("toolu_1"), Some(TaskEnd::Done)),
+            list(&[]),
+        ]
+    );
+    for stream in [BACKGROUND, BACKGROUND_ASKS] {
+        let odd = read_all(stream)
+            .into_iter()
+            .find(|event| matches!(event, Event::Unknown { .. } | Event::Malformed { .. }));
+        assert_eq!(odd, None);
+    }
+}
+
+#[test]
+fn the_end_of_a_task_is_told_in_glyphs_words() {
+    let started = task(
+        "task_started",
+        &json!({ "tool_use_id": "a", "is_backgrounded": true }),
+    );
+    for (status, how) in [
+        ("completed", Some(TaskEnd::Done)),
+        ("failed", Some(TaskEnd::Failed)),
+        ("stopped", Some(TaskEnd::Stopped)),
+        ("killed", Some(TaskEnd::Stopped)),
+        ("news", None),
+    ] {
+        let ended = task("task_notification", &json!({ "status": status }));
+        assert_eq!(
+            read_all(&format!("{started}{ended}")),
+            [goes_on("t", Some("a")), task_ended("t", Some("a"), how)]
+        );
+    }
+}
+
+#[test]
+fn the_end_of_a_task_nobody_told_of_names_its_call() {
+    let ended = |more: Value| {
+        let mut said = json!({ "status": "stopped", "tool_use_id": "a" });
+        for (name, value) in more.as_object().into_iter().flatten() {
+            said[name] = value.clone();
+        }
+        read_all(&task("task_notification", &said))
+    };
+    assert_eq!(
+        ended(json!({})),
+        [task_ended("t", Some("a"), Some(TaskEnd::Stopped))]
+    );
+    assert_eq!(ended(json!({ "reason": "unfinished_at_resume" })), []);
+}
+
+#[test]
+fn a_task_may_pause_and_go_on() {
+    let update = |status: &str| task("task_updated", &json!({ "patch": { "status": status } }));
+    let started = |background: bool| {
+        let more = json!({ "tool_use_id": "a", "is_backgrounded": background });
+        task("task_started", &more)
+    };
+    let (paused, running) = (update("paused"), update("running"));
+    let goes_on = goes_on("t", Some("a"));
+    assert_eq!(
+        read_all(&format!(
+            "{}{running}{paused}{paused}{running}{running}",
+            started(true)
+        )),
+        [
+            goes_on.clone(),
+            task_ended("t", Some("a"), Some(TaskEnd::Paused)),
+            goes_on
+        ]
+    );
+    assert_eq!(
+        read_all(&format!("{}{paused}{running}", started(false))),
+        []
+    );
+}
+
+#[test]
+fn a_list_of_tasks_names_the_ambient_ones() {
+    let list = |tasks: Value| {
+        let message = json!({
+            "type": "system", "subtype": "background_tasks_changed", "tasks": tasks,
+        });
+        read_all(&message.to_string())
+    };
+    let tasks = json!([{ "task_id": "t" }, { "task_id": "u", "ambient": true }]);
+    let ambient = Task {
+        id: "u".to_owned(),
+        ambient: true,
+    };
+    assert_eq!(list(tasks), [Event::Tasks(vec![listed("t"), ambient])]);
+    assert_eq!(list(json!([])), [Event::Tasks(Vec::new())]);
+    assert_eq!(list(json!([{ "task_id": "t" }, { "task_id": 7 }])), []);
+    assert_eq!(list(json!(null)), []);
 }
 
 #[test]

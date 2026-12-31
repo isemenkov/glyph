@@ -10,12 +10,15 @@ use std::time::{Duration, Instant};
 use glyph_agent::{Action, Question, Step, TakenBack, Tool, ToolCall};
 use glyph_core::Selection;
 
+use self::tasks::{Ended, Tasks};
 use super::conversation::{self, Key};
 use super::{Asked, Conversation, Follows, State};
 use crate::cursor::cursor_position;
 use crate::editor::Editor;
 use crate::picker::PickerKind;
 use crate::view::ViewId;
+
+mod tasks;
 
 /// Bytes kept of what the calls of a conversation were given and gave
 /// back.
@@ -82,8 +85,8 @@ pub(super) struct Call {
     /// What it is for, as its row and as the status line say it.
     label: String,
     name: String,
-    /// It is one of a helper agent.
-    helper: bool,
+    /// The call of the helper agent it is one of.
+    parent: Option<String>,
     /// Why the agent asked for it, and the path that was about.
     reason: Option<String>,
     about: Option<String>,
@@ -91,6 +94,8 @@ pub(super) struct Call {
     stand: Stand,
     back: Back,
     background: bool,
+    /// How it ended in the background.
+    ended: Option<Ended>,
     since: Option<Instant>,
     took: Duration,
     /// Those the helper agent it started made.
@@ -104,7 +109,7 @@ pub(super) struct Call {
 }
 
 impl Call {
-    pub(super) fn new(id: String, action: Action, root: &Path, helper: bool) -> Self {
+    pub(super) fn new(id: String, action: Action, root: &Path, parent: Option<&str>) -> Self {
         let background = matches!(
             action,
             Action::Command {
@@ -117,13 +122,14 @@ impl Call {
             label: conversation::label(&action, root, true),
             name: conversation::label(&action, root, false),
             action: Some(action),
-            helper,
+            parent: parent.map(ToOwned::to_owned),
             reason: None,
             about: None,
             verdict: None,
             stand: Stand::Unsaid,
             back: Back::No,
             background,
+            ended: None,
             since: None,
             took: Duration::ZERO,
             calls: 0,
@@ -213,7 +219,7 @@ impl Call {
             Stand::Failed if self.why.is_empty() => parts.push(format!("failed{took}")),
             Stand::Failed => parts.push(format!("failed{took}: {}", self.why)),
             Stand::Stopped => parts.push("stopped".to_owned()),
-            Stand::Background => parts.push("started in the background".to_owned()),
+            Stand::Background => parts.push(self.in_background()),
             Stand::Unknown => parts.push("may have run".to_owned()),
             Stand::Unsaid => {}
         }
@@ -233,7 +239,7 @@ impl Call {
             row.push('\n');
             row.push_str(&conversation::prefixed(&under, "    "));
         }
-        if self.helper {
+        if self.parent.is_some() {
             conversation::prefixed(&row, "  ")
         } else {
             row
@@ -296,6 +302,7 @@ pub(super) struct Progress {
     kept: usize,
     /// How the last turn ended and how long it took.
     last: Option<(Over, Duration)>,
+    tasks: Tasks,
 }
 
 impl Progress {
@@ -349,11 +356,15 @@ impl Progress {
         if self.index.contains_key(&call.id) {
             return;
         }
-        let helper = call.parent.is_some();
         self.add(Call {
             stand: Stand::Runs,
             since: Some(now),
-            ..Call::new(call.id.clone(), call.action.clone(), root, helper)
+            ..Call::new(
+                call.id.clone(),
+                call.action.clone(),
+                root,
+                call.parent.as_deref(),
+            )
         });
     }
 
@@ -361,7 +372,7 @@ impl Progress {
     /// on what it does.
     pub(super) fn ask(&mut self, question: &Question, about: Option<&str>, root: &Path) {
         let id = &question.call;
-        let new = Call::new(id.clone(), question.action.clone(), root, false);
+        let new = Call::new(id.clone(), question.action.clone(), root, None);
         let Some(&n) = self.index.get(id) else {
             self.add(Call {
                 stand: Stand::Asks,
@@ -374,7 +385,7 @@ impl Progress {
         let call = &mut self.calls[n];
         let before = call.weight();
         *call = Call {
-            helper: call.helper,
+            parent: call.parent.take(),
             calls: call.calls,
             shown: call.shown,
             back: call.back,
@@ -424,16 +435,6 @@ impl Progress {
         }
     }
 
-    /// The call goes on in the background.
-    pub(super) fn background(&mut self, id: &str) {
-        if let Some(call) = self.get_mut(id) {
-            call.background = true;
-            if call.stand == Stand::Done {
-                call.stand = Stand::Background;
-            }
-        }
-    }
-
     /// The agent says that the call runs: one whose question was taken
     /// back does so without an answer.
     pub(super) fn runs(&mut self, id: &str, took: Duration, now: Instant) {
@@ -458,6 +459,7 @@ impl Progress {
         let Some(&n) = self.index.get(id) else {
             return;
         };
+        let aside = self.is_aside(&self.calls[n]);
         let call = &mut self.calls[n];
         if matches!(call.verdict, Some(Verdict::Refused(_))) {
             return;
@@ -478,7 +480,7 @@ impl Progress {
             call.ends(text, failed, true);
         }
         self.kept = self.kept - before + call.weight();
-        if self.turn.is_some() && self.running().next().is_none() {
+        if !aside && self.turn.is_some() && self.running().next().is_none() {
             self.waits_for_model(now);
         }
     }
@@ -521,16 +523,18 @@ impl Progress {
         changed
     }
 
-    /// Those of the turn under way.
+    /// Those of the turn under way, without those of helper agents in the
+    /// background.
     fn running(&self) -> impl Iterator<Item = &Call> {
         let first = self.turn.as_ref().map_or(self.calls.len(), |t| t.first);
         self.calls[first..]
             .iter()
-            .filter(|call| call.stand == Stand::Runs)
+            .filter(|call| call.stand == Stand::Runs && !self.is_aside(call))
     }
 
-    /// Ends the turn: no call runs after it. What a line says about the
-    /// turn, and the calls whose rows change.
+    /// Ends the turn: after it only helper agents in the background run
+    /// calls. What a line says about the turn, and the calls whose rows
+    /// change.
     pub(super) fn end(&mut self, over: Over, now: Instant) -> (Option<String>, Vec<String>) {
         let Some(turn) = self.turn.take() else {
             return (None, Vec::new());
@@ -539,17 +543,18 @@ impl Progress {
         let mut changed = Vec::new();
         let calls_made = self.calls[turn.first..]
             .iter()
-            .filter(|call| !call.helper && call.back != Back::Dropped)
+            .filter(|call| call.parent.is_none() && call.back != Back::Dropped)
             .count();
-        for call in &mut self.calls[turn.first..] {
-            if call.stand != Stand::Runs {
+        for n in turn.first..self.calls.len() {
+            if self.calls[n].stand != Stand::Runs || self.is_aside(&self.calls[n]) {
                 continue;
             }
-            call.stand = if over == Over::Stopped || !call.acts() {
-                Stand::Stopped
+            let call = &mut self.calls[n];
+            if over == Over::Stopped {
+                call.stand = Stand::Stopped;
             } else {
-                Stand::Unknown
-            };
+                call.cut_off();
+            }
             changed.push(call.id.clone());
         }
         let waits = turn
@@ -749,10 +754,10 @@ impl Editor {
         }
     }
 
-    /// Whether the user is waited for, by the questions there are.
+    /// Whether the turn waits for the user, by the questions there are.
     pub(super) fn count_agent_wait(&mut self) {
         if let (Some(open), Some(now)) = (&mut self.agents.open, self.agents.clock) {
-            let waits = !open.questions.is_empty();
+            let waits = !open.questions_of_turn().is_empty();
             open.progress.user_is_waited_for(waits, now);
         }
     }

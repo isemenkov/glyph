@@ -4,6 +4,23 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.126] - 2026-12-31 (untagged)
+
+### Added
+
+- **Experimental:** `agents`, what runs in the background. The prompt's
+  status line and the list of conversations say how many commands and
+  helper agents Claude Code runs there, also after the turn: `ready · 2 in
+  background`. Their rows say how they ended.
+
+### Fixed
+
+- **Experimental:** `agents`, a command moved to the background or a helper
+  agent there is no longer ended after 30 minutes without use, and the
+  process ends again once nothing runs. A helper agent in the background no
+  longer makes a finished turn look unfinished, and its question stays open
+  when a turn ends; before, the helper waited for ever.
+
 ## [0.13.125] - 2026-12-31 (untagged)
 
 ### Added

@@ -202,7 +202,7 @@ impl Editor {
     /// A question came: it opens when the user is at the conversation and
     /// not typing, else a message says so.
     pub(super) fn agent_asks(&mut self, asked: Asked, text: String, now: Instant) {
-        self.agent_works();
+        self.agent_works_on(&asked.call);
         let id = asked.id.clone();
         let plan = matches!(asked.kind, Asks::Plan);
         let asked = Asked {
@@ -480,6 +480,12 @@ impl Editor {
 
     pub(super) fn withdraw_questions(&mut self) {
         self.withdraw(|_| true);
+    }
+
+    pub(super) fn withdraw_questions_of_turn(&mut self) {
+        let open = self.agents.open.as_ref();
+        let gone = open.map_or_default(Conversation::questions_of_turn);
+        self.withdraw(|asked| gone.contains(&asked.id));
     }
 
     fn withdraw(&mut self, gone: impl Fn(&Asked) -> bool) {

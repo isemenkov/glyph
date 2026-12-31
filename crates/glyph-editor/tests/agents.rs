@@ -15,6 +15,7 @@ use glyph_remote::Target;
 use crate::common::{EditorBuilder, run};
 
 mod accounts;
+mod background;
 mod comments;
 mod files;
 mod modes;

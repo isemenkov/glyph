@@ -211,6 +211,32 @@ says the step of a turn and its time: `Claude · manual · thinking 0:08 ·
   once a second, only while a turn is under way and its prompt or the list
   is on the screen (`agents_second`).
 
+### In the background
+
+`agent/progress/tasks.rs`, change
+[370](../plans/changes/370-agent-background-tasks.md). Commands and helper
+agents may go on while the agent does something else, also after the turn.
+
+- **The count** stands after the state, in the status line and in the list
+  of conversations: `ready · 2 in background`. Nothing is added at zero.
+  `+N` counts calls of the turn, never these.
+- **Where it comes from**: Claude Code tells the whole list at every change
+  (`Event::Tasks`), which replaces the last one, so a missed end leaves
+  nothing behind. Until a process has told a list, starts and ends are
+  counted (`Event::Background`, `Event::TaskEnded`). Tasks marked `ambient`
+  are no work, such as those that only watch: they keep the process but do
+  not count.
+- **Rows** say `started in the background`, then `done` or `failed in the
+  background` with the time, `stopped`, `paused in the background`, or
+  `ended in the background` when a task left the list and nobody said how.
+  When the process ends first they say `may have run`.
+- **Helper agents** in the background are no part of the turn: their calls
+  begin none, are not the step, and run on when it ends. Their questions
+  stay open over the end of a turn, since Claude Code goes on waiting for
+  the answer.
+- **When a task ends** Claude Code begins a turn by itself, shown as any
+  other.
+
 ## Usage and limits
 
 `agent/usage.rs` and `agent/page.rs`, change
@@ -262,8 +288,9 @@ login. Asking uses nothing of the plan.
   agent by its task and the number of its calls; any other tool is `use
   <name>`. `Action::purpose` in `glyph-agent` knows the tools.
 - **How it stands**: `asks`, `running`, `done` or `failed` with the time,
-  `stopped`, `started in the background`, `may have run`. No row says
-  `running` once its turn is over.
+  `stopped`, `may have run`, or how it goes [in the
+  background](#in-the-background). No row says `running` once its turn is
+  over, but for the calls of a helper agent in the background.
 - **An answered question** leaves the text, and the row says `allowed`,
   `refused` with the reason typed, or `not answered`. The agent writes the
   purpose, so before a yes the question shows the whole command. One with
@@ -612,7 +639,7 @@ and the project's settings are loaded as in a terminal.
 process group of its own, one for each conversation. It starts with the
 first prompt, or with a [`/`](#commands-after-a-slash) before it. After 30 minutes without a key or a message in the
 conversation it ends, and the next prompt resumes it; not while it works,
-asks, or may still run a command it started in the background. Ending it,
+asks, or has any task in the background, an `ambient` one included. Ending it,
 by this, by closing the conversation, leaving the project, turning the
 experiment off or quitting:
 
@@ -681,11 +708,16 @@ another agent can give the same events.
   the raw text of what cannot be read. When the agent waits for an answer,
   both carry the id for `refuse`.
 - **`Step`** comes from the start of a block, `status` and
-  `thinking_tokens`, for the main agent only. `Background` tells that a
-  call goes on by itself (`task_started`, `task_updated`), `Runs` that one
-  is still under way (`tool_progress`). Those are not documented and only
-  the first is in a recording, so one that cannot be read is passed over.
+  `thinking_tokens`, for the main agent only. `Runs` tells that a call
+  is still under way (`tool_progress`). Those are not documented and not
+  all are in a recording, so one that cannot be read is passed over.
   The text of the thinking is empty in every recording.
+- **`Background`, `TaskEnded` and `Tasks`** come from `task_started`,
+  `task_updated`, `task_notification` and `background_tasks_changed`. Only
+  tasks in the background are told of. `Tasks` is every one alive, empty in
+  a new process, which sends none at its start; its order against
+  `Background` is not promised. A paused task is told as an end that may
+  not last. A list that cannot be read is passed over.
 - **`Usage`, `Context` and `Login`** answer `usage`, `context` and `login`.
   The ids of those requests start with a fixed word each
   (`glyph-usage-`, …), by which `usage.rs` knows the answers; the events
@@ -727,8 +759,10 @@ pieces, commands run, refused, failing and interrupted, a rule taken for
 the conversation (`rule`) and one kept in the project (`rule-kept`), a plan
 refused once, a choice, the mode set twice, a turn without a login and one with a
 wrong API key, and the answers about usage, context and login (`usage`,
-`context`, `usage-none`), put together from several sessions, and commands
-after a slash (`commands`, without a login).
+`context`, `usage-none`), put together from several sessions, commands
+after a slash (`commands`, without a login), and tasks in the background:
+two commands and a helper agent (`background`), and a helper agent whose
+question waits through another turn (`background-asks`).
 Content is invented; ids and paths are replaced, usage and long lists cut.
 Recording again uses the maintainer's plan and needs their approval,
 except for the two failed logins and `commands`: they need no account, only an empty

@@ -10,8 +10,8 @@ use serde_json::{Map, Value};
 use crate::commands::{self, COMMANDS_ID};
 use crate::event::{
     Action, Choice, ChoiceOption, ChoiceQuestion, End, Event, FailureKind, Keep, LimitState,
-    Limits, Mode, Part, Plan, Purpose, Question, Rule, Session, Span, Step, TakenBack, Text, Tool,
-    ToolCall, ToolResult, Window,
+    Limits, Mode, Part, Plan, Purpose, Question, Rule, Session, Span, Step, TakenBack, Task,
+    TaskEnd, Text, Tool, ToolCall, ToolResult, Window,
 };
 use crate::lines::{Lines, TooLong};
 use crate::outgoing::{OWN_RULES, SHARED_RULES};
@@ -35,13 +35,21 @@ pub struct Reader {
     /// Made-up texts that report an error. The end of a failed turn
     /// repeats them.
     held: Vec<Text>,
-    /// The calls of the tasks under way, by task.
-    tasks: HashMap<String, String>,
+    /// The tasks under way, by id.
+    tasks: HashMap<String, KnownTask>,
     /// What each message of the turn gave, by its id.
     given: HashMap<String, Given>,
     /// Blocks begun in pieces for a message that another one followed
     /// before their whole texts came, by the model's id of the message.
     cut_off: HashMap<String, Vec<u64>>,
+}
+
+#[derive(Debug, Default)]
+struct KnownTask {
+    call: Option<String>,
+    ambient: bool,
+    background: bool,
+    paused: bool,
 }
 
 #[derive(Debug)]
@@ -182,6 +190,11 @@ impl Reader {
                 out.extend(self.task(&raw));
                 Ok(())
             }
+            ("system", Some("background_tasks_changed")) => {
+                out.extend(tasks(&raw));
+                Ok(())
+            }
+            ("system", Some("task_progress")) => Ok(()),
             ("tool_progress", _) => {
                 out.extend(under_way(&raw));
                 Ok(())
@@ -394,23 +407,63 @@ impl Reader {
         Ok(())
     }
 
-    /// Follows the tasks that calls run as; tells of one that goes on in
-    /// the background.
+    /// Follows the tasks that calls run as; tells of those in the
+    /// background.
     fn task(&mut self, raw: &str) -> Option<Event> {
-        let wire: Task = serde_json::from_str(raw).ok()?;
-        let background = match wire.subtype.as_str() {
+        let wire: TaskNews = serde_json::from_str(raw).ok()?;
+        match wire.subtype.as_str() {
             "task_started" => {
-                self.tasks.insert(wire.id.clone(), wire.tool_use_id?);
-                wire.is_backgrounded
+                let task = KnownTask {
+                    call: wire.tool_use_id,
+                    ambient: wire.ambient.unwrap_or_default(),
+                    background: wire.is_backgrounded.unwrap_or_default(),
+                    paused: false,
+                };
+                let told = task.background.then(|| goes_on(&wire.id, &task));
+                self.tasks.insert(wire.id, task);
+                told
             }
-            "task_updated" => wire.patch.and_then(|patch| patch.is_backgrounded),
+            "task_updated" => {
+                let patch = wire.patch?;
+                let task = self.tasks.get_mut(&wire.id)?;
+                let moved = patch.is_backgrounded == Some(true);
+                task.background |= moved;
+                let paused = match patch.status.as_deref() {
+                    Some("paused") => true,
+                    Some("running") => false,
+                    _ => task.paused,
+                };
+                let changed = std::mem::replace(&mut task.paused, paused) != paused;
+                if !task.background {
+                    None
+                } else if paused && changed {
+                    Some(Event::TaskEnded {
+                        task: wire.id,
+                        call: task.call.clone(),
+                        how: Some(TaskEnd::Paused),
+                    })
+                } else {
+                    (moved || changed).then(|| goes_on(&wire.id, task))
+                }
+            }
             _ => {
-                self.tasks.remove(&wire.id);
-                None
+                let known = self.tasks.remove(&wire.id);
+                let told = known
+                    .as_ref()
+                    .map_or(wire.reason.is_none(), |task| task.background);
+                let how = match wire.status.as_deref() {
+                    Some("completed") => Some(TaskEnd::Done),
+                    Some("failed") => Some(TaskEnd::Failed),
+                    Some("stopped" | "killed") => Some(TaskEnd::Stopped),
+                    _ => None,
+                };
+                told.then(|| Event::TaskEnded {
+                    task: wire.id,
+                    call: known.and_then(|task| task.call).or(wire.tool_use_id),
+                    how,
+                })
             }
-        };
-        let call = self.tasks.get(&wire.id)?;
-        (background == Some(true)).then(|| Event::Background(call.clone()))
+        }
     }
 
     fn result(&mut self, raw: &str, out: &mut Vec<Event>) -> Read {
@@ -443,6 +496,26 @@ impl Reader {
         out.push(Event::End(end));
         Ok(())
     }
+}
+
+fn goes_on(id: &str, task: &KnownTask) -> Event {
+    Event::Background {
+        task: Task {
+            id: id.to_owned(),
+            ambient: task.ambient,
+        },
+        call: task.call.clone(),
+    }
+}
+
+/// Every task in the background; `None` when it cannot be read.
+fn tasks(raw: &str) -> Option<Event> {
+    let list: TaskList = serde_json::from_str(raw).ok()?;
+    let tasks = list.tasks.into_iter().map(|task| Task {
+        id: task.task_id,
+        ambient: task.ambient.unwrap_or_default(),
+    });
+    Some(Event::Tasks(tasks.collect()))
 }
 
 fn repeats(end: &End, text: &Text) -> bool {
@@ -960,18 +1033,34 @@ struct ThinkingTokens {
 }
 
 #[derive(Deserialize)]
-struct Task {
+struct TaskNews {
     subtype: String,
     #[serde(rename = "task_id")]
     id: String,
     tool_use_id: Option<String>,
     is_backgrounded: Option<bool>,
+    ambient: Option<bool>,
     patch: Option<TaskPatch>,
+    status: Option<String>,
+    /// Why a new process closed a task of an earlier one.
+    reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct TaskList {
+    tasks: Vec<ListedTask>,
+}
+
+#[derive(Deserialize)]
+struct ListedTask {
+    task_id: String,
+    ambient: Option<bool>,
 }
 
 #[derive(Deserialize)]
 struct TaskPatch {
     is_backgrounded: Option<bool>,
+    status: Option<String>,
 }
 
 #[derive(Deserialize)]

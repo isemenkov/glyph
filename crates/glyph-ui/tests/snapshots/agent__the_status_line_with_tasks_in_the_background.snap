@@ -1,0 +1,10 @@
+---
+source: crates/glyph-ui/tests/agent.rs
+expression: "lines.join(\"\\n\")"
+---
+INS  net  Claude · manual · ready · 2 in background
+INS  net  Claude · manual · Run the tests again 0:12 · 2 in background
+INS  net  Claude · manual · asks · 2 in background
+INS  net  Claude · manual · ready · 2 in background
+INS  net  Claude · manual · ready · 1 in background
+INS  net  Claude · manual · ready

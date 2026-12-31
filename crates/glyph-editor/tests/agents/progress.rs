@@ -7,7 +7,7 @@ const INTERRUPT: &str = include_str!("../../../glyph-agent/tests/fixtures/interr
 const EDIT: &str = include_str!("../../../glyph-agent/tests/fixtures/edit.out.jsonl");
 const FAILURE: &str = include_str!("../../../glyph-agent/tests/fixtures/failure.out.jsonl");
 
-fn bash(command: &str, note: &str) -> Action {
+pub(super) fn bash(command: &str, note: &str) -> Action {
     Action::Command {
         command: command.to_owned(),
         note: Some(note.to_owned()),
@@ -17,11 +17,11 @@ fn bash(command: &str, note: &str) -> Action {
     }
 }
 
-fn call(id: &str, action: Action) -> Event {
+pub(super) fn call(id: &str, action: Action) -> Event {
     helper_call(id, action, None)
 }
 
-fn helper_call(id: &str, action: Action, parent: Option<&str>) -> Event {
+pub(super) fn helper_call(id: &str, action: Action, parent: Option<&str>) -> Event {
     Event::ToolCall(ToolCall {
         id: id.to_owned(),
         action,
@@ -29,7 +29,7 @@ fn helper_call(id: &str, action: Action, parent: Option<&str>) -> Event {
     })
 }
 
-fn result(call: &str, text: &str, failed: bool) -> Event {
+pub(super) fn result(call: &str, text: &str, failed: bool) -> Event {
     Event::ToolResult(ToolResult {
         call: call.to_owned(),
         text: text.to_owned(),
@@ -38,7 +38,7 @@ fn result(call: &str, text: &str, failed: bool) -> Event {
     })
 }
 
-fn asked(id: &str, call: &str, action: Action) -> Event {
+pub(super) fn asked(id: &str, call: &str, action: Action) -> Event {
     Event::Question(Question {
         id: id.to_owned(),
         call: call.to_owned(),
@@ -53,13 +53,13 @@ fn asked(id: &str, call: &str, action: Action) -> Event {
 
 impl Talk {
     /// `event` that comes `seconds` after the last thing that happened.
-    fn after(&mut self, seconds: u64, event: Event) {
+    pub(super) fn after(&mut self, seconds: u64, event: Event) {
         self.now += Duration::from_secs(seconds);
         self.editor.agent_events(1, vec![event], self.now);
     }
 
     /// The status once `seconds` went by without a message.
-    fn later(&mut self, seconds: u64) -> String {
+    pub(super) fn later(&mut self, seconds: u64) -> String {
         self.now += Duration::from_secs(seconds);
         self.editor.tick_activities(self.now);
         let state = self.state();
@@ -379,19 +379,6 @@ fn a_question_waiting_comes_before_the_details() {
     talk.keys("ret");
     assert!(talk.question_is_open());
     assert_eq!(talk.said(), said);
-}
-
-#[test]
-fn a_command_in_the_background_is_not_done() {
-    let mut talk = Talk::started();
-    talk.event(call("a", bash("serve", "Serve it")));
-    talk.event(Event::Background("a".to_owned()));
-    talk.event(result("a", "id 1", false));
-    assert_eq!(talk.said(), "- Serve it · started in the background");
-    talk.event(call("b", bash("serve", "Again")));
-    talk.event(result("b", "id 2", false));
-    talk.event(Event::Background("b".to_owned()));
-    assert!(talk.said().ends_with("- Again · started in the background"));
 }
 
 #[test]

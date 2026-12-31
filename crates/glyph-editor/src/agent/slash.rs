@@ -493,8 +493,8 @@ impl Editor {
         open.account = Some(folder.to_path_buf());
         open.slash.commands = None;
         if open.process != Process::None {
-            open.process = Process::None;
             let id = open.id;
+            self.agent_process_gone();
             self.usage_agent_gone();
             self.end_agent(id);
         }

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use common::Case;
 use glyph_agent::{
     Action, End, Event, Fill, Keep, LimitState, Limits, Login, Mode, Part, Plan, PlanUse, Question,
-    Reader, Rule, Session, Span, Step, Text, Tool, ToolCall, ToolResult, Usage, Window,
+    Reader, Rule, Session, Span, Step, Task, Text, Tool, ToolCall, ToolResult, Usage, Window,
 };
 use glyph_config::{AgentAccount, EXPERIMENTS, Experiments, Key, KeyCode, Modifiers};
 use glyph_core::Rope;
@@ -499,6 +499,32 @@ fn the_status_line_at_each_step() {
         (command(), 17),
         (asks(), 5),
         (Event::End(End::Done), 1),
+    ] {
+        case.editor.agent_events(1, vec![event], now);
+        now += Duration::from_secs(seconds);
+        case.editor.tick_activities(now);
+        let (left, _) = glyph_ui::StatusBar::texts(&case.editor, case.editor.focused(), false);
+        lines.push(left);
+    }
+    assert_snapshot!(lines.join("\n"));
+}
+
+#[test]
+fn the_status_line_with_tasks_in_the_background() {
+    let mut case = conversation(true);
+    let task = |id: &str| Task {
+        id: id.to_owned(),
+        ambient: false,
+    };
+    let mut now = Instant::now() + Duration::from_secs(5);
+    let mut lines = Vec::new();
+    for (event, seconds) in [
+        (Event::Tasks(vec![task("a"), task("b")]), 1),
+        (command(), 12),
+        (asks(), 1),
+        (Event::End(End::Done), 1),
+        (Event::Tasks(vec![task("b")]), 1),
+        (Event::Tasks(Vec::new()), 1),
     ] {
         case.editor.agent_events(1, vec![event], now);
         now += Duration::from_secs(seconds);
