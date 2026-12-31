@@ -1,0 +1,2 @@
+{"type":"user","parent_tool_use_id":null,"message":{"role":"user","content":"Run exactly this shell command, once, and nothing else: touch red.txt"}}
+{"type":"control_response","response":{"subtype":"success","request_id":"00000000-0000-4000-8000-000000000004","response":{"behavior":"allow","toolUseID":"toolu_1","updatedPermissions":[{"type":"addRules","rules":[{"toolName":"Bash","ruleContent":"touch red.txt"}],"behavior":"allow","destination":"localSettings"}]}}}

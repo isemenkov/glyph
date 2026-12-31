@@ -1,7 +1,10 @@
 use serde_json::{Value, json};
 
-use crate::event::{Choice, Mode};
+use crate::event::{Choice, Keep, Mode, Rule};
 use crate::usage::{CONTEXT_ID, LOGIN_ID, USAGE_ID};
+
+pub(crate) const OWN_RULES: &str = "localSettings";
+pub(crate) const SHARED_RULES: &str = "projectSettings";
 
 /// Starts a turn, or queues one while a turn runs.
 #[must_use]
@@ -17,6 +20,69 @@ pub fn prompt(text: &str) -> Vec<u8> {
 #[must_use]
 pub fn allow(id: &str, call: &str) -> Vec<u8> {
     answer(id, &json!({"behavior": "allow", "toolUseID": call}))
+}
+
+/// A yes to the `Question` with this id and call, and to all that `rules`
+/// allow for as long as `keep` says.
+#[must_use]
+pub fn allow_from_now_on(id: &str, call: &str, rules: &[Rule], keep: Keep) -> Vec<u8> {
+    let rules: Vec<Value> = rules
+        .iter()
+        .map(|rule| match &rule.calls {
+            Some(calls) => json!({"toolName": rule.tool, "ruleContent": calls}),
+            None => json!({"toolName": rule.tool}),
+        })
+        .collect();
+    let kept = match keep {
+        Keep::Process => "session",
+        Keep::Own => OWN_RULES,
+        Keep::Shared => SHARED_RULES,
+    };
+    answer(
+        id,
+        &json!({
+            "behavior": "allow",
+            "toolUseID": call,
+            "updatedPermissions": [{
+                "type": "addRules",
+                "rules": rules,
+                "behavior": "allow",
+                "destination": kept,
+            }],
+        }),
+    )
+}
+
+/// The value of `--allowedTools` that gives a new process these rules,
+/// those left out for which `Rule::can_be_given_again` is false.
+#[must_use]
+pub fn allowed_tools(rules: &[Rule]) -> Option<String> {
+    let rules: Vec<String> = rules
+        .iter()
+        .filter(|rule| rule.can_be_given_again())
+        .map(ToString::to_string)
+        .collect();
+    (!rules.is_empty()).then(|| rules.join(","))
+}
+
+impl Rule {
+    /// Whether a new process can be given the rule. The list it is given in
+    /// is split at commas and brackets, so a rule with one of its own could
+    /// be read as another.
+    #[must_use]
+    pub fn can_be_given_again(&self) -> bool {
+        let tool = !self.tool.is_empty()
+            && self
+                .tool
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
+        tool && self.calls.as_deref().is_none_or(|calls| {
+            !calls.trim().is_empty()
+                && !calls
+                    .chars()
+                    .any(|c| matches!(c, '(' | ')' | '\\' | ',') || c.is_control())
+        })
+    }
 }
 
 /// A no; the agent reads `message` and goes on.

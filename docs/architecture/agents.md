@@ -40,7 +40,8 @@ and ends the agent; closing only the views keeps it.
   would change how the rest is drawn are.
 - **Answering**: the question opens on the minibuffer when the user is at
   the conversation, has typed no text and pressed no key for 1 s; else a
-  message says that one waits, and `ret` opens it. Only `y` allows. There
+  message says that one waits, and `ret` opens it. Only `y` allows, or
+  [a rule](#rules) after `a`. There
   is no default, and no key counts in the first 0.3 s, so that keys meant
   for a text allow nothing.
 - **What Glyph cannot show** is refused with a message the agent reads,
@@ -52,6 +53,35 @@ and ends the agent; closing only the views keeps it.
   resets, ended with its exit status and last lines of stderr. The next
   prompt starts the agent again and goes on with the conversation. Glyph
   offers no login and stores none.
+
+## Rules
+
+`agent/rules.rs`, change
+[363](../plans/changes/363-allow-from-now-on.md). With many questions
+Claude Code offers rules, such as `Bash(mkdir blue *)`. `a` on the open
+question shows them whole in the conversation; only then `y` takes them for
+the conversation, or `p` keeps them in the project.
+
+- **What is offered**: rules that allow, in the words of Claude Code.
+  Folders and modes are left out: they allow far more than the question
+  shows. There is no `a` when a yes must hold for one call only
+  (`default_to_no`, `suppress_always_allow_rule`, `auto_mode_unchecked`).
+- **For the conversation**: until it is closed. A process forgets its rules
+  when it ends, so the next one of the open conversation is given them
+  again (`--allowedTools`). A rule with a bracket, comma, backslash or
+  control character is not: that list is split at commas and brackets. It
+  ends with the process, and the question comes again.
+- **In the project**: Claude Code writes the rule where it offered to, to
+  `.claude/settings.local.json` or `.claude/settings.json`; Glyph writes no
+  settings. There is no `p` for any other place, such as the user's own
+  settings, or when the rules are offered for different places.
+- **What a rule covers** is decided by Claude Code. With 2.1.358 `mkdir
+  blue *` let `mkdir blue green` through, but not `mkdir bluest`, a joined
+  `&& touch never.txt` or a folder outside the project. `echo red *` did
+  not stop the question about `echo red >> colors.txt`, for which it was
+  offered. So the text promises no more than that Claude Code may still
+  ask, and a rule that holds already is not offered again: the question
+  names it as not covering all of it.
 
 ## Modes
 
@@ -564,19 +594,22 @@ another agent can give the same events.
 ## Writing
 
 `prompt`, `set_mode` (answered by `Answered`, then `Mode`, in the order
-told), `allow`, `deny` (the agent reads the message and goes on),
+told), `allow`, `allow_from_now_on` (with rules offered, for the process or
+where they can be kept), `deny` (the agent reads the message and goes on),
 `choose` (the choice's input goes back with the answers, several labels
 joined by a comma), `refuse`, `interrupt` (answered by `Answered`, then
 the turn ends), `usage` (with or without what used the limits), `context`
 and `login` (`initialize`, for the account's kind only). Each returns one
-line with its break.
+line with its break. `allowed_tools` gives the argument with the rules for a
+new process.
 
 ## Recordings
 
 `crates/glyph-agent/tests/fixtures/<session>.out.jsonl` is what Claude
 Code printed, `.in.jsonl` what it was sent: text, an edit with and without
-pieces, commands run, refused, failing and interrupted, a plan refused
-once, a choice, the mode set twice, a turn without a login and one with a
+pieces, commands run, refused, failing and interrupted, a rule taken for
+the conversation (`rule`) and one kept in the project (`rule-kept`), a plan
+refused once, a choice, the mode set twice, a turn without a login and one with a
 wrong API key, and the answers about usage, context and login (`usage`,
 `context`, `usage-none`), put together from several sessions.
 Content is invented; ids and paths are replaced, usage and long lists cut.

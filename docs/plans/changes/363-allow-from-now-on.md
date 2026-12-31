@@ -71,6 +71,23 @@ one the rule covers, one it does not, a command joined with `&&`. Uses a
 little of the maintainer's plan, asked for first; the result goes into
 this plan before the code.
 
+### Result (2026-12-31, Claude Code 2.1.358, Haiku 5.5)
+
+24 prompts in throwaway repositories. Every rule could be sent back with
+another destination than offered, so one offered for the project can hold
+for the conversation only.
+
+| Tried | Result |
+|---|---|
+| `touch red.txt` taken for the session, the same again | Not asked; no settings file written |
+| `mkdir blue *` taken, then `mkdir blue green` | Not asked |
+| The same, then `mkdir bluest`, `mkdir blue red && touch never.txt`, `mkdir blue ../outside` | Asked each time, for the second and third with the rule that held already |
+| `touch a.txt && mkdir b`: two rules offered, both taken | Each holds by itself |
+| `echo red *` taken for `echo red >> colors.txt`, the same again | Asked again, with the same rule |
+| The process of the session ended, `--resume` | The rule is gone |
+| `--resume` with `--allowedTools=Bash(touch blue.txt)` | Not asked |
+| `touch red.txt` with the offered `localSettings` | Written to `.claude/settings.local.json`; not asked in the next session |
+
 ## Phase B — Messages
 
 Reading the rules, the answer that carries one.
@@ -110,7 +127,23 @@ The key, the rule in full, both places to keep it.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| A rule for the conversation is sent once | Also given to each new process of the open conversation with `--allowedTools`, but for rules with a bracket, comma, backslash or control character | A process forgets it, and Glyph ends an unused one after 30 minutes. The argument is split at commas and brackets |
+| No key without a rule, on `careful` and `suppress_always_allow_rule` | Also none on `auto_mode_unchecked` | Claude Code drops rules sent with that answer |
+| `allows every command that starts so` for a rule with `*` | Only for a command's rule with one `*` at its end; other words for the rest, and always that Claude Code may still ask | Phase A: a rule can hold and not stop the question |
+| (not planned) | A rule that holds already is not offered again; the question says that it does not cover all of it | `echo red *` was offered again and again without helping |
+| Keeping it in the project | Only where all rules are offered for `localSettings` or `projectSettings` | Any other place, such as the user's settings, reaches further than the key says |
+| One new recording | Two: `rule`, `rule-kept` | One for each place |
+| (not planned) | With only the prompt in view, `a` brings the conversation into the window | The rule must be seen whole before it is taken |
+| Files as listed | Also `crates/glyph/src/agent.rs`, `agent/task.rs`, `app.rs` | The argument for a new process, the new prompt kind |
 
 ## Status
 
-Planned, waiting for approval.
+Implemented 2026-12-31, 0.13.122 (untagged). All 4348 tests of
+`glyph-agent`, `glyph-editor`, `glyph-ui` and `glyph` that ran pass (3
+skipped) and `make lint` is clean. The full check is left to `CI`, which
+has not run on it.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| Trying it by hand in the window with the real `claude` | It uses the maintainer's plan and needs their yes | This change, before the experiment is judged |
+| Giving a new process rules with a bracket, comma or backslash | How `--allowedTools` reads them was not tried; the question comes again instead | A change of its own, if it is met often |

@@ -642,6 +642,7 @@ const fn ime_prompt(kind: &PromptKind) -> bool {
         | PromptKind::BranchDelete { .. }
         | PromptKind::AgentTrust
         | PromptKind::AgentQuestion { .. }
+        | PromptKind::AgentRules { .. }
         | PromptKind::AgentFile { .. }
         | PromptKind::AgentComment { dropping: true, .. }
         | PromptKind::Secret => false,

@@ -1,3 +1,4 @@
+use std::fmt::{self, Display, Formatter};
 use std::time::Duration;
 
 use serde_json::{Map, Value};
@@ -233,6 +234,40 @@ pub struct Question {
     pub path: Option<String>,
     /// A yes should not be the answer a stray key gives.
     pub careful: bool,
+    /// What the agent offers to allow from now on; empty when a yes may
+    /// hold for this call only.
+    pub rules: Vec<Rule>,
+    /// Where in the project the rules can be kept, if they can.
+    pub keeps: Option<Keep>,
+}
+
+/// What the agent may do without asking.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Rule {
+    pub tool: String,
+    /// The calls of the tool it is for, as the agent writes them; `None`
+    /// for every call.
+    pub calls: Option<String>,
+}
+
+impl Display for Rule {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        match &self.calls {
+            Some(calls) => write!(f, "{}({calls})", self.tool),
+            None => f.write_str(&self.tool),
+        }
+    }
+}
+
+/// How long a rule holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Keep {
+    /// Until the agent's process ends.
+    Process,
+    /// In the project, for this user.
+    Own,
+    /// In the project, for all who work on it.
+    Shared,
 }
 
 #[derive(Debug, Clone, PartialEq)]

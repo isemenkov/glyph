@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use glyph_agent::Event;
+use glyph_agent::{Event, Rule};
 use glyph_editor::{
     AgentEnd, AgentRequest, CommitText, Editor, FileFacts, Found, ObjectId, Resumed, ReviewFile,
     ReviewList, SavedComment, Snapshot,
@@ -232,7 +232,8 @@ impl Agents {
                 root,
                 session,
                 account,
-            } => self.start(workers, conversation, root, session, account),
+                rules,
+            } => self.start(workers, conversation, root, session, account, rules),
             AgentRequest::List {
                 ask,
                 root,
@@ -608,6 +609,7 @@ impl Agents {
         root: PathBuf,
         session: Option<String>,
         account: Option<PathBuf>,
+        rules: Vec<Rule>,
     ) where
         T: From<AgentDone> + Send + 'static,
     {
@@ -625,6 +627,7 @@ impl Agents {
             session,
             account,
             folders: self.folders.clone(),
+            rules,
             run,
             messages: received,
             closed,

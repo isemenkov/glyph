@@ -350,6 +350,7 @@ fn an_unused_process_ends_and_the_next_prompt_goes_on() {
             root: PathBuf::from(ROOT),
             session: Some("s1".to_owned()),
             account: None,
+            rules: Vec::new(),
         }
     );
 }
@@ -463,6 +464,7 @@ fn an_earlier_conversation_is_shown_and_goes_on() {
             root: PathBuf::from(ROOT),
             session: Some("s1".to_owned()),
             account: None,
+            rules: Vec::new(),
         }
     );
 }

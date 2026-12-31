@@ -4,11 +4,12 @@
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
+use glyph_agent::{Keep, Rule};
 use glyph_config::{Key as Pressed, KeyCode, Modifiers};
 use glyph_core::{ChangeSet, Edit, Selection, Transaction};
 
 use super::conversation::{self, Key};
-use super::{Asked, Asks, Follows, NAME, State, Writes};
+use super::{Asked, Asks, Conversation, Follows, NAME, State, Writes};
 use crate::command::Invocation;
 use crate::editor::Editor;
 use crate::error::EditorError;
@@ -159,7 +160,7 @@ impl Editor {
         let plan = open.plans.waits.clone();
         self.tell_mode_due();
         if let Some(plan) = &plan {
-            self.answer_agent(plan, Some(text));
+            self.answer_agent(plan, Reply::No(text));
             self.leave_plan();
         }
         let now = self.agents.clock;
@@ -292,6 +293,23 @@ impl Editor {
                 return;
             }
         }
+        let long = self.lines_above(open, asked);
+        let from_now_on = if open.rules.new_in(&asked.offer).is_empty() {
+            ""
+        } else {
+            " a from now on,"
+        };
+        let question = format!("{}?{long} y yes,{from_now_on} n no, esc later ", asked.deed);
+        let kind = PromptKind::AgentQuestion {
+            id: asked.id.clone(),
+            since: now,
+        };
+        self.open_prompt(Prompt::new(kind, question));
+    }
+
+    /// Says how long the question is when the conversation cannot show it
+    /// at once.
+    pub(super) fn lines_above(&self, open: &Conversation, asked: &Asked) -> String {
         let height = self
             .views
             .values()
@@ -299,17 +317,11 @@ impl Editor {
             .map(|view| view.height)
             .max()
             .unwrap_or(0);
-        let long = if asked.lines > height {
+        if asked.lines > height {
             format!(" {} lines, read them all above;", asked.lines)
         } else {
             String::new()
-        };
-        let question = format!("{}?{long} y yes, n no, esc later ", asked.deed);
-        let kind = PromptKind::AgentQuestion {
-            id: asked.id.clone(),
-            since: now,
-        };
-        self.open_prompt(Prompt::new(kind, question));
+        }
     }
 
     pub(super) fn ask_agent_trust(&mut self) {
@@ -348,8 +360,9 @@ impl Editor {
         }
     }
 
-    /// `y` allows, `n` asks why not, `esc` leaves the question open; other
-    /// keys, and any too soon after it opened, do nothing.
+    /// `y` allows, `a` shows the rules offered, `n` asks why not, `esc`
+    /// leaves the question open; other keys, and any too soon after it
+    /// opened, do nothing.
     pub(crate) fn agent_question_key(
         &mut self,
         press: &KeyPress,
@@ -371,7 +384,7 @@ impl Editor {
         match answer {
             Some(Answer::Yes) => {
                 self.window.prompt = None;
-                self.answer_agent(id, None);
+                self.answer_agent(id, Reply::Yes);
                 self.open_agent_question(now);
             }
             Some(Answer::No) => {
@@ -379,6 +392,7 @@ impl Editor {
                 self.open_prompt(Prompt::new(kind, "refuse, and say why: "));
             }
             Some(Answer::Later) => self.window.prompt = None,
+            None if is_plain(press, 'a') => self.ask_agent_rules(id, now),
             None => {}
         }
     }
@@ -390,11 +404,11 @@ impl Editor {
             "" => REFUSED,
             why => why,
         };
-        self.answer_agent(id, Some(why));
+        self.answer_agent(id, Reply::No(why));
         self.open_agent_question(now);
     }
 
-    pub(super) fn answer_agent(&mut self, id: &str, refusal: Option<&str>) {
+    pub(super) fn answer_agent(&mut self, id: &str, reply: Reply<'_>) {
         let Some(open) = &mut self.agents.open else {
             return;
         };
@@ -409,20 +423,24 @@ impl Editor {
             open.plans.waits = None;
             self.close_choice(id);
         }
-        let (message, said) = match refusal {
-            None if plan => (
+        let (message, said) = match reply {
+            Reply::Yes if plan => (
                 glyph_agent::allow(&asked.id, &asked.call),
                 "\n\nYou accepted it.".to_owned(),
             ),
-            Some(why) if plan => (
+            Reply::No(why) if plan => (
                 glyph_agent::deny(&asked.id, &asked.call, why),
                 "\n\nIt was not accepted.".to_owned(),
             ),
-            None => (
+            Reply::Yes => (
                 glyph_agent::allow(&asked.id, &asked.call),
                 "\n\nYou allowed it.".to_owned(),
             ),
-            Some(why) => (
+            Reply::FromNowOn(rules, keep) => (
+                glyph_agent::allow_from_now_on(&asked.id, &asked.call, rules, keep),
+                "\n\nYou allowed it from now on.".to_owned(),
+            ),
+            Reply::No(why) => (
                 glyph_agent::deny(&asked.id, &asked.call, why),
                 if why == REFUSED {
                     "\n\nYou refused it.".to_owned()
@@ -433,7 +451,7 @@ impl Editor {
         };
         if matches!(asked.kind, Asks::Leave) {
             if let (Some(open), Some(now)) = (&mut self.agents.open, self.agents.clock) {
-                if let Some(why) = refusal {
+                if let Reply::No(why) = reply {
                     let why = Some(why).filter(|why| *why != REFUSED);
                     open.progress.refuse(&asked.call, why);
                     open.calls.remove(&asked.call);
@@ -481,6 +499,7 @@ impl Editor {
                     matches!(
                         prompt.kind(),
                         PromptKind::AgentQuestion { id: of, .. }
+                        | PromptKind::AgentRules { id: of, .. }
                         | PromptKind::AgentRefusal { id: of }
                         | PromptKind::AgentAnswer { id: of } if of == id
                     )
@@ -501,6 +520,23 @@ impl Editor {
         }
         self.count_agent_wait();
     }
+}
+
+/// What the agent is told to a question or a plan.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Reply<'a> {
+    Yes,
+    /// Yes, and to all these rules allow for as long as told.
+    FromNowOn(&'a [Rule], Keep),
+    /// The agent reads why.
+    No(&'a str),
+}
+
+/// Whether the key is `char` alone.
+pub(super) fn is_plain(press: &KeyPress, char: char) -> bool {
+    std::iter::once(press.key)
+        .chain(press.fallback)
+        .any(|key| key.code == KeyCode::Char(char) && key.mods.is_empty())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

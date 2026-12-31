@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use glyph_agent::Rule;
 use glyph_git::ObjectId;
 
 use crate::agent::comments::SavedComment;
@@ -22,14 +23,15 @@ pub enum AgentRequest {
     /// `Editor::agent_account_found`.
     UseAccount { root: PathBuf, folder: PathBuf },
     /// Start the agent in `root` with the account in the folder `account`,
-    /// or the one it takes by itself, to go on with `session` if given; what it
-    /// says goes to `Editor::agent_events` with `conversation`, its end to
+    /// or the one it takes by itself, to go on with `session` if given, and
+    /// with what `rules` allow without a question; what it says goes to `Editor::agent_events` with `conversation`, its end to
     /// `Editor::agent_ended`.
     Start {
         conversation: u64,
         root: PathBuf,
         session: Option<String>,
         account: Option<PathBuf>,
+        rules: Vec<Rule>,
     },
     /// Give the agent this message.
     Send { conversation: u64, message: Vec<u8> },

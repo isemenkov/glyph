@@ -170,3 +170,62 @@ fn what_is_asked_about_usage_as_recorded() {
     let (sent, _) = session!("context");
     assert_eq!([parsed(&context("1"))], recorded(sent).as_slice());
 }
+
+fn rule(tool: &str, calls: Option<&str>) -> Rule {
+    Rule {
+        tool: tool.to_owned(),
+        calls: calls.map(ToOwned::to_owned),
+    }
+}
+
+#[test]
+fn rules_taken_as_recorded() {
+    for ((sent, received), calls, keep) in [
+        (session!("rule"), "mkdir blue *", Keep::Process),
+        (session!("rule-kept"), "touch red.txt", Keep::Own),
+    ] {
+        let (id, call) = &waiting(received)[0];
+        let rules = [rule("Bash", Some(calls))];
+        assert_eq!(
+            parsed(&allow_from_now_on(id, call, &rules, keep)),
+            recorded(sent)[1]
+        );
+    }
+}
+
+#[test]
+fn a_rule_for_every_call_shared_with_the_project() {
+    let answer = parsed(&allow_from_now_on(
+        "r",
+        "t",
+        &[rule("WebFetch", None)],
+        Keep::Shared,
+    ));
+    let update = &answer["response"]["response"]["updatedPermissions"][0];
+    assert_eq!(update["rules"], json!([{"toolName": "WebFetch"}]));
+    assert_eq!(update["destination"], "projectSettings");
+}
+
+#[test]
+fn a_new_process_is_given_only_rules_that_stay_whole() {
+    assert_eq!(allowed_tools(&[]), None);
+    let cut = [
+        rule("Bash", Some("echo (a)")),
+        rule("Bash", Some("echo a, b")),
+        rule("Bash", Some("ls \\*")),
+        rule("Bash", Some("ls\nrm *")),
+        rule("Bash", Some(" ")),
+        rule("Bash Edit", None),
+        rule("", None),
+    ];
+    assert_eq!(allowed_tools(&cut), None);
+    let whole = [
+        rule("Bash", Some("mkdir blue *")),
+        rule("Bash", Some("echo (a)")),
+        rule("mcp__a__b-c", None),
+    ];
+    assert_eq!(
+        allowed_tools(&whole).as_deref(),
+        Some("Bash(mkdir blue *),mcp__a__b-c")
+    );
+}

@@ -8,7 +8,7 @@ use glyph_config::KeyCode;
 use glyph_core::{ChangeSet, Edit, Rope, diff};
 
 use super::conversation;
-use super::prompt::DEAF;
+use super::prompt::{DEAF, Reply};
 use super::{AgentPart, AgentStatus, Asked, Asks, Conversation, NAME, PLAN_NAME};
 use crate::command::Context;
 use crate::document::{DocumentId, ReadOnly};
@@ -173,7 +173,7 @@ impl Editor {
             .as_ref()
             .and_then(|open| open.plans.waits.clone());
         if let Some(id) = replaced {
-            self.answer_agent(&id, Some(REPLACED));
+            self.answer_agent(&id, Reply::No(REPLACED));
         }
         let Some(open) = &mut self.agents.open else {
             return;
@@ -406,7 +406,7 @@ impl Editor {
         if mode != AgentMode::Ask {
             self.set_agent_mode(mode);
         }
-        self.answer_agent(id, None);
+        self.answer_agent(id, Reply::Yes);
         self.leave_plan();
         self.open_agent_question(now);
     }

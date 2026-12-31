@@ -8,11 +8,12 @@ use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 
 use crate::event::{
-    Action, Choice, ChoiceOption, ChoiceQuestion, End, Event, FailureKind, LimitState, Limits,
-    Mode, Part, Plan, Purpose, Question, Session, Span, Step, Text, Tool, ToolCall, ToolResult,
-    Window,
+    Action, Choice, ChoiceOption, ChoiceQuestion, End, Event, FailureKind, Keep, LimitState,
+    Limits, Mode, Part, Plan, Purpose, Question, Rule, Session, Span, Step, Text, Tool, ToolCall,
+    ToolResult, Window,
 };
 use crate::lines::{Lines, TooLong};
+use crate::outgoing::{OWN_RULES, SHARED_RULES};
 use crate::usage;
 
 const PLAN: &str = "ExitPlanMode";
@@ -531,16 +532,67 @@ fn control_request(raw: &str, out: &mut Vec<Event>) -> Read {
                 input: serde_json::from_str(ask.input.get())?,
             })
         }
-        _ => Event::Question(Question {
-            id,
-            call,
-            action: action(ask.tool_name, ask.input),
-            reason: ask.decision_reason,
-            path: ask.blocked_path,
-            careful: ask.default_to_no.unwrap_or_default(),
-        }),
+        _ => {
+            let careful = ask.default_to_no.unwrap_or_default();
+            let once = careful
+                || ask.suppress_always_allow_rule.unwrap_or_default()
+                || ask.auto_mode_unchecked.unwrap_or_default();
+            let (rules, keeps) = if once {
+                (Vec::new(), None)
+            } else {
+                ask.permission_suggestions.map_or_default(offered)
+            };
+            Event::Question(Question {
+                id,
+                call,
+                action: action(ask.tool_name, ask.input),
+                reason: ask.decision_reason,
+                path: ask.blocked_path,
+                careful,
+                rules,
+                keeps,
+            })
+        }
     });
     Ok(())
+}
+
+/// The rules among what the agent offers that allow something, and where
+/// all of them can be kept. Folders and modes would allow more than the
+/// question shows, so they are left out, as is what cannot be read.
+fn offered(suggestions: &RawValue) -> (Vec<Rule>, Option<Keep>) {
+    let suggestions: Vec<&RawValue> = serde_json::from_str(suggestions.get()).unwrap_or_default();
+    let mut rules = Vec::new();
+    let mut keeps = Vec::new();
+    for suggestion in suggestions {
+        let Ok(suggestion) = serde_json::from_str::<Suggestion>(suggestion.get()) else {
+            continue;
+        };
+        if suggestion.kind != "addRules" || suggestion.behavior.as_deref() != Some("allow") {
+            continue;
+        }
+        keeps.push(match suggestion.destination.as_deref() {
+            Some(OWN_RULES) => Some(Keep::Own),
+            Some(SHARED_RULES) => Some(Keep::Shared),
+            _ => None,
+        });
+        for rule in suggestion.rules {
+            let rule = Rule {
+                tool: rule.tool_name,
+                calls: rule.rule_content,
+            };
+            let blank = rule
+                .calls
+                .as_ref()
+                .is_some_and(|calls| calls.trim().is_empty());
+            if !blank && !rules.contains(&rule) {
+                rules.push(rule);
+            }
+        }
+    }
+    let first = keeps.first().copied().flatten();
+    let keeps = first.filter(|_| !rules.is_empty() && keeps.iter().all(|keep| *keep == first));
+    (rules, keeps)
 }
 
 fn control_response(raw: &str, out: &mut Vec<Event>) -> Read {
@@ -923,6 +975,27 @@ struct CanUseTool<'a> {
     decision_reason: Option<String>,
     blocked_path: Option<String>,
     default_to_no: Option<bool>,
+    suppress_always_allow_rule: Option<bool>,
+    auto_mode_unchecked: Option<bool>,
+    #[serde(borrow)]
+    permission_suggestions: Option<&'a RawValue>,
+}
+
+#[derive(Deserialize)]
+struct Suggestion {
+    #[serde(rename = "type")]
+    kind: String,
+    #[serde(default)]
+    rules: Vec<WireRule>,
+    behavior: Option<String>,
+    destination: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireRule {
+    tool_name: String,
+    rule_content: Option<String>,
 }
 
 #[derive(Deserialize)]

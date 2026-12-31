@@ -21,6 +21,7 @@ mod modes;
 mod plans;
 mod progress;
 mod review;
+mod rules;
 mod several;
 mod usage;
 
@@ -244,6 +245,8 @@ fn question(id: &str, command: &str) -> Event {
         reason: None,
         path: None,
         careful: false,
+        rules: Vec::new(),
+        keeps: None,
     })
 }
 
@@ -305,6 +308,7 @@ fn nothing_starts_without_a_yes() {
             root,
             session: None,
             account: None,
+            rules: Vec::new(),
         }
     );
 }
@@ -728,6 +732,7 @@ fn a_process_that_ended_leaves_the_text_and_the_prompt() {
                 root: PathBuf::from(ROOT),
                 session: None,
                 account: None,
+                rules: Vec::new(),
             }
         );
         assert!(talk.said().contains(said), "{}", talk.said());

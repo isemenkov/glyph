@@ -119,10 +119,15 @@ pub enum PromptKind {
     /// Whether to start the agent in the folder of its conversation: `y`
     /// starts it, `n` and `esc` close the conversation.
     AgentTrust,
-    /// Whether to allow what the agent asks with this id: `y` allows, `n`
-    /// asks for the reason, `esc` leaves it open. Open, or last pressed a
+    /// Whether to allow what the agent asks with this id: `y` allows, `a`
+    /// shows the rules offered, `n` asks for the reason, `esc` leaves it
+    /// open. Open, or last pressed a
     /// key it did not take, `since` then.
     AgentQuestion { id: String, since: Instant },
+    /// How long to allow what the rules offered with the agent's question of
+    /// this id allow: `y` in this conversation, `p` in the project, `esc`
+    /// goes back to the question. `since` as for the question.
+    AgentRules { id: String, since: Instant },
     /// Why the agent's request with this id is refused.
     AgentRefusal { id: String },
     /// The user's own answer to a question of the choice with this id.
@@ -179,7 +184,8 @@ impl PromptKind {
             | Self::BranchDelete { .. }
             | Self::AgentTrust
             | Self::AgentFile { .. }
-            | Self::AgentQuestion { .. } => false,
+            | Self::AgentQuestion { .. }
+            | Self::AgentRules { .. } => false,
         }
     }
 }
@@ -191,6 +197,7 @@ impl PromptKind {
             self,
             Self::AgentTrust
                 | Self::AgentQuestion { .. }
+                | Self::AgentRules { .. }
                 | Self::AgentRefusal { .. }
                 | Self::AgentAnswer { .. }
                 | Self::AgentFile { .. }

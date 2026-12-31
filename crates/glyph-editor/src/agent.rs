@@ -36,6 +36,7 @@ mod plan;
 mod progress;
 mod prompt;
 pub(crate) mod review;
+mod rules;
 mod usage;
 
 use account::AgentAccounts;
@@ -48,6 +49,7 @@ use mode::Modes;
 use plan::Plans;
 use progress::{Over, Progress, STATUS_CHARS};
 use review::Review;
+use rules::{Offer, Rules};
 use usage::Usages;
 
 /// The experiment that turns the conversation on.
@@ -288,6 +290,7 @@ struct Asked {
     /// Lines the question takes in the conversation.
     lines: usize,
     kind: Asks,
+    offer: Offer,
 }
 
 impl AgentPart {
@@ -309,6 +312,7 @@ impl Asked {
             deed: deed.into(),
             lines: 0,
             kind,
+            offer: Offer::default(),
         }
     }
 }
@@ -384,6 +388,7 @@ struct Conversation {
     transcript: Transcript,
     progress: Progress,
     questions: VecDeque<Asked>,
+    rules: Rules,
     unreadable: usize,
     stops: u64,
     /// When the usage limit reached ends, in seconds since 1970.
@@ -586,6 +591,7 @@ impl Editor {
             transcript: Transcript::default(),
             progress: Progress::default(),
             questions: VecDeque::new(),
+            rules: Rules::default(),
             unreadable: 0,
             stops: 0,
             resets: None,
@@ -668,6 +674,7 @@ impl Editor {
             root: open.root.clone(),
             session: open.session.clone(),
             account: open.account.clone(),
+            rules: open.rules.give_again(),
         };
         self.requests.push(Request::Agent(request));
         self.say_login_variable();
@@ -914,12 +921,17 @@ impl Editor {
                 | Action::Write { path: of, .. } if of == path
             )
         });
-        let text = conversation::asked(&question.action, &root, question.reason.as_deref(), about);
+        let mut text =
+            conversation::asked(&question.action, &root, question.reason.as_deref(), about);
         if let Some(open) = &mut self.agents.open {
+            text.push_str(&open.rules.not_enough(&question.rules));
             open.progress.ask(question, about, &root);
         }
         self.write_call(&question.call);
-        let asked = Asked::new(&question.id, &question.call, deed, Asks::Leave);
+        let asked = Asked {
+            offer: Offer::new(question),
+            ..Asked::new(&question.id, &question.call, deed, Asks::Leave)
+        };
         self.agent_asks(asked, text, now);
     }
 
@@ -1186,18 +1198,54 @@ impl Editor {
     }
 
     fn go_to_end(&mut self, id: ViewId) {
+        let end = self
+            .views
+            .get(&id)
+            .and_then(|view| self.documents.get(&view.document))
+            .map(|doc| doc.rope.len_chars());
+        if let Some(end) = end {
+            self.go_to_char(id, end);
+        }
+    }
+
+    fn go_to_char(&mut self, id: ViewId, char: usize) {
         let Some(view) = self.views.get_mut(&id) else {
             return;
         };
-        let Some(doc) = self.documents.get(&view.document) else {
-            return;
-        };
-        view.selection = Selection::point(doc.rope.len_chars());
+        view.selection = Selection::point(char);
         view.sticky = None;
         view.sticky_x = None;
         view.expansions = None;
         self.settle_view(id);
         self.scroll_to_cursor(id);
+    }
+
+    /// Brings the end of what the conversation says under `key` into its
+    /// views in this window; whether there is one.
+    fn show_in_conversation(&mut self, key: &Key) -> bool {
+        let Some((document, end)) = self
+            .agents
+            .open
+            .as_ref()
+            .and_then(|open| Some((open.document, open.transcript.place(key)?.end)))
+        else {
+            return false;
+        };
+        let views: Vec<ViewId> = self
+            .window
+            .layout
+            .leaves()
+            .into_iter()
+            .filter(|view| {
+                self.views
+                    .get(view)
+                    .is_some_and(|view| view.document == document)
+            })
+            .collect();
+        for &view in &views {
+            self.go_to_char(view, end);
+        }
+        !views.is_empty()
     }
 
     /// Keeps the view on the text it shows through `changes`.

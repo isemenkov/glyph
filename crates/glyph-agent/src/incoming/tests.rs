@@ -10,6 +10,8 @@ const EDIT_WHOLE: &str = include_str!("../../tests/fixtures/edit-whole.out.jsonl
 const SHELL: &str = include_str!("../../tests/fixtures/shell.out.jsonl");
 const FAILURE: &str = include_str!("../../tests/fixtures/failure.out.jsonl");
 const INTERRUPT: &str = include_str!("../../tests/fixtures/interrupt.out.jsonl");
+const RULE: &str = include_str!("../../tests/fixtures/rule.out.jsonl");
+const RULE_KEPT: &str = include_str!("../../tests/fixtures/rule-kept.out.jsonl");
 const PLANNED: &str = include_str!("../../tests/fixtures/plan.out.jsonl");
 const CHOSEN: &str = include_str!("../../tests/fixtures/choice.out.jsonl");
 const LOGIN_NONE: &str = include_str!("../../tests/fixtures/login-none.out.jsonl");
@@ -97,6 +99,16 @@ fn result(call: &str, text: &str, failed: bool) -> Event {
 }
 
 fn question(id: u32, call: &str, action: Action, path: Option<&str>) -> Event {
+    let calls = match &action {
+        Action::Command { command, .. } => match command.strip_suffix(" >> colors.txt") {
+            Some(echo) if !echo.contains("&&") => Some(format!("{echo} *")),
+            _ if command == "echo pink > other.txt" => Some("echo pink *".to_owned()),
+            _ => Some(command.clone()),
+        },
+        _ => None,
+    };
+    let keeps = calls.is_some().then_some(Keep::Own);
+    let rules = calls.map(|calls| rule("Bash", Some(&calls)));
     Event::Question(Question {
         id: recorded_id(id),
         call: call.to_owned(),
@@ -104,6 +116,8 @@ fn question(id: u32, call: &str, action: Action, path: Option<&str>) -> Event {
         reason: None,
         path: path.map(ToOwned::to_owned),
         careful: false,
+        rules: rules.into_iter().collect(),
+        keeps,
     })
 }
 
@@ -1007,6 +1021,8 @@ fn a_question_carries_all_that_a_yes_allows() {
             reason: Some("why".to_owned()),
             path: None,
             careful: true,
+            rules: Vec::new(),
+            keeps: None,
         })
     );
 }
@@ -1464,4 +1480,102 @@ fn known_tools_say_what_a_call_is_for() {
     assert_eq!(purpose("Grep", json!({ "pattern": 7 })), None);
     assert_eq!(purpose("Other", json!({ "pattern": "x" })), None);
     assert_eq!(read_colors().purpose(), None);
+}
+
+fn rule(tool: &str, calls: Option<&str>) -> Rule {
+    Rule {
+        tool: tool.to_owned(),
+        calls: calls.map(ToOwned::to_owned),
+    }
+}
+
+fn offers(stream: &str) -> Vec<(Vec<Rule>, Option<Keep>)> {
+    let events = read(stream).into_iter();
+    events
+        .filter_map(|event| match event {
+            Event::Question(question) => Some((question.rules, question.keeps)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_rules_offered_as_recorded() {
+    let own = |calls| (vec![rule("Bash", Some(calls))], Some(Keep::Own));
+    assert_eq!(offers(RULE), [own("mkdir blue *"), own("mkdir bluest *")]);
+    assert_eq!(offers(RULE_KEPT), [own("touch red.txt")]);
+    assert_eq!(offers(SHELL), [own("echo red *"), own("echo pink *")]);
+    assert_eq!(offers(FAILURE), [own("ls missing.txt && touch never.txt")]);
+    assert_eq!(offers(EDIT), [(Vec::new(), None)]);
+}
+
+fn offer(suggestions: &Value, more: &Value) -> (Vec<Rule>, Option<Keep>) {
+    let mut request = json!({"subtype": "can_use_tool", "tool_name": "Bash", "tool_use_id": "t",
+        "input": {"command": "make"}, "permission_suggestions": suggestions});
+    for (name, value) in more.as_object().into_iter().flatten() {
+        request[name] = value.clone();
+    }
+    let message = json!({"type": "control_request", "request_id": "r", "request": request});
+    offers(&message.to_string()).remove(0)
+}
+
+fn add(rules: &Value, behavior: &str, destination: &str) -> Value {
+    json!({"type": "addRules", "rules": rules, "behavior": behavior, "destination": destination})
+}
+
+#[test]
+fn only_rules_that_allow_are_offered() {
+    let make = json!([{"toolName": "Bash", "ruleContent": "make"}]);
+    let suggestions = json!([
+        add(&make, "deny", "localSettings"),
+        add(&make, "ask", "localSettings"),
+        {"type": "replaceRules", "rules": make, "behavior": "allow", "destination": "session"},
+        {"type": "removeRules", "rules": make, "behavior": "allow", "destination": "session"},
+        {"type": "addDirectories", "directories": ["/"], "destination": "session"},
+        {"type": "setMode", "mode": "acceptEdits", "destination": "session"},
+        {"type": "addRules", "rules": 1, "behavior": "allow", "destination": "session"},
+        add(&json!([{"toolName": "Bash", "ruleContent": " "}]), "allow", "localSettings"),
+        7,
+    ]);
+    assert_eq!(offer(&suggestions, &json!({})), (Vec::new(), None));
+    assert_eq!(offer(&json!("news"), &json!({})), (Vec::new(), None));
+}
+
+#[test]
+fn a_rule_is_not_offered_when_a_yes_holds_once() {
+    let rules = json!([{"toolName": "Bash", "ruleContent": "make"}, {"toolName": "WebFetch"}]);
+    let suggestions = json!([add(&rules, "allow", "projectSettings")]);
+    let all = vec![rule("Bash", Some("make")), rule("WebFetch", None)];
+    assert_eq!(offer(&suggestions, &json!({})), (all, Some(Keep::Shared)));
+    for once in [
+        "default_to_no",
+        "suppress_always_allow_rule",
+        "auto_mode_unchecked",
+    ] {
+        assert_eq!(
+            offer(&suggestions, &json!({once: true})),
+            (Vec::new(), None),
+            "{once}"
+        );
+    }
+}
+
+#[test]
+fn rules_are_kept_in_the_project_only_when_all_are_offered_there() {
+    let one = json!([{"toolName": "Bash", "ruleContent": "one"}]);
+    let two = json!([{"toolName": "Bash", "ruleContent": "two"}]);
+    let both = vec![rule("Bash", Some("one")), rule("Bash", Some("two"))];
+    for (first, second, keeps) in [
+        ("localSettings", "localSettings", Some(Keep::Own)),
+        ("localSettings", "projectSettings", None),
+        ("localSettings", "session", None),
+        ("userSettings", "userSettings", None),
+    ] {
+        let suggestions = json!([add(&one, "allow", first), add(&two, "allow", second)]);
+        assert_eq!(
+            offer(&suggestions, &json!({})),
+            (both.clone(), keeps),
+            "{first} {second}"
+        );
+    }
 }

@@ -46,6 +46,8 @@ fn asked(id: &str, call: &str, action: Action) -> Event {
         reason: Some("a rule".to_owned()),
         path: None,
         careful: false,
+        rules: Vec::new(),
+        keeps: None,
     })
 }
 

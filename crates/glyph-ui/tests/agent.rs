@@ -6,14 +6,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use common::Case;
 use glyph_agent::{
-    Action, End, Event, Fill, LimitState, Limits, Login, Mode, Part, Plan, PlanUse, Question,
-    Reader, Session, Span, Step, Text, Tool, ToolCall, ToolResult, Usage, Window,
+    Action, End, Event, Fill, Keep, LimitState, Limits, Login, Mode, Part, Plan, PlanUse, Question,
+    Reader, Rule, Session, Span, Step, Text, Tool, ToolCall, ToolResult, Usage, Window,
 };
-use glyph_config::{AgentAccount, EXPERIMENTS, Experiments};
+use glyph_config::{AgentAccount, EXPERIMENTS, Experiments, Key, KeyCode, Modifiers};
 use glyph_core::Rope;
 use glyph_editor::{
     AgentAccounts, AgentRequest, Changes, FileFacts, FileText, Found, GitRequest, Invocation,
-    OnDisk, Place, Request,
+    KeyPress, OnDisk, Place, Request,
 };
 use insta::assert_snapshot;
 
@@ -136,6 +136,8 @@ fn a_question_shows_the_whole_change() {
         reason: None,
         path: None,
         careful: false,
+        rules: Vec::new(),
+        keeps: None,
     });
     events(&mut case, vec![question]);
     assert_snapshot!(case.snapshot(true));
@@ -158,8 +160,41 @@ fn a_long_command_wraps_with_wrapping_off() {
         reason: None,
         path: None,
         careful: false,
+        rules: Vec::new(),
+        keeps: None,
     });
     events(&mut case, vec![question]);
+    assert_snapshot!(case.snapshot(true));
+}
+
+#[test]
+fn a_rule_is_shown_whole_before_it_is_taken() {
+    let mut case = conversation(true);
+    let question = Event::Question(Question {
+        id: "q".to_owned(),
+        call: "b".to_owned(),
+        action: Action::Command {
+            command: "mkdir blue\u{202e}".to_owned(),
+            note: None,
+            background: false,
+            unsandboxed: false,
+            more: Vec::new(),
+        },
+        reason: None,
+        path: None,
+        careful: false,
+        rules: vec![Rule {
+            tool: "Bash".to_owned(),
+            calls: Some("mkdir blue\u{202e} *".to_owned()),
+        }],
+        keeps: Some(Keep::Own),
+    });
+    events(&mut case, vec![question]);
+    let a = KeyPress::new(Key::new(KeyCode::Char('a'), Modifiers::NONE));
+    case.editor
+        .key(&a, Instant::now() + Duration::from_secs(10))
+        .unwrap_or_else(|err| panic!("{err}"));
+    case.resize();
     assert_snapshot!(case.snapshot(true));
 }
 
@@ -229,6 +264,8 @@ fn asks() -> Event {
         reason: None,
         path: None,
         careful: false,
+        rules: Vec::new(),
+        keeps: None,
     })
 }
 

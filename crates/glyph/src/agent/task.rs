@@ -6,7 +6,7 @@ use std::process::{ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use glyph_agent::{Event, Reader};
+use glyph_agent::{Event, Reader, Rule};
 use glyph_editor::AgentEnd;
 use log::debug;
 use smol::channel::{self, Receiver, Sender};
@@ -61,6 +61,8 @@ pub(super) struct Task<T> {
     /// it is.
     pub(super) account: Option<PathBuf>,
     pub(super) folders: ConfigFolders,
+    /// What the agent may do without asking, as told in the conversation.
+    pub(super) rules: Vec<Rule>,
     /// Tells it from earlier processes of its conversation.
     pub(super) run: u64,
     pub(super) messages: Receiver<Message>,
@@ -180,6 +182,9 @@ impl<T: From<AgentDone> + Send + 'static> Task<T> {
         command.args(ARGS);
         if let Some(session) = &self.session {
             command.args(["--resume", session]);
+        }
+        if let Some(allowed) = glyph_agent::allowed_tools(&self.rules) {
+            command.arg(format!("--allowedTools={allowed}"));
         }
         self.folders.set(&mut command, self.account.as_deref());
         command.current_dir(&self.root).process_group(0);

@@ -1207,3 +1207,31 @@ fn asking_an_agent_that_rests_does_not_keep_it_from_ending() {
     fixture.agents.stop();
     assert!(!fixture.file("got").contains("interrupt"));
 }
+
+#[test]
+fn a_rule_of_the_conversation_is_given_to_its_next_process() {
+    let script = format!(
+        "echo \"$@\" > args\nread -r line\n{}{}read -r line\necho \"$line\" > got\n{}exit 3\n",
+        say(INIT),
+        say(concat!(
+            r#"{"type":"control_request","request_id":"r","request":{"subtype":"can_use_tool","#,
+            r#""tool_name":"Bash","tool_use_id":"t","input":{"command":"mkdir blue"},"#,
+            r#""permission_suggestions":[{"type":"addRules","rules":[{"toolName":"Bash","#,
+            r#""ruleContent":"mkdir blue *"}],"behavior":"allow","destination":"localSettings"}]}}"#
+        )),
+        say(DONE)
+    );
+    let mut fixture = Fixture::started(&script);
+    fixture.send("hi");
+    fixture.until_said("mkdir blue");
+    assert!(!fixture.file("args").contains("--allowedTools"));
+    fixture.answer("a");
+    fixture.answer("y");
+    fixture.until_said("Claude ended");
+    assert!(fixture.file("got").contains(r#""destination":"session""#));
+    fixture.send("more");
+    fixture.until("the rule is not given", |f| {
+        f.file("args").contains("--allowedTools=Bash(mkdir blue *)")
+    });
+    fixture.agents.stop();
+}

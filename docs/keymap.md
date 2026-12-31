@@ -487,11 +487,12 @@ With the experiment `agents`
 | `ret` in normal mode of either, a question or plan waiting | Open it |
 | `ret` in normal mode on the row of a call, nothing waiting | Show under it what the call was given and gave back; again hides it |
 | `y` / `n` on an open question | Allow / refuse, `n` asks for a reason first |
+| `a` on an open question, a rule offered | Show the rule whole ([agents.md](architecture/agents.md#rules)); then `y` allows what it covers in this conversation, `p` keeps it in the project, `esc` / `C-c` goes back |
 | `esc`, `C-c` on an open question | Leave it for later |
 | any other key there | Nothing |
 
-An open question takes no answer in its first 0.3 s, counted again from
-each key pressed meanwhile.
+An open question and the rule shown take no answer in their first 0.3 s,
+counted again from each key pressed meanwhile.
 
 In normal mode of a plan ([agents.md](architecture/agents.md#plans)); the
 other keys are those of any read-only text:

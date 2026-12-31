@@ -277,6 +277,10 @@ impl Editor {
                 self.agent_question_key(press, id, *since, now);
                 Ok(())
             }
+            PromptKind::AgentRules { id, since } => {
+                self.agent_rules_key(press, id, *since, now);
+                Ok(())
+            }
             PromptKind::AgentFile { question, since } => {
                 self.agent_file_key(press, *question, *since, now);
                 Ok(())
@@ -554,6 +558,7 @@ impl Editor {
             | PromptKind::BranchDelete { .. }
             | PromptKind::AgentTrust
             | PromptKind::AgentQuestion { .. }
+            | PromptKind::AgentRules { .. }
             | PromptKind::AgentFile { .. }
             | PromptKind::AgentComment { .. }
             | PromptKind::Answer

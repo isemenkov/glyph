@@ -1,0 +1,62 @@
+---
+source: crates/glyph-ui/tests/agent.rs
+expression: case.snapshot(true)
+---
+view top 0
+background #1e1f22ff
+layer 0
+layer 1
+  base #1e1f22ff
+  base 70.80 322.00 489.20 20.00 #26282eff
+  under 0.00 0.00 70.80 294.00 #1e1f22ff
+  under 390.00 264.00 8.40 20.00 #43454aff
+  under 0.00 294.00 560.00 24.00 #2b2d30ff
+  under 0.00 318.00 70.80 94.00 #1e1f22ff
+  under 0.00 322.00 70.80 20.00 #26282eff
+  under 0.00 412.00 560.00 24.00 #2b2d30ff
+  text 0..12 at 24.80 4.00 clip 0.00 0.00 70.80 294.00 #4b5059ff
+    1 "  2"
+    2 "  3"
+    3 "  4"
+    4 "  5"
+    5 "  6"
+    6 "  7"
+    7 "  8"
+    8 "  9"
+    9 " 10"
+    10 " 11"
+    11 " 12"
+    12 " 13"
+  text 12..26 at 70.80 4.00 clip 70.80 0.00 489.20 294.00 #bcbec4ff
+    1 ""
+    2 "    mkdir blue\\u{202e}"
+    3 ""
+    4 "**From now on without asking**"
+    5 ""
+    6 "    Bash(mkdir blue\\u{202e} *)"
+    7 ""
+    8 "It allows every command that starts so."
+    9 ""
+    10 "Claude Code decides what this covers and may still ask."
+    11 ""
+    12 "Kept in the project, it is written to "
+    12 ".claude/settings.local.json and holds in every later "
+    12 "conversation there, in a terminal too."
+  text 26..27 at 8.00 296.00 clip 0.00 294.00 560.00 24.00 #6f737aff
+    0 "Claude [RO]"
+  text 27..28 at 501.60 296.00 clip 0.00 294.00 560.00 24.00 #6f737aff
+    1 "13:130"
+  text 28..29 at 24.80 322.00 clip 0.00 318.00 70.80 94.00 #a1a3abff
+    0 "  1"
+  text 29..30 at 70.80 322.00 clip 70.80 318.00 489.20 94.00 #bcbec4ff
+    0 ""
+  text 30..31 at 8.00 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
+    0 "INS  net  Claude · manual · asks"
+  text 31..32 at 426.00 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
+    1 "1:1  ret answer"
+  over 552.00 22.62 6.00 271.38 #ffffff26
+  over 70.80 322.00 2.00 20.00 #5a5d63ff
+layer 2
+  text 32..33 at 8.00 438.00 clip 0.00 436.00 560.00 24.00 #bcbec4ff
+    0 "from now on? y conversation, p project, esc back "
+  over 419.60 438.00 2.00 20.00 #5a5d63ff

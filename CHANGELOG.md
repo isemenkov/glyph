@@ -4,6 +4,17 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.122] - 2026-12-31 (untagged)
+
+### Added
+
+- **Experimental:** `agents`, allow a command from now on. When Claude
+  offers a rule with a question, `a` shows it whole, such as `Bash(mkdir
+  blue *)`; then `y` takes it until the conversation is closed, and `p`
+  keeps it in the project's settings of Claude Code. Claude Code decides
+  what a rule covers: when it asks although one holds, the question says
+  so.
+
 ## [0.13.121] - 2026-12-31 (untagged)
 
 ### Added
