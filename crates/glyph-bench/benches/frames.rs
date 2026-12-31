@@ -30,7 +30,7 @@ use glyph_render::{TextSettings, TextSystem};
 use glyph_syntax::{Changed, Tree};
 use glyph_ui::{Compositor, FrameInput, Minibuffer, Panes, TabBar, Theme, Viewport};
 
-const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
+const CHANGELOG: &str = include_str!("../fixtures/CHANGELOG.md");
 const SOURCE: &str = include_str!("../fixtures/editor.rs");
 const DOCUMENT_LINES: usize = 20_000;
 const SECOND_TOP: usize = 2_000;

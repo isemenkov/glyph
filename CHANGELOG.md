@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.131] - 2026-12-31 (untagged)
+
+### Fixed
+
+- The Markdown benches read a fixed copy of the changelog instead of the live
+  one, so that results of two commits compare.
+
 ## [0.13.130] - 2026-12-31 (untagged)
 
 ### Added
