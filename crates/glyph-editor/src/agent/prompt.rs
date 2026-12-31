@@ -158,7 +158,7 @@ impl Editor {
     }
 
     /// As `tell_agent_text`, the conversation showing `shown` for it.
-    fn tell_agent_shown(&mut self, text: &str, shown: &str) {
+    pub(super) fn tell_agent_shown(&mut self, text: &str, shown: &str) {
         let Some(open) = &mut self.agents.open else {
             return;
         };
@@ -180,9 +180,10 @@ impl Editor {
             open.state = State::Working;
             open.writes = Writes::Nothing;
         }
+        shown.clone_into(&mut open.asked);
         let change = open
             .transcript
-            .push(Key::Note, false, conversation::quoted(shown));
+            .push(Key::Asked, false, conversation::quoted(shown));
         self.write_conversation(Some(change), Follows::All);
         self.note_agent_prompt(shown);
         if plan.is_some() {
@@ -228,7 +229,7 @@ impl Editor {
                 "asks a question"
             };
             let message = match &self.agents.open {
-                Some(open) if others => {
+                Some(open) if others || open.is_aside() => {
                     format!(
                         "{} {asks}, exp_agents_next_waiting goes there",
                         open.label()

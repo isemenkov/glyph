@@ -21,7 +21,7 @@ pub(super) fn plan(id: &str, text: &str) -> Event {
 }
 
 /// A choice as Claude Code asks for it.
-fn choice(questions: &Value) -> Event {
+pub(super) fn choice(questions: &Value) -> Event {
     let ask = json!({"type": "control_request", "request_id": "c", "request": {
         "subtype": "can_use_tool", "tool_name": "AskUserQuestion", "tool_use_id": "call-c",
         "input": {"questions": questions}}});
@@ -30,7 +30,7 @@ fn choice(questions: &Value) -> Event {
     events.remove(0)
 }
 
-fn colors(several: bool) -> Value {
+pub(super) fn colors(several: bool) -> Value {
     json!({"question": "Which colors?", "header": "Colors", "multiSelect": several, "options": [
         {"label": "red", "description": "The warm one"},
         {"label": "green", "description": ""},

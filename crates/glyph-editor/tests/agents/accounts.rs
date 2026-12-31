@@ -21,7 +21,7 @@ fn accounts(named: &[(&str, &str)]) -> AgentAccounts {
     }
 }
 
-fn two() -> AgentAccounts {
+pub(super) fn two() -> AgentAccounts {
     accounts(&[("personal", PERSONAL), ("work", WORK)])
 }
 

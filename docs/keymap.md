@@ -545,6 +545,26 @@ are those of every [prompt](architecture/editing-model.md#prompt).
 | `home` / `C-a`, `end` / `C-e`, `C-u` | Start or end of the row; delete to the start of the line |
 | `esc`, `C-c` | Drop what was written; asks first when there is any, `y` drops it |
 
+### Talk at the lines
+
+In the box `exp_agents_talk` opens under the lines (experiment `agents`,
+[agents.md](architecture/agents.md#talk-at-the-lines)). The other keys are
+those of every [prompt](architecture/editing-model.md#prompt).
+
+| Keys | What it does |
+|---|---|
+| `ret` | Send the question or the reply |
+| `A-ret` | Break the line |
+| `A-o` | Open the whole conversation, with what was typed in its prompt |
+| `A-d` | Take the talk off its lines; the conversation stays in the list |
+| `pageup` / `pagedown` | Scroll the answer |
+| `up` / `down` | The row above / below |
+| `home` / `C-a`, `end` / `C-e`, `C-u` | Start or end of the row; delete to the start of the line |
+| `esc`, `C-c` | Back to the text; what was typed is kept |
+
+To the question whether to trust the folder `y` starts the agent, in its
+first 0.3 s not yet; `n`, `esc` and `C-c` put the text back into the box.
+
 ### Text objects and surround
 
 The character after `m i` or `m a` names the object, the one after

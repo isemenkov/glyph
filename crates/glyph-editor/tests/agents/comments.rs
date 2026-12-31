@@ -22,7 +22,7 @@ const TEXT: &str = "fn a() {\n    one();\n}\nfn b() {\n    two();\n}\n";
 
 impl Talk {
     /// `text` open as the file at `path` in the focused view.
-    fn file(&mut self, path: &str, text: &str) -> DocumentId {
+    pub(super) fn file(&mut self, path: &str, text: &str) -> DocumentId {
         let text = FileText::new(Rope::from_str(text));
         let document = self
             .editor
@@ -35,7 +35,7 @@ impl Talk {
         document
     }
 
-    fn new_with(path: &str, text: &str) -> (Self, DocumentId) {
+    pub(super) fn new_with(path: &str, text: &str) -> (Self, DocumentId) {
         let mut talk = Self::new();
         assert_eq!(talk.loaded(Vec::new()), []);
         let document = talk.file(path, text);
@@ -48,7 +48,7 @@ impl Talk {
         self.requests()
     }
 
-    fn select(&mut self, lines: Range<usize>) {
+    pub(super) fn select(&mut self, lines: Range<usize>) {
         let text = self.editor.focused_document().text().clone();
         let (from, to) = (text.line_to_char(lines.start), text.line_to_char(lines.end));
         let view = self.editor.focused();
@@ -70,7 +70,7 @@ impl Talk {
         assert!(self.editor.comment_box().is_none());
     }
 
-    fn write(&mut self, text: &str) {
+    pub(super) fn write(&mut self, text: &str) {
         for (n, line) in text.split('\n').enumerate() {
             if n > 0 {
                 self.keys("A-ret");
@@ -112,7 +112,7 @@ impl Talk {
             })
     }
 
-    fn edit(&mut self, document: DocumentId, from: usize, to: usize, text: &str) {
+    pub(super) fn edit(&mut self, document: DocumentId, from: usize, to: usize, text: &str) {
         self.now += PAUSE;
         let view = self
             .editor

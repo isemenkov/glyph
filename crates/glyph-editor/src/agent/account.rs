@@ -304,12 +304,8 @@ impl Editor {
     /// Gives up the conversation about to open if it is one `of` picks, and
     /// the files that wait for it.
     fn drop_agent_check(&mut self, of: impl Fn(&super::Checking) -> bool) {
-        if self
-            .agents
-            .checking
-            .take_if(|checking| of(checking))
-            .is_some()
-        {
+        if self.agents.checking.as_ref().is_some_and(of) {
+            self.give_up_agent_check();
             self.agents.forget_unplaced_files();
         }
     }

@@ -75,6 +75,14 @@ const UNLISTED: [&str; 43] = [
 ];
 const UNAVAILABLE: &str = " isn't available in this environment.";
 
+/// Why a text that starts with a command is not sent from the lines it
+/// asks about.
+pub(super) enum Withheld {
+    /// It is one of Glyph's own, for the prompt.
+    Own(String),
+    Unknown(String),
+}
+
 /// What a conversation knows of commands.
 #[derive(Debug, Default)]
 pub(super) struct Slash {
@@ -257,6 +265,27 @@ impl Editor {
         Ok(true)
     }
 
+    /// Whether `text`, for the conversation or a new one, starts with a
+    /// command that does nothing there.
+    pub(super) fn withheld_command(
+        &self,
+        conversation: Option<u64>,
+        text: &str,
+    ) -> Option<Withheld> {
+        let (name, _) = command_of(text)?;
+        let slash = conversation
+            .and_then(|id| self.agents.all().find(|open| open.id == id))
+            .map(|open| &open.slash);
+        let shown = conversation::name_of(name, 40);
+        if CLEARS.contains(&name) && !slash.is_some_and(|slash| slash.is_theirs(name)) {
+            Some(Withheld::Own(shown))
+        } else if slash.is_some_and(|slash| slash.is_unknown(name)) {
+            Some(Withheld::Unknown(shown))
+        } else {
+            None
+        }
+    }
+
     /// Goes to a fresh conversation in place of the current one, which goes
     /// on in the background.
     fn clear_agent(&mut self) -> Result<(), EditorError> {
@@ -284,6 +313,7 @@ impl Editor {
             resumes: None,
             account: open.account.clone(),
             asks_account: false,
+            talk: None,
         };
         let fresh = self
             .agents

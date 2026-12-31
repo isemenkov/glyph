@@ -1,0 +1,69 @@
+---
+source: crates/glyph-ui/tests/comments.rs
+expression: "talked(vec![asks]).snapshot(true)"
+---
+view top 0 skip 0
+background #1e1f22ff
+layer 0
+layer 1
+  base #1e1f22ff
+  base 70.80 24.00 569.20 20.00 #26282eff
+  under 0.00 0.00 70.80 372.00 #1e1f22ff
+  under 0.00 24.00 70.80 20.00 #26282eff
+  under 70.80 24.00 8.40 20.00 #5a5d63ff
+  under 0.00 372.00 640.00 24.00 #2b2d30ff
+  shape line 75.50,44.50 75.50,63.50 w1.0 #7a7e85ff
+  shape line 75.50,64.50 75.50,83.50 w1.0 #7a7e85ff
+  text 0..1 at 24.80 4.00 clip 0.00 0.00 70.80 372.00 #4b5059ff
+    0 "  1"
+  text 1..2 at 24.80 24.00 clip 0.00 0.00 70.80 372.00 #a1a3abff
+    1 "  2"
+  text 2..5 at 24.80 144.00 clip 0.00 0.00 70.80 372.00 #4b5059ff
+    2 "  3"
+    3 "  4"
+    4 "  5"
+  text 5..15 at 70.80 4.00 clip 70.80 0.00 569.20 372.00 #bcbec4ff
+    0 "fn main() {"
+    1 "    let tries = 3;"
+    2 "  Claude · manual · asks: run a command"
+      2..8 #7a7e85ff
+      8..41 #6f737aff
+    2 "  > Why three?"
+      2..14 #b189f5ff
+    2 ""
+    2 ""
+    2 ""
+    2 "    send(tries);"
+    3 "}"
+    4 ""
+  text 15..16 at 8.00 374.00 clip 0.00 372.00 640.00 24.00 #9da0a8ff
+    0 "NOR  net  a.txt"
+  text 16..17 at 606.80 374.00 clip 0.00 372.00 640.00 24.00 #9da0a8ff
+    1 "2:1"
+  text 17..18 at 363.20 374.00 clip 150.80 372.00 439.20 24.00 #f2c55cff
+    5 "waits for you: \"Why three?\""
+layer 2
+  text 18..19 at 8.00 398.00 clip 0.00 396.00 640.00 24.00 #bcbec4ff
+    0 "\"Why three?\" asks a question, exp_agents_next_waiting goes there"
+layer 3
+  under 78.80 84.00 546.80 60.00 #43454aff
+  under 70.80 92.00 8.00 44.00 #43454aff
+  under 625.60 92.00 8.00 44.00 #43454aff
+  under 70.80 84.00 8.00 8.00 #43454aff corner tl square 70.80 84.00 8.00 8.00 outside #00000000
+  under 625.60 84.00 8.00 8.00 #43454aff corner tr square 625.60 84.00 8.00 8.00 outside #00000000
+  under 70.80 136.00 8.00 8.00 #43454aff corner bl square 70.80 136.00 8.00 8.00 outside #00000000
+  under 625.60 136.00 8.00 8.00 #43454aff corner br square 625.60 136.00 8.00 8.00 outside #00000000
+  under 78.80 85.00 546.80 58.00 #2b2d30ff
+  under 71.80 92.00 7.00 44.00 #2b2d30ff
+  under 625.60 92.00 7.00 44.00 #2b2d30ff
+  under 71.80 85.00 7.00 7.00 #2b2d30ff corner tl square 71.80 85.00 7.00 7.00 outside #00000000
+  under 625.60 85.00 7.00 7.00 #2b2d30ff corner tr square 625.60 85.00 7.00 7.00 outside #00000000
+  under 71.80 136.00 7.00 7.00 #2b2d30ff corner bl square 71.80 136.00 7.00 7.00 outside #00000000
+  under 625.60 136.00 7.00 7.00 #2b2d30ff corner br square 625.60 136.00 7.00 7.00 outside #00000000
+  text 19..22 at 87.60 84.00 clip 71.80 85.00 560.80 58.00 #bcbec4ff
+    0 "reply"
+      0..5 #6f737aff
+    1 ""
+    2 "ret send · A-o whole conversation · esc back to text"
+      0..54 #6f737aff
+  over 87.60 104.00 2.00 20.00 #5a5d63ff

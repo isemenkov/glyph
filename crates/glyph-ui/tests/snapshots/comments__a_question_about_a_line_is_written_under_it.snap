@@ -1,0 +1,58 @@
+---
+source: crates/glyph-ui/tests/comments.rs
+expression: case.snapshot(true)
+---
+view top 0 skip 0
+background #1e1f22ff
+layer 0
+layer 1
+  base #1e1f22ff
+  base 70.80 24.00 569.20 20.00 #26282eff
+  under 0.00 0.00 70.80 372.00 #1e1f22ff
+  under 0.00 24.00 70.80 20.00 #26282eff
+  under 70.80 24.00 8.40 20.00 #5a5d63ff
+  under 0.00 372.00 640.00 24.00 #2b2d30ff
+  text 0..1 at 24.80 4.00 clip 0.00 0.00 70.80 372.00 #4b5059ff
+    0 "  1"
+  text 1..2 at 24.80 24.00 clip 0.00 0.00 70.80 372.00 #a1a3abff
+    1 "  2"
+  text 2..5 at 24.80 104.00 clip 0.00 0.00 70.80 372.00 #4b5059ff
+    2 "  3"
+    3 "  4"
+    4 "  5"
+  text 5..13 at 70.80 4.00 clip 70.80 0.00 569.20 372.00 #bcbec4ff
+    0 "fn main() {"
+    1 "    let tries = 3;"
+    2 ""
+    2 ""
+    2 ""
+    2 "    send(tries);"
+    3 "}"
+    4 ""
+  text 13..14 at 8.00 374.00 clip 0.00 372.00 640.00 24.00 #9da0a8ff
+    0 "NOR  net  a.txt"
+  text 14..15 at 514.40 374.00 clip 0.00 372.00 640.00 24.00 #9da0a8ff
+    1 "2:1  UTF-8  LF"
+layer 2
+layer 3
+  under 78.80 44.00 546.80 60.00 #43454aff
+  under 70.80 52.00 8.00 44.00 #43454aff
+  under 625.60 52.00 8.00 44.00 #43454aff
+  under 70.80 44.00 8.00 8.00 #43454aff corner tl square 70.80 44.00 8.00 8.00 outside #00000000
+  under 625.60 44.00 8.00 8.00 #43454aff corner tr square 625.60 44.00 8.00 8.00 outside #00000000
+  under 70.80 96.00 8.00 8.00 #43454aff corner bl square 70.80 96.00 8.00 8.00 outside #00000000
+  under 625.60 96.00 8.00 8.00 #43454aff corner br square 625.60 96.00 8.00 8.00 outside #00000000
+  under 78.80 45.00 546.80 58.00 #2b2d30ff
+  under 71.80 52.00 7.00 44.00 #2b2d30ff
+  under 625.60 52.00 7.00 44.00 #2b2d30ff
+  under 71.80 45.00 7.00 7.00 #2b2d30ff corner tl square 71.80 45.00 7.00 7.00 outside #00000000
+  under 625.60 45.00 7.00 7.00 #2b2d30ff corner tr square 625.60 45.00 7.00 7.00 outside #00000000
+  under 71.80 96.00 7.00 7.00 #2b2d30ff corner bl square 71.80 96.00 7.00 7.00 outside #00000000
+  under 625.60 96.00 7.00 7.00 #2b2d30ff corner br square 625.60 96.00 7.00 7.00 outside #00000000
+  text 15..18 at 87.60 44.00 clip 71.80 45.00 560.80 58.00 #bcbec4ff
+    0 "question"
+      0..8 #6f737aff
+    1 "Why three?"
+    2 "ret send · A-ret new line · esc back to text"
+      0..46 #6f737aff
+  over 171.60 64.00 2.00 20.00 #5a5d63ff

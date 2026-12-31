@@ -33,7 +33,7 @@ use crate::view::ViewId;
 use crate::window::WindowId;
 
 /// The most bytes of a text sent in place of a path.
-const LARGEST: usize = 256 * 1024;
+pub(super) const LARGEST: usize = 256 * 1024;
 /// Files left out that a message names.
 const NAMED: usize = 3;
 /// Cells between the columns of the rows.
@@ -158,12 +158,21 @@ impl Wanted {
     }
 }
 
+/// What files are looked at for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum For {
+    /// The prompt of the conversation about to open.
+    Opening,
+    Prompt(u64),
+    /// The question of this talk, asked in the folder.
+    Talk(u64, PathBuf),
+}
+
 /// Files added at once.
 #[derive(Debug)]
 pub(super) struct Adding {
     window: WindowId,
-    /// The conversation they go to, once there is one.
-    to: Option<u64>,
+    to: For,
     files: VecDeque<Wanted>,
     /// The question about what the disk holds, once asked.
     ask: Option<u64>,
@@ -174,7 +183,11 @@ pub(super) struct Adding {
 
 impl Adding {
     pub(super) fn is_not_for(&self, conversation: u64) -> bool {
-        self.to != Some(conversation)
+        self.to != For::Prompt(conversation)
+    }
+
+    pub(super) const fn is_for_talk(&self, talk: u64) -> bool {
+        matches!(self.to, For::Talk(id, _) if id == talk)
     }
 }
 
@@ -195,15 +208,15 @@ impl super::Agents {
             };
         }
         for adding in &mut self.adding {
-            if adding.to == Some(from) {
-                adding.to = Some(to);
+            if adding.to == For::Prompt(from) {
+                adding.to = For::Prompt(to);
             }
         }
     }
 
     /// Forgets the files that wait for a conversation to open.
     pub(super) fn forget_unplaced_files(&mut self) {
-        self.adding.retain(|adding| adding.to.is_some());
+        self.adding.retain(|adding| adding.to != For::Opening);
     }
 }
 
@@ -248,13 +261,13 @@ fn from_root<'a>(path: &'a Path, root: &Path) -> &'a Path {
         .unwrap_or(path)
 }
 
-fn shown(path: &Path, root: &Path) -> String {
+pub(super) fn shown(path: &Path, root: &Path) -> String {
     conversation::one_line(&from_root(path, root).to_string_lossy())
 }
 
 /// The path as the agent reads it: in quotes, as in JSON, unless none of
 /// its chars could end it or start something else.
-fn told_path(path: &Path, root: &Path) -> String {
+pub(super) fn told_path(path: &Path, root: &Path) -> String {
     let text = from_root(path, root).to_string_lossy();
     let bare = !text.is_empty()
         && text
@@ -281,9 +294,27 @@ fn told_path(path: &Path, root: &Path) -> String {
     out
 }
 
+/// Lines after the path of their file, as they were when the user did
+/// `what`.
+pub(super) fn push_lines(
+    out: &mut String,
+    lines: &Range<usize>,
+    what: &str,
+    unsaved: bool,
+    text: &str,
+) {
+    let _ = write!(out, ", {}, as they were when {what}", numbers(lines));
+    out.push_str(if unsaved {
+        ". The user has changes in this file that are not saved: do not edit it. The lines:"
+    } else {
+        ":"
+    });
+    push_fenced(out, text);
+}
+
 /// `text` between fences longer than any in it, so that nothing in it can
 /// pass for what follows.
-fn push_fenced(out: &mut String, text: &str) {
+pub(super) fn push_fenced(out: &mut String, text: &str) {
     let longest = text
         .split(|c| c != '`')
         .map(str::len)
@@ -405,7 +436,7 @@ impl Editor {
         }
         self.agents.adding.push_back(Adding {
             window: self.window.id,
-            to: None,
+            to: For::Opening,
             files: files.into(),
             ask: None,
             facts: None,
@@ -436,7 +467,7 @@ impl Editor {
             if adding.ask.is_some() {
                 continue;
             }
-            adding.to = Some(id);
+            adding.to = For::Prompt(id);
             self.agents.asks += 1;
             adding.ask = Some(self.agents.asks);
             let mut paths: Vec<PathBuf> =
@@ -470,8 +501,13 @@ impl Editor {
                 );
             }
             Err(message) => {
-                self.agents.adding.remove(n);
-                self.set_message(format!("cannot add the files: {message}"));
+                let adding = self.agents.adding.remove(n);
+                if let Some(For::Talk(talk, _)) = adding.map(|adding| adding.to) {
+                    let why = format!("cannot look at the file: {message}");
+                    self.put_talk_back(talk, false, Some(why));
+                } else {
+                    self.set_message(format!("cannot add the files: {message}"));
+                }
             }
         }
         self.go_on_adding();
@@ -480,16 +516,25 @@ impl Editor {
     /// Adds files until one needs an answer or a free window to ask in.
     fn go_on_adding(&mut self) {
         while let Some(adding) = self.agents.adding.front() {
-            let (Some(to), Some(_)) = (adding.to, &adding.facts) else {
+            if adding.facts.is_none() {
                 return;
-            };
+            }
             let window = adding.window;
-            let added = self.in_conversation(to, |editor| editor.in_window(window, Self::add_next));
-            match added.flatten() {
+            let added = match adding.to {
+                For::Opening => return,
+                For::Prompt(to) => self
+                    .in_conversation(to, |editor| editor.in_window(window, Self::add_next))
+                    .flatten(),
+                For::Talk(..) => self.in_window(window, Self::add_next),
+            };
+            match added {
                 Some(true) => {}
                 Some(false) => return,
                 None => {
-                    self.agents.adding.pop_front();
+                    let gone = self.agents.adding.pop_front();
+                    if let Some(For::Talk(talk, _)) = gone.map(|adding| adding.to) {
+                        self.put_talk_back(talk, false, None);
+                    }
                 }
             }
         }
@@ -498,19 +543,13 @@ impl Editor {
     /// Adds the next file or leaves it out, or says what came of them all;
     /// false when it waits for the user.
     fn add_next(&mut self) -> bool {
-        let root = self.agent_root();
+        let root = self.adding_root();
         let Some(adding) = self.agents.adding.front_mut() else {
             return false;
         };
         let Some(file) = adding.files.pop_front() else {
             if let Some(adding) = self.agents.adding.pop_front() {
-                let to = self
-                    .agents
-                    .open
-                    .as_ref()
-                    .filter(|_| !self.agents.parked.is_empty())
-                    .map(Conversation::label);
-                self.set_message(said(&adding, to.as_deref()));
+                self.say_added(&adding);
             }
             return true;
         };
@@ -579,6 +618,7 @@ impl Editor {
                 adding.files.push_front(file);
             }
             if self.may_ask_about_file() {
+                self.question_over_talk_box();
                 let kind = PromptKind::AgentFile {
                     question,
                     since: self.agents.last_key,
@@ -587,13 +627,83 @@ impl Editor {
             }
             return false;
         }
-        self.attach(file, &facts, &root);
+        if let Some(adding) = self.agents.adding.front_mut()
+            && matches!(adding.to, For::Talk(..))
+        {
+            adding.added.push(name);
+        } else {
+            self.attach(file, &facts, &root);
+        }
         true
     }
 
+    /// Says what came of the files, or has the question of a talk go on.
+    fn say_added(&mut self, adding: &Adding) {
+        if let For::Talk(talk, _) = adding.to {
+            self.talk_looked_at(talk, !adding.added.is_empty(), &adding.left_out);
+            return;
+        }
+        let to = self
+            .agents
+            .open
+            .as_ref()
+            .filter(|_| !self.agents.parked.is_empty())
+            .map(Conversation::label);
+        self.set_message(said(adding, to.as_deref()));
+    }
+
+    /// The folder the agent works in that the files now looked at are for.
+    fn adding_root(&self) -> PathBuf {
+        match self.agents.adding.front().map(|adding| &adding.to) {
+            Some(For::Talk(_, root)) => root.clone(),
+            Some(For::Prompt(to)) => self
+                .agents
+                .all()
+                .find(|open| open.id == *to)
+                .map_or_default(|open| open.root.clone()),
+            Some(For::Opening) | None => self.agent_root(),
+        }
+    }
+
+    /// Looks whether lines of the file may be sent with the question of a
+    /// talk; `talk_looked_at` gets the answer.
+    pub(super) fn look_for_talk(&mut self, talk: u64, root: PathBuf, path: PathBuf) {
+        let ask = self.agents.next_ask();
+        self.agents.adding.push_back(Adding {
+            window: self.window.id,
+            to: For::Talk(talk, root.clone()),
+            files: VecDeque::from([Wanted {
+                lines: Some(Default::default()),
+                ..Wanted::new(path.clone())
+            }]),
+            ask: Some(ask),
+            facts: None,
+            added: Vec::new(),
+            left_out: Vec::new(),
+        });
+        self.requests.push(Request::Agent(AgentRequest::LookAt {
+            ask,
+            root,
+            paths: vec![path],
+        }));
+    }
+
     fn may_ask_about_file(&self) -> bool {
+        let talk = match self.agents.adding.front().map(|adding| &adding.to) {
+            Some(For::Talk(talk, _)) => Some(*talk),
+            _ => None,
+        };
+        self.may_ask_for_talk(talk)
+    }
+
+    /// Whether a question can open: nothing else takes the keys but the
+    /// empty box of `talk`.
+    pub(super) fn may_ask_for_talk(&self, talk: Option<u64>) -> bool {
         let window = &self.window;
-        window.prompt.is_none()
+        window
+            .prompt
+            .as_ref()
+            .is_none_or(|prompt| talk.is_some_and(|talk| prompt.is_empty_box_of(talk)))
             && window.picker.is_none()
             && window.explorer.is_none()
             && window.labels.is_none()
@@ -629,10 +739,7 @@ impl Editor {
             return;
         };
         self.window.prompt = None;
-        let to = self.agents.adding.front().and_then(|adding| adding.to);
-        let root = to
-            .and_then(|to| self.agents.all().find(|open| open.id == to))
-            .map_or_default(|open| open.root.clone());
+        let root = self.adding_root();
         let Some(mut file) = self
             .agents
             .adding
@@ -853,13 +960,7 @@ impl Editor {
             match &file.sends {
                 Sends::Folder => told.push_str(", a folder"),
                 Sends::Lines { lines, text } => {
-                    let _ = write!(told, ", {}, as they were when added", numbers(lines));
-                    told.push_str(if unsaved.is_some() {
-                        ". The user has changes in this file that are not saved: do not edit it. The lines:"
-                    } else {
-                        ":"
-                    });
-                    push_fenced(&mut told, text);
+                    push_lines(&mut told, lines, "added", unsaved.is_some(), text);
                     names.push(format!("{name} {}", numbers(lines)));
                     continue;
                 }
@@ -889,7 +990,7 @@ impl Editor {
     }
 
     /// The document of the file while it has unsaved changes.
-    fn unsaved(&self, path: &Path) -> Option<DocumentId> {
+    pub(super) fn unsaved(&self, path: &Path) -> Option<DocumentId> {
         self.document_at(path)
             .filter(|id| self.documents.get(id).is_some_and(Document::is_modified))
     }

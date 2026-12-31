@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use super::comment_box::Writing;
 use super::message::{self, Subject, Told, numbers};
+use super::place::{Anchor, Moved};
 use super::{NAME, conversation, place};
 use crate::command::Context;
 use crate::cursor;
@@ -215,6 +216,15 @@ impl Comment {
         format!("{stage}{more}")
     }
 
+    const fn anchor(&mut self) -> Anchor<'_> {
+        Anchor {
+            place: &mut self.place,
+            lines: &mut self.lines,
+            last: &mut self.last,
+            quote: self.quote.as_str(),
+        }
+    }
+
     fn saved(&self) -> SavedComment {
         SavedComment {
             kind: self.kind,
@@ -354,50 +364,31 @@ impl Comments {
         };
         let fits = changes.len_before() == old.len_chars();
         debug_assert!(fits, "comments missed a change");
+        let moved = Moved {
+            document,
+            old: &old,
+            new,
+            changes,
+            fits,
+        };
         for comment in &mut self.all {
-            match &mut comment.place {
-                Place::Open {
+            if comment.on == CommentOn::Removed && fits {
+                if let Place::Open {
                     document: at,
                     chars,
                     text,
-                } if *at == document => {
-                    let anchor = comment.on == CommentOn::Removed;
-                    let moved = if fits && anchor {
-                        let start = changes.map_pos(chars.start, Assoc::Before);
-                        Some(place::chars_of(new, &place::lines_of(new, &(start..start))))
-                    } else if fits {
-                        place::follow(&old, new, changes, chars)
-                    } else {
-                        place::locate(new, &place::lines_of(&old, chars), text)
-                            .map(|lines| place::chars_of(new, &lines))
-                    };
-                    if let Some(moved) = moved {
-                        let lines = place::lines_of(new, &moved);
-                        *text = place::text_of(new, &lines);
-                        *chars = moved;
-                        if !anchor {
-                            comment.lines = lines;
-                        }
-                    } else {
-                        comment.last = Some(std::mem::take(text));
-                        comment.place = Place::File;
-                    }
-                }
-                Place::File
-                    if fits
-                        && comment.on == CommentOn::Lines
-                        && comment.path.as_deref() == path =>
+                } = &mut comment.place
+                    && *at == document
                 {
-                    let near = comment.lines.start;
-                    let mut texts = comment.last.iter().chain([&comment.quote]);
-                    let found = texts.find_map(|text| place::arrived(new, changes, text, near));
-                    if let Some(lines) = found {
-                        comment.place = open(document, new, &lines);
-                        comment.lines = lines;
-                    }
+                    let start = changes.map_pos(chars.start, Assoc::Before);
+                    let lines = place::lines_of(new, &(start..start));
+                    *text = place::text_of(new, &lines);
+                    *chars = place::chars_of(new, &lines);
                 }
-                _ => {}
+                continue;
             }
+            let own = comment.on == CommentOn::Lines && comment.path.as_deref() == path;
+            comment.anchor().follow(&moved, own);
         }
         self.touched();
     }
@@ -490,20 +481,16 @@ impl Comments {
             let Place::Closed(place) = &comment.place else {
                 continue;
             };
-            let lines = place::locate(text, &place.lines, &place.text);
-            comment.place = match lines {
-                Some(lines) => {
-                    if comment.on == CommentOn::Lines {
-                        comment.lines = lines.clone();
-                    }
-                    open(document, text, &lines)
-                }
-                None if comment.on == CommentOn::Removed => {
+            if comment.on == CommentOn::Removed {
+                let found = place::locate(text, &place.lines, &place.text);
+                let lines = found.unwrap_or_else(|| {
                     let line = place.lines.start.min(text.len_lines() - 1);
-                    open(document, text, &(line..line + 1))
-                }
-                None => Place::File,
-            };
+                    line..line + 1
+                });
+                comment.place = open(document, text, &lines);
+            } else {
+                comment.anchor().reopen(document, text);
+            }
         }
         if found {
             self.texts.insert(document, text.clone());
@@ -597,7 +584,7 @@ pub(super) fn open(document: DocumentId, text: &Rope, lines: &Range<usize>) -> P
     }
 }
 
-fn closed(text: &Rope, chars: &Range<usize>) -> SavedPlace {
+pub(super) fn closed(text: &Rope, chars: &Range<usize>) -> SavedPlace {
     let lines = place::lines_of(text, chars);
     let quote = place::text_of(text, &lines);
     SavedPlace {
@@ -668,6 +655,7 @@ impl Editor {
         self.settle_comment_boxes();
         self.enter_comments();
         self.sync_comment_rows();
+        self.sync_talks();
         self.keep_comments();
     }
 
@@ -758,8 +746,12 @@ impl Editor {
 
     pub(crate) fn map_comments(&mut self, document: DocumentId, changes: &ChangeSet) {
         if let Some(doc) = self.documents.get(&document) {
-            self.agents
+            let agents = &mut self.agents;
+            agents
                 .comments
+                .follow(document, doc.path(), &doc.rope, changes);
+            agents
+                .talks
                 .follow(document, doc.path(), &doc.rope, changes);
         }
     }
@@ -769,11 +761,13 @@ impl Editor {
             && let Some(path) = doc.path()
         {
             self.agents.comments.open(document, path, &doc.rope);
+            self.agents.talks.open(document, path, &doc.rope);
         }
     }
 
     pub(crate) fn comments_closed(&mut self, document: DocumentId, path: Option<&Path>) {
         self.agents.comments.close(document, path);
+        self.agents.talks.close(document);
     }
 
     /// The text of `document` is that of its file: the lines its comments
@@ -786,6 +780,7 @@ impl Editor {
     /// Files moved in Glyph.
     pub(crate) fn comments_moved(&mut self, rename: impl Fn(&Path) -> Option<PathBuf>) {
         self.agent_files_renamed(&rename);
+        self.agents.talks.renamed(false, &rename);
         self.agents.comments.renamed(false, rename);
     }
 
@@ -793,6 +788,7 @@ impl Editor {
     /// it is.
     pub(super) fn comments_renamed(&mut self, rename: impl Fn(&Path) -> Option<PathBuf>) {
         self.agent_files_renamed(&rename);
+        self.agents.talks.renamed(true, &rename);
         self.agents.comments.renamed(true, rename);
         let open: Vec<DocumentId> = self.documents.keys().copied().collect();
         for document in open {
@@ -802,6 +798,7 @@ impl Editor {
 
     /// The document is the file at `path` from now on.
     pub(crate) fn comments_follow_document(&mut self, document: DocumentId, path: &Path) {
+        self.agents.talks.follow_document(document, path);
         let comments = &mut self.agents.comments;
         let moved = comments.all.iter_mut().filter(|comment| {
             comment.path.as_deref().is_some_and(|own| own != path)

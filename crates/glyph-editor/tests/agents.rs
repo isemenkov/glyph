@@ -24,6 +24,7 @@ mod review;
 mod rules;
 mod several;
 mod slash;
+mod talk;
 mod usage;
 
 const ROOT: &str = "/w";

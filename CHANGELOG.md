@@ -4,6 +4,18 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.125] - 2026-12-31 (untagged)
+
+### Added
+
+- **Experimental:** `agents`, ask about lines where they are.
+  `exp_agents_talk` opens a box under the selection or the cursor's line;
+  the question goes with the lines to a conversation of its own, and the
+  answer shows under them. The same command replies there. `A-o`, or
+  `exp_agents_talk_open`, opens the whole conversation beside the code,
+  `exp_agents_talk_fold` folds the answer to one row, and `A-d` takes it
+  off the lines. The current conversation is left alone.
+
 ## [0.13.124] - 2026-12-31 (untagged)
 
 ### Added

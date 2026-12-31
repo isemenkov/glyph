@@ -5,12 +5,95 @@ use std::ops::Range;
 
 use glyph_core::{ChangeSet, Operation, Rope};
 
+use super::comments::{Place, open};
 use crate::cursor;
+use crate::document::DocumentId;
 
 /// Lines away from the old place a text is still looked for.
 const NEAR: usize = 200;
 /// The longest run of replaced lines whose lines are paired one to one.
 const PAIRED: usize = 20;
+
+/// Lines of a document or a file that are followed.
+pub(super) struct Anchor<'a> {
+    pub(super) place: &'a mut Place,
+    /// The lines last known.
+    pub(super) lines: &'a mut Range<usize>,
+    /// The text at the place when the place was lost.
+    pub(super) last: &'a mut Option<String>,
+    /// The text they had at first.
+    pub(super) quote: &'a str,
+}
+
+/// A change that made `new` of `old` in a document.
+pub(super) struct Moved<'a> {
+    pub(super) document: DocumentId,
+    pub(super) old: &'a Rope,
+    pub(super) new: &'a Rope,
+    pub(super) changes: &'a ChangeSet,
+    /// Whether the changes are of `old`.
+    pub(super) fits: bool,
+}
+
+impl Anchor<'_> {
+    /// Follows the lines through the change. Those that are gone are found
+    /// again when the change brings their text into their file, which
+    /// `own` says it is.
+    pub(super) fn follow(self, moved: &Moved<'_>, own: bool) {
+        let &Moved {
+            document,
+            old,
+            new,
+            changes,
+            fits,
+        } = moved;
+        match self.place {
+            Place::Open {
+                document: at,
+                chars,
+                text,
+            } if *at == document => {
+                let found = if fits {
+                    follow(old, new, changes, chars)
+                } else {
+                    locate(new, &lines_of(old, chars), text).map(|lines| chars_of(new, &lines))
+                };
+                if let Some(found) = found {
+                    let lines = lines_of(new, &found);
+                    *text = text_of(new, &lines);
+                    *chars = found;
+                    *self.lines = lines;
+                } else {
+                    *self.last = Some(std::mem::take(text));
+                    *self.place = Place::File;
+                }
+            }
+            Place::File if fits && own => {
+                let near = self.lines.start;
+                let mut texts = self.last.iter().map(String::as_str).chain([self.quote]);
+                if let Some(lines) = texts.find_map(|text| arrived(new, changes, text, near)) {
+                    *self.place = open(document, new, &lines);
+                    *self.lines = lines;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The file whose lines these are is open as `document`.
+    pub(super) fn reopen(self, document: DocumentId, text: &Rope) {
+        let Place::Closed(place) = &*self.place else {
+            return;
+        };
+        *self.place = match locate(text, &place.lines, &place.text) {
+            Some(lines) => {
+                *self.lines = lines.clone();
+                open(document, text, &lines)
+            }
+            None => Place::File,
+        };
+    }
+}
 
 /// What a change replaced: chars of the old text and what stands there in
 /// the new one.

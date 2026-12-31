@@ -207,13 +207,27 @@ place beside the code, `A-d`, what happens when Claude asks.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Not said what becomes of the selection | It is let go once the first question is sent, the cursor stays | A selection means a new talk; kept, the same command would never reply |
+| Growing rows never move the rows above them | They do when the cursor or the open box would else leave the view, as little as shows it | The cursor's line and the box one types in must stay in sight |
+| Not said how the background conversation shows | It has no tab until it is opened in full | With one file open the tab bar would appear with the first question and push the text down |
+| Folder not trusted: its question on the minibuffer | The rows show what a yes allows too, which the conversation says otherwise, up to nearly the whole view | There is no conversation to read it in yet |
+| 365, 366 and 368 left to whichever lands later | The account is found or asked for as for each new conversation; the mode is `manual`, shown in the head; `/clear` and its aliases are refused with a hint, an unknown command needs a second `ret`, others go with the lines after them | They landed first |
+| A reply while Claude asks: no key answers it | `ret` sends nothing then, the text stays | While a plan waits, a prompt is the no to it |
+| Lines gone before a reply | The reply says so once | The agent would go on about them |
+| `crates/glyph-ui/src/comment_box.rs`, `compositor.rs`, `lib.rs`, `view.rs` | Not changed: `Editor::comment_box` gives whichever box is open | One box is open in a window |
+| Not named | `agent/account.rs`, `agent/comments.rs`, `agent/conversation.rs`, `agent/slash.rs`, `editor/views.rs` changed too | The check given up, the places, the last answer, commands held back, the tabs |
+| The rows beside a key of what they were built from | The rows are compared with those shown | Simpler, and an idle round takes under 0.4 ms in a debug build |
 
 ## Status
 
-Planned, waiting for approval.
+Done in 0.13.125 (untagged). Tests of `glyph-editor`, `glyph-ui` and
+`glyph` and `make lint` pass locally; the full check is left to `CI`.
+Measured in a debug build, one more piece of an answer takes 3 ms at 4 KB,
+19 ms at 20 KB and 69 ms at 60 KB, the conversation's own text included.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
 | Keeping the place of a talk over a restart | The conversation itself is kept and in the list; first see whether the place is missed | A change of its own |
 | Talks on removed lines and on answers | `exp_agents_ask` covers them, and the conversation that made the change knows more about it | None planned |
 | Answering permission questions at the lines | Needs room to show all that a yes allows | None planned |
+| Trying it by hand with the real `claude` (a part of a line, a reply after an edit, opening it in full), and the memory of five talks at once | Uses the maintainer's plan, asked for first | This change |

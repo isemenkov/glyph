@@ -288,6 +288,13 @@ impl Editor {
             PromptKind::AgentComment { dropping, .. } => self
                 .comment_box_key(press, *dropping)
                 .unwrap_or_else(|| self.line_key(press, now)),
+            PromptKind::AgentTalk { talk } => self
+                .talk_box_key(press, *talk, now)
+                .unwrap_or_else(|| self.line_key(press, now)),
+            PromptKind::AgentTalkTrust { talk, since } => {
+                self.talk_trust_key(press, *talk, *since, now);
+                Ok(())
+            }
             PromptKind::Answer | PromptKind::Secret => {
                 self.question_key(press);
                 Ok(())
@@ -463,6 +470,7 @@ impl Editor {
                 | PromptKind::AgentRefusal { .. }
                 | PromptKind::AgentAnswer { .. }
                 | PromptKind::AgentComment { .. }
+                | PromptKind::AgentTalk { .. }
         );
         let ctrl = key.mods == Modifiers::CTRL;
         let plain = key.mods.is_empty();
@@ -561,6 +569,8 @@ impl Editor {
             | PromptKind::AgentRules { .. }
             | PromptKind::AgentFile { .. }
             | PromptKind::AgentComment { .. }
+            | PromptKind::AgentTalk { .. }
+            | PromptKind::AgentTalkTrust { .. }
             | PromptKind::Answer
             | PromptKind::Secret => {
                 self.histories.remember_command(line);

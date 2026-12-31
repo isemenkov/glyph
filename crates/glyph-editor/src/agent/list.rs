@@ -12,7 +12,8 @@ use super::progress::{Call, Earlier};
 use super::review::Review;
 use super::review::saved::{SavedConversation, SavedReview};
 use super::{
-    Agents, Conversation, Follows, NAME, PLAN_NAME, PROMPT_NAME, Process, State, UNUSED, Writes,
+    Agents, Conversation, Follows, NAME, PLAN_NAME, PROMPT_NAME, Process, Shown, State, UNUSED,
+    Writes,
 };
 use crate::command::Context;
 use crate::editor::Editor;
@@ -78,6 +79,9 @@ pub(super) struct Checking {
     pub(super) account: Option<PathBuf>,
     /// The account is still to be found out.
     pub(super) asks_account: bool,
+    /// The talk whose first question waits for it; its conversation is not
+    /// shown.
+    pub(super) talk: Option<u64>,
 }
 
 /// A conversation that is not the current one.
@@ -139,6 +143,12 @@ impl Agents {
         }
     }
 
+    /// As `park`, the comments not sent numbered as for no conversation.
+    pub(super) fn leave(&mut self) {
+        self.park();
+        self.comments.go_to(0);
+    }
+
     /// Makes the conversation the current one; false when it is gone.
     pub(super) fn take_up(&mut self, id: u64) -> bool {
         if self.open.as_ref().is_some_and(|open| open.id == id) {
@@ -180,7 +190,7 @@ impl Conversation {
         )
     }
 
-    fn waits_for_user(&self) -> bool {
+    pub(super) fn waits_for_user(&self) -> bool {
         self.state == State::Untrusted || !self.questions.is_empty()
     }
 
@@ -239,7 +249,9 @@ impl Editor {
             return None;
         }
         let done = act(self);
-        if self.agents.current() == id {
+        if before == 0 && self.agents.current() == id {
+            self.agents.leave();
+        } else if self.agents.current() == id {
             self.agents.swap(before);
         } else {
             self.agents.take_up(before);
@@ -260,6 +272,9 @@ impl Editor {
             .map(|open| open.id);
         if let Some(id) = shown {
             self.agents.take_up(id);
+            if let Some(open) = &mut self.agents.open {
+                open.shown = Shown::Whole;
+            }
         }
     }
 

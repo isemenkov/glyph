@@ -53,7 +53,8 @@ impl Editor {
 
     /// The documents the tab bar lists, in open order: every open one
     /// but a document without a path, unmodified and in no view, which
-    /// holds nothing to switch to.
+    /// holds nothing to switch to, and a conversation only shown at the
+    /// lines it is about.
     #[must_use]
     pub fn tabs(&self) -> Vec<DocumentId> {
         self.documents
@@ -61,6 +62,7 @@ impl Editor {
             .filter(|&(id, doc)| {
                 doc.base_of.is_none()
                     && !doc.is_agent_prompt()
+                    && !self.is_aside(*id)
                     && (doc.path().is_some()
                         || doc.is_generated()
                         || doc.is_modified()

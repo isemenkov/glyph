@@ -5,10 +5,9 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use glyph_config::{Key, KeyCode, Modifiers};
-use glyph_core::grapheme::graphemes;
-use glyph_core::{Rope, RopeSlice, Selection};
-use unicode_width::UnicodeWidthStr;
+use glyph_core::{Rope, Selection};
 
+use super::box_text::{BAR, FRAME, bar, laid, plain, room, wrapped};
 use super::comments::{Comment, CommentKind, CommentOn, Place, Stage, open, selected_lines};
 use super::{AgentPart, place};
 use crate::command::Context;
@@ -19,17 +18,12 @@ use crate::git::diff::{ChangesBase, Hunk};
 use crate::input::KeyPress;
 use crate::markup::{Role, RoleSpan};
 use crate::prompt::{Prompt, PromptKind};
-use crate::rows::{Block, BlockSource, Guide, ROW_UNITS, RowGuide, Top, VirtualRow};
+use crate::rows::{Block, BlockSource, ROW_UNITS, Top, VirtualRow};
 use crate::view::ViewId;
 use crate::window::WindowId;
 
-/// Cells of the bar and the space before a comment's text.
-const BAR: usize = 2;
-/// The fewest and the most cells of a comment's row and of its box.
-const CELLS: (usize, usize) = (24, 100);
-/// Rows of a box around its text, and rows of the view left beside it.
-const FRAME: usize = 2;
-const BESIDE: usize = 2;
+/// Rows of the view left beside a box.
+pub(super) const BESIDE: usize = 2;
 const NOT_HERE: &str = "comments go on files of the project, on the conversation and on plans";
 
 /// The box a comment is written in, laid over rows kept free for it.
@@ -89,66 +83,6 @@ enum Shown {
     /// What the file held before, beside its text now.
     Before(PathBuf, DocumentId),
     Deleted(PathBuf),
-}
-
-/// `text` in rows of at most `room` cells as byte ranges, broken after
-/// spaces, longer words by grapheme.
-fn wrapped(text: &str, room: usize) -> Vec<Range<usize>> {
-    let mut rows = Vec::new();
-    let mut start = 0;
-    for line in text.split('\n') {
-        let end = start + line.len();
-        let (mut row, mut at, mut cells) = (start, start, 0);
-        let mut space = None;
-        for grapheme in graphemes(RopeSlice::from(line)) {
-            let width = grapheme.width();
-            let blank = grapheme == " ";
-            while cells + width > room && at > row && !blank {
-                let next = space.filter(|&after| after > row).unwrap_or(at);
-                rows.push(row..next);
-                row = next;
-                cells = text[row..at].width();
-            }
-            cells += width;
-            at += grapheme.len();
-            if blank {
-                space = Some(at);
-            }
-        }
-        rows.push(row..end);
-        start = end + 1;
-    }
-    rows
-}
-
-fn byte_of(text: &str, chars: usize) -> usize {
-    text.char_indices()
-        .nth(chars)
-        .map_or(text.len(), |(byte, _)| byte)
-}
-
-/// The row the byte is in and its place in the row's cells.
-fn row_of(text: &str, rows: &[Range<usize>], byte: usize) -> (usize, usize) {
-    let row = rows.partition_point(|row| row.start <= byte).max(1) - 1;
-    (row, text[rows[row].start..byte].width())
-}
-
-/// The cells of a comment's text in a view `width` wide.
-fn room(width: usize) -> usize {
-    width.clamp(CELLS.0, CELLS.1) - 2 * BAR
-}
-
-fn bar(text: String, spans: Vec<RoleSpan>) -> VirtualRow {
-    VirtualRow {
-        text,
-        spans,
-        guides: vec![RowGuide {
-            byte: 0,
-            guide: Guide::Through,
-            role: Role::Inlay,
-        }],
-        ..VirtualRow::default()
-    }
 }
 
 fn rows_of(comment: &Comment, width: usize) -> Vec<VirtualRow> {
@@ -428,93 +362,30 @@ impl Editor {
     }
 
     fn comment_key(&mut self, key: Key) -> Option<()> {
-        let prompt = self.window.prompt.as_mut()?;
-        let ctrl = |c| Key {
-            code: KeyCode::Char(c),
+        let blank = self.window.prompt.as_ref()?.input().trim().is_empty();
+        let interrupt = Key {
+            code: KeyCode::Char('c'),
             mods: Modifiers::CTRL,
         };
-        let blank = prompt.input().trim().is_empty();
         match key.code {
             KeyCode::Enter if key.mods.is_empty() => self.accept_comment(),
-            KeyCode::Enter if key.mods == Modifiers::ALT => prompt.insert("\n"),
             KeyCode::Tab if key.mods.is_empty() => {
                 self.set_comment_box(|kind, _| *kind = kind.other());
             }
             KeyCode::Tab => {}
-            KeyCode::Esc | KeyCode::Char('c') if key == plain(KeyCode::Esc) || key == ctrl('c') => {
+            KeyCode::Esc | KeyCode::Char('c') if key == plain(KeyCode::Esc) || key == interrupt => {
                 if blank || self.comment_is_as_kept() {
                     self.drop_comment();
                 } else {
                     self.set_comment_box(|_, dropping| *dropping = true);
                 }
             }
-            KeyCode::Backspace if key.mods.is_empty() && prompt.input().is_empty() => {}
-            KeyCode::Up | KeyCode::Down if key.mods.is_empty() => {
-                self.move_in_comment(|row, cell| {
-                    let next = if key.code == KeyCode::Up {
-                        row.checked_sub(1)?
-                    } else {
-                        row + 1
-                    };
-                    Some((next, cell))
-                });
+            _ => {
+                let writing = self.agents.comments.boxes.get(&self.window.id)?;
+                return self.box_text_key(key, writing.view);
             }
-            KeyCode::Home if key.mods.is_empty() => {
-                self.move_in_comment(|row, _| Some((row, 0)));
-            }
-            KeyCode::End if key.mods.is_empty() => {
-                self.move_in_comment(|row, _| Some((row, usize::MAX)));
-            }
-            _ if key == ctrl('a') => self.move_in_comment(|row, _| Some((row, 0))),
-            _ if key == ctrl('e') => self.move_in_comment(|row, _| Some((row, usize::MAX))),
-            _ if key == ctrl('u') => {
-                let input = prompt.input();
-                let before = &input[..byte_of(input, prompt.cursor())];
-                let line = before.rsplit('\n').next().unwrap_or_default();
-                let start = prompt.cursor() - line.chars().count();
-                while prompt.cursor() > start {
-                    prompt.backspace();
-                }
-            }
-            _ => return None,
         }
         Some(())
-    }
-
-    /// Moves the cursor to the row and the cell `to` makes of its own.
-    fn move_in_comment(&mut self, to: impl FnOnce(usize, usize) -> Option<(usize, usize)>) {
-        let Some(writing) = self.agents.comments.boxes.get(&self.window.id) else {
-            return;
-        };
-        let width = self.views.get(&writing.view).map_or(0, |view| view.width);
-        let Some(prompt) = &mut self.window.prompt else {
-            return;
-        };
-        let text = prompt.input();
-        let rows = wrapped(text, room(width));
-        let (row, cell) = row_of(text, &rows, byte_of(text, prompt.cursor()));
-        let Some((row, cell)) = to(row, cell) else {
-            return;
-        };
-        let Some(row) = rows.get(row) else {
-            return;
-        };
-        let mut byte = row.start;
-        let mut cells = 0;
-        for grapheme in graphemes(RopeSlice::from(&text[row.clone()])) {
-            cells += grapheme.width();
-            if cells > cell {
-                break;
-            }
-            byte += grapheme.len();
-        }
-        let next_row = rows.iter().any(|next| next.start == row.end);
-        if next_row && byte == row.end && byte > row.start {
-            let last = graphemes(RopeSlice::from(&text[row.clone()])).last();
-            byte -= last.map_or(0, |last| last.len());
-        }
-        let chars = text[..byte].chars().count();
-        prompt.set_cursor(chars);
     }
 
     fn set_comment_box(&mut self, change: impl FnOnce(&mut CommentKind, &mut bool)) {
@@ -678,9 +549,14 @@ impl Editor {
         }
     }
 
-    /// The box open in the active window.
+    /// The box open in the active window: of a comment or of lines asked
+    /// about.
     #[must_use]
     pub fn comment_box(&self) -> Option<CommentBox> {
+        self.written_comment().or_else(|| self.talk_box())
+    }
+
+    fn written_comment(&self) -> Option<CommentBox> {
         let writing = self.agents.comments.boxes.get(&self.window.id)?;
         let prompt = self.window.prompt.as_ref()?;
         let PromptKind::AgentComment {
@@ -694,13 +570,8 @@ impl Editor {
         let comment = self.agents.comments.get(comment)?;
         let view = self.views.get(&writing.view)?;
         let line = self.comment_line(comment, writing.view)?;
-        let text = prompt.input();
-        let room = room(view.width);
-        let rows = wrapped(text, room);
-        let cursor = byte_of(text, prompt.cursor());
-        let (row, _) = row_of(text, &rows, cursor);
         let most = view.height.saturating_sub(FRAME + BESIDE).max(1);
-        let first = (row + 1).saturating_sub(most);
+        let laid = laid(prompt, view.width, most);
         let index: usize = self
             .comments_on(writing.view)
             .into_iter()
@@ -727,15 +598,10 @@ impl Editor {
             line,
             index: before + index,
             title: format!("comment · {}", kind.name()),
-            caret: (row - first, text[rows[row].start..cursor].chars().count()),
-            rows: rows
-                .into_iter()
-                .skip(first)
-                .take(most)
-                .map(|row| text[row].to_owned())
-                .collect(),
+            caret: laid.caret,
+            rows: laid.rows,
             hint,
-            cells: room,
+            cells: room(view.width),
         })
     }
 
@@ -824,7 +690,7 @@ impl Editor {
             .boxes
             .get(&self.window.id)
             .filter(|writing| writing.view == view)
-            .and_then(|_| self.comment_box());
+            .and_then(|_| self.written_comment());
         let key = CommentsKey {
             serial: self.agents.comments.serial,
             document: v.document,
@@ -862,25 +728,34 @@ impl Editor {
             v.comments_key = Some(key);
         }
         if let Some(shown) = writing {
-            self.scroll_to_comment_box(&shown);
+            self.scroll_to_box(&shown);
         }
     }
 
     /// Scrolls as little as shows the whole box.
-    fn scroll_to_comment_box(&mut self, shown: &CommentBox) {
-        let Some(v) = self.views.get(&shown.view) else {
+    pub(super) fn scroll_to_box(&mut self, shown: &CommentBox) {
+        let first = Top {
+            line: shown.line,
+            skip: shown.index,
+        };
+        self.scroll_to_rows(shown.view, first, shown.height());
+    }
+
+    /// The same for `height` virtual rows from `first` on.
+    pub(super) fn scroll_to_rows(&mut self, view: ViewId, first: Top, height: usize) {
+        let Some(v) = self.views.get(&view) else {
             return;
         };
         let Some(layout) = self.layout_of(v) else {
             return;
         };
-        let row = |index| Top {
-            line: shown.line,
-            skip: shown.index + index,
+        let last = Top {
+            skip: first.skip + height - 1,
+            ..first
         };
-        let highest = layout.backward_units(row(shown.height() - 1), v.height.max(1) * ROW_UNITS);
-        let top = layout.clamp(v.top).min(row(0)).max(highest);
-        if let Some(v) = self.views.get_mut(&shown.view) {
+        let highest = layout.backward_units(last, v.height.max(1) * ROW_UNITS);
+        let top = layout.clamp(v.top).min(first).max(highest);
+        if let Some(v) = self.views.get_mut(&view) {
             v.top = top;
         }
     }
@@ -888,54 +763,4 @@ impl Editor {
 
 fn is_on(comment: &Comment, path: &Path) -> bool {
     comment.place == Place::File && comment.path.as_deref() == Some(path)
-}
-
-const fn plain(code: KeyCode) -> Key {
-    Key {
-        code,
-        mods: Modifiers::NONE,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use proptest::prelude::*;
-
-    use super::*;
-
-    fn rows(text: &str, room: usize) -> Vec<&str> {
-        wrapped(text, room)
-            .into_iter()
-            .map(|row| &text[row])
-            .collect()
-    }
-
-    #[test]
-    fn text_breaks_after_spaces_and_long_words_anywhere() {
-        assert_eq!(rows("", 8), [""]);
-        assert_eq!(rows("one two three", 8), ["one two ", "three"]);
-        assert_eq!(rows("one\n\ntwo", 8), ["one", "", "two"]);
-        assert_eq!(rows("abcdefghij", 4), ["abcd", "efgh", "ij"]);
-        assert_eq!(rows("ab 漢字漢字", 5), ["ab ", "漢字", "漢字"]);
-        assert_eq!(rows("one two  ", 7), ["one two  "]);
-    }
-
-    proptest! {
-        #[test]
-        fn rows_hold_the_whole_text_in_their_room(
-            text in "[a-c \n漢]{0,60}",
-            room in 2..12_usize,
-        ) {
-            let rows = wrapped(&text, room);
-            let joined: String = rows.iter().map(|row| &text[row.clone()]).collect();
-            prop_assert_eq!(joined, text.replace('\n', ""));
-            for row in &rows {
-                prop_assert!(text[row.clone()].trim_end().width() <= room);
-            }
-            for byte in text.char_indices().map(|(byte, _)| byte) {
-                let (row, _) = row_of(&text, &rows, byte);
-                prop_assert!(rows[row].start <= byte && byte <= rows[row].end);
-            }
-        }
-    }
 }

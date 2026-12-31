@@ -544,6 +544,60 @@ What the disk holds is found off the UI thread (`AgentRequest::LookAt`,
 and `git check-ignore`. The wording of the message has not been tried with
 the real `claude` yet.
 
+## Talk at the lines
+
+`agent/talk.rs`, change [369](../plans/changes/369-talk-at-the-lines.md).
+A question about lines is asked and answered under them. A talk is a
+conversation of its own, in the list like the others; what shows at the
+lines is a second view of it.
+
+- **Asking**: `exp_agents_talk` with more than the cursor's char selected
+  opens a box under the selection; else it opens the box of the talk on
+  the cursor's line for a reply, or one for a new question about that
+  line. `ret` sends. Before the first `ret` there is no conversation, and
+  `esc` in an empty box leaves nothing. After it the selection is let go,
+  so that the same command replies there. The keys of the box:
+  [keymap.md](../keymap.md#talk-at-the-lines).
+- **In the background**: the first question always starts a new
+  conversation in the mode `manual` (`open_aside`), never one without a
+  prompt yet. It is not shown, has no tab and does not become the current
+  one, so files and comments keep going where they went. Opened in full it
+  is one like any other (`Shown::AtLines`). The account is found as for
+  each new conversation.
+- **What is sent**: the text, then each selection as whole lines with path
+  and numbers, in the form of [the files](#files-for-the-agent) and with
+  the same questions about files that need care, at most 256 KB. For a
+  part of the lines the exact text follows as `The selected part:`. A
+  reply takes the lines along only when their text is another than the
+  agent last read, or says that they are gone.
+- **Before it is sent** (`Asking`) come the account, the trust, with what
+  a yes allows in the rows, and the question about the file. A no to any
+  of them, and a file that cannot be read, sends nothing and puts the text
+  back into the box. A question waits until its window shows the lines and
+  nothing but the empty box has the keys.
+- **Rows** (`BlockSource::Talks`, `agent/talk/rows.rs`): the head with
+  account, mode and state, the last question on one row, and the last text
+  of the agent since then as Markdown, all at most half of the view. A
+  row names how many more there are; `pageup` and `pagedown` in the box
+  scroll. Calls have no rows, the head names the step. A failed turn says
+  why. While the rows grow, the first shown line stays, unless the cursor
+  or the open box would leave the view.
+- **When the agent asks**, the head says `asks: …`; nothing in the box
+  answers it, and no text is sent until it is answered. `A-o` goes there.
+- **The whole conversation**: `A-o` in the box or `exp_agents_talk_open`.
+  It takes the place of a conversation shown in the window, else it opens
+  beside the code when both get 60 columns, else below. What was typed
+  goes to its prompt.
+- **`exp_agents_talk_fold`** shows one row, or all again. `A-d` in the box
+  takes the talk off its lines, the conversation stays in the list and
+  goes on; closing the conversation removes the talk.
+- **Places** follow the table of the [comments](#comments); once all lines
+  are gone the rows stand above the first line, marked `lines are gone`.
+  They are not kept over a restart.
+- **A `/`** at the start: a command of the agent is sent with the lines
+  after it. Glyph's own `/clear` is refused with a hint, one the
+  conversation does not know is sent by a second `ret`.
+
 ## Trust
 
 `claude -p` runs the hooks of a project without asking, so Glyph asks

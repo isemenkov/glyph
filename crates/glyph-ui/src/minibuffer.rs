@@ -44,10 +44,17 @@ impl Minibuffer {
                 let caret = text.chars().count();
                 (text, Some(caret))
             }
-            Some(prompt) if !matches!(prompt.kind(), PromptKind::AgentComment { .. }) => (
-                format!("{}{}", prompt.label(), prompt.input()),
-                Some(prompt.label().chars().count() + prompt.cursor()),
-            ),
+            Some(prompt)
+                if !matches!(
+                    prompt.kind(),
+                    PromptKind::AgentComment { .. } | PromptKind::AgentTalk { .. }
+                ) =>
+            {
+                (
+                    format!("{}{}", prompt.label(), prompt.input()),
+                    Some(prompt.label().chars().count() + prompt.cursor()),
+                )
+            }
             _ => (
                 editor.message().map_or_else(
                     || {

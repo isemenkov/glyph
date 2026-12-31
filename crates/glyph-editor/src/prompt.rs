@@ -145,6 +145,13 @@ pub enum PromptKind {
         kind: CommentKind,
         dropping: bool,
     },
+    /// A question or a reply about lines, of any number of lines, written in
+    /// its box under them.
+    AgentTalk { talk: u64 },
+    /// Whether to start the agent in the project for the first question
+    /// about lines: `y` starts it, `n` and `esc` put the question back.
+    /// Open, or last pressed a key too soon, `since` then.
+    AgentTalkTrust { talk: u64, since: Option<Instant> },
     /// An answer git or ssh asks for during a push, pull or fetch: a
     /// username or a host-key `yes/no`.
     Answer,
@@ -171,6 +178,7 @@ impl PromptKind {
             | Self::SshTarget
             | Self::AgentRefusal { .. }
             | Self::AgentAnswer { .. }
+            | Self::AgentTalk { .. }
             | Self::Answer
             | Self::Secret => true,
             Self::AgentComment { dropping, .. } => !*dropping,
@@ -183,6 +191,7 @@ impl PromptKind {
             | Self::StashDrop { .. }
             | Self::BranchDelete { .. }
             | Self::AgentTrust
+            | Self::AgentTalkTrust { .. }
             | Self::AgentFile { .. }
             | Self::AgentQuestion { .. }
             | Self::AgentRules { .. } => false,
@@ -201,17 +210,18 @@ impl PromptKind {
                 | Self::AgentRefusal { .. }
                 | Self::AgentAnswer { .. }
                 | Self::AgentFile { .. }
+                | Self::AgentTalkTrust { .. }
         )
     }
 
-    /// Whether it takes the text of a comment.
+    /// Whether it takes a text written in a box in the document.
     pub(crate) const fn is_comment_text(&self) -> bool {
         matches!(
             self,
             Self::AgentComment {
                 dropping: false,
                 ..
-            }
+            } | Self::AgentTalk { .. }
         )
     }
 
@@ -293,6 +303,11 @@ impl Prompt {
         &self.kind
     }
 
+    /// Whether it is the box of the talk with nothing written in it.
+    pub(crate) fn is_empty_box_of(&self, talk: u64) -> bool {
+        self.kind == PromptKind::AgentTalk { talk } && self.input().trim().is_empty()
+    }
+
     pub(crate) fn set_kind(&mut self, kind: PromptKind) {
         self.kind = kind;
     }
@@ -344,9 +359,12 @@ impl Prompt {
     /// cut, other line breaks and tabs become a space each, other
     /// control characters are dropped.
     ///
-    /// A comment keeps its line breaks, and a tab becomes four spaces.
+    /// A text in a box keeps its line breaks, and a tab becomes four spaces.
     pub(crate) fn insert_pasted(&mut self, text: &str) {
-        let lines = matches!(self.kind, PromptKind::AgentComment { .. });
+        let lines = matches!(
+            self.kind,
+            PromptKind::AgentComment { .. } | PromptKind::AgentTalk { .. }
+        );
         let (line_break, tab) = if lines { ("\n", "    ") } else { (" ", " ") };
         let text = text
             .strip_suffix("\r\n")

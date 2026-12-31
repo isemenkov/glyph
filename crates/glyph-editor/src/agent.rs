@@ -22,6 +22,7 @@ use crate::rows::Top;
 use crate::view::ViewId;
 
 pub(crate) mod account;
+mod box_text;
 pub(crate) mod choice;
 pub(crate) mod comment_box;
 pub(crate) mod comments;
@@ -38,6 +39,7 @@ mod prompt;
 pub(crate) mod review;
 mod rules;
 mod slash;
+pub(crate) mod talk;
 mod usage;
 
 use account::AgentAccounts;
@@ -52,6 +54,7 @@ use progress::{Over, Progress, STATUS_CHARS};
 use review::Review;
 use rules::{Offer, Rules};
 use slash::Slash;
+use talk::Talks;
 use usage::Usages;
 
 /// The experiment that turns the conversation on.
@@ -79,7 +82,7 @@ const MODE_ID: &str = "glyph-mode-";
 /// What the agent reads when its request cannot be shown.
 const UNREADABLE: &str = "Glyph cannot read this request, so it was refused.";
 
-pub(crate) const BUILTIN: [Command; 26] = [
+pub(crate) const BUILTIN: [Command; 29] = [
     Command {
         name: "exp_agents_new",
         doc: "Start a conversation with Claude in the project.",
@@ -236,6 +239,24 @@ pub(crate) const BUILTIN: [Command; 26] = [
         run: files::new_with,
         scope: Scope::Text,
     },
+    Command {
+        name: "exp_agents_talk",
+        doc: "Ask Claude about the selected lines in a conversation of its own, shown under them; on lines asked about already, reply.",
+        run: talk::talk,
+        scope: Scope::Text,
+    },
+    Command {
+        name: "exp_agents_talk_open",
+        doc: "Show the whole conversation about the lines at the cursor beside them.",
+        run: talk::open,
+        scope: Scope::Text,
+    },
+    Command {
+        name: "exp_agents_talk_fold",
+        doc: "Fold what was said about the lines at the cursor to one row, or show it again.",
+        run: talk::fold,
+        scope: Scope::Text,
+    },
 ];
 
 /// What a document of a conversation is.
@@ -367,6 +388,15 @@ enum Writes {
     Warned,
 }
 
+/// Where a conversation was shown so far.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Shown {
+    Whole,
+    /// Only at the lines it is about: it does not become the current one
+    /// by itself.
+    AtLines,
+}
+
 #[derive(Debug)]
 struct Conversation {
     id: u64,
@@ -380,6 +410,9 @@ struct Conversation {
     session: Option<String>,
     /// The first prompt, which names it.
     first: Option<String>,
+    /// The last one, as shown.
+    asked: String,
+    shown: Shown,
     /// When it was last used, in seconds since 1970.
     used: i64,
     process: Process,
@@ -448,6 +481,7 @@ pub(crate) struct Agents {
     choice_since: Option<Instant>,
     review: Option<Review>,
     pub(crate) comments: Comments,
+    talks: Talks,
     /// Files on their way to the conversation, in the order added.
     adding: VecDeque<Adding>,
     naming: Option<Naming>,
@@ -542,20 +576,42 @@ impl Editor {
         if self.agent_views().is_none() {
             self.room(self.window.focused, Axis::Horizontal)?;
         }
+        self.begin_agent_check(root, resumes, account, None);
+        Ok(())
+    }
+
+    /// As `check_agent`, for the first question of the talk with `talk`.
+    fn begin_agent_check(
+        &mut self,
+        root: PathBuf,
+        resumes: Option<Found>,
+        account: Option<PathBuf>,
+        talk: Option<u64>,
+    ) {
         let asks_account = resumes.is_none() && account.is_none() && self.agents.accounts.several();
         self.agents.choosing = None;
+        self.give_up_agent_check();
         self.agents.checking = Some(Checking {
             root: root.clone(),
             resumes,
             account,
             asks_account,
+            talk,
         });
         if asks_account {
             self.request(Request::Agent(AgentRequest::Account { root }));
         } else {
             self.ask_trusted(root);
         }
-        Ok(())
+    }
+
+    /// Opens no conversation for the folder asked about; a question about
+    /// lines that waits for it is not sent.
+    fn give_up_agent_check(&mut self) {
+        let talk = self.agents.checking.take().and_then(|given| given.talk);
+        if let Some(talk) = talk {
+            self.put_talk_back(talk, true, None);
+        }
     }
 
     fn ask_trusted(&mut self, root: PathBuf) {
@@ -576,6 +632,10 @@ impl Editor {
         if !self.experiment(EXPERIMENT) {
             return;
         }
+        if let Some(talk) = checking.talk {
+            self.talk_checked(talk, checking.account, trusted);
+            return;
+        }
         self.new_agent(checking);
         if trusted {
             self.agent_is_trusted();
@@ -588,6 +648,35 @@ impl Editor {
     /// Opens a conversation and shows it; whether its folder is trusted is
     /// still to be said.
     fn new_agent(&mut self, checking: Checking) {
+        self.add_agent(checking);
+        self.show_agent();
+        self.look_at_added();
+    }
+
+    /// Opens a conversation in a trusted folder that is neither shown nor
+    /// the current one; its id.
+    fn open_aside(&mut self, root: PathBuf, account: Option<PathBuf>) -> u64 {
+        let before = self.agents.current();
+        self.add_agent(Checking {
+            root,
+            resumes: None,
+            account,
+            asks_account: false,
+            talk: None,
+        });
+        if let Some(open) = &mut self.agents.open {
+            open.shown = Shown::AtLines;
+        }
+        self.agent_is_trusted();
+        let id = self.agents.current();
+        if !self.agents.take_up(before) {
+            self.agents.leave();
+        }
+        id
+    }
+
+    /// Adds a conversation as the current one.
+    fn add_agent(&mut self, checking: Checking) {
         self.agents.park();
         self.agents.serial += 1;
         let id = self.agents.serial;
@@ -605,6 +694,8 @@ impl Editor {
             told_login: false,
             session: resumes.as_ref().map(|found| found.session.clone()),
             first: resumes.as_ref().map(|found| found.first.clone()),
+            asked: String::new(),
+            shown: Shown::Whole,
             used: resumes
                 .as_ref()
                 .map_or_else(list::seconds, |found| found.used),
@@ -637,8 +728,6 @@ impl Editor {
         self.agents.review = Some(Review::new(root));
         self.agents.comments.go_to(id);
         self.name_agent();
-        self.show_agent();
-        self.look_at_added();
     }
 
     fn open_agent_documents(&mut self) -> (DocumentId, DocumentId) {
@@ -735,6 +824,9 @@ impl Editor {
         let Some((document, prompt)) = self.agent_documents() else {
             return;
         };
+        if let Some(open) = &mut self.agents.open {
+            open.shown = Shown::Whole;
+        }
         let (other, other_prompt) = self.agent_views().unwrap_or_default();
         let place = self.view_here(document).or(other);
         let place_below = self.view_here(prompt).or(other_prompt);
@@ -1354,6 +1446,7 @@ impl Editor {
             .adding
             .retain(|adding| adding.is_not_for(open.id));
         self.agents.comments.conversation_over(open.id);
+        self.talk_over(open.id);
         self.end_review(&open);
         for asked in &open.questions {
             self.close_choice(&asked.id);
@@ -1361,7 +1454,9 @@ impl Editor {
         for window in self.all_windows_mut() {
             window.prompt.take_if(|prompt| prompt.kind().is_of_agent());
         }
-        if let Some(last) = self.agents.parked.last().map(|parked| parked.open.id) {
+        let mut others = self.agents.parked.iter().rev();
+        let last = others.find(|parked| !parked.open.is_aside());
+        if let Some(last) = last.map(|parked| parked.open.id) {
             self.agents.take_up(last);
         }
     }
@@ -1403,9 +1498,13 @@ impl Editor {
         self.remove_document(prompt);
     }
 
-    /// Whether a conversation is open or about to be, or the page with usage.
-    pub(crate) const fn has_agent(&self) -> bool {
-        self.agents.open.is_some() || self.agents.checking.is_some() || self.has_usage_page()
+    /// Whether a conversation is open or about to be, lines are asked about,
+    /// or the page with usage is open.
+    pub(crate) fn has_agent(&self) -> bool {
+        self.agents.all().next().is_some()
+            || self.agents.checking.is_some()
+            || !self.agents.talks.is_empty()
+            || self.has_usage_page()
     }
 
     /// Opens no conversation for a folder asked about but left.
@@ -1413,6 +1512,7 @@ impl Editor {
         self.agents.checking = None;
         self.agents.choosing = None;
         self.agents.adding.clear();
+        self.agents.talks.clear();
         self.agents.found.clear();
         self.agents.listing = None;
     }
@@ -1427,8 +1527,9 @@ impl Editor {
     /// Closes every conversation, as when their experiment is turned off.
     pub(crate) fn close_agents(&mut self) {
         self.forget_agent_check();
-        for _ in 0..=self.agents.parked.len() {
-            self.close_agent();
+        let open: Vec<u64> = self.agents.all().map(|open| open.id).collect();
+        for id in open {
+            self.in_conversation(id, Self::close_agent);
         }
         self.close_usage_page();
     }

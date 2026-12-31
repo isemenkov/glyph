@@ -631,6 +631,7 @@ const fn ime_prompt(kind: &PromptKind) -> bool {
         | PromptKind::AgentComment {
             dropping: false, ..
         }
+        | PromptKind::AgentTalk { .. }
         | PromptKind::Answer => true,
         PromptKind::Quit { .. }
         | PromptKind::Recover
@@ -645,6 +646,7 @@ const fn ime_prompt(kind: &PromptKind) -> bool {
         | PromptKind::AgentRules { .. }
         | PromptKind::AgentFile { .. }
         | PromptKind::AgentComment { dropping: true, .. }
+        | PromptKind::AgentTalkTrust { .. }
         | PromptKind::Secret => false,
     }
 }

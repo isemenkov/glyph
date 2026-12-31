@@ -18,8 +18,12 @@ const OUTPUT_BYTES: (usize, usize) = (56 << 10, 200 << 10);
 /// What a later event finds an item by.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Key {
+    /// What the user sent.
+    Asked,
     /// A block of the agent's text.
     Text(u64),
+    /// Such a block that gets nothing more.
+    Said,
     Call(String),
     Question(String),
     /// The messages that could not be read, counted.
@@ -49,11 +53,14 @@ pub(crate) struct Change {
 pub(crate) struct Transcript {
     items: Vec<Item>,
     chars: usize,
+    /// Raised by every change.
+    version: u64,
 }
 
 impl Transcript {
     /// Empties the text.
     pub(crate) fn clear(&mut self) -> Change {
+        self.version += 1;
         self.items.clear();
         Change {
             at: 0,
@@ -64,6 +71,7 @@ impl Transcript {
 
     /// Adds an item at the end.
     pub(crate) fn push(&mut self, key: Key, row: bool, content: String) -> Change {
+        self.version += 1;
         let gap = gap(self.items.last().map(|last| last.row), row);
         let text = format!("{gap}{content}");
         let chars = text.chars().count();
@@ -85,6 +93,7 @@ impl Transcript {
     /// Adds `text` to the end of the item of `key`; `None` without one.
     pub(crate) fn extend(&mut self, key: &Key, text: &str) -> Option<Change> {
         let (n, end) = self.find(key)?;
+        self.version += 1;
         let chars = text.chars().count();
         let item = &mut self.items[n];
         item.content.push_str(text);
@@ -118,6 +127,7 @@ impl Transcript {
         let text = new_rest[..new_rest.len() - kept].to_owned();
         let at = end - old.chars().count() + start_chars;
         let chars = text.chars().count();
+        self.version += 1;
         content.clone_into(&mut item.content);
         item.chars = item.chars - removed + chars;
         self.chars = self.chars - removed + chars;
@@ -151,6 +161,7 @@ impl Transcript {
     /// Puts `new` in the place of item `n`, which ends before the char
     /// `end`, and sets the breaks on both sides anew.
     fn swap(&mut self, n: usize, end: usize, new: Option<Item>) -> Change {
+        self.version += 1;
         let old = self.items.remove(n);
         let at = end - old.chars;
         let mut removed = old.chars;
@@ -181,9 +192,37 @@ impl Transcript {
     pub(crate) fn seal(&mut self) {
         for item in &mut self.items {
             if matches!(item.key, Key::Text(_)) {
-                item.key = Key::Note;
+                item.key = Key::Said;
             }
         }
+    }
+
+    pub(crate) const fn version(&self) -> u64 {
+        self.version
+    }
+
+    /// The agent's last text since the user last sent something: the blocks
+    /// with nothing done between them.
+    pub(crate) fn last_answer(&self) -> String {
+        let mut blocks: Vec<&str> = self
+            .items
+            .iter()
+            .rev()
+            .take_while(|item| item.key != Key::Asked)
+            .skip_while(|item| !matches!(item.key, Key::Text(_) | Key::Said))
+            .take_while(|item| matches!(item.key, Key::Text(_) | Key::Said))
+            .map(|item| item.content.as_str())
+            .collect();
+        blocks.reverse();
+        blocks.join("\n\n")
+    }
+
+    /// Glyph's own last word since then, as why a turn failed.
+    pub(crate) fn last_note(&self) -> Option<&str> {
+        self.items
+            .last()
+            .filter(|item| item.key == Key::Note)
+            .map(|item| item.content.as_str())
     }
 
     /// The change that writes all of it in place of `removed` chars.

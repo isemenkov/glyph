@@ -1,0 +1,79 @@
+---
+source: crates/glyph-ui/tests/comments.rs
+expression: talked(answer()).snapshot(true)
+---
+view top 0 skip 0
+background #1e1f22ff
+layer 0
+layer 1
+  base #1e1f22ff
+  base 70.80 24.00 569.20 20.00 #26282eff
+  under 0.00 0.00 70.80 372.00 #1e1f22ff
+  under 0.00 24.00 70.80 20.00 #26282eff
+  under 70.80 24.00 8.40 20.00 #5a5d63ff
+  under 0.00 372.00 640.00 24.00 #2b2d30ff
+  shape line 75.50,44.50 75.50,63.50 w1.0 #7a7e85ff
+  shape line 75.50,64.50 75.50,83.50 w1.0 #7a7e85ff
+  shape line 75.50,84.50 75.50,103.50 w1.0 #7a7e85ff
+  shape line 75.50,104.50 75.50,123.50 w1.0 #7a7e85ff
+  shape line 75.50,124.50 75.50,143.50 w1.0 #7a7e85ff
+  shape line 75.50,144.50 75.50,163.50 w1.0 #7a7e85ff
+  shape line 75.50,164.50 75.50,183.50 w1.0 #7a7e85ff
+  shape line 75.50,184.50 75.50,203.50 w1.0 #7a7e85ff
+  text 0..1 at 24.80 4.00 clip 0.00 0.00 70.80 372.00 #4b5059ff
+    0 "  1"
+  text 1..2 at 24.80 24.00 clip 0.00 0.00 70.80 372.00 #a1a3abff
+    1 "  2"
+  text 2..5 at 24.80 264.00 clip 0.00 0.00 70.80 372.00 #4b5059ff
+    2 "  3"
+    3 "  4"
+    4 "  5"
+  text 5..21 at 70.80 4.00 clip 70.80 0.00 569.20 372.00 #bcbec4ff
+    0 "fn main() {"
+    1 "    let tries = 3;"
+    2 "  Claude · manual · done in 0:09"
+      2..8 #7a7e85ff
+      8..34 #6f737aff
+    2 "  > Why three?"
+      2..14 #b189f5ff
+    2 "  The peer drops the first packet, so:"
+      21..26 #b189f5ff
+    2 "  "
+    2 "  • one is lost"
+    2 "  • send tries again"
+      6..10 #d5b778ff
+    2 "  "
+    2 "  let tries = config.tries;"
+    2 ""
+    2 ""
+    2 ""
+    2 "    send(tries);"
+    3 "}"
+    4 ""
+  text 21..22 at 8.00 374.00 clip 0.00 372.00 640.00 24.00 #9da0a8ff
+    0 "NOR  net  a.txt"
+  text 22..23 at 514.40 374.00 clip 0.00 372.00 640.00 24.00 #9da0a8ff
+    1 "2:1  UTF-8  LF"
+layer 2
+layer 3
+  under 78.80 204.00 546.80 60.00 #43454aff
+  under 70.80 212.00 8.00 44.00 #43454aff
+  under 625.60 212.00 8.00 44.00 #43454aff
+  under 70.80 204.00 8.00 8.00 #43454aff corner tl square 70.80 204.00 8.00 8.00 outside #00000000
+  under 625.60 204.00 8.00 8.00 #43454aff corner tr square 625.60 204.00 8.00 8.00 outside #00000000
+  under 70.80 256.00 8.00 8.00 #43454aff corner bl square 70.80 256.00 8.00 8.00 outside #00000000
+  under 625.60 256.00 8.00 8.00 #43454aff corner br square 625.60 256.00 8.00 8.00 outside #00000000
+  under 78.80 205.00 546.80 58.00 #2b2d30ff
+  under 71.80 212.00 7.00 44.00 #2b2d30ff
+  under 625.60 212.00 7.00 44.00 #2b2d30ff
+  under 71.80 205.00 7.00 7.00 #2b2d30ff corner tl square 71.80 205.00 7.00 7.00 outside #00000000
+  under 625.60 205.00 7.00 7.00 #2b2d30ff corner tr square 625.60 205.00 7.00 7.00 outside #00000000
+  under 71.80 256.00 7.00 7.00 #2b2d30ff corner bl square 71.80 256.00 7.00 7.00 outside #00000000
+  under 625.60 256.00 7.00 7.00 #2b2d30ff corner br square 625.60 256.00 7.00 7.00 outside #00000000
+  text 23..26 at 87.60 204.00 clip 71.80 205.00 560.80 58.00 #bcbec4ff
+    0 "reply"
+      0..5 #6f737aff
+    1 ""
+    2 "ret send · A-o whole conversation · esc back to text"
+      0..54 #6f737aff
+  over 87.60 224.00 2.00 20.00 #5a5d63ff

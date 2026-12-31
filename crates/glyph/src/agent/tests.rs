@@ -641,6 +641,49 @@ fn a_comment_not_sent_reaches_the_agent_after_a_restart() {
 }
 
 #[test]
+fn a_question_at_the_lines_is_answered_there() {
+    let script = format!(
+        "read -r line; printf '%s\\n' \"$line\" > got\n{}{}{}read -r line\n",
+        say(INIT),
+        say(&text("It is **one**.")),
+        say(DONE)
+    );
+    let mut fixture = Fixture::new(&script);
+    let path = fixture.dir.path().join("project/a.txt");
+    fs::write(&path, "one\n").unwrap_or_else(|err| panic!("{err}"));
+    let text = FileText::new(Rope::from_str("one\n"));
+    fixture.editor.open_file(path, text, Place::Focused);
+    let view = fixture.editor.focused();
+    fixture
+        .editor
+        .set_view_size(view, 40, 80)
+        .unwrap_or_else(|err| panic!("{err}"));
+    fixture.command("exp_agents_talk");
+    fixture.send("Why?");
+    fixture.until("the trust question", |f| {
+        f.editor
+            .prompt()
+            .is_some_and(|prompt| matches!(prompt.kind(), PromptKind::AgentTalkTrust { .. }))
+    });
+    thread::sleep(Duration::from_millis(350));
+    fixture.keys("y");
+    let rows = |f: &Fixture| -> Vec<String> {
+        let blocks = f.editor.focused_view().rows().blocks();
+        let rows = blocks.iter().flat_map(|block| block.rows.iter());
+        rows.map(|row| row.text.trim().to_owned()).collect()
+    };
+    fixture.until("the answer", |f| {
+        rows(f).iter().any(|row| row == "It is one.")
+    });
+    fixture.until("the end", |f| rows(f)[0].contains("done"));
+    assert!(fixture.focused("a.txt"));
+    assert!(fixture.file("got").contains(
+        r"Why?\n\nI ask about these lines:\n- a.txt, line 1, as they were when asked:\n```\none\n```"
+    ));
+    fixture.agents.stop();
+}
+
+#[test]
 fn a_file_added_reaches_the_agent_with_the_prompt() {
     let script = "while read -r line; do printf '%s\\n' \"$line\" >> got; done\n";
     let mut fixture = Fixture::new(script);

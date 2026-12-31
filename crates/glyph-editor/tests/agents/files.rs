@@ -16,7 +16,7 @@ const NET: &str = "/w/src/net.rs";
 const TEXT: &str = "fn a() {\n    one();\n}\nfn b() {\n    two();\n}\n";
 const PROMPT: &str = "prompt to Claude";
 
-fn plain(path: &Path) -> FileFacts {
+pub(super) fn plain(path: &Path) -> FileFacts {
     FileFacts {
         path: path.to_path_buf(),
         on_disk: OnDisk::Text,
@@ -46,7 +46,7 @@ impl Talk {
 
     /// Answers what is asked of the disk with `facts`; the paths asked
     /// about.
-    fn looked_with(&mut self, facts: impl Fn(&Path) -> FileFacts) -> Vec<PathBuf> {
+    pub(super) fn looked_with(&mut self, facts: impl Fn(&Path) -> FileFacts) -> Vec<PathBuf> {
         let mut asked = Vec::new();
         for request in self.requests() {
             match request {
@@ -66,7 +66,7 @@ impl Talk {
         self.looked_with(plain)
     }
 
-    fn asked_about_file(&self) -> Option<(FileQuestion, String)> {
+    pub(super) fn asked_about_file(&self) -> Option<(FileQuestion, String)> {
         let prompt = self.editor.prompt()?;
         match prompt.kind() {
             PromptKind::AgentFile { question, .. } => Some((*question, prompt.label().to_owned())),
@@ -124,7 +124,7 @@ impl Talk {
             .to_owned()
     }
 
-    fn select_lines(&mut self, ranges: &[(usize, usize)]) {
+    pub(super) fn select_lines(&mut self, ranges: &[(usize, usize)]) {
         let text = self.editor.focused_document().text().clone();
         let ranges: Vec<glyph_core::Range> = ranges
             .iter()

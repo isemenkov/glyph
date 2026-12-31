@@ -294,6 +294,8 @@ pub(super) struct Progress {
     step: Option<Step>,
     since: Option<Instant>,
     kept: usize,
+    /// How the last turn ended and how long it took.
+    last: Option<(Over, Duration)>,
 }
 
 impl Progress {
@@ -556,7 +558,20 @@ impl Progress {
         let took = now
             .saturating_duration_since(turn.since)
             .saturating_sub(turn.waited + waits);
+        self.last = Some((over, took));
         (summary(over, took, calls_made), changed)
+    }
+
+    /// How the last turn ended, in a few words.
+    pub(super) fn ended(&self) -> Option<String> {
+        let (over, took) = self.last?;
+        let (word, before) = match over {
+            Over::Done => ("done", "in"),
+            Over::Stopped => ("stopped", "after"),
+            Over::Failed | Over::Gone => ("failed", "after"),
+        };
+        let time = (took >= SECOND).then(|| format!(" {before} {}", clock(took)));
+        Some(format!("{word}{}", time.unwrap_or_default()))
     }
 
     /// What it does now and for how long, the words cut to `chars`.
@@ -871,7 +886,11 @@ impl Editor {
         self.agents
             .all()
             .filter(|open| open.is_timed())
-            .filter(|open| listed || self.views.values().any(|view| view.document == open.prompt))
+            .filter(|open| {
+                listed
+                    || self.views.values().any(|view| view.document == open.prompt)
+                    || self.talk_of_is_in_view(open.id)
+            })
             .collect()
     }
 
@@ -890,6 +909,7 @@ impl Editor {
         let changed = shown(self) != before;
         if changed {
             self.refresh_agent_list();
+            self.sync_talk_rows();
         }
         changed
     }
