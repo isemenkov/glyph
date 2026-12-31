@@ -546,6 +546,7 @@ impl Editor {
                         | PromptKind::Branch
                         | PromptKind::SshTarget
                         | PromptKind::AgentRefusal { .. }
+                        | PromptKind::AgentAnswer { .. }
                         | PromptKind::Answer
                         | PromptKind::Secret
                 );

@@ -4,6 +4,25 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.117] - 2026-12-31 (untagged)
+
+### Added
+
+- **Experimental:** `agents`, plans and choices. `S-tab` in the prompt, or
+  `exp_agents_mode`, switches Claude between `manual` and `plan`, where it
+  changes nothing and offers a plan first. The plan opens as a document:
+  comment on its lines, `s` sends the comments and asks for another
+  version, `d` shows what changed since the version before, `a` accepts
+  it. After that Claude still asks before edits and commands.
+  `exp_agents_plan` shows the last plan again. A choice Claude asks for is
+  a list of its options with an answer of your own; several where it
+  allows them.
+
+### Fixed
+
+- **Experimental:** `agents`: key hints in the status line no longer run
+  into the text on their left in a narrow pane.
+
 ## [0.13.116] - 2026-12-31 (untagged)
 
 ### Added

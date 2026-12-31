@@ -1,0 +1,4 @@
+{"type":"control_response","response":{"subtype":"success","request_id":"glyph-mode-1","response":{"mode":"plan"}}}
+{"type":"system","subtype":"status","status":null,"permissionMode":"plan","uuid":"00000000-0000-4000-8000-000000000002","session_id":"00000000-0000-4000-8000-000000000001","written_at":"2026-12-31T08:37:07.855Z"}
+{"type":"control_response","response":{"subtype":"success","request_id":"glyph-mode-2","response":{"mode":"default"}}}
+{"type":"system","subtype":"status","status":null,"permissionMode":"default","uuid":"00000000-0000-4000-8000-000000000003","session_id":"00000000-0000-4000-8000-000000000001","written_at":"2026-12-31T08:37:20.821Z"}

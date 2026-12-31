@@ -322,6 +322,7 @@ fn a_session_with_a_plan_refused_and_one_accepted() {
             id: recorded_id(id),
             call: call.to_owned(),
             text: text.to_owned(),
+            more: Vec::new(),
         })
     };
     let written = "(file state is current in your context — no need to Read it back)";
@@ -385,6 +386,39 @@ fn a_session_with_a_plan_refused_and_one_accepted() {
                 "I added `yellow` as the first line of `colors.txt`, above `blue` and `white`. The file now reads `yellow`, `blue`, `white`, each on its own line with a trailing newline."
             ),
             Event::End(End::Done),
+        ]
+    );
+}
+
+#[test]
+fn a_plan_carries_what_comes_with_it() {
+    let event = one(&json!({"type": "control_request", "request_id": "r",
+        "request": {"subtype": "can_use_tool", "tool_name": "ExitPlanMode", "tool_use_id": "t",
+            "input": {"plan": "Do it", "planFilePath": PLAN_FILE, "allowed": ["ls"]}}}));
+    assert_eq!(
+        event,
+        Event::Plan(Plan {
+            id: "r".to_owned(),
+            call: "t".to_owned(),
+            text: "Do it".to_owned(),
+            more: vec![("allowed".to_owned(), "[\"ls\"]".to_owned())],
+        })
+    );
+}
+
+#[test]
+fn modes_told_are_answered_and_said() {
+    let taken = |n| Event::Answered {
+        id: format!("glyph-mode-{n}"),
+        error: None,
+    };
+    assert_eq!(
+        read(include_str!("../../tests/fixtures/mode.out.jsonl")),
+        [
+            taken(1),
+            Event::Mode(Mode::Plan),
+            taken(2),
+            Event::Mode(Mode::Ask),
         ]
     );
 }

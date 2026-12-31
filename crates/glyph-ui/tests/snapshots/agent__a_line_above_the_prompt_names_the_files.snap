@@ -42,8 +42,8 @@ layer 1
     0 "Take the count from the settings."
   text 12..13 at 8.00 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
     0 "INS  net  Claude · manual · ready"
-  text 13..14 at 182.40 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
-    1 "1:34  ret send · A-ret new line · up 3 files"
+  text 13..14 at 434.40 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
+    1 "1:34  ret send"
   over 348.00 349.00 2.00 20.00 #5a5d63ff
 layer 2
   text 14..15 at 8.00 438.00 clip 0.00 436.00 560.00 24.00 #bcbec4ff

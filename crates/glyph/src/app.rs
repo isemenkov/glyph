@@ -624,6 +624,7 @@ const fn ime_prompt(kind: &PromptKind) -> bool {
         | PromptKind::Stash { .. }
         | PromptKind::SshTarget
         | PromptKind::AgentRefusal { .. }
+        | PromptKind::AgentAnswer { .. }
         | PromptKind::AgentComment {
             dropping: false, ..
         }

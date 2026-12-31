@@ -13,6 +13,8 @@ use crate::event::{
 use crate::lines::{Lines, TooLong};
 
 const PLAN: &str = "ExitPlanMode";
+/// The argument of `PLAN` naming the file Claude Code keeps the plan in.
+const PLAN_FILE: &str = "planFilePath";
 const CHOICE: &str = "AskUserQuestion";
 /// The model of messages Claude Code makes up itself; not documented.
 pub(crate) const MADE_UP: &str = "<synthetic>";
@@ -403,11 +405,20 @@ fn control_request(raw: &str, out: &mut Vec<Event>) -> Read {
     let ask: CanUseTool = serde_json::from_str(wire.request.get())?;
     let (id, call) = (wire.request_id, ask.tool_use_id);
     out.push(match ask.tool_name.as_str() {
-        PLAN => Event::Plan(Plan {
-            id,
-            call,
-            text: serde_json::from_str::<PlanInput>(ask.input.get())?.plan,
-        }),
+        PLAN => {
+            let input: PlanInput = serde_json::from_str(ask.input.get())?;
+            Event::Plan(Plan {
+                id,
+                call,
+                text: input.plan,
+                more: input
+                    .more
+                    .into_iter()
+                    .filter(|(name, _)| name != PLAN_FILE)
+                    .map(|(name, value)| (name, value.to_string()))
+                    .collect(),
+            })
+        }
         CHOICE => {
             let input: ChoiceInput = serde_json::from_str(ask.input.get())?;
             Event::Choice(Choice {
@@ -807,6 +818,8 @@ struct TurnResult {
 #[derive(Deserialize)]
 struct PlanInput {
     plan: String,
+    #[serde(flatten)]
+    more: Map<String, Value>,
 }
 
 #[derive(Deserialize)]

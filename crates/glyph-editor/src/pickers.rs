@@ -207,7 +207,7 @@ impl Editor {
         let changes = matches!(picker.kind(), PickerKind::CommitFiles { .. })
             .then(|| picker.changes().cloned())
             .flatten();
-        if let PickerKind::AgentFile { .. } = picker.kind() {
+        if let PickerKind::AgentFile { .. } | PickerKind::AgentChoice { .. } = picker.kind() {
             return Some(picker);
         }
         self.pickers.last = Some(Resume {
@@ -550,6 +550,7 @@ impl Editor {
             PickerKind::Replace { .. } => self.review_items().map(|items| (items, Vec::new())),
             PickerKind::Files { .. }
             | PickerKind::AgentFile { .. }
+            | PickerKind::AgentChoice { .. }
             | PickerKind::Locations { .. }
             | PickerKind::CodeActions
             | PickerKind::CodeLenses
@@ -584,6 +585,7 @@ impl Editor {
             PickerKind::CodeActions
             | PickerKind::CodeLenses
             | PickerKind::AgentFile { .. }
+            | PickerKind::AgentChoice { .. }
             | PickerKind::Remotes { .. } => {
                 self.set_message("nothing to resume");
                 return;
@@ -850,6 +852,9 @@ impl Editor {
 
     /// A key while a picker is open; the keymap is not used.
     pub(crate) fn picker_key(&mut self, press: &KeyPress, now: Instant) -> Result<(), EditorError> {
+        if self.choice_is_deaf(press, now) {
+            return Ok(());
+        }
         let Some(picker) = &mut self.window.picker else {
             return Ok(());
         };
@@ -979,6 +984,10 @@ impl Editor {
             return Ok(());
         }
         let targets = self.action_targets(action.marks);
+        if let PickerKind::AgentChoice { .. } = kind {
+            self.accept_agent_choice(&targets, now);
+            return Ok(());
+        }
         let Some(picker) = &self.window.picker else {
             return Ok(());
         };
@@ -1169,6 +1178,7 @@ impl Editor {
             | Target::CommitFile(_)
             | Target::ReviewFile(_)
             | Target::Agent(_)
+            | Target::AgentOption(_)
             | Target::Stash(_)
             | Target::CommitDir { .. } => Ok(()),
         }
@@ -1306,16 +1316,15 @@ impl Editor {
             Target::Change { .. }
             | Target::CommitDir { .. }
             | Target::Stash(_)
-            | Target::Agent(_) => return Ok(()),
+            | Target::Agent(_)
+            | Target::AgentOption(_) => {}
             Target::CommitFile(file) => {
                 self.close_picker();
                 self.open_commit_file(*file);
-                return Ok(());
             }
             Target::ReviewFile(file) => {
                 self.close_picker();
                 self.open_review_file(file);
-                return Ok(());
             }
             target @ (Target::Ref { .. } | Target::AllRefs) => {
                 self.close_picker();
@@ -1575,6 +1584,7 @@ impl Editor {
             }),
             Target::CommitFile(file) => crate::git::commit_files::commit_preview(file),
             Target::ReviewFile(file) => Some(file.preview()),
+            Target::AgentOption(option) => self.choice_preview(*option),
             Target::Project(_)
             | Target::Agent(_)
             | Target::Action { .. }

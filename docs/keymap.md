@@ -479,17 +479,30 @@ With the experiment `agents`
 
 | Keys | What it does |
 |---|---|
-| `ret` in insert mode of the prompt | Send the text; with none, open the question waiting |
+| `ret` in insert mode of the prompt | Send the text; while a plan waits, as what to change in it; with none, open the question or plan waiting |
 | `A-ret` in insert mode of the prompt | Break the line |
+| `S-tab` in insert mode of the prompt | Switch between the modes `plan` and `manual` |
 | `@` at the start of a word, in insert mode of the prompt | Pick a file to add; its name takes the place of the `@` |
 | `up` on the prompt's first row, files added | A row for each file: `up` / `down` choose one, `A-d` removes it, `down` from the last or `esc` goes back; any other key goes back and does what it does |
-| `ret` in normal mode of either, a question waiting | Open the question |
+| `ret` in normal mode of either, a question or plan waiting | Open it |
 | `y` / `n` on an open question | Allow / refuse, `n` asks for a reason first |
 | `esc`, `C-c` on an open question | Leave it for later |
 | any other key there | Nothing |
 
 An open question takes no answer in its first 0.3 s, counted again from
 each key pressed meanwhile.
+
+In normal mode of a plan ([agents.md](architecture/agents.md#plans)); the
+other keys are those of any read-only text:
+
+| Keys | What it does |
+|---|---|
+| `a` | Accept it: the work starts, in the mode `manual`. With comments on it not sent, a second `a` does |
+| `s` | Send the comments not sent, to get another version |
+| `d` | Show or hide what changed since the version before |
+
+`a` and `s` do nothing in the first 0.3 s after a version came or was
+opened, nor does any key but `esc` and `C-c` in the list of a choice.
 
 A question about a file to add takes no `y` in its first 0.3 s:
 
@@ -587,6 +600,7 @@ goes there:
 | Files (`space f`) | `ret` open, `C-v` / `C-s` open in a split right / below (many); `A-i` / `A-I` add to Claude |
 | File for the prompt (`@` in the prompt to an agent) | `ret` add |
 | Conversations (`exp_agents_list`) | `ret` go to it, or take it up again |
+| Choice (a question of the agent, [agents.md](architecture/agents.md#choices)) | `ret` answer with the row, or with those marked where several are possible (many); `something else…`, or text that fits no row, asks for your own answer; `esc` leave it for later |
 | Tabs (`space b`) | `ret` show, `C-v` / `C-s` split, `A-d` close, `A-w` save (many); `A-i` / `A-I` add to Claude |
 | Commands (`space ?`) | `ret` run |
 | Jumps (`space j`), marks (`space '`) | `ret` go to, `C-v` / `C-s` split, `C-q` keep in Locations, `A-d` remove / delete |

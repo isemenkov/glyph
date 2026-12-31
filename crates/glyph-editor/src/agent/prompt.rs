@@ -8,12 +8,13 @@ use glyph_config::{Key as Pressed, KeyCode, Modifiers};
 use glyph_core::{ChangeSet, Edit, Selection, Transaction};
 
 use super::conversation::{self, Key};
-use super::{Asked, NAME, State, Writes};
+use super::{Asked, Asks, NAME, State, Writes};
 use crate::command::Invocation;
 use crate::editor::Editor;
 use crate::error::EditorError;
 use crate::input::KeyPress;
 use crate::mode::Mode;
+use crate::picker::PickerKind;
 use crate::prompt::{Prompt, PromptKind};
 use crate::request::{AgentRequest, Request};
 
@@ -40,21 +41,25 @@ impl Editor {
         self.follow_agent_focus();
         let document = self.focused_view().document;
         let open = self.agents.open.as_mut()?;
-        let in_prompt = document == open.prompt;
-        if !in_prompt && document != open.document {
+        if !open.shows(document) {
             return None;
         }
         open.seen = Some(now);
+        if open.plans.document == Some(document) {
+            return self.plan_key(press, now);
+        }
+        let in_prompt = document == open.prompt;
         let waits = open.state == State::Untrusted || !open.questions.is_empty();
         let inserting = in_prompt && self.window.mode == Mode::Insert;
-        let is = |mods: Modifiers| {
-            std::iter::once(press.key).chain(press.fallback).any(|key| {
-                key == Pressed {
-                    code: KeyCode::Enter,
-                    mods,
-                }
-            })
+        let pressed = |code: KeyCode, mods: Modifiers| {
+            std::iter::once(press.key)
+                .chain(press.fallback)
+                .any(|key| key == Pressed { code, mods })
         };
+        let is = |mods: Modifiers| pressed(KeyCode::Enter, mods);
+        if inserting && pressed(KeyCode::Tab, Modifiers::SHIFT) {
+            return Some(self.run("exp_agents_mode", Invocation::new(now)));
+        }
         if in_prompt && let Some(result) = self.agent_files_key(press) {
             return Some(result);
         }
@@ -133,13 +138,22 @@ impl Editor {
     }
 
     /// Sends the text, shown in the conversation; it starts a turn, or
-    /// waits for the end of the one under way.
+    /// waits for the end of the one under way. While a plan waits, it is the
+    /// no to it that says what to change.
     pub(super) fn tell_agent_text(&mut self, text: &str) {
         self.tell_agent_shown(text, text);
     }
 
     /// As `tell_agent_text`, the conversation showing `shown` for it.
     fn tell_agent_shown(&mut self, text: &str, shown: &str) {
+        let Some(open) = &mut self.agents.open else {
+            return;
+        };
+        let plan = open.plans.waits.clone();
+        if let Some(plan) = &plan {
+            self.answer_agent(plan, Some(text));
+            self.leave_plan();
+        }
         let Some(open) = &mut self.agents.open else {
             return;
         };
@@ -153,6 +167,9 @@ impl Editor {
             .push(Key::Note, false, conversation::quoted(shown));
         self.write_conversation(Some(change), true);
         self.note_agent_prompt(shown);
+        if plan.is_some() {
+            return;
+        }
         self.start_agent();
         if starts {
             let waits = self.save_before_prompt();
@@ -165,35 +182,41 @@ impl Editor {
 
     /// A question came: it opens when the user is at the conversation and
     /// not typing, else a message says so.
-    pub(super) fn agent_asks(
-        &mut self,
-        id: String,
-        call: String,
-        deed: String,
-        text: String,
-        now: Instant,
-    ) {
+    pub(super) fn agent_asks(&mut self, asked: Asked, text: String, now: Instant) {
         self.agent_works();
+        let id = asked.id.clone();
+        let plan = matches!(asked.kind, Asks::Plan);
         let asked = Asked {
-            id: id.clone(),
-            call,
-            deed,
             lines: text.lines().count(),
+            ..asked
         };
         self.with_transcript(|open| {
             open.questions.push_back(asked);
             Some(open.transcript.push(Key::Question(id), false, text))
         });
         if self.may_open_question(now) {
+            let typing = (self.window.mode == Mode::Insert).then_some(self.window.focused);
             self.open_agent_question(now);
+            if let Some(prompt) = typing.filter(|_| plan) {
+                self.focus(prompt).ok();
+                self.set_mode(Mode::Insert);
+            }
         } else if !self.agent_question_is_open() {
             let others = !self.agents.parked.is_empty();
+            let asks = if plan {
+                "offers a plan"
+            } else {
+                "asks a question"
+            };
             let message = match &self.agents.open {
-                Some(open) if others => format!(
-                    "{} asks a question, exp_agents_next_waiting goes there",
-                    open.label()
-                ),
-                _ => format!("{NAME} asks a question, ret in its conversation answers it"),
+                Some(open) if others => {
+                    format!(
+                        "{} {asks}, exp_agents_next_waiting goes there",
+                        open.label()
+                    )
+                }
+                _ if plan => format!("{NAME} {asks}, ret in its conversation opens it"),
+                _ => format!("{NAME} {asks}, ret in its conversation answers it"),
             };
             self.set_message(message);
         }
@@ -205,7 +228,7 @@ impl Editor {
         };
         let document = self.focused_view().document;
         let window = &self.window;
-        (document == open.document || document == open.prompt)
+        open.shows(document)
             && window.panel_focus.is_none()
             && window.prompt.is_none()
             && window.picker.is_none()
@@ -224,6 +247,11 @@ impl Editor {
             .prompt
             .as_ref()
             .is_some_and(|prompt| prompt.kind().is_of_agent())
+            || self
+                .window
+                .picker
+                .as_ref()
+                .is_some_and(|picker| matches!(picker.kind(), PickerKind::AgentChoice { .. }))
     }
 
     /// Opens the first question without an answer, or whether to trust
@@ -239,6 +267,18 @@ impl Editor {
         let Some(asked) = open.questions.front() else {
             return;
         };
+        match asked.kind {
+            Asks::Leave => {}
+            Asks::Plan => {
+                self.show_plan(now);
+                return;
+            }
+            Asks::Choice(_) => {
+                let id = asked.id.clone();
+                self.open_choice(&id, now);
+                return;
+            }
+        }
         let height = self
             .views
             .values()
@@ -341,7 +381,7 @@ impl Editor {
         self.open_agent_question(now);
     }
 
-    fn answer_agent(&mut self, id: &str, refusal: Option<&str>) {
+    pub(super) fn answer_agent(&mut self, id: &str, refusal: Option<&str>) {
         let Some(open) = &mut self.agents.open else {
             return;
         };
@@ -351,7 +391,19 @@ impl Editor {
         let Some(asked) = open.questions.remove(n) else {
             return;
         };
+        let plan = matches!(asked.kind, Asks::Plan);
+        if plan {
+            open.plans.waits = None;
+        }
         let (message, said) = match refusal {
+            None if plan => (
+                glyph_agent::allow(&asked.id, &asked.call),
+                "\n\nYou accepted it.".to_owned(),
+            ),
+            Some(why) if plan => (
+                glyph_agent::deny(&asked.id, &asked.call, why),
+                "\n\nIt was not accepted.".to_owned(),
+            ),
             None => (
                 glyph_agent::allow(&asked.id, &asked.call),
                 "\n\nYou allowed it.".to_owned(),
@@ -387,14 +439,22 @@ impl Editor {
                 .into_iter()
                 .partition(gone);
         open.questions = kept;
+        if withdrawn
+            .iter()
+            .any(|asked| matches!(asked.kind, Asks::Plan))
+        {
+            open.plans.waits = None;
+        }
         let ids = withdrawn.into_iter().map(|asked| asked.id);
         for id in ids {
+            self.close_choice(&id);
             for window in self.all_windows_mut() {
                 window.prompt.take_if(|prompt| {
                     matches!(
                         prompt.kind(),
                         PromptKind::AgentQuestion { id: of, .. }
-                        | PromptKind::AgentRefusal { id: of } if *of == id
+                        | PromptKind::AgentRefusal { id: of }
+                        | PromptKind::AgentAnswer { id: of } if *of == id
                     )
                 });
             }

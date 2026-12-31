@@ -228,6 +228,23 @@ fn counts(diagnostics: &[Diagnostic]) -> Option<String> {
     (!parts.is_empty()).then(|| parts.join(" "))
 }
 
+/// `right` without the last of the `hints` at its end that are wider than
+/// `room` cells.
+fn fitting<'a>(right: &'a str, hints: &str, room: usize) -> &'a str {
+    let Some(before) = right.strip_suffix(hints).filter(|_| !hints.is_empty()) else {
+        return right;
+    };
+    let mut shown = right;
+    while shown.chars().count() > room && shown.len() > before.len() {
+        let hints = &shown[before.len()..];
+        shown = match hints.rfind(" · ") {
+            Some(end) => &shown[..before.len() + end],
+            None => before.trim_end(),
+        };
+    }
+    shown
+}
+
 fn hit_count(hits: &Hits, primary: Range) -> String {
     if hits.provisional() {
         return "…".to_owned();
@@ -253,8 +270,16 @@ impl Component for StatusBar {
             return;
         }
         let (left, right) = Self::texts(editor, self.view, frame.options.icons);
+        let hints = editor
+            .view(self.view)
+            .ok()
+            .and_then(|view| editor.agent_status(view.document()))
+            .map_or_default(|agent| agent.hints);
+        #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+        let cells = ((area.width - 2.0 * PADDING.0) / frame.cell_width).max(0.0) as usize;
+        let room = cells.saturating_sub(left.chars().count() + 1);
         lines.push(0, &left);
-        lines.push(1, &right);
+        lines.push(1, fitting(&right, &hints, room));
         if let Some(operation) = Self::operation(editor, self.view) {
             lines.push(2, &operation);
         }
@@ -363,5 +388,26 @@ impl Component for StatusBar {
                 });
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fitting;
+
+    #[test]
+    fn hints_that_do_not_fit_are_left_out_from_the_last() {
+        let hints = "a accept · s send 2 · d diff";
+        let right = format!("1:1  {hints}");
+        for (room, shown) in [
+            (33, right.as_str()),
+            (32, "1:1  a accept · s send 2"),
+            (13, "1:1  a accept"),
+            (12, "1:1"),
+            (0, "1:1"),
+        ] {
+            assert_eq!(fitting(&right, hints, room), shown, "{room}");
+        }
+        assert_eq!(fitting("1:1  rust", "", 2), "1:1  rust");
     }
 }

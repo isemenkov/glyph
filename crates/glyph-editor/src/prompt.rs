@@ -125,6 +125,8 @@ pub enum PromptKind {
     AgentQuestion { id: String, since: Instant },
     /// Why the agent's request with this id is refused.
     AgentRefusal { id: String },
+    /// The user's own answer to a question of the choice with this id.
+    AgentAnswer { id: String },
     /// Whether to add a file for the agent, or to save it first; open, or
     /// last pressed a `y` too soon, `since` then.
     AgentFile {
@@ -163,6 +165,7 @@ impl PromptKind {
             | Self::Stash { .. }
             | Self::SshTarget
             | Self::AgentRefusal { .. }
+            | Self::AgentAnswer { .. }
             | Self::Answer
             | Self::Secret => true,
             Self::AgentComment { dropping, .. } => !*dropping,
@@ -189,6 +192,7 @@ impl PromptKind {
             Self::AgentTrust
                 | Self::AgentQuestion { .. }
                 | Self::AgentRefusal { .. }
+                | Self::AgentAnswer { .. }
                 | Self::AgentFile { .. }
         )
     }

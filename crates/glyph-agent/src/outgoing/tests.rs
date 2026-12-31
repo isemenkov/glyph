@@ -85,6 +85,35 @@ fn an_interrupt_as_recorded() {
 }
 
 #[test]
+fn modes_as_recorded() {
+    let (sent, _) = session!("mode");
+    let told = [("glyph-mode-1", Mode::Plan), ("glyph-mode-2", Mode::Ask)];
+    assert_eq!(
+        told.map(|(id, mode)| parsed(&set_mode(id, &mode))),
+        recorded(sent)[..]
+    );
+}
+
+#[test]
+fn every_mode_is_told_as_it_is_read() {
+    for mode in [
+        Mode::Ask,
+        Mode::Edit,
+        Mode::Auto,
+        Mode::Plan,
+        Mode::Refuse,
+        Mode::Everything,
+        Mode::Other("news".to_owned()),
+    ] {
+        let told = parsed(&set_mode("m", &mode));
+        let status = json!({"type": "system", "subtype": "status",
+            "permissionMode": told["request"]["mode"]});
+        let read = Reader::new().feed(format!("{status}\n").as_bytes());
+        assert_eq!(read, [Event::Mode(mode)]);
+    }
+}
+
+#[test]
 fn a_choice_as_recorded() {
     let (sent, received) = session!("choice");
     let choice = Reader::new()

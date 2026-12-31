@@ -10,7 +10,7 @@ use glyph_agent::{Action, Event, Past, ToolCall};
 use super::conversation::{self, Key};
 use super::review::Review;
 use super::review::saved::{SavedConversation, SavedReview};
-use super::{Agents, Conversation, NAME, PROMPT_NAME, Process, State, UNUSED, Writes};
+use super::{Agents, Conversation, NAME, PLAN_NAME, PROMPT_NAME, Process, State, UNUSED, Writes};
 use crate::command::Context;
 use crate::editor::Editor;
 use crate::error::EditorError;
@@ -240,7 +240,7 @@ impl Editor {
         let shown = self
             .agents
             .all()
-            .find(|open| open.document == document || open.prompt == document)
+            .find(|open| open.shows(document))
             .map(|open| open.id);
         if let Some(id) = shown {
             self.agents.take_up(id);
@@ -305,7 +305,9 @@ impl Editor {
             .first
             .as_deref()
             .map(|first| conversation::name_of(first, NAME_CHARS));
-        for (document, name) in [(open.document, NAME), (open.prompt, PROMPT_NAME)] {
+        let plan = open.plans.document.map(|plan| (plan, PLAN_NAME));
+        let named = [(open.document, NAME), (open.prompt, PROMPT_NAME)];
+        for (document, name) in named.into_iter().chain(plan) {
             if let Some(doc) = self.documents.get_mut(&document) {
                 doc.generated = Some(match &of {
                     Some(of) => format!("{name}: {of}"),
@@ -419,7 +421,7 @@ impl Editor {
             .agents
             .all()
             .filter(|open| open.waits_for_user())
-            .filter(|open| open.document != document && open.prompt != document);
+            .filter(|open| !open.shows(document));
         let first = waiting.next()?.label();
         Some(match waiting.count() {
             0 => format!("waits for you: {first}"),

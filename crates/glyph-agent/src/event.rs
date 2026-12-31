@@ -72,6 +72,21 @@ pub enum Mode {
     Other(String),
 }
 
+impl Mode {
+    /// What Claude Code calls it.
+    pub(crate) fn name(&self) -> &str {
+        match self {
+            Self::Ask => "default",
+            Self::Edit => "acceptEdits",
+            Self::Auto => "auto",
+            Self::Plan => "plan",
+            Self::Refuse => "dontAsk",
+            Self::Everything => "bypassPermissions",
+            Self::Other(name) => name,
+        }
+    }
+}
+
 /// A part of an answer. `parent` is the call of the helper agent it comes
 /// from, here and in `ToolCall` and `ToolResult`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -182,6 +197,8 @@ pub struct Plan {
     pub call: String,
     /// Markdown.
     pub text: String,
+    /// Every other argument, its value as JSON.
+    pub more: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

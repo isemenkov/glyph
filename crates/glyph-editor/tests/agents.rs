@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use glyph_agent::{
-    Action, End, Event, FailureKind, LimitState, Limits, Mode as AgentMode, Part, Plan, Question,
+    Action, End, Event, FailureKind, LimitState, Limits, Mode as AgentMode, Part, Question,
     Session, Text, ToolCall, ToolResult,
 };
 use glyph_config::{EXPERIMENTS, Experiments, KeySequence};
@@ -16,6 +16,7 @@ use crate::common::{EditorBuilder, run};
 
 mod comments;
 mod files;
+mod plans;
 mod review;
 mod several;
 
@@ -539,19 +540,6 @@ fn a_question_longer_than_the_view_says_so() {
         .prompt()
         .map_or_default(|prompt| prompt.label().to_owned());
     assert!(label.contains("lines, read them all above"), "{label}");
-}
-
-#[test]
-fn a_plan_is_asked_about() {
-    let mut talk = Talk::started();
-    talk.event(Event::Plan(Plan {
-        id: "p".to_owned(),
-        call: "c".to_owned(),
-        text: "1. Do it".to_owned(),
-    }));
-    assert!(talk.said().contains("carry out this plan**\n\n1. Do it"));
-    talk.keys("y");
-    assert_eq!(talk.sent(), [glyph_agent::allow("p", "c")]);
 }
 
 #[test]

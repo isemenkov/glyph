@@ -124,6 +124,9 @@ const FILES: [Action; 3] = [
 
 const AGENTS: [Action; 1] = [action(RET, "go to", ActionId::Accept, Marks::One)];
 
+const ANSWER: [Action; 1] = [action(RET, "answer", ActionId::Accept, Marks::One)];
+const ANSWERS: [Action; 1] = [action(RET, "answer", ActionId::Accept, Marks::Many)];
+
 const AGENT_FILE: [Action; 1] = [action(RET, "add", ActionId::Accept, Marks::One)];
 
 /// Beside a kind's own actions while files can be added for an agent.
@@ -267,6 +270,8 @@ impl PickerKind {
             Self::Files { .. } => &FILES,
             Self::AgentFile { .. } => &AGENT_FILE,
             Self::Agents => &AGENTS,
+            Self::AgentChoice { several: false, .. } => &ANSWER,
+            Self::AgentChoice { several: true, .. } => &ANSWERS,
             Self::Buffers => &BUFFERS,
             Self::Commands { .. } => &COMMANDS,
             Self::Jumps => &JUMPS,

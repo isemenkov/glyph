@@ -1,0 +1,62 @@
+---
+source: crates/glyph-ui/tests/agent.rs
+expression: case.snapshot(true)
+---
+view top 0 skip 0
+background #1e1f22ff
+layer 0
+  under 0.00 0.00 560.00 24.00 #2b2d30ff
+  under 26.20 0.00 285.60 24.00 #1e1f22ff
+  under 26.20 22.00 285.60 2.00 #a1a3abff
+  text 2..3 at 8.40 2.00 clip 0.00 0.00 560.00 24.00 #6f737aff
+    2 "…"
+  text 1..2 at 34.60 2.00 clip 26.20 0.00 285.60 24.00 #9da0a8ff
+    1 "…ad the retry count from the se…"
+layer 1
+  base #1e1f22ff
+  base 70.80 68.00 489.20 20.00 #f754641f
+  base 230.40 68.00 100.80 20.00 #f754644d
+  base 70.80 28.00 489.20 20.00 #26282eff
+  under 0.00 24.00 70.80 277.00 #1e1f22ff
+  under 0.00 28.00 70.80 20.00 #26282eff
+  under 58.40 68.00 3.00 20.00 #f75464ff
+  under 70.80 88.00 489.20 20.00 #5491592e
+  under 230.40 88.00 252.00 20.00 #54915966
+  under 70.80 128.00 489.20 20.00 #5491592e
+  under 70.80 28.00 8.40 20.00 #5a5d63ff
+  under 0.00 301.00 560.00 24.00 #2b2d30ff
+  under 0.00 325.00 70.80 87.00 #1e1f22ff
+  under 70.80 329.00 8.40 20.00 #43454aff
+  under 0.00 412.00 560.00 24.00 #2b2d30ff
+  text 3..4 at 24.80 28.00 clip 0.00 24.00 70.80 277.00 #a1a3abff
+    0 "  1"
+  text 4..5 at 24.80 48.00 clip 0.00 24.00 70.80 277.00 #4b5059ff
+    1 "  2"
+  text 5..9 at 24.80 88.00 clip 0.00 24.00 70.80 277.00 #4b5059ff
+    2 "  3"
+    3 "  4"
+    4 "  5"
+    5 "  6"
+  text 9..10 at 24.80 68.00 clip 0.00 24.00 70.80 277.00 #f75464ff
+    2 "  -"
+  text 10..17 at 70.80 28.00 clip 70.80 24.00 489.20 277.00 #bcbec4ff
+    0 "# Retry count"
+    1 ""
+    2 "1. Read `retry` in `config.rs`."
+    2 "1. Read `retry` in `config.rs`, three without it."
+    3 "2. Use it in `net.rs`."
+    4 "3. Test both."
+    5 ""
+  text 17..18 at 8.00 303.00 clip 0.00 301.00 560.00 24.00 #9da0a8ff
+    0 "NOR  net  Plan · version 2 · waits [RO]"
+  text 18..19 at 367.20 303.00 clip 0.00 301.00 560.00 24.00 #9da0a8ff
+    1 "1:1  a accept · d diff"
+  text 19..20 at 24.80 329.00 clip 0.00 325.00 70.80 87.00 #4b5059ff
+    0 "  1"
+  text 20..21 at 70.80 329.00 clip 70.80 325.00 489.20 87.00 #bcbec4ff
+    0 ""
+  text 21..22 at 8.00 414.00 clip 0.00 412.00 560.00 24.00 #6f737aff
+    0 "Claude · manual · offers a plan"
+  text 22..23 at 526.80 414.00 clip 0.00 412.00 560.00 24.00 #6f737aff
+    1 "1:1"
+layer 2

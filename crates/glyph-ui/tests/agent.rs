@@ -5,12 +5,24 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use common::Case;
-use glyph_agent::{Action, End, Event, Part, Question, Text, ToolCall};
+use glyph_agent::{Action, End, Event, Part, Plan, Question, Reader, Text, ToolCall};
 use glyph_config::{EXPERIMENTS, Experiments};
 use glyph_core::Rope;
-use glyph_editor::{AgentRequest, FileFacts, FileText, Found, Invocation, OnDisk, Place, Request};
+use glyph_editor::{
+    AgentRequest, Changes, FileFacts, FileText, Found, GitRequest, Invocation, OnDisk, Place,
+    Request,
+};
 use insta::assert_snapshot;
 
+const CHOICE: &str = concat!(
+    r#"{"type":"control_request","request_id":"c","request":{"subtype":"can_use_tool","#,
+    r#""tool_name":"AskUserQuestion","tool_use_id":"c","input":{"questions":[{"#,
+    r#""question":"Where should the retry count come from when the settings name none?","#,
+    r#""header":"Default","multiSelect":false,"options":["#,
+    r#"{"label":"Three","description":"As it is now"},"#,
+    r#"{"label":"An error","description":"Says which setting is missing"}]}]}}}"#,
+    "\n"
+);
 const SIZE: (f32, f32) = (560.0, 460.0);
 
 /// A conversation in `/w/net`, in a trusted folder with `trusted`.
@@ -246,6 +258,79 @@ fn the_list_of_conversations() {
     };
     case.editor
         .agent_conversations(ask.unwrap_or_default(), Ok(vec![earlier]));
+    case.resize();
+    assert_snapshot!(case.snapshot(true));
+}
+
+fn plan(id: &str, text: &str) -> Event {
+    Event::Plan(Plan {
+        id: id.to_owned(),
+        call: id.to_owned(),
+        text: text.to_owned(),
+        more: Vec::new(),
+    })
+}
+
+/// The second version of a plan, a comment on its second line.
+fn planned() -> Case {
+    let mut case = conversation(true);
+    type_text(&mut case, "Read the retry count from the settings.");
+    let mut case = case.keys("ret");
+    let first = "# Retry count\n\n1. Read `retry` in `config.rs`.\n2. Use it in `net.rs`.\n";
+    let second = "# Retry count\n\n1. Read `retry` in `config.rs`, three without it.\n\
+                  2. Use it in `net.rs`.\n3. Test both.\n";
+    events(&mut case, vec![plan("p", first), plan("q", second)]);
+    case.editor
+        .run("exp_agents_plan", Invocation::new(Instant::now()))
+        .unwrap_or_else(|err| panic!("{err}"));
+    let mut taken = false;
+    for request in case.editor.take_requests() {
+        if let Request::Git(GitRequest::ReviewDiff {
+            document,
+            version,
+            generation,
+            base,
+            text,
+        }) = request
+        {
+            let changes = Changes::compute(&base, &text, version);
+            taken = case
+                .editor
+                .set_review_changes(document, version, generation, changes);
+        }
+    }
+    assert!(taken);
+    case.resize();
+    case
+}
+
+#[test]
+fn a_plan_with_a_comment() {
+    let mut case = planned().keys("g g j j j");
+    case.editor
+        .run("exp_agents_ask", Invocation::new(Instant::now()))
+        .unwrap_or_else(|err| panic!("{err}"));
+    type_text(&mut case, "Only there?");
+    let mut case = case.keys("ret");
+    case.editor.take_requests();
+    assert_snapshot!(case.snapshot(true));
+}
+
+#[test]
+fn what_changed_in_a_plan() {
+    let mut case = planned();
+    case.editor
+        .run("exp_agents_plan_changes", Invocation::new(Instant::now()))
+        .unwrap_or_else(|err| panic!("{err}"));
+    case.resize();
+    assert_snapshot!(case.snapshot(true));
+}
+
+#[test]
+fn a_choice_lists_its_options() {
+    let mut case = conversation(true).with_picker();
+    let choice = Reader::new().feed(CHOICE.as_bytes());
+    events(&mut case, choice);
     case.resize();
     assert_snapshot!(case.snapshot(true));
 }

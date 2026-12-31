@@ -3,6 +3,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::Arc;
 
+use glyph_agent::Mode;
 use glyph_config::{EXPERIMENTS, Experiments, KeySequence};
 use glyph_core::Rope;
 use glyph_editor::{FileText, Invocation, KeyPress, Place, PromptKind, Request};
@@ -307,6 +308,43 @@ fn a_command_is_refused_with_the_reason() {
         fixture.file("got").as_bytes(),
         glyph_agent::deny("q", "t", "not now")
     );
+}
+
+#[test]
+fn a_plan_is_changed_and_then_accepted() {
+    let plan = |text: &str| {
+        say(&question(
+            "ExitPlanMode",
+            &format!(r#"{{"plan":"{text}"}}"#),
+        ))
+    };
+    let keep = "read -r line\nprintf '%s\\n' \"$line\" >> got\n";
+    let script = format!(
+        "{keep}{keep}{}{}{keep}{}{keep}{keep}{}{}cat > /dev/null",
+        say(INIT),
+        plan("1. Blue"),
+        plan("1. Green"),
+        say(&text("Done.")),
+        say(DONE)
+    );
+    let mut fixture = Fixture::started(&script);
+    fixture.keys("S-tab");
+    fixture.send("paint");
+    fixture.until_said("offers a plan, version 1");
+    fixture.send("green");
+    fixture.until_said("offers a plan, version 2");
+    fixture.command("exp_agents_plan");
+    assert_eq!(fixture.editor.focused_document().text(), "1. Green\n");
+    fixture.command("exp_agents_plan_accept");
+    fixture.until_said("Done.");
+    let expected = [
+        glyph_agent::set_mode("glyph-mode-1", &Mode::Plan),
+        glyph_agent::prompt("paint"),
+        glyph_agent::deny("q", "t", "green"),
+        glyph_agent::set_mode("glyph-mode-2", &Mode::Ask),
+        glyph_agent::allow("q", "t"),
+    ];
+    assert_eq!(fixture.file("got").as_bytes(), expected.concat());
 }
 
 #[test]

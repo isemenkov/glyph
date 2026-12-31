@@ -500,7 +500,10 @@ fn rows_are_walked_and_removed() {
     assert_eq!(talk.editor.mode(), Mode::Insert);
     talk.keys("up A-d");
     assert_eq!(talk.file_rows(), [""; 0]);
-    assert_eq!(talk.hints(), "ret send · A-ret new line · @ file");
+    assert_eq!(
+        talk.hints(),
+        "ret send · S-tab plan · A-ret new line · @ file"
+    );
 }
 
 #[test]

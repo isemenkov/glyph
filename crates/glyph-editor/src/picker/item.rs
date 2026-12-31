@@ -400,6 +400,9 @@ pub enum Target {
     ReviewFile(Box<crate::agent::review::ReviewFile>),
     /// A conversation with the agent, to go to.
     Agent(crate::agent::list::AgentRow),
+    /// Option of a question the agent asks; `None` for an answer of the
+    /// user's own.
+    AgentOption(Option<usize>),
     /// A stash, to apply, pop or drop.
     Stash(Box<glyph_git::Stash>),
     /// A folder of the files a commit changed, `path` absolute.

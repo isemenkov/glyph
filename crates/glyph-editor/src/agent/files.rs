@@ -114,11 +114,12 @@ impl Attachments {
         *self = Self::default();
     }
 
-    /// The keys that do something with them now.
-    pub(super) fn hints(&self) -> String {
+    /// The keys that do something at the prompt now; `mode` is the one to
+    /// switch to.
+    pub(super) fn hints(&self, mode: &str) -> String {
         match (self.selected, self.list.len()) {
             (Some(_), _) => "A-d remove · down back".to_owned(),
-            (None, 0) => "ret send · A-ret new line · @ file".to_owned(),
+            (None, 0) => format!("ret send · S-tab {mode} · A-ret new line · @ file"),
             (None, 1) => "ret send · A-ret new line · up 1 file".to_owned(),
             (None, n) => format!("ret send · A-ret new line · up {n} files"),
         }

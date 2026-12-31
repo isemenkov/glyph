@@ -1,0 +1,2 @@
+{"type":"control_request","request_id":"glyph-mode-1","request":{"subtype":"set_permission_mode","mode":"plan"}}
+{"type":"control_request","request_id":"glyph-mode-2","request":{"subtype":"set_permission_mode","mode":"default"}}

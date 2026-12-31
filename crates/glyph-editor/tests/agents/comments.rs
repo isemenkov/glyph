@@ -83,7 +83,7 @@ impl Talk {
     }
 
     /// The comment rows of the focused view, each block after its line.
-    fn comment_rows(&mut self) -> Vec<String> {
+    pub(super) fn comment_rows(&mut self) -> Vec<String> {
         self.editor.take_requests();
         let view = self.editor.focused_view();
         view.rows()
@@ -581,7 +581,7 @@ fn comments_go_only_where_the_agent_can_read() {
     talk.do_command("exp_agents_comment");
     assert_eq!(
         talk.says(),
-        "comments go on files of the project and on the conversation"
+        "comments go on files of the project, on the conversation and on plans"
     );
 }
 

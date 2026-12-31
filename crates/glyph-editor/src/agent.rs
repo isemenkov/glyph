@@ -23,6 +23,7 @@ use crate::request::{AgentRequest, Request};
 use crate::rows::Top;
 use crate::view::ViewId;
 
+pub(crate) mod choice;
 pub(crate) mod comment_box;
 pub(crate) mod comments;
 mod conversation;
@@ -30,13 +31,16 @@ pub(crate) mod files;
 pub(crate) mod list;
 mod message;
 mod place;
+mod plan;
 mod prompt;
 pub(crate) mod review;
 
-use comments::Comments;
+use choice::Choosing;
+use comments::{CommentOn, Comments};
 use conversation::{Change, Key, Transcript};
 use files::{Adding, Attachments, Naming};
 use list::{AgentRow, Checking, Found, Parked};
+use plan::Plans;
 use review::Review;
 
 /// The experiment that turns the conversation on.
@@ -53,18 +57,18 @@ pub(crate) fn is_on(experiments: &Experiments) -> bool {
 
 const NAME: &str = "Claude";
 const PROMPT_NAME: &str = "prompt to Claude";
+const PLAN_NAME: &str = "plan by Claude";
 /// Rows of the prompt's view when it opens.
 const PROMPT_ROWS: usize = 5;
 /// How long an agent nobody uses keeps its process.
 const UNUSED: Duration = Duration::from_mins(30);
 /// What the ids of Glyph's own requests to the agent start with.
 const STOP_ID: &str = "glyph-stop-";
+const MODE_ID: &str = "glyph-mode-";
 /// What the agent reads when its request cannot be shown.
 const UNREADABLE: &str = "Glyph cannot read this request, so it was refused.";
-const NO_CHOICES: &str =
-    "Glyph cannot show a choice yet. Ask in plain text and end the turn to wait for the answer.";
 
-pub(crate) const BUILTIN: [Command; 17] = [
+pub(crate) const BUILTIN: [Command; 21] = [
     Command {
         name: "exp_agents_new",
         doc: "Start a conversation with Claude in the project.",
@@ -75,6 +79,30 @@ pub(crate) const BUILTIN: [Command; 17] = [
         name: "exp_agents_stop",
         doc: "Stop what Claude is doing; the conversation goes on.",
         run: stop,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "exp_agents_mode",
+        doc: "Switch Claude between the modes plan, where it changes nothing and offers a plan first, and manual, where it asks before edits and commands.",
+        run: plan::switch_mode,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "exp_agents_plan",
+        doc: "Show the last plan Claude offered in the conversation.",
+        run: plan::show,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "exp_agents_plan_accept",
+        doc: "Accept the plan that waits for you: Claude starts the work in the mode manual.",
+        run: plan::accept,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "exp_agents_plan_changes",
+        doc: "Show or hide what changed in the plan since the version before.",
+        run: plan::changes,
         scope: Scope::Global,
     },
     Command {
@@ -151,7 +179,7 @@ pub(crate) const BUILTIN: [Command; 17] = [
     },
     Command {
         name: "exp_agents_send",
-        doc: "Send Claude every comment not sent yet, and mark the changes you opened as reviewed.",
+        doc: "Send Claude every comment not sent yet, and mark the changes you opened as reviewed; while a plan waits, ask for another version with them.",
         run: comments::send,
         scope: Scope::Global,
     },
@@ -175,6 +203,8 @@ pub(crate) enum AgentPart {
     Conversation,
     /// The text to send next in the conversation shown by this document.
     Prompt(DocumentId),
+    /// The last plan offered in it.
+    Plan(DocumentId),
 }
 
 /// How the agent's process ended by itself.
@@ -190,7 +220,7 @@ pub enum AgentEnd {
     },
 }
 
-/// What the status line of the prompt says.
+/// What the status line of the prompt, or of a plan, says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentStatus {
     /// The agent, what it may do and what it does now.
@@ -227,6 +257,40 @@ struct Asked {
     deed: String,
     /// Lines the question takes in the conversation.
     lines: usize,
+    kind: Asks,
+}
+
+impl AgentPart {
+    /// What a comment on lines of it is on; `None` for the prompt.
+    const fn commented(self) -> Option<CommentOn> {
+        match self {
+            Self::Conversation => Some(CommentOn::Answer),
+            Self::Plan(_) => Some(CommentOn::Plan),
+            Self::Prompt(_) => None,
+        }
+    }
+}
+
+impl Asked {
+    fn new(id: &str, call: &str, deed: impl Into<String>, kind: Asks) -> Self {
+        Self {
+            id: id.to_owned(),
+            call: call.to_owned(),
+            deed: deed.into(),
+            lines: 0,
+            kind,
+        }
+    }
+}
+
+/// What a question asks for.
+#[derive(Debug)]
+enum Asks {
+    /// A yes or a no to a step.
+    Leave,
+    /// A yes to the last plan, or what to change in it.
+    Plan,
+    Choice(Box<Choosing>),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -271,7 +335,14 @@ struct Conversation {
     document: DocumentId,
     prompt: DocumentId,
     state: State,
+    /// The mode the agent is in or was told to go to.
     mode: AgentMode,
+    /// The mode it said last.
+    reported: AgentMode,
+    /// The modes it was told, and those of them without an answer.
+    modes: u64,
+    modes_asked: u64,
+    plans: Plans,
     transcript: Transcript,
     questions: VecDeque<Asked>,
     unreadable: usize,
@@ -305,6 +376,8 @@ pub(crate) struct Agents {
     saving: BTreeMap<u64, u64>,
     /// When a key was pressed last.
     last_key: Option<Instant>,
+    /// When the list of a choice opened, or last took a key too soon.
+    choice_since: Option<Instant>,
     review: Option<Review>,
     pub(crate) comments: Comments,
     /// Files on their way to the conversation, in the order added.
@@ -334,12 +407,17 @@ fn stop(ctx: &mut Context<'_>) -> Result<(), EditorError> {
 }
 
 impl Editor {
-    /// The status of the agent when the document is its prompt.
+    /// The status of the agent when the document is its prompt or a plan of
+    /// it.
     #[must_use]
     pub fn agent_status(&self, document: DocumentId) -> Option<AgentStatus> {
+        if let Some(plan) = self.plan_status(document) {
+            return Some(plan);
+        }
         let open = self.agents.all().find(|open| open.prompt == document)?;
         let state = match open.state {
             State::Untrusted => "waits for your trust",
+            _ if open.plans.waits.is_some() => "offers a plan",
             _ if !open.questions.is_empty() => "asks",
             _ if open.resumes.is_some() => "reads the earlier text",
             _ if open.lost => "cannot be resumed",
@@ -352,10 +430,16 @@ impl Editor {
         let asks = !open.questions.is_empty() || open.state == State::Untrusted;
         Some(AgentStatus {
             text: format!("{NAME} · {} · {state}", mode_name(&open.mode)),
-            hints: if asks {
+            hints: if open.plans.waits.is_some() {
+                "ret open · or send what to change".to_owned()
+            } else if asks {
                 "ret answer".to_owned()
             } else {
-                open.files.hints()
+                open.files.hints(if open.mode == AgentMode::Ask {
+                    "plan"
+                } else {
+                    "manual"
+                })
             },
         })
     }
@@ -432,6 +516,10 @@ impl Editor {
             prompt,
             state: State::Untrusted,
             mode: AgentMode::Ask,
+            reported: AgentMode::Ask,
+            modes: 0,
+            modes_asked: 0,
+            plans: Plans::default(),
             transcript: Transcript::default(),
             questions: VecDeque::new(),
             unreadable: 0,
@@ -505,6 +593,9 @@ impl Editor {
             return;
         };
         open.process = Process::Runs;
+        open.reported = AgentMode::Ask;
+        open.modes_asked = 0;
+        let plans = open.mode == AgentMode::Plan;
         open.transcript.seal();
         let request = AgentRequest::Start {
             conversation: open.id,
@@ -512,6 +603,9 @@ impl Editor {
             session: open.session.clone(),
         };
         self.requests.push(Request::Agent(request));
+        if plans {
+            self.set_agent_mode(AgentMode::Plan);
+        }
     }
 
     /// The views of the active window on a conversation and on a prompt,
@@ -520,7 +614,14 @@ impl Editor {
         let shows = |prompt: bool| {
             self.agents
                 .all()
-                .map(|open| if prompt { open.prompt } else { open.document })
+                .flat_map(|open| {
+                    if prompt {
+                        [Some(open.prompt), None]
+                    } else {
+                        [Some(open.document), open.plans.document]
+                    }
+                })
+                .flatten()
                 .find_map(|document| self.view_here(document))
         };
         let views = (shows(false), shows(true));
@@ -667,24 +768,14 @@ impl Editor {
                     });
                 }
             }
-            Event::Question(question) => self.agent_question(question, now),
-            Event::Plan(plan) => {
-                let text = format!(
-                    "**{NAME} asks to carry out this plan**\n\n{}",
-                    conversation::prose(&plan.text)
-                );
-                let deed = "carry out this plan".to_owned();
-                self.agent_asks(plan.id, plan.call, deed, text, now);
-            }
-            Event::Choice(choice) => {
-                self.tell_agent(glyph_agent::deny(&choice.id, &choice.call, NO_CHOICES));
-                self.say(format!(
-                    "{NAME} offered a choice, which Glyph cannot show yet; it was told to ask in plain text."
-                ));
-            }
+            Event::Question(question) => self.agent_question(&question, now),
+            Event::Plan(plan) => self.agent_plan(&plan, now),
+            Event::Choice(choice) => self.agent_choice(choice, now),
             Event::Withdrawn(id) => self.agent_withdraws(&id),
             Event::Answered { id, error } => {
-                if let Some(error) = error {
+                if id.starts_with(MODE_ID) {
+                    self.agent_mode_answered(error.as_deref());
+                } else if let Some(error) = error {
                     self.agent_refused(&id, &error);
                 }
             }
@@ -712,7 +803,7 @@ impl Editor {
         }
     }
 
-    fn agent_question(&mut self, question: Question, now: Instant) {
+    fn agent_question(&mut self, question: &Question, now: Instant) {
         if matches!(
             question.action,
             Action::Command { .. } | Action::Edit { .. } | Action::Write { .. }
@@ -734,7 +825,8 @@ impl Editor {
                 )
             }),
         );
-        self.agent_asks(question.id, question.call, deed, text, now);
+        let asked = Asked::new(&question.id, &question.call, deed, Asks::Leave);
+        self.agent_asks(asked, text, now);
     }
 
     fn agent_root(&self) -> PathBuf {
@@ -758,7 +850,9 @@ impl Editor {
         let Some(open) = &mut self.agents.open else {
             return;
         };
-        if open.mode == mode {
+        open.reported = mode.clone();
+        // The mode told last is the one that holds once it is answered.
+        if open.modes_asked > 0 || open.mode == mode {
             return;
         }
         let name = mode_name(&mode);
@@ -1026,6 +1120,7 @@ impl Editor {
     /// Ends the agent of the conversation this document showed. The one
     /// used before becomes the current one.
     pub(crate) fn agent_document_closed(&mut self, document: DocumentId) {
+        self.plan_closed(document);
         let closed = self
             .agents
             .all()
@@ -1051,6 +1146,9 @@ impl Editor {
             .retain(|adding| adding.is_not_for(open.id));
         self.agents.comments.conversation_over(open.id);
         self.end_review(&open);
+        for asked in &open.questions {
+            self.close_choice(&asked.id);
+        }
         for window in self.all_windows_mut() {
             window.prompt.take_if(|prompt| prompt.kind().is_of_agent());
         }
@@ -1068,9 +1166,10 @@ impl Editor {
         }
     }
 
-    /// Closes the prompt of the conversation, before the conversation
-    /// itself closes.
+    /// Closes the prompt and the plan of the conversation, before the
+    /// conversation itself closes.
     pub(crate) fn close_agent_prompt(&mut self, conversation: DocumentId) {
+        self.close_plan(conversation);
         let Some(prompt) = self
             .agents
             .all()

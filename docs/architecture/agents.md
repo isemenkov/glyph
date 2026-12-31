@@ -32,8 +32,8 @@ and ends the agent; closing only the views keeps it.
 - **Following**: a view whose cursor is in sight on the last line goes
   along with new text. Any other stays on the lines it shows. Sending a
   prompt goes to the end.
-- **A question** (`Question`, `Plan`) shows all that a yes allows: the
-  whole command with every other argument, or the changed lines. Control
+- **A question** (`Question`) shows all that a yes allows: the whole
+  command with every other argument, or the changed lines. Control
   characters, invisible ones and marks of the writing direction are
   written as `\u{…}`, `\r` or `\t`. In the agent's prose only those that
   would change how the rest is drawn are.
@@ -43,15 +43,62 @@ and ends the agent; closing only the views keeps it.
   is no default, and no key counts in the first 0.3 s, so that keys meant
   for a text allow nothing.
 - **What Glyph cannot show** is refused with a message the agent reads,
-  never allowed: unreadable requests, and a `Choice` until change
-  [354](../plans/changes/354-agent-plans.md).
+  never allowed: unreadable requests, and a `Choice` without questions.
 - **The mode** is `manual`: Claude Code asks before edits and commands,
-  except for what rules in its settings allow. When it says it is in
-  another mode, the conversation says so.
+  except for what rules in its settings allow. `S-tab` in the prompt and
+  `exp_agents_mode` switch between it and `plan`, also during a turn. The
+  status line shows the mode told last. When Claude Code refuses it or
+  goes to another by itself, the conversation says so.
 - **Failures**: not found, not signed in, usage limit with the time it
   resets, ended with its exit status and last lines of stderr. The next
   prompt starts the agent again and goes on with the conversation. Glyph
   offers no login and stores none.
+
+## Plans
+
+`agent/plan.rs`, change [354](../plans/changes/354-agent-plans.md). In the
+mode `plan` the agent changes nothing and offers a plan (`Event::Plan`).
+
+- **The document**: read-only, Markdown, one for each conversation, shown
+  in its place. It holds the plan, and below it any other argument a yes
+  would allow. `ret` in the conversation or the prompt opens it, as does
+  `exp_agents_plan`. When one arrives it opens as a question does, but the
+  keys stay in the prompt when they were there.
+- **Accepting** (`a`, `exp_agents_plan_accept`): Glyph first sets the mode
+  `manual`, then says yes, so that no other mode can hold in between. The
+  agent starts the work, and asks before edits and commands. The
+  conversation says so, since an agent may also ask to leave the mode
+  `plan` for work that was no plan. The command shows a plan that is not
+  in view instead of accepting it. With comments on the plan not sent, the
+  first yes only says so. As for other questions, `a` and `s` do nothing
+  in the first 0.3 s.
+- **Asking for changes**: while a plan waits, comments (`s`,
+  `exp_agents_send`) and a prompt go as the no to it. The message of the
+  comments has a head of its own: not to start, and to offer the changed
+  plan. Files opened in a review are not marked as reviewed by it.
+- **Versions**: another plan replaces the text, and comments follow their
+  lines as in a file. `d` (`exp_agents_plan_changes`) shows what changed
+  since the version before with the inline changes
+  (`ChangesBase::Review`). Versions count from 1 again after an accepted
+  plan.
+- **Leaving it**: a plan without an answer waits. Closing its document
+  keeps it and its comments, and it can be opened again; closing the
+  conversation closes both. Glyph keeps no plan on the disk; Claude Code
+  writes each to its own folder, which Glyph neither reads nor cleans.
+
+## Choices
+
+`agent/choice.rs`. A choice (`Event::Choice`) has one or more questions.
+They are asked one after another in a list (`PickerKind::AgentChoice`):
+the options in the agent's order with their descriptions, then `something
+else…` for an answer of your own, which can stand beside marked options.
+Text that fits no option is offered as such an answer. The preview and the
+conversation show the question whole. The answers are sent after the last
+question; `esc` leaves the choice for later, and it starts over then.
+
+The list is ranked at once and not on a worker: `ret` must never answer
+with a row of an older query. No key but `esc` and `C-c` counts in its
+first 0.3 s.
 
 ## Several conversations
 
@@ -152,7 +199,7 @@ collected while reading and sent together. Each is a **change** or a
 
 - **Writing**: `exp_agents_comment` and `exp_agents_ask` take the selected
   lines, `exp_agents_comment_file` the file. They work on a file, on the
-  conversation, on the last text of a deleted file opened from a review,
+  conversation, on a plan, on the last text of a deleted file opened from a review,
   and in the base view of a [side-by-side diff](git.md#side-by-side-diff):
   a removed line there is commented on as removed, a line still there in
   the file's own view. Generated texts and files without a name are
@@ -201,7 +248,8 @@ that is in the file more than once is followed by the lines around it. The
 head and the entries of lines and removed lines passed three runs of ten
 comments (change
 [339](../plans/changes/339-research-agents.md)); those of files, answers,
-lines that are gone, changed and repeated texts were not in them.
+lines that are gone, changed and repeated texts were not in them. The head
+for a plan passed one run with a change and a question.
 
 ## Files for the agent
 
@@ -337,7 +385,8 @@ another agent can give the same events.
 
 ## Writing
 
-`prompt`, `allow`, `deny` (the agent reads the message and goes on),
+`prompt`, `set_mode` (answered by `Answered`, then `Mode`, in the order
+told), `allow`, `deny` (the agent reads the message and goes on),
 `choose` (the choice's input goes back with the answers, several labels
 joined by a comma), `refuse`, `interrupt` (answered by `Answered`, then
 the turn ends). Each returns one line with its break.
@@ -347,7 +396,7 @@ the turn ends). Each returns one line with its break.
 `crates/glyph-agent/tests/fixtures/<session>.out.jsonl` is what Claude
 Code printed, `.in.jsonl` what it was sent: text, an edit with and without
 pieces, commands run, refused, failing and interrupted, a plan refused
-once, a choice, a turn without a login and one with a wrong API key.
+once, a choice, the mode set twice, a turn without a login and one with a wrong API key.
 Content is invented; ids and paths are replaced, usage and long lists cut.
 Recording again uses the maintainer's plan and needs their approval,
 except for the two failed logins: they need no account, only an empty

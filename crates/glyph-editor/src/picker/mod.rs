@@ -63,6 +63,13 @@ pub enum PickerKind {
     AgentFile { root: PathBuf },
     /// The conversations with the agent, open and earlier ones.
     Agents,
+    /// The options of a question the agent asks in the choice `id`; with
+    /// `several`, marked ones answer it together.
+    AgentChoice {
+        id: String,
+        title: String,
+        several: bool,
+    },
     /// The open documents.
     Buffers,
     /// Every registered and `:` command, given the count and register the
@@ -181,6 +188,7 @@ const AGENTS: [Column; 4] = [
     Column::up_to(9).right(),
     Column::up_to(10).right(),
 ];
+const AGENT_CHOICE: [Column; 2] = [Column::up_to(40).named("answer"), Column::fill(Cut::Right)];
 const PROJECTS: [Column; 2] = [Column::inline_icon(), Column::fill(Cut::Left).named("path")];
 const BUFFERS: [Column; 5] = [
     Column::icon(),
@@ -299,6 +307,7 @@ impl PickerKind {
         match self {
             Self::Files { .. } | Self::AgentFile { .. } => &FILES,
             Self::Agents => &AGENTS,
+            Self::AgentChoice { .. } => &AGENT_CHOICE,
             Self::Projects => &PROJECTS,
             Self::Buffers => &BUFFERS,
             Self::Commands { .. } => &COMMANDS,
@@ -337,6 +346,7 @@ impl PickerKind {
             | Self::Hierarchy { .. }
             | Self::Grep { .. } => Source::Streamed,
             Self::Agents
+            | Self::AgentChoice { .. }
             | Self::Buffers
             | Self::Commands { .. }
             | Self::Jumps
@@ -369,6 +379,7 @@ impl PickerKind {
         match self {
             Self::Files { .. } | Self::AgentFile { .. } => "files",
             Self::Agents => "agents",
+            Self::AgentChoice { .. } => "agent-choice",
             Self::Buffers => "buffers",
             Self::Commands { .. } => "commands",
             Self::Jumps => "jumps",
@@ -1082,6 +1093,9 @@ impl Picker {
         if self.kind == PickerKind::Agents {
             return Some(vec![part("Conversations with Claude".to_owned(), None)]);
         }
+        if let PickerKind::AgentChoice { title, .. } = &self.kind {
+            return Some(vec![part(title.clone(), None)]);
+        }
         if let PickerKind::AgentFile { .. } = self.kind {
             return Some(vec![part("File for the prompt".to_owned(), None)]);
         }
@@ -1631,6 +1645,13 @@ impl Picker {
         self.keeping_selection(|picker| edit(&mut picker.input));
         if self.input.text() != before {
             self.generation += 1;
+            // An answer cannot be taken back, so `ret` never meets rows of
+            // an older query.
+            if let PickerKind::AgentChoice { .. } = self.kind {
+                let ranked = rank(&self.items, self.query(), &self.kind, RANK_CAP);
+                self.asked = self.generation;
+                self.take_ranking(self.generation, ranked);
+            }
         }
     }
 

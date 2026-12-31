@@ -30,7 +30,7 @@ const CELLS: (usize, usize) = (24, 100);
 /// Rows of a box around its text, and rows of the view left beside it.
 const FRAME: usize = 2;
 const BESIDE: usize = 2;
-const NOT_HERE: &str = "comments go on files of the project and on the conversation";
+const NOT_HERE: &str = "comments go on files of the project, on the conversation and on plans";
 
 /// The box a comment is written in, laid over rows kept free for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -224,6 +224,7 @@ impl Editor {
             place,
             stage: Stage::New,
             to: None,
+            plan_of: None,
         };
         let on_file = |path| {
             let file = new(
@@ -235,9 +236,14 @@ impl Editor {
             );
             (file, None)
         };
-        if doc.agent == Some(AgentPart::Conversation) && !whole {
+        let said = doc.agent.and_then(AgentPart::commented);
+        if let Some(on) = said.filter(|_| !whole) {
             let place = open(document, &text, &lines);
-            let comment = new(CommentOn::Answer, None, quote, lines, place);
+            let mut comment = new(on, None, quote, lines, place);
+            if on == CommentOn::Plan {
+                self.follow_agent_focus();
+                comment.plan_of = Some(self.agents.current());
+            }
             self.open_comment(view, comment, Some(&text));
             return Ok(());
         }
@@ -749,7 +755,9 @@ impl Editor {
         let path = comment.path.as_deref();
         let shown = || self.shown_text(document);
         match (comment.on, here) {
-            (CommentOn::Lines | CommentOn::Answer, Some(lines)) => Some(lines.end),
+            (CommentOn::Lines | CommentOn::Answer | CommentOn::Plan, Some(lines)) => {
+                Some(lines.end)
+            }
             (CommentOn::Removed, Some(lines)) => {
                 let beside = self
                     .base_beside(view)
@@ -766,7 +774,7 @@ impl Editor {
                 Shown::Now(own) | Shown::Deleted(own) => is_on(comment, &own).then_some(0),
                 Shown::Before(..) => None,
             },
-            (CommentOn::Answer | CommentOn::File, _) => None,
+            (CommentOn::Answer | CommentOn::Plan | CommentOn::File, _) => None,
         }
     }
 

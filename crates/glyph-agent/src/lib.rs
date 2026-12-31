@@ -11,4 +11,4 @@ pub use event::{
 pub use history::{History, Past};
 pub use incoming::Reader;
 pub use lines::MAX_LINE;
-pub use outgoing::{allow, choose, deny, interrupt, prompt, refuse};
+pub use outgoing::{allow, choose, deny, interrupt, prompt, refuse, set_mode};

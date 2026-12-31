@@ -1,6 +1,6 @@
 use serde_json::{Value, json};
 
-use crate::event::Choice;
+use crate::event::{Choice, Mode};
 
 /// Starts a turn, or queues one while a turn runs.
 #[must_use]
@@ -62,6 +62,17 @@ pub fn interrupt(id: &str) -> Vec<u8> {
         "type": "control_request",
         "request_id": id,
         "request": {"subtype": "interrupt"},
+    }))
+}
+
+/// Changes what the agent does without asking, from now on;
+/// `Event::Answered` comes back with `id`.
+#[must_use]
+pub fn set_mode(id: &str, mode: &Mode) -> Vec<u8> {
+    line(&json!({
+        "type": "control_request",
+        "request_id": id,
+        "request": {"subtype": "set_permission_mode", "mode": mode.name()},
     }))
 }
 

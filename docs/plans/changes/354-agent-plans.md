@@ -58,6 +58,29 @@ With the real `claude` in a throwaway repository: what follows a yes,
 and which mode holds. Uses the maintainer's plan, asked for first; the
 result goes into this plan before the code.
 
+### Result (2026-12-31, Claude Code 2.1.358)
+
+Two short sessions on Haiku in a throwaway repository, started in
+`manual` as Glyph starts them.
+
+| Tried | What happened |
+|---|---|
+| `set_permission_mode` before a prompt, between turns and three times in a row | Each answered with the mode, then a `status` with it; the next turn starts in the last one |
+| A no with a comment | A second plan that follows it |
+| A yes, then the mode `manual` | The agent starts the work; its edit asked |
+| The mode `manual`, then a yes | The same; the mode was `default` before the yes was taken up |
+| A choice with two answers and one of my own words | Both read as given |
+
+A third session, with the final code's order and message: `default` as the
+name of the mode is taken like `manual`; a no with one change and one
+question was followed and answered by number, and the second plan had the
+change; after the yes the edit asked.
+
+So Glyph sets `manual` first and says yes after it: no moment is left in
+which another mode could hold. The recording of change
+[348](348-agent-messages.md) shows a yes alone: the mode was `default`
+too, in a session begun in `plan`.
+
 ## Phase B — The plan document
 
 Versions, comments, accepting, sending.
@@ -96,7 +119,28 @@ One and several answers, an answer of your own.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `s` sends the comments | A prompt sent while a plan waits is its no too; the message of the comments has a head of its own for a plan, and marks no files as reviewed | The head of [352](352-comments-to-the-agent.md) asks to change files, which a plan must not lead to |
+| `a` accepts | With comments on the plan not sent, the first `a` only says so. The command shows a plan not in view instead of accepting it. `a` and `s` do nothing in the first 0.3 s | No yes to what was not read, and no comments forgotten |
+| A switch at the prompt | `S-tab` in insert mode, in place of `unindent` there, and `exp_agents_mode`; also during a turn | The key Claude Code itself uses |
+| The whole plan as a document | Other arguments of the plan stand below it | Claude Code knows one named `allowedPrompts`; a yes must hide nothing |
+| Choices as a list like the code actions | Ranked at once, not on a worker | `ret` right after typing would answer with the row of the older query |
+| Not planned | Commands `exp_agents_plan`, `exp_agents_plan_accept`, `exp_agents_plan_changes` | To bind keys, and to open a closed plan |
+| Not planned | Hints in the status line that do not fit are left out | They ran into the text on the left in a narrow pane, before this change too |
+| Files as listed | Also `event.rs`, `incoming.rs` in `glyph-agent`; `agent.rs`, `agent/comments.rs`, `agent/comment_box.rs`, `agent/list.rs`, `agent/message.rs`, `agent/files.rs`, `picker/`, `pickers.rs`, `prompt.rs`, `editor/prompt.rs`, `editor/input.rs` in `glyph-editor`; `status_bar.rs` in `glyph-ui`; `app.rs` in `glyph`; `docs/architecture/editing-model.md`, `testing.md`; no `commands.rs`: commands are in `agent/` | Wiring |
 
 ## Status
 
-Planned, waiting for approval.
+Implemented 2026-12-31, 0.13.117 (untagged), except for trying it in the
+window. The messages were tried with the real `claude` in three short
+sessions, not through Glyph itself. Tested without a window: versions with
+comments, accepting, the mode before the start, during a turn and refused,
+prompts as the no, closing and opening again, choices with several and
+with typed answers, the whole way with a scripted agent, snapshots of
+plan, changes and choice. The tests of `glyph-agent`, `glyph-editor`,
+`glyph-ui` and `glyph` pass, `make lint` is clean. The full check is left
+to `CI`, which has not run on it.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| The run by hand: a plan commented on, changed and accepted, and a choice, in the window with the real `claude` | Needs the maintainer at the window and their plan | Here |
+| Single decisions of a plan, editing it, keeping plans in the project | Out of scope | None planned |

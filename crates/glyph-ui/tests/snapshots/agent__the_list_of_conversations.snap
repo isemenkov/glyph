@@ -34,8 +34,10 @@ layer 1
     0 ""
   text 9..10 at 8.00 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
     0 "INS  net  Claude · manual · saves the project's state"
-  text 10..11 at 224.40 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
-    1 "1:1  ret send · A-ret new line · @ file"
+  text 10..11 at 526.80 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
+    1 "1:1"
+  text 11..12 at 470.00 414.00 clip 470.00 412.00 40.00 24.00 #f2c55cff
+    5 "waits for you: \"Read the retry count from the se…\""
   over 70.80 329.00 2.00 20.00 #5a5d63ff
 layer 2
 layer 3

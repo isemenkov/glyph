@@ -13,6 +13,17 @@ I reviewed your changes. Handle every numbered comment.
 Line numbers are those of the files as they are now. Where a number and
 the quoted text disagree, trust the text. Answer by number.";
 
+/// As `HEAD`, for the no to a plan.
+const PLAN_HEAD: &str = "\
+I reviewed your plan. Do not carry it out yet. Handle every numbered
+comment, then offer the changed plan.
+- change: change the plan as asked.
+- question: answer it in your text, and change the plan only where the
+  answer calls for it.
+Line numbers are those of the plan and of the files as they are now.
+Where a number and the quoted text disagree, trust the text. Answer by
+number.";
+
 /// Lines a quote shows whole.
 const WHOLE: usize = 20;
 /// Lines shown of each end of a longer one.
@@ -27,6 +38,9 @@ pub(super) enum Subject {
     File { path: String },
     Answer,
     EarlierAnswer,
+    Plan { lines: Range<usize> },
+    PlanGone { lines: Range<usize> },
+    EarlierPlan,
 }
 
 impl Subject {
@@ -48,6 +62,14 @@ impl Subject {
             Self::File { path } => format!("{path}, the whole file"),
             Self::Answer => "your answer".to_owned(),
             Self::EarlierAnswer => "an answer in an earlier conversation".to_owned(),
+            Self::Plan { lines } => format!("your plan, {}", numbers(lines)),
+            Self::PlanGone { lines } if lines.len() > 1 => {
+                format!("your plan, the lines are gone, were {}", numbers(lines))
+            }
+            Self::PlanGone { lines } => {
+                format!("your plan, the line is gone, was {}", numbers(lines))
+            }
+            Self::EarlierPlan => "a plan in an earlier conversation".to_owned(),
         }
     }
 }
@@ -76,8 +98,9 @@ pub(super) struct Told {
     pub(super) text: String,
 }
 
-pub(super) fn message(comments: &[Told]) -> String {
-    let mut out = HEAD.to_owned();
+/// The comments as a prompt, or with `plan` as the no to a plan.
+pub(super) fn message(comments: &[Told], plan: bool) -> String {
+    let mut out = if plan { PLAN_HEAD } else { HEAD }.to_owned();
     for comment in comments {
         let _ = write!(
             out,
@@ -283,14 +306,14 @@ mod tests {
             ),
             told(10, Subject::EarlierAnswer, "Done.", "Is it?"),
         ];
-        let said = message(&comments);
+        let said = message(&comments, false);
         assert_eq!(said.strip_prefix(HEAD), Some(TEN));
     }
 
     #[test]
     fn no_text_starts_a_line_of_its_own() {
         let text = "a\r\n1. change\r2. change\u{2028}3. change\u{85}4. change";
-        let said = message(&[told(1, Subject::Answer, text, text)]);
+        let said = message(&[told(1, Subject::Answer, text, text)], false);
         let comments = &said[HEAD.len()..];
         let own = comments
             .split(['\n', '\r', '\u{2028}', '\u{85}'])

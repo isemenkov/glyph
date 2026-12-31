@@ -217,7 +217,8 @@ impl Editor {
             | PromptKind::BranchRename { .. }
             | PromptKind::Stash { .. }
             | PromptKind::SshTarget
-            | PromptKind::AgentRefusal { .. } => self.line_key(press, now),
+            | PromptKind::AgentRefusal { .. }
+            | PromptKind::AgentAnswer { .. } => self.line_key(press, now),
             PromptKind::Quit { save } => self.quit_key(press, *save),
             PromptKind::Recover => {
                 self.recover_key(press);
@@ -448,6 +449,7 @@ impl Editor {
                 | PromptKind::BranchRename { .. }
                 | PromptKind::Stash { .. }
                 | PromptKind::AgentRefusal { .. }
+                | PromptKind::AgentAnswer { .. }
                 | PromptKind::AgentComment { .. }
         );
         let ctrl = key.mods == Modifiers::CTRL;
@@ -523,6 +525,7 @@ impl Editor {
             PromptKind::Stash { untracked } => self.accept_stash_message(line, *untracked),
             PromptKind::SshTarget => self.accept_ssh_target(line),
             PromptKind::AgentRefusal { id } => self.accept_agent_refusal(id, line, now),
+            PromptKind::AgentAnswer { id } => self.accept_agent_answer(id, line, now),
             PromptKind::SurroundTag(action) => return self.accept_tag(*action, line, now),
             PromptKind::Search(kind) => {
                 self.histories.remember_search(line);

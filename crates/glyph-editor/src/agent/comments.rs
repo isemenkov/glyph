@@ -66,6 +66,8 @@ pub enum CommentOn {
     Removed,
     /// Lines of the conversation.
     Answer,
+    /// Lines of a plan.
+    Plan,
 }
 
 /// A comment not sent, as kept for the next run. Lines count from zero.
@@ -74,7 +76,7 @@ pub enum CommentOn {
 pub struct SavedComment {
     pub kind: CommentKind,
     pub on: CommentOn,
-    /// `None` for one on the conversation.
+    /// `None` for one on the conversation or a plan.
     #[serde(default, with = "optional_path")]
     pub path: Option<PathBuf>,
     pub text: String,
@@ -165,11 +167,21 @@ pub(super) struct Comment {
     pub(super) stage: Stage,
     /// The conversation it was sent in.
     pub(super) to: Option<u64>,
+    /// The conversation whose plan it is on.
+    pub(super) plan_of: Option<u64>,
 }
 
 impl Comment {
+    /// Whether it is on lines that can change and go.
+    const fn is_on_lines(&self) -> bool {
+        matches!(
+            self.on,
+            CommentOn::Lines | CommentOn::Answer | CommentOn::Plan
+        )
+    }
+
     fn is_gone(&self) -> bool {
-        matches!(self.on, CommentOn::Lines | CommentOn::Answer) && self.place == Place::File
+        self.is_on_lines() && self.place == Place::File
     }
 
     /// The text at its place when it is not the one it was written on.
@@ -179,8 +191,7 @@ impl Comment {
             Place::Closed(place) => &place.text,
             Place::File => return None,
         };
-        (matches!(self.on, CommentOn::Lines | CommentOn::Answer) && *text != self.quote)
-            .then_some(text)
+        (self.is_on_lines() && *text != self.quote).then_some(text)
     }
 
     /// What its header says after the kind.
@@ -213,8 +224,8 @@ impl Comment {
             quote: self.quote.clone(),
             lines: self.lines.clone(),
             place: match &self.place {
-                Place::Closed(place) => Some(place.clone()),
-                Place::Open { .. } | Place::File => None,
+                Place::Closed(place) if self.path.is_some() => Some(place.clone()),
+                _ => None,
             },
         }
     }
@@ -299,8 +310,8 @@ impl Comments {
         self.changed();
     }
 
-    /// In the order of the list: file by file, line by line, those on the
-    /// conversation last.
+    /// In the order of the list: file by file, line by line, those on plans
+    /// and on the conversation last.
     pub(super) fn ordered(&self) -> Vec<&Comment> {
         let mut out: Vec<&Comment> = self
             .all
@@ -318,7 +329,12 @@ impl Comments {
                 Place::Closed(place) => Some(place.lines.start + 1),
                 Place::File => None,
             };
-            (comment.path.is_none(), &comment.path, line, comment.id)
+            let group = match comment.on {
+                CommentOn::Plan => 1,
+                CommentOn::Answer => 2,
+                CommentOn::Lines | CommentOn::File | CommentOn::Removed => 0,
+            };
+            (group, &comment.path, line, comment.id)
         });
         out
     }
@@ -386,7 +402,49 @@ impl Comments {
         self.touched();
     }
 
+    /// Those not sent.
+    pub(super) fn unsent(&self) -> usize {
+        let drafts = self.all.iter();
+        drafts
+            .filter(|comment| comment.stage == Stage::Draft)
+            .count()
+    }
+
+    /// Those not sent on the plan of the conversation.
+    pub(super) fn unsent_on_plan(&self, conversation: u64) -> usize {
+        let drafts = self.all.iter();
+        drafts
+            .filter(|comment| {
+                comment.stage == Stage::Draft && comment.plan_of == Some(conversation)
+            })
+            .count()
+    }
+
+    /// The plan of the conversation, closed before, shows `text` in
+    /// `document`.
+    pub(super) fn plan_opened(&mut self, conversation: u64, document: DocumentId, text: &Rope) {
+        let on_plan = self
+            .all
+            .iter_mut()
+            .filter(|comment| comment.plan_of == Some(conversation));
+        for comment in on_plan {
+            let Place::Closed(place) = &comment.place else {
+                continue;
+            };
+            comment.place = match place::locate(text, &place.lines, &place.text) {
+                Some(lines) => {
+                    comment.lines = lines.clone();
+                    open(document, text, &lines)
+                }
+                None => Place::File,
+            };
+            self.texts.insert(document, text.clone());
+        }
+        self.touched();
+    }
+
     /// `document` closed: its places are on its file, or gone without one.
+    /// A plan can be opened again.
     fn close(&mut self, document: DocumentId, path: Option<&Path>) {
         let Some(text) = self.texts.remove(&document) else {
             return;
@@ -399,7 +457,7 @@ impl Comments {
             } = &comment.place
                 && *at == document
             {
-                comment.place = if path.is_some() {
+                comment.place = if path.is_some() || comment.plan_of.is_some() {
                     Place::Closed(closed(&text, chars))
                 } else {
                     Place::File
@@ -495,6 +553,11 @@ impl Comments {
     /// Forgets the comments sent, whose conversation is over.
     pub(super) fn conversation_over(&mut self, conversation: u64) {
         self.agent_gone(conversation);
+        for comment in &mut self.all {
+            if comment.plan_of.take_if(|of| *of == conversation).is_some() {
+                comment.place = Place::File;
+            }
+        }
         if self.told.remove(&conversation).is_none() {
             return;
         }
@@ -671,6 +734,7 @@ impl Editor {
                 place: saved.place.map_or(Place::File, Place::Closed),
                 stage: Stage::Draft,
                 to: None,
+                plan_of: None,
             });
         }
         comments.all.extend(written);
@@ -744,10 +808,12 @@ impl Editor {
     pub(crate) fn comment_groups(&self) -> Vec<Group> {
         let mut groups: Vec<Group> = Vec::new();
         for comment in self.agents.comments.ordered() {
-            let key = comment
-                .path
-                .as_deref()
-                .map_or_else(String::new, |path| path.display().to_string());
+            let plan = comment.on == CommentOn::Plan;
+            let key = match comment.path.as_deref() {
+                Some(path) => path.display().to_string(),
+                None if plan => "plan".to_owned(),
+                None => String::new(),
+            };
             let entry = Entry {
                 key: comment.id.to_string(),
                 label: format!(
@@ -760,7 +826,9 @@ impl Editor {
                     _ if comment.is_gone() => "gone".to_owned(),
                     CommentOn::File => "file".to_owned(),
                     CommentOn::Removed => format!("-{}", comment.lines.start + 1),
-                    CommentOn::Lines | CommentOn::Answer => (comment.lines.start + 1).to_string(),
+                    CommentOn::Lines | CommentOn::Answer | CommentOn::Plan => {
+                        (comment.lines.start + 1).to_string()
+                    }
                 },
                 severity: None,
                 spot: self.comment_spot(comment),
@@ -770,7 +838,10 @@ impl Editor {
                 continue;
             }
             let (label, detail) = comment.path.as_deref().map_or_else(
-                || ("Conversation".to_owned(), String::new()),
+                || {
+                    let label = if plan { "Plan" } else { "Conversation" };
+                    (label.to_owned(), String::new())
+                },
                 |path| path_label(self, path),
             );
             groups.push(Group {
@@ -950,7 +1021,10 @@ impl Editor {
             .unwrap_or(0)
     }
 
-    fn send_comments(&mut self) {
+    /// Sends every comment not sent: as a prompt, or while a plan waits as
+    /// what to change in it.
+    pub(super) fn send_comments(&mut self) {
+        self.follow_agent_focus();
         if !self.agent_takes_prompts() {
             return;
         }
@@ -958,6 +1032,7 @@ impl Editor {
             return;
         };
         let (id, state, root) = (open.id, open.state, open.root.clone());
+        let plan = open.plans.waits.is_some();
         let drafts: Vec<&Comment> = self
             .agents
             .comments
@@ -983,8 +1058,8 @@ impl Editor {
             1 => "1 comment".to_owned(),
             n => format!("{n} comments"),
         };
-        let waits = !state.rests();
-        self.tell_agent_text(&message::message(&told));
+        let waits = !state.rests() && !plan;
+        self.tell_agent_text(&message::message(&told, plan));
         let comments = &mut self.agents.comments;
         if !waits {
             comments
@@ -1005,7 +1080,9 @@ impl Editor {
             format!("{sent} sent")
         };
         self.set_message(said.clone());
-        self.mark_shown_reviewed(said);
+        if !plan {
+            self.mark_shown_reviewed(said);
+        }
     }
 
     /// The files with comments whose text on the disk is another.
@@ -1039,10 +1116,15 @@ impl Editor {
                 .agents
                 .open
                 .as_ref()
-                .is_some_and(|open| open.document == *document),
+                .is_some_and(|open| open.shows(*document)),
             Place::Closed(_) | Place::File => false,
         };
+        let own_plan = comment.plan_of.is_some()
+            && comment.plan_of == self.agents.open.as_ref().map(|open| open.id);
         let subject = match comment.on {
+            CommentOn::Plan if !own_plan => Subject::EarlierPlan,
+            CommentOn::Plan if comment.is_gone() => Subject::PlanGone { lines },
+            CommentOn::Plan => Subject::Plan { lines },
             CommentOn::File => Subject::File { path },
             CommentOn::Removed => Subject::Removed { path, lines },
             CommentOn::Lines if comment.is_gone() => Subject::Gone { path, lines },

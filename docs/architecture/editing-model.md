@@ -2193,7 +2193,8 @@ left out of completion and the palette). Current: `exp_snippets_next`,
 `exp_agents_ask`, `exp_agents_comment_file`, `exp_agents_comment_edit`,
 `exp_agents_comment_delete`, `exp_agents_comment_next`,
 `exp_agents_comment_prev`, `exp_agents_comments`, `exp_agents_send`,
-`exp_agents_add` and `exp_agents_new_with`
+`exp_agents_add`, `exp_agents_new_with`, `exp_agents_mode`,
+`exp_agents_plan`, `exp_agents_plan_accept` and `exp_agents_plan_changes`
 (experiment `agents`,
 [agents.md](agents.md#in-the-editor)).
 
@@ -2627,7 +2628,8 @@ do nothing.
   [082](../plans/changes/082-picker-grep-and-prefixes.md), below, with
   `Target::Prefix`), `ServerMessages` ([server
   messages](#server-messages)) and `Agents`, the conversations with
-  `Target::Agent` ([agents.md](agents.md#several-conversations)).
+  `Target::Agent` ([agents.md](agents.md#several-conversations)),
+  `Target::AgentOption` ([agents.md](agents.md#choices)).
   `Item { cells, target, bonus }` (change
   [081](../plans/changes/081-picker-foundation.md)) with `Target::Path`
   (absolute), `Target::Document`, `Target::Command(CommandEntry { run,
