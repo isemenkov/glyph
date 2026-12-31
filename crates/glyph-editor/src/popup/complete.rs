@@ -63,6 +63,10 @@ impl Editor {
         if self.window.mode != Mode::Insert {
             return;
         }
+        if self.command_word_here().is_some() {
+            self.offer_commands();
+            return;
+        }
         let view = self.window.focused;
         let document = self.focused_view().document();
         let token = self.path_token_here();
@@ -279,6 +283,11 @@ impl Editor {
                 ..CompletionItem::default()
             })
             .collect();
+        self.open_menu_of(start, items);
+    }
+
+    /// The menu of `items` alone, at `start`.
+    pub(super) fn open_menu_of(&mut self, start: usize, items: Vec<CompletionItem>) {
         let seq = self.next_popup_seq();
         self.window.popups.close_completion();
         let document = self.focused_view().document();
@@ -296,9 +305,10 @@ impl Editor {
         self.refilter_menu();
     }
 
-    /// The path before the primary cursor, with path completion on.
+    /// The path before the primary cursor, with path completion on; a
+    /// command of an agent is none.
     pub(super) fn path_token_here(&self) -> Option<PathToken> {
-        if !self.window.popups.settings.paths {
+        if !self.window.popups.settings.paths || self.command_word_here().is_some() {
             return None;
         }
         let doc = self.focused_document();
@@ -615,7 +625,7 @@ impl Editor {
         }
     }
 
-    fn refresh_doc(&mut self) {
+    pub(super) fn refresh_doc(&mut self) {
         let languages = &self.languages;
         if let Some(menu) = &mut self.window.popups.menu {
             menu.doc = menu.item(menu.selected).and_then(|item| {
@@ -627,6 +637,10 @@ impl Editor {
                             .get(&menu.document)
                             .and_then(Document::language);
                         return Some(snippet_doc(item, language, languages));
+                    }
+                    Source::Command => {
+                        let about = item.documentation.as_ref();
+                        return about.map(|doc| doc.markup(languages));
                     }
                     Source::Path | Source::Words | Source::Choice => return None,
                 }

@@ -1235,3 +1235,17 @@ fn a_rule_of_the_conversation_is_given_to_its_next_process() {
     });
     fixture.agents.stop();
 }
+
+#[test]
+fn an_agent_only_asked_for_its_commands_has_no_turn_to_end() {
+    let mut fixture = Fixture::started("cat > got");
+    fixture.asks = true;
+    fixture
+        .editor
+        .insert_text("/", Instant::now())
+        .unwrap_or_else(|err| panic!("{err}"));
+    fixture.until("the question", |f| !f.file("got").is_empty());
+    fixture.close();
+    fixture.until_gone();
+    assert_eq!(fixture.file("got").as_bytes(), glyph_agent::commands("1"));
+}

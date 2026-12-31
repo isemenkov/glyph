@@ -184,6 +184,8 @@ fn every_experimental_builtin_command_has_its_experiment() {
             "exp_agents_account",
             "exp_agents_add",
             "exp_agents_ask",
+            "exp_agents_clear",
+            "exp_agents_commands",
             "exp_agents_comment",
             "exp_agents_comment_delete",
             "exp_agents_comment_edit",

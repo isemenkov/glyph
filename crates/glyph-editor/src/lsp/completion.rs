@@ -33,6 +33,8 @@ pub enum Source {
     /// One of the user's own snippets, by one of its prefixes.
     Snippet,
     Words,
+    /// A command of an agent, at the start of its prompt.
+    Command,
     /// An option of a snippet's choice tabstop.
     Choice,
 }
@@ -193,7 +195,9 @@ pub fn sort_order(items: &[CompletionItem]) -> Vec<u32> {
             .cmp(&y.source)
             .then_with(|| match x.source {
                 Source::Server | Source::Snippet => x.sort().cmp(y.sort()),
-                Source::Path | Source::Words | Source::Choice => std::cmp::Ordering::Equal,
+                Source::Path | Source::Words | Source::Command | Source::Choice => {
+                    std::cmp::Ordering::Equal
+                }
             })
             .then(a.cmp(&b))
     });
@@ -209,7 +213,10 @@ pub fn sort_order(items: &[CompletionItem]) -> Vec<u32> {
 /// `sort_order`); with an empty query the preselected first. Snippets
 /// rank among the server's items, after those of equal score, and match
 /// when their prefix starts with `word`, the word before the cursor, in
-/// any case unless it has a capital; none do without one.
+/// any case unless it has a capital; none do without one. A command
+/// matches by its name or another one, the best of them, which are the
+/// words of its filter text: first the one with just the name typed, then
+/// those whose own name matches.
 #[must_use]
 pub fn rank(
     items: &[CompletionItem],
@@ -242,6 +249,11 @@ pub fn rank(
                 word_pattern.score(haystack(&item.label, &mut buf), &mut matcher)?
             } else if empty {
                 0
+            } else if item.source == Source::Command {
+                item.filter()
+                    .split_whitespace()
+                    .filter_map(|name| pattern.score(haystack(name, &mut buf), &mut matcher))
+                    .max()?
             } else {
                 pattern.score(haystack(item.filter(), &mut buf), &mut matcher)?
             };
@@ -252,8 +264,14 @@ pub fn rank(
             };
             Some((
                 group,
-                item.source == Source::Path && !path_complete::is_folder(item),
-                !(empty && item.preselect),
+                !(empty && item.preselect || is_named(item, query)),
+                match item.source {
+                    Source::Path => !path_complete::is_folder(item),
+                    Source::Command => pattern
+                        .score(haystack(&item.label, &mut buf), &mut matcher)
+                        .is_none(),
+                    _ => false,
+                },
                 Reverse(score),
                 place,
                 n,
@@ -262,6 +280,11 @@ pub fn rank(
         .collect();
     scored.sort_unstable();
     scored.into_iter().map(|(_, _, _, _, _, n)| n).collect()
+}
+
+/// Whether `item` is the command `name`.
+fn is_named(item: &CompletionItem, name: &str) -> bool {
+    item.source == Source::Command && item.filter().split_whitespace().any(|own| own == name)
 }
 
 /// Whether `prefix` starts with `word`, in any case unless `word` has a

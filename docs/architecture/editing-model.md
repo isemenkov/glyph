@@ -1250,6 +1250,9 @@ own state), `complete.rs` (completion from asking to accepting),
   relative path is taken from the document's directory (the project
   root for a scratch). The rest is the query, from which the menu
   filters, so `.`, `-` and other file-name chars filter as typed.
+  The `/` that starts a prompt to an agent with one word is none: the
+  menu has the agent's commands there
+  ([agents.md](agents.md#commands-after-a-slash)).
   Typing `/` on a path, with `auto-completion` any char typed or
   deleted on one (at once, no delay or length), and `completion`
   (`C-x`) list the directory: `FileRequest::ListPathDir` on a worker
@@ -2187,7 +2190,7 @@ and `:exp_…` alike. The default keymap binds no `exp_` command.
 `:` commands named `exp_…` are gated the same way (`ExperimentOff`,
 left out of completion and the palette). Current: `exp_snippets_next`,
 `exp_snippets_prev`, `exp_snippets_end` (experiment `snippets`,
-[popups](#popups)), `exp_agents_new`, `exp_agents_list`,
+[popups](#popups)), `exp_agents_new`, `exp_agents_clear`, `exp_agents_commands`, `exp_agents_list`,
 `exp_agents_account`, `exp_agents_usage`, `exp_agents_next_waiting`, `exp_agents_stop`,
 `exp_agents_review`, `exp_agents_reviewed`, `exp_agents_comment`,
 `exp_agents_ask`, `exp_agents_comment_file`, `exp_agents_comment_edit`,

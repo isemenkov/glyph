@@ -171,6 +171,13 @@ fn what_is_asked_about_usage_as_recorded() {
     assert_eq!([parsed(&context("1"))], recorded(sent).as_slice());
 }
 
+#[test]
+fn what_is_asked_about_commands_as_recorded() {
+    let (sent, _) = session!("commands");
+    let told = [commands("1"), prompt("/clear"), prompt("/help")];
+    assert_eq!(told.map(|line| parsed(&line)), recorded(sent)[..3]);
+}
+
 fn rule(tool: &str, calls: Option<&str>) -> Rule {
     Rule {
         tool: tool.to_owned(),

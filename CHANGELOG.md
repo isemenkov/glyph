@@ -4,6 +4,19 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.124] - 2026-12-31 (untagged)
+
+### Added
+
+- **Experimental:** `agents`, commands after a `/` at the start of the
+  prompt. `/clear` (or `/new`, `/reset`) goes to a fresh conversation, the
+  one before stays in the list and takes up again; files not sent and the
+  mode `plan` go along. The commands of Claude Code, the project and
+  plugins complete as you type. An unknown one is sent only by a second
+  `ret`, and for one that does not work here a line names Glyph's own way.
+  `exp_agents_clear` and `exp_agents_commands` do the first two from a key
+  you bind.
+
 ## [0.13.123] - 2026-12-31 (untagged)
 
 ### Fixed

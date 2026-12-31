@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use glyph_config::AgentAccount;
 
-use super::{Conversation, EXPERIMENT, NAME, conversation};
+use super::{EXPERIMENT, NAME, conversation};
 use crate::command::Context;
 use crate::editor::Editor;
 use crate::error::EditorError;
@@ -130,11 +130,16 @@ impl Editor {
 
     /// What signs in to the account in `folder` in a terminal.
     pub(super) fn sign_in_command(&self, folder: Option<&Path>) -> String {
+        format!("{} auth login", self.in_terminal(folder))
+    }
+
+    /// What runs the agent with the account in `folder` in a terminal.
+    pub(super) fn in_terminal(&self, folder: Option<&Path>) -> String {
         let accounts = &self.agents.accounts;
         let Some(folder) = folder.filter(|folder| {
             accounts.of(folder).is_some() || accounts.own.as_deref() != Some(folder)
         }) else {
-            return "claude auth login".to_owned();
+            return "claude".to_owned();
         };
         let variable = if self.agents.accounts.default.as_deref() == Some(folder) {
             "env -u CLAUDE_CONFIG_DIR".to_owned()
@@ -142,7 +147,7 @@ impl Editor {
             let folder = in_shell(&self.root_label(folder), folder);
             format!("CLAUDE_CONFIG_DIR={folder}")
         };
-        format!("{variable} claude auth login")
+        format!("{variable} claude")
     }
 
     /// Says once in the conversation that a variable decides which login is
@@ -288,9 +293,7 @@ impl Editor {
             self.ask_trusted(root);
         } else if let Some(id) = self.agents.unused() {
             self.go_to_agent(id);
-            if let Some(open) = &mut self.agents.open {
-                open.account = account;
-            }
+            self.change_account(folder);
             let name = self.account_name(Some(folder)).unwrap_or_default();
             self.set_message(format!("this conversation uses the account {name}"));
         } else if let Err(err) = self.check_agent(None, account) {
@@ -315,7 +318,6 @@ impl Editor {
 impl super::Agents {
     /// The conversation without a prompt yet.
     pub(super) fn unused(&self) -> Option<u64> {
-        let unused = |open: &&Conversation| open.first.is_none() && open.session.is_none();
-        self.all().find(unused).map(|open| open.id)
+        self.all().find(|open| open.is_unused()).map(|open| open.id)
     }
 }

@@ -139,6 +139,13 @@ impl Menu {
             .collect()
     }
 
+    /// Whether it shows the commands of an agent.
+    pub(super) fn is_commands(&self) -> bool {
+        self.items
+            .first()
+            .is_some_and(|item| item.source == Source::Command)
+    }
+
     fn count(&self, source: Source) -> usize {
         self.items
             .iter()

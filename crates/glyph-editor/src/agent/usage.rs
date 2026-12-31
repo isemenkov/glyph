@@ -301,7 +301,7 @@ impl Editor {
     }
 
     /// Asks the agent something that starts no turn.
-    fn ask_agent(&mut self, conversation: u64, message: Vec<u8>) {
+    pub(super) fn ask_agent(&mut self, conversation: u64, message: Vec<u8>) {
         self.requests.push(Request::Agent(AgentRequest::Ask {
             conversation,
             message,

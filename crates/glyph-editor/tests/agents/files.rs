@@ -903,3 +903,32 @@ fn with_the_experiment_off_the_pickers_know_nothing_of_it() {
     assert!(talk.editor.picker().is_some());
     assert_eq!(talk.requests(), []);
 }
+
+#[test]
+fn the_files_not_sent_go_along_to_a_cleared_conversation() {
+    let mut talk = Talk::with_file(NET, TEXT);
+    talk.at_prompt();
+    talk.told_with("one");
+    talk.event(Event::End(End::Done));
+    talk.sent();
+    talk.show(NET, TEXT);
+    talk.do_command("exp_agents_add");
+    talk.looked();
+    talk.do_command("exp_agents_clear");
+    talk.requests();
+    assert_eq!(talk.editor.focused_document().name(), PROMPT);
+    let hints = |talk: &Talk| {
+        let shown = talk.editor.focused_view().document();
+        talk.editor
+            .agent_status(shown)
+            .map_or_default(|status| status.hints)
+    };
+    assert!(hints(&talk).ends_with("up 1 file"), "{}", hints(&talk));
+    let old = talk
+        .editor
+        .documents()
+        .find(|(_, doc)| doc.name() == "prompt to Claude: one")
+        .and_then(|(id, _)| talk.editor.agent_status(id))
+        .map_or_default(|status| status.hints);
+    assert!(old.ends_with("@ file"), "{old}");
+}

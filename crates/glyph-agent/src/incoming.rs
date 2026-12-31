@@ -7,6 +7,7 @@ use serde::{Deserialize, Deserializer as _};
 use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 
+use crate::commands::{self, COMMANDS_ID};
 use crate::event::{
     Action, Choice, ChoiceOption, ChoiceQuestion, End, Event, FailureKind, Keep, LimitState,
     Limits, Mode, Part, Plan, Purpose, Question, Rule, Session, Span, Step, TakenBack, Text, Tool,
@@ -164,6 +165,14 @@ impl Reader {
             ("system", Some("status")) => status(&raw, out),
             ("system", Some("model_refusal_fallback" | "model_refusal_no_fallback")) => {
                 self.refusal(&raw, out)
+            }
+            ("system", Some("commands_changed")) => {
+                out.push(commands::read(serde_json::from_str(&raw).ok()));
+                Ok(())
+            }
+            ("conversation_reset", _) => {
+                out.push(Event::Reset);
+                Ok(())
             }
             ("system", Some("thinking_tokens")) => {
                 out.extend(thinking(&raw));
@@ -707,6 +716,10 @@ fn control_response(raw: &str, out: &mut Vec<Event>) -> Read {
         "success" => None,
         _ => Some(response.error.unwrap_or(response.subtype)),
     };
+    if response.request_id.starts_with(COMMANDS_ID) {
+        out.push(commands::read(response.content.as_deref()));
+        return Ok(());
+    }
     if let Some(answer) = usage::answer(&response.request_id, response.content, error.as_deref()) {
         out.push(answer);
         return Ok(());

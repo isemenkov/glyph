@@ -61,6 +61,44 @@ and ends the agent; closing only the views keeps it.
   prompt starts the agent again and goes on with the conversation. Glyph
   offers no login and stores none.
 
+## Commands after a slash
+
+`agent/slash.rs`, change
+[368](../plans/changes/368-agent-slash-commands.md). A command is the first
+word of the prompt after a `/` that is its first char, without a second
+`/`, which makes it a path.
+
+- **`/clear`**, `/new` and `/reset` are Glyph's own, as is
+  `exp_agents_clear`: a fresh conversation in the same place, folder and
+  account. Nothing is sent, and the one before goes on in the background
+  with its turn, questions, review and comments; the list goes back to it.
+  Files not sent and the mode `plan` go along, other modes start as
+  `manual`. An empty conversation already open is gone to instead of
+  opening another; one without a prompt yet stays. With text after the
+  word nothing happens but a message. A project's own command of that name
+  is sent instead, once it is known.
+- **Which commands there are** the agent says when it is asked
+  (`initialize`), once for each process, and again when they change. So that they
+  are there before the first prompt, a `/` typed at its start starts the
+  process, in a trusted folder only; it is asked with `AgentRequest::Ask`,
+  which starts no turn, so quitting waits for none. Until then the menu has
+  Glyph's own three.
+- **The menu** is the [completion menu](editing-model.md#popups)
+  (`Source::Command`, `popup/commands.rs`): matched by name and alias, the
+  agent's own that start with `__` left out. `tab` inserts, `ret` only a
+  row chosen, else it sends. A command that takes arguments gets a space.
+  `exp_agents_commands` goes to the prompt and opens it.
+- **An unknown one** is sent by the second `ret`; a changed text asks
+  again. Not before the commands are known, and not while a plan waits,
+  since the text is then what to change in it. Claude Code leaves commands
+  out of its list that do not work here: `UNLISTED` names them.
+- **One that does not work here** is sent, since the project may have its
+  own. When the answer is `/<name> isn't available in this environment.`,
+  a line below names Glyph's way, if it has one.
+- **A reset nobody asked for** (`Event::Reset`): Glyph keeps the old
+  session, ends the process and says that the next prompt goes on with
+  this conversation. What comes after it in the same batch is not shown.
+
 ## Rules
 
 `agent/rules.rs`, change
@@ -141,6 +179,7 @@ terminal. Glyph reads and stores no login.
 - **`exp_agents_account`** changes the account of a conversation without a
   prompt. After that it starts a new one: the text is in the folder of its
   account, and Glyph never writes there. Files and comments not sent stay.
+  A process started for its [commands](#commands-after-a-slash) ends.
 - **Which one** is in the status line of the prompt (`Claude work · manual
   · ready`) and in the rows of the list, with two or more, or when a
   conversation uses one that is not named; that shows its folder.
@@ -517,7 +556,7 @@ and the project's settings are loaded as in a terminal.
 
 `agent/task.rs` runs `claude` from `PATH` in the project's root, in a
 process group of its own, one for each conversation. It starts with the
-first prompt. After 30 minutes without a key or a message in the
+first prompt, or with a [`/`](#commands-after-a-slash) before it. After 30 minutes without a key or a message in the
 conversation it ends, and the next prompt resumes it; not while it works,
 asks, or may still run a command it started in the background. Ending it,
 by this, by closing the conversation, leaving the project, turning the
@@ -598,6 +637,12 @@ another agent can give the same events.
   (`glyph-usage-`, …), by which `usage.rs` knows the answers; the events
   have the id without it. Each part is read alone, since Claude Code marks
   `get_usage` as experimental.
+- **`Commands`** answers `commands`, and comes by itself with
+  `system/commands_changed`; it takes the place of the list before. Each
+  command is read alone and needs its name only. It is empty when Claude
+  Code did not say.
+- **`Reset`** is `conversation_reset`: a new session begins, of which the
+  next `Started` tells the id.
 - **`Window::state`** says of which window a `Limits` warns.
 - **A line over 64 MiB** is skipped with `TooLong`. If it was a question,
   `TooLong` carries the id for `refuse`, read from the first 4 KiB of the
@@ -615,7 +660,8 @@ where they can be kept), `deny` (the agent reads the message and goes on),
 `choose` (the choice's input goes back with the answers, several labels
 joined by a comma), `refuse`, `interrupt` (answered by `Answered`, then
 the turn ends), `usage` (with or without what used the limits), `context`
-and `login` (`initialize`, for the account's kind only). Each returns one
+and `login` (`initialize`, for the account's kind only), and `commands` (`initialize`
+too, for the commands). Each returns one
 line with its break. `allowed_tools` gives the argument with the rules for a
 new process.
 
@@ -627,10 +673,11 @@ pieces, commands run, refused, failing and interrupted, a rule taken for
 the conversation (`rule`) and one kept in the project (`rule-kept`), a plan
 refused once, a choice, the mode set twice, a turn without a login and one with a
 wrong API key, and the answers about usage, context and login (`usage`,
-`context`, `usage-none`), put together from several sessions.
+`context`, `usage-none`), put together from several sessions, and commands
+after a slash (`commands`, without a login).
 Content is invented; ids and paths are replaced, usage and long lists cut.
 Recording again uses the maintainer's plan and needs their approval,
-except for the two failed logins: they need no account, only an empty
+except for the two failed logins and `commands`: they need no account, only an empty
 `HOME` and `CLAUDE_CONFIG_DIR` and, for the second, an invented
 `ANTHROPIC_API_KEY`.
 

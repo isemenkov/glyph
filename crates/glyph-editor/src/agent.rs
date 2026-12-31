@@ -37,6 +37,7 @@ mod progress;
 mod prompt;
 pub(crate) mod review;
 mod rules;
+mod slash;
 mod usage;
 
 use account::AgentAccounts;
@@ -50,6 +51,7 @@ use plan::Plans;
 use progress::{Over, Progress, STATUS_CHARS};
 use review::Review;
 use rules::{Offer, Rules};
+use slash::Slash;
 use usage::Usages;
 
 /// The experiment that turns the conversation on.
@@ -77,7 +79,7 @@ const MODE_ID: &str = "glyph-mode-";
 /// What the agent reads when its request cannot be shown.
 const UNREADABLE: &str = "Glyph cannot read this request, so it was refused.";
 
-pub(crate) const BUILTIN: [Command; 24] = [
+pub(crate) const BUILTIN: [Command; 26] = [
     Command {
         name: "exp_agents_new",
         doc: "Start a conversation with Claude in the project.",
@@ -88,6 +90,18 @@ pub(crate) const BUILTIN: [Command; 24] = [
         name: "exp_agents_stop",
         doc: "Stop what Claude is doing; the conversation goes on.",
         run: stop,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "exp_agents_clear",
+        doc: "Go to a fresh conversation with Claude in place of this one, which stays in the list; as /clear in the prompt.",
+        run: slash::clear,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "exp_agents_commands",
+        doc: "Go to the prompt to Claude and show the commands it can start with.",
+        run: slash::commands,
         scope: Scope::Global,
     },
     Command {
@@ -384,6 +398,7 @@ struct Conversation {
     prompt: DocumentId,
     state: State,
     modes: Modes,
+    slash: Slash,
     plans: Plans,
     transcript: Transcript,
     progress: Progress,
@@ -561,15 +576,32 @@ impl Editor {
         if !self.experiment(EXPERIMENT) {
             return;
         }
+        self.new_agent(checking);
+        if trusted {
+            self.agent_is_trusted();
+        } else {
+            self.say(self.trust_text(root));
+            self.ask_agent_trust();
+        }
+    }
+
+    /// Opens a conversation and shows it; whether its folder is trusted is
+    /// still to be said.
+    fn new_agent(&mut self, checking: Checking) {
         self.agents.park();
         self.agents.serial += 1;
         let id = self.agents.serial;
         let (document, prompt) = self.open_agent_documents();
-        let resumes = checking.resumes;
+        let Checking {
+            root,
+            resumes,
+            account,
+            ..
+        } = checking;
         self.agents.open = Some(Conversation {
             id,
-            root: root.to_path_buf(),
-            account: checking.account,
+            root: root.clone(),
+            account,
             told_login: false,
             session: resumes.as_ref().map(|found| found.session.clone()),
             first: resumes.as_ref().map(|found| found.first.clone()),
@@ -587,6 +619,7 @@ impl Editor {
             prompt,
             state: State::Untrusted,
             modes: Modes::default(),
+            slash: Slash::default(),
             plans: Plans::default(),
             transcript: Transcript::default(),
             progress: Progress::default(),
@@ -601,17 +634,11 @@ impl Editor {
             taken: None,
             context: None,
         });
-        self.agents.review = Some(Review::new(root.to_path_buf()));
+        self.agents.review = Some(Review::new(root));
         self.agents.comments.go_to(id);
         self.name_agent();
         self.show_agent();
         self.look_at_added();
-        if trusted {
-            self.agent_is_trusted();
-        } else {
-            self.say(self.trust_text(root));
-            self.ask_agent_trust();
-        }
     }
 
     fn open_agent_documents(&mut self) -> (DocumentId, DocumentId) {
@@ -656,8 +683,8 @@ impl Editor {
         }
     }
 
-    /// Starts the process for the first prompt, or for the next one after
-    /// it ended.
+    /// Starts the process for the first prompt or a `/` before it, or for
+    /// the next prompt after it ended.
     fn start_agent(&mut self) {
         let Some(open) = self
             .agents
@@ -677,6 +704,7 @@ impl Editor {
             rules: open.rules.give_again(),
         };
         self.requests.push(Request::Agent(request));
+        self.ask_commands();
         self.say_login_variable();
         self.start_agent_mode();
     }
@@ -799,7 +827,12 @@ impl Editor {
                 open.seen = Some(now);
             }
             for event in events {
+                // What comes after it is of a conversation Glyph does not show.
+                let over = event == Event::Reset;
                 editor.agent_event(event, now);
+                if over {
+                    break;
+                }
             }
         });
     }
@@ -893,6 +926,8 @@ impl Editor {
                 }
             }
             Event::Login { .. } => {}
+            Event::Commands(commands) => self.agent_commands(commands),
+            Event::Reset => self.agent_forgot(),
             Event::End(end) => self.agent_turn_ended(end),
             Event::Unknown { request, .. } => {
                 if request.is_some() {
@@ -985,6 +1020,9 @@ impl Editor {
                 }
             }
         });
+        if let Part::Whole(whole) = &text.part {
+            self.say_other_way(whole);
+        }
     }
 
     fn agent_refused(&mut self, id: &str, error: &str) {
@@ -1086,28 +1124,11 @@ impl Editor {
     }
 
     fn agent_gone(&mut self, end: AgentEnd) {
-        let Some(open) = &mut self.agents.open else {
-            return;
-        };
-        let worked = matches!(open.state, State::Working | State::Stopping);
-        open.state = State::Failed;
-        open.process = Process::None;
-        open.waits = None;
-        open.held.clear();
-        open.unkept = true;
-        for asked in &open.questions {
-            open.calls.remove(&asked.call);
-        }
-        let unknown = !std::mem::take(&mut open.calls).is_empty();
-        self.agents.comments.agent_gone(self.agents.current());
-        self.usage_agent_gone();
-        self.withdraw_questions();
-        self.end_agent_turn(Over::Gone);
         let again = match &self.agents.open {
             Some(open) if open.session.is_some() => "Your next prompt goes on with it.",
             _ => "Your next prompt starts it again.",
         };
-        self.say(match end {
+        let text = match end {
             AgentEnd::Missing => {
                 "**claude was not found: install Claude Code, or put its folder in PATH.**"
                     .to_owned()
@@ -1126,13 +1147,42 @@ impl Editor {
                 }
                 text
             }
-        });
+        };
+        self.agent_over(State::Failed, text);
+    }
+
+    /// The process of the current conversation is gone, or about to be; its
+    /// state is `state` then, and `text` says why.
+    fn agent_over(&mut self, state: State, text: String) {
+        let Some(open) = &mut self.agents.open else {
+            return;
+        };
+        let worked = matches!(open.state, State::Working | State::Stopping);
+        open.state = state;
+        open.process = Process::None;
+        open.waits = None;
+        open.held.clear();
+        open.unkept = true;
+        for asked in &open.questions {
+            open.calls.remove(&asked.call);
+        }
+        let unknown = !std::mem::take(&mut open.calls).is_empty();
+        self.agents.comments.agent_gone(self.agents.current());
+        self.usage_agent_gone();
+        self.withdraw_questions();
+        self.end_agent_turn(Over::Gone);
+        self.say(text);
         if unknown {
             self.ask_since();
         }
         if worked {
             self.save_after_answer();
         }
+    }
+
+    fn end_agent(&mut self, conversation: u64) {
+        self.requests
+            .push(Request::Agent(AgentRequest::End { conversation }));
     }
 
     fn agent_notice(&mut self, text: &str) {

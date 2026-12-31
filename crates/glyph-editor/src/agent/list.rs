@@ -781,8 +781,7 @@ impl Editor {
                     open.process = Process::None;
                 }
             });
-            self.requests
-                .push(Request::Agent(AgentRequest::End { conversation }));
+            self.end_agent(conversation);
         }
     }
 }

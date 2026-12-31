@@ -182,7 +182,20 @@ The second `ret`, and the lines that name Glyph's way.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Reading the commands in `incoming.rs`; the menu in `popup/complete.rs` | `glyph-agent/src/commands.rs` and `glyph-editor/src/popup/commands.rs` | Both files are long already |
+| The list comes from `initialize` | `system/commands_changed` replaces it too | Phase A: Claude Code tells it when a skill or plugin changes |
+| Every command that is not in the list is unknown | Those Claude Code has but leaves out of its list (`/help`, `/login`, `/resume`, …) are kept by name and sent at once | Phase A: it lists only what works here, so the line with Glyph's way would have come after a needless second `ret` |
+| An unknown command always needs a second `ret` | Not while a plan waits | The text is then what to change in the plan and runs nothing |
+| `/clear` opens a conversation | An empty one already open for the same folder and account is gone to, unless it has a draft or files | Else each `/clear` in an older one leaves another empty one |
+| `/login` and the others name `claude` | With the variable of the conversation's account, when it has one | Plain `claude` would change another account |
+| A new request or a change in the process in `glyph` | None: `AgentRequest::Ask` of change 367 starts no turn. Setting a mode while the agent rests goes through it too | Else quitting after `/` in `plan` waited for a turn that never ends |
+| Not named | Changing the account before the first prompt ends a process a `/` started, and its commands are forgotten | It runs with the account before |
 
 ## Status
 
-Planned.
+Done, except for the window by hand with the real `claude`. The full check
+is left to `CI`.
+
+| Deferred | Why | Where it would go |
+|---|---|---|
+| `/clear`, going back to the old conversation and `/compact` in the window with the real `claude` | Uses the maintainer's plan, to be asked for first | The trial of this change |

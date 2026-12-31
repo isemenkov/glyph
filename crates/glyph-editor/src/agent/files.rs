@@ -179,6 +179,28 @@ impl Adding {
 }
 
 impl super::Agents {
+    /// The files of the conversation `from` that were not sent, and those
+    /// on their way to it, go to the current one.
+    pub(super) fn move_files(&mut self, from: u64) {
+        let to = self.current();
+        let files = self
+            .parked
+            .iter_mut()
+            .find(|parked| parked.open.id == from)
+            .map(|parked| std::mem::take(&mut parked.open.files));
+        if let (Some(files), Some(open)) = (files, &mut self.open) {
+            open.files = Attachments {
+                selected: None,
+                ..files
+            };
+        }
+        for adding in &mut self.adding {
+            if adding.to == Some(from) {
+                adding.to = Some(to);
+            }
+        }
+    }
+
     /// Forgets the files that wait for a conversation to open.
     pub(super) fn forget_unplaced_files(&mut self) {
         self.adding.retain(|adding| adding.to.is_some());

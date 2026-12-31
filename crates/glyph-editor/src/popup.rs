@@ -7,8 +7,10 @@
 //! The menu also offers the words of the open documents after the
 //! server's items, and alone for a document without a server. On a path
 //! before the cursor it offers that directory's entries first, read on a
-//! worker, and no words.
+//! worker, and no words. At the start of an agent's prompt it offers the
+//! commands of the agent alone.
 
+mod commands;
 mod complete;
 mod hover;
 mod menu;
@@ -245,7 +247,8 @@ pub struct Menu {
     seq: u64,
     start: usize,
     since: ChangeSet,
-    /// The path items, then the server's, the snippets and the word items.
+    /// The path items, then the server's, the snippets and the word items;
+    /// or the commands of an agent alone.
     items: Vec<CompletionItem>,
     /// What each item's row shows.
     shown: Vec<Shown>,
@@ -732,6 +735,13 @@ impl Editor {
     /// After `text` was typed in insert mode: completion and signature
     /// help asked for as their triggers say.
     pub(crate) fn popups_typed(&mut self, text: &str, now: Instant) {
+        if self.command_word_here().is_some() {
+            self.window.popups.due = None;
+            if text.ends_with('/') || self.window.popups.settings.auto {
+                self.offer_commands();
+            }
+            return;
+        }
         let document = self.focused_view().document();
         let features = self.features(document).map(|(features, _)| features);
         let mut completion = features.and_then(|features| features.completion.clone());
@@ -797,6 +807,13 @@ impl Editor {
     /// After an insert-mode command other than typing changed the text,
     /// such as `backspace`.
     pub(crate) fn popups_edited(&mut self) {
+        if self.command_word_here().is_some() {
+            self.window.popups.due = None;
+            if self.window.popups.settings.auto {
+                self.offer_commands();
+            }
+            return;
+        }
         let incomplete = self
             .window
             .popups
@@ -941,10 +958,13 @@ impl Editor {
             .asking
             .as_ref()
             .is_none_or(|a| fits(a.view, a.document, a.start, a.path.as_ref()));
-        let menu_ok = popups
-            .menu
-            .as_ref()
-            .is_none_or(|m| fits(m.view, m.document, m.start, m.path.as_ref().map(|p| &p.dir)));
+        let command = self.command_word_here();
+        let menu_ok = popups.menu.as_ref().is_none_or(|m| {
+            if m.is_commands() {
+                return (m.view, m.document) == focused && command == Some(m.start);
+            }
+            fits(m.view, m.document, m.start, m.path.as_ref().map(|p| &p.dir))
+        });
         let ask_ok = popups
             .path_ask
             .as_ref()

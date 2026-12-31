@@ -55,6 +55,11 @@ pub enum Event {
         id: String,
         login: Result<Login, String>,
     },
+    /// What can be typed after a `/`, in place of what was told before;
+    /// empty when the agent did not say.
+    Commands(Vec<SlashCommand>),
+    /// The agent forgot the conversation and began another one.
+    Reset,
     /// The end of a turn.
     End(End),
     Unknown {
@@ -469,6 +474,23 @@ pub enum Cause {
     Skill(String),
     Plugin(String),
     Server(String),
+}
+
+/// A command a prompt can start with, after a `/`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SlashCommand {
+    /// One of an MCP server ends in ` (MCP)`, which is typed too.
+    pub name: String,
+    pub description: String,
+    /// The description for a list.
+    pub short: String,
+    /// What it takes after its name, as a hint.
+    pub takes: Option<String>,
+    /// Other names of it. A command that has one of them as its own name
+    /// goes first.
+    pub aliases: Vec<String>,
+    /// The agent's own, not one of the user, the project or a plugin.
+    pub builtin: bool,
 }
 
 /// How full the context of a conversation is.

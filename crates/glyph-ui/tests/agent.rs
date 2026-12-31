@@ -680,3 +680,15 @@ fn the_page_with_an_api_key() {
     ];
     assert_snapshot!(page(&answers));
 }
+
+#[test]
+fn the_commands_after_a_slash() {
+    let mut case = conversation(true).with_popups();
+    type_text(&mut case, "/co");
+    let told = Reader::new().feed(include_bytes!(
+        "../../glyph-agent/tests/fixtures/commands.out.jsonl"
+    ));
+    events(&mut case, told.into_iter().take(1).collect());
+    let mut case = case.keys("down");
+    assert_snapshot!(case.snapshot(true));
+}

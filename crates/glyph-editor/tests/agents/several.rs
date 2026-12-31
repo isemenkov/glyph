@@ -33,7 +33,7 @@ fn edit(id: &str) -> Event {
     })
 }
 
-fn session(id: &str) -> Event {
+pub(super) fn session(id: &str) -> Event {
     Event::Started(Session {
         id: id.to_owned(),
         model: String::new(),

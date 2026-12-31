@@ -1,5 +1,6 @@
 use serde_json::{Value, json};
 
+use crate::commands::COMMANDS_ID;
 use crate::event::{Choice, Keep, Mode, Rule};
 use crate::usage::{CONTEXT_ID, LOGIN_ID, USAGE_ID};
 
@@ -169,6 +170,13 @@ pub fn context(id: &str) -> Vec<u8> {
 #[must_use]
 pub fn login(id: &str) -> Vec<u8> {
     ask(LOGIN_ID, id, &json!({"subtype": "initialize"}))
+}
+
+/// Asks which commands a prompt can start with, `Event::Commands` comes
+/// back.
+#[must_use]
+pub fn commands(id: &str) -> Vec<u8> {
+    ask(COMMANDS_ID, id, &json!({"subtype": "initialize"}))
 }
 
 fn ask(kind: &str, id: &str, request: &Value) -> Vec<u8> {

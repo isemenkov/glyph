@@ -499,3 +499,22 @@ fn set_does_not_take_the_accounts() {
         );
     }
 }
+
+#[test]
+fn another_account_ends_the_agent_started_for_its_commands() {
+    let mut talk = Talk::on(two(), PERSONAL);
+    let known = glyph_agent::SlashCommand {
+        name: "usage".to_owned(),
+        ..Default::default()
+    };
+    talk.keys("/");
+    assert_eq!(talk.started_with(), [(1, Some(PathBuf::from(PERSONAL)))]);
+    talk.event(Event::Commands(vec![known]));
+    run(&mut talk.editor, "exp_agents_account", 1, talk.now);
+    talk.keys("down ret");
+    talk.there(WORK);
+    let ends = AgentRequest::End { conversation: 1 };
+    assert!(talk.all_requests().contains(&ends));
+    talk.keys("c");
+    assert_eq!(talk.started_with(), [(1, Some(PathBuf::from(WORK)))]);
+}

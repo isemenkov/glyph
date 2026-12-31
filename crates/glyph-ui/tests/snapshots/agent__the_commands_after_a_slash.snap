@@ -1,0 +1,63 @@
+---
+source: crates/glyph-ui/tests/agent.rs
+expression: case.snapshot(true)
+---
+view top 0
+background #1e1f22ff
+layer 0
+layer 1
+  base #1e1f22ff
+  base 70.80 322.00 489.20 20.00 #26282eff
+  under 0.00 0.00 70.80 294.00 #1e1f22ff
+  under 70.80 4.00 8.40 20.00 #43454aff
+  under 0.00 294.00 560.00 24.00 #2b2d30ff
+  under 0.00 318.00 70.80 94.00 #1e1f22ff
+  under 0.00 322.00 70.80 20.00 #26282eff
+  under 0.00 412.00 560.00 24.00 #2b2d30ff
+  text 0..1 at 24.80 4.00 clip 0.00 0.00 70.80 294.00 #4b5059ff
+    0 "  1"
+  text 1..2 at 70.80 4.00 clip 70.80 0.00 489.20 294.00 #bcbec4ff
+    0 ""
+  text 2..3 at 8.00 296.00 clip 0.00 294.00 560.00 24.00 #6f737aff
+    0 "Claude [RO]"
+  text 3..4 at 526.80 296.00 clip 0.00 294.00 560.00 24.00 #6f737aff
+    1 "1:1"
+  text 4..5 at 24.80 322.00 clip 0.00 318.00 70.80 94.00 #a1a3abff
+    0 "  1"
+  text 5..6 at 70.80 322.00 clip 70.80 318.00 489.20 94.00 #bcbec4ff
+    0 "/co"
+  text 6..7 at 8.00 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
+    0 "INS  net  Claude · manual · ready"
+  text 7..8 at 442.80 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
+    1 "1:4  ret send"
+  over 96.00 322.00 2.00 20.00 #5a5d63ff
+layer 2
+layer 3
+  under 54.00 342.00 498.00 70.00 #43454aff
+  under 46.00 350.00 8.00 54.00 #43454aff
+  under 552.00 350.00 8.00 54.00 #43454aff
+  under 46.00 342.00 8.00 8.00 #43454aff corner tl square 46.00 342.00 8.00 8.00 outside #00000000
+  under 552.00 342.00 8.00 8.00 #43454aff corner tr square 552.00 342.00 8.00 8.00 outside #00000000
+  under 46.00 404.00 8.00 8.00 #43454aff corner bl square 46.00 404.00 8.00 8.00 outside #00000000
+  under 552.00 404.00 8.00 8.00 #43454aff corner br square 552.00 404.00 8.00 8.00 outside #00000000
+  under 54.00 343.00 498.00 68.00 #2b2d30ff
+  under 47.00 350.00 7.00 54.00 #2b2d30ff
+  under 552.00 350.00 7.00 54.00 #2b2d30ff
+  under 47.00 343.00 7.00 7.00 #2b2d30ff corner tl square 47.00 343.00 7.00 7.00 outside #00000000
+  under 552.00 343.00 7.00 7.00 #2b2d30ff corner tr square 552.00 343.00 7.00 7.00 outside #00000000
+  under 47.00 404.00 7.00 7.00 #2b2d30ff corner bl square 47.00 404.00 7.00 7.00 outside #00000000
+  under 552.00 404.00 7.00 7.00 #2b2d30ff corner br square 552.00 404.00 7.00 7.00 outside #00000000
+  under 54.00 347.00 498.00 20.00 #214283ff
+  under 47.00 350.00 7.00 17.00 #214283ff
+  under 552.00 350.00 7.00 17.00 #214283ff
+  under 47.00 347.00 7.00 3.00 #214283ff corner tl square 47.00 343.00 7.00 7.00 outside #00000000
+  under 552.00 347.00 7.00 3.00 #214283ff corner tr square 552.00 343.00 7.00 7.00 outside #00000000
+  text 8..11 at 51.00 347.00 clip 51.00 347.00 504.00 60.00 #bcbec4ff
+    1 "   code-review      Review the current diff or a PR for bugs"
+      3..5 #548af7ff
+      20..60 #6f737aff
+    2 "   context                        Show current context usage"
+      3..5 #548af7ff
+      34..60 #6f737aff
+    3 "   usage Show session cost, plan usage, and what's contribu…"
+      9..62 #6f737aff

@@ -99,7 +99,7 @@ impl Editor {
         inserting.then_some(Ok(()))
     }
 
-    fn agent_prompt_is_blank(&self) -> bool {
+    pub(super) fn agent_prompt_is_blank(&self) -> bool {
         self.agents
             .open
             .as_ref()
@@ -109,18 +109,11 @@ impl Editor {
 
     /// Sends the text of the focused prompt and empties it.
     fn send_agent_prompt(&mut self, now: Instant) -> Result<(), EditorError> {
-        if !self.agent_takes_prompts() {
+        let text = self.focused_document().rope.to_string();
+        let text = text.trim_end();
+        if self.takes_slash_command(text, now)? || !self.agent_takes_prompts() {
             return Ok(());
         }
-        let Some(open) = &self.agents.open else {
-            return Ok(());
-        };
-        let Some(doc) = self.documents.get(&open.prompt) else {
-            return Ok(());
-        };
-        let len = doc.rope.len_chars();
-        let text = doc.rope.to_string();
-        let text = text.trim_end();
         let (files, named) = match self.files_to_send() {
             Ok(files) => files,
             Err(why) => {
@@ -137,9 +130,21 @@ impl Editor {
             open.files.clear();
         }
         self.window.popups.close_completion();
+        self.replace_agent_prompt("", now)
+    }
+
+    /// Puts `text` in place of what is in the focused prompt, as one step to
+    /// undo.
+    pub(super) fn replace_agent_prompt(
+        &mut self,
+        text: &str,
+        now: Instant,
+    ) -> Result<(), EditorError> {
         self.seal_focused();
-        let changes = ChangeSet::from_edits(len, [Edit::delete(0, len)])?;
-        let tx = Transaction::new(changes).with_selection(Selection::point(0));
+        let len = self.focused_document().rope.len_chars();
+        let changes = ChangeSet::from_edits(len, [Edit::replace(0, len, text)])?;
+        let end = Selection::point(text.chars().count());
+        let tx = Transaction::new(changes).with_selection(end);
         self.apply(self.window.focused, &tx, now)?;
         self.seal_focused();
         Ok(())

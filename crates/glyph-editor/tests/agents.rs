@@ -23,6 +23,7 @@ mod progress;
 mod review;
 mod rules;
 mod several;
+mod slash;
 mod usage;
 
 const ROOT: &str = "/w";
@@ -159,14 +160,14 @@ impl Talk {
     }
 
     /// Those made since the last call, but for the start of the process,
-    /// what is to be kept and what is asked about usage.
+    /// what is to be kept and what is asked about usage and commands.
     fn requests(&mut self) -> Vec<AgentRequest> {
         let mut requests = self.all_requests();
         requests.retain(|request| {
             !matches!(
                 request,
-                AgentRequest::Start { .. } | AgentRequest::Keep { .. } | AgentRequest::Ask { .. }
-            )
+                AgentRequest::Start { .. } | AgentRequest::Keep { .. }
+            ) && !matches!(request, AgentRequest::Ask { message, .. } if !is_mode(message))
         });
         requests
     }
@@ -195,6 +196,10 @@ impl Talk {
                     AgentRequest::Send {
                         conversation: 1,
                         message,
+                    }
+                    | AgentRequest::Ask {
+                        conversation: 1,
+                        message,
                     } => sent.push(message),
                     AgentRequest::Snapshot { step, .. } => {
                         self.editor.agent_snapshot(step, Err("not here".to_owned()));
@@ -221,6 +226,10 @@ impl Talk {
             .unwrap_or_else(|| panic!("no status"))
             .text
     }
+}
+
+fn is_mode(message: &[u8]) -> bool {
+    String::from_utf8_lossy(message).contains("set_permission_mode")
 }
 
 fn closed() -> [AgentRequest; 2] {

@@ -482,6 +482,9 @@ With the experiment `agents`
 | `ret` in insert mode of the prompt | Send the text; while a plan waits, as what to change in it; with none, open the question or plan waiting |
 | `A-ret` in insert mode of the prompt | Break the line |
 | `S-tab` in insert mode of the prompt | Go to the next mode: `manual`, `edits unasked`, `auto`, `plan`, and again ([agents.md](architecture/agents.md#modes)) |
+| `/` at the start of the prompt, in insert mode | A menu of commands ([agents.md](architecture/agents.md#commands-after-a-slash)): `down` / `up` choose, `tab` inserts, `ret` inserts a chosen row, else sends |
+| `ret` on `/clear`, `/new` or `/reset` | Go to a fresh conversation; this one stays in the list |
+| `ret` on an unknown command | Nothing the first time, the second sends it as text |
 | `@` at the start of a word, in insert mode of the prompt | Pick a file to add; its name takes the place of the `@` |
 | `up` on the prompt's first row, files added | A row for each file: `up` / `down` choose one, `A-d` removes it, `down` from the last or `esc` goes back; any other key goes back and does what it does |
 | `ret` in normal mode of either, a question or plan waiting | Open it |
@@ -490,6 +493,9 @@ With the experiment `agents`
 | `a` on an open question, a rule offered | Show the rule whole ([agents.md](architecture/agents.md#rules)); then `y` allows what it covers in this conversation, `p` keeps it in the project, `esc` / `C-c` goes back |
 | `esc`, `C-c` on an open question | Leave it for later |
 | any other key there | Nothing |
+
+`exp_agents_clear` and `exp_agents_commands` do the same as `/clear` and a
+`/` in an empty prompt; no key is bound to them.
 
 An open question and the rule shown take no answer in their first 0.3 s,
 counted again from each key pressed meanwhile.

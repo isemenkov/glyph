@@ -72,6 +72,10 @@ impl Modes {
             .unwrap_or(AgentMode::Ask)
     }
 
+    pub(super) fn is_plan(&self) -> bool {
+        self.chosen == AgentMode::Plan
+    }
+
     pub(super) fn next_name(&self) -> String {
         name(&self.next())
     }
@@ -177,7 +181,26 @@ impl Editor {
         open.modes.told.push_back(open.modes.chosen.clone());
         let id = format!("{MODE_ID}{}", open.modes.count);
         let message = glyph_agent::set_mode(&id, &open.modes.chosen);
-        self.tell_agent(message);
+        if open.state.rests() && open.waits.is_none() {
+            let id = open.id;
+            self.ask_agent(id, message);
+        } else {
+            self.tell_agent(message);
+        }
+    }
+
+    /// The mode a fresh conversation begins in: `plan` when the one before
+    /// it was in that, else `manual`.
+    pub(super) fn begin_agent_mode(&mut self, plan: bool) {
+        let mode = if plan {
+            AgentMode::Plan
+        } else {
+            AgentMode::Ask
+        };
+        let differs = |open: &Conversation| open.modes.chosen != mode;
+        if self.agents.open.as_ref().is_some_and(differs) {
+            self.set_agent_mode(mode);
+        }
     }
 
     /// Tells the mode chosen if it still waits for that.
