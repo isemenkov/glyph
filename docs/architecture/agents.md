@@ -23,7 +23,12 @@ without a prompt yet. It is two documents: the conversation, read-only
 and generated, and below it the prompt, where the keys go in insert mode.
 Both are named after the first prompt, highlighted as Markdown and always
 wrap, so nothing asked about is cut at the edge. Closing one closes both
-and ends the agent; closing only the views keeps it.
+and ends the agent; closing only the views keeps it. The conversation
+shows its answers and the user's prompts as
+[rendered Markdown](editing-model.md#editor-state) (change
+[373](../plans/changes/373-rendered-markdown.md)); questions, calls and
+outputs are always drawn char by char, as a yes needs all of it in view.
+`space t m` switches to the text as written, from the prompt too.
 
 - **The prompt** has no tab, is never modified and kept in no recovery
   file. Its status line says what the agent may do, what it does and for
@@ -341,7 +346,8 @@ login. Asking uses nothing of the plan.
 mode `plan` the agent changes nothing and offers a plan (`Event::Plan`).
 
 - **The document**: read-only, Markdown, one for each conversation, shown
-  in its place. It holds the plan, and below it any other argument a yes
+  in its place, rendered but with link targets after their text, as a yes
+  accepts them. It holds the plan, and below it any other argument a yes
   would allow. `ret` in the conversation or the prompt opens it, as does
   `agent_plan`. When one arrives it opens as a question does, but the
   keys stay in the prompt when they were there.

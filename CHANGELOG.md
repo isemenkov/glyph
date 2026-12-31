@@ -4,6 +4,23 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.129] - 2026-12-31 (untagged)
+
+### Added
+
+- Markdown can be shown formatted instead of with its marks: headings,
+  bold, italic and code without delimiters, links as their text, lists
+  with bullets and task boxes, quotes, tables in columns. `space t m`
+  (`toggle_markdown_view`) switches the focused view; from the prompt to
+  Claude Code, the conversation above. Only what is drawn changes: a line
+  you edit shows as written, and copying gives the source.
+
+### Changed
+
+- Conversations with Claude Code and its plans open formatted. Questions,
+  commands and outputs still show char by char, and a plan shows its link
+  targets. Files open as they are written.
+
 ## [0.13.128] - 2026-12-31 (untagged)
 
 ### Added

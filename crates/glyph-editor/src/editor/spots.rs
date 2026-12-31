@@ -353,6 +353,7 @@ impl Editor {
             focused_at: v.focused_at,
             jumps: std::mem::take(&mut v.jumps),
             changes_shown: std::mem::take(&mut v.changes_shown),
+            markdown: std::mem::take(&mut v.markdown),
             selection,
             top,
             ..View::new(id)

@@ -62,6 +62,7 @@ macro_rules! queries {
             symbols: &[scm!($dir, "symbols")],
             blocks: &[scm!($dir, "blocks")],
             injections: &[],
+            conceal: &[],
         }
     };
 }
@@ -76,6 +77,7 @@ struct Queries {
     symbols: &'static [&'static str],
     blocks: &'static [&'static str],
     injections: &'static [&'static str],
+    conceal: &'static [&'static str],
 }
 
 const CSS: Queries = Queries {
@@ -106,6 +108,7 @@ const JAVASCRIPT: Queries = Queries {
     symbols: &[scm!("javascript", "symbols")],
     blocks: &[scm!("ecma", "blocks"), scm!("jsx", "blocks")],
     injections: &[],
+    conceal: &[],
 };
 const JSON: Queries = queries!("json");
 const LUA: Queries = queries!("lua");
@@ -116,6 +119,7 @@ const MARKDOWN: Queries = Queries {
     symbols: &[scm!("markdown", "symbols")],
     blocks: &[scm!("markdown", "blocks")],
     injections: &[scm!("markdown", "injections")],
+    conceal: &[scm!("markdown", "conceal")],
 };
 const MARKDOWN_INLINE: Queries = Queries {
     highlights: &[scm!("markdown_inline", "highlights")],
@@ -124,6 +128,7 @@ const MARKDOWN_INLINE: Queries = Queries {
     symbols: &[],
     blocks: &[],
     injections: &[scm!("markdown_inline", "injections")],
+    conceal: &[scm!("markdown_inline", "conceal")],
 };
 const PASCAL: Queries = queries!("pascal");
 const PHP: Queries = Queries {
@@ -142,6 +147,7 @@ const RUST: Queries = Queries {
     symbols: &[scm!("rust", "symbols")],
     blocks: &[scm!("rust", "blocks")],
     injections: &[],
+    conceal: &[],
 };
 const SCSS: Queries = Queries {
     highlights: &[
@@ -153,6 +159,7 @@ const SCSS: Queries = Queries {
     symbols: &[scm!("css", "symbols"), scm!("scss", "symbols")],
     blocks: &[scm!("css", "blocks"), scm!("scss", "blocks")],
     injections: &[],
+    conceal: &[],
 };
 const SQL: Queries = queries!("sql");
 const TOML: Queries = queries!("toml");
@@ -171,6 +178,7 @@ const TYPESCRIPT: Queries = Queries {
     symbols: &[scm!("typescript", "symbols")],
     blocks: &[scm!("ecma", "blocks"), scm!("typescript", "blocks")],
     injections: &[],
+    conceal: &[],
 };
 const TSX: Queries = Queries {
     highlights: &[
@@ -207,9 +215,10 @@ pub(crate) enum QueryKind {
     Symbols,
     Blocks,
     Injections,
+    Conceal,
 }
 
-const KINDS: usize = 6;
+const KINDS: usize = 7;
 
 type Compiled = OnceLock<Result<Query, String>>;
 
@@ -352,6 +361,7 @@ impl Grammar {
             QueryKind::Symbols => queries.symbols,
             QueryKind::Blocks => queries.blocks,
             QueryKind::Injections => queries.injections,
+            QueryKind::Conceal => queries.conceal,
         }
     }
 
@@ -367,6 +377,12 @@ impl Grammar {
             })
             .as_ref()
             .map_err(String::as_str)
+    }
+
+    /// Whether a rendered view of it differs from its source.
+    #[must_use]
+    pub const fn is_rendered(self) -> bool {
+        matches!(self, Self::Markdown)
     }
 
     /// Whether the grammar's `blocks.scm` names a node kind.
@@ -473,6 +489,18 @@ mod tests {
     }
 
     #[test]
+    fn only_markdown_has_marks_to_conceal() {
+        for grammar in GRAMMARS {
+            let markdown = matches!(grammar, Grammar::Markdown | Grammar::MarkdownInline);
+            assert_eq!(
+                !grammar.parts(QueryKind::Conceal).is_empty(),
+                markdown,
+                "{grammar}"
+            );
+        }
+    }
+
+    #[test]
     fn has_blocks_follows_the_blocks_file() {
         assert!(Grammar::Rust.has_blocks());
         assert!(!Grammar::MarkdownInline.has_blocks());
@@ -494,6 +522,7 @@ mod tests {
                 QueryKind::Symbols,
                 QueryKind::Blocks,
                 QueryKind::Injections,
+                QueryKind::Conceal,
             ] {
                 assert_eq!(grammar.query(kind).err(), None, "{grammar} {kind:?}");
             }

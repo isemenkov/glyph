@@ -70,8 +70,15 @@ impl Editor {
     pub(crate) fn layout_of<'a>(&'a self, v: &'a View) -> Option<ViewRows<'a>> {
         let doc = self.documents.get(&v.document)?;
         let rows = ViewRows::new(&v.rows, doc.rope.slice(..), self.wrap_of(v));
-        Some(match self.block_edges(v) {
+        let rows = match self.block_edges(v) {
             Some(edges) => rows.with_edges(edges),
+            None => rows,
+        };
+        Some(match self.rendered_of(v) {
+            Some(rendered) => {
+                let measure = self.caches.measure().map(|(measure, _)| measure);
+                rows.with_rendered(rendered, measure)
+            }
             None => rows,
         })
     }
@@ -152,42 +159,16 @@ impl Editor {
         source: BlockSource,
         blocks: Vec<Block>,
     ) -> Result<(), EditorError> {
-        let v = self.view(view)?;
-        let at_start = v.top == Top::default();
-        let above = self
-            .cursor_line_shown(v)
-            .then(|| {
-                let layout = self.layout_of(v)?;
-                Some(layout.units_between(v.top, self.cursor_row(v, &layout)?))
-            })
-            .flatten();
+        let held = self.held(view);
         self.set_blocks(view, source, blocks)?;
-        let v = self.view(view)?;
-        let top = if at_start {
-            Some(Top::default())
-        } else {
-            above.and_then(|above| {
-                let layout = self.layout_of(v)?;
-                Some(layout.backward_units(self.cursor_row(v, &layout)?, above))
-            })
-        };
-        if let Some(top) = top
-            && let Some(v) = self.views.get_mut(&view)
-        {
-            v.top = top;
-            if at_start && above.is_some() {
-                let follow = v.follow;
-                self.scroll_to_cursor_keeping(view, false);
-                if let Some(v) = self.views.get_mut(&view) {
-                    v.follow = follow;
-                }
-            }
+        if let Some(held) = held {
+            self.hold(view, held);
         }
         Ok(())
     }
 
     /// The row of `v`'s primary cursor.
-    fn cursor_row(&self, v: &View, layout: &ViewRows<'_>) -> Option<Top> {
+    pub(crate) fn cursor_row(&self, v: &View, layout: &ViewRows<'_>) -> Option<Top> {
         let text = self.documents.get(&v.document)?.rope.slice(..);
         Some(layout.row_of_pos(cursor::cursor_position(text, v.selection.primary())))
     }

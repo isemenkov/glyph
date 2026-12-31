@@ -47,6 +47,7 @@ mod labels;
 mod leave_project;
 mod lsp;
 mod macros;
+mod markdown_view;
 mod motions;
 mod mouse;
 mod move_text;

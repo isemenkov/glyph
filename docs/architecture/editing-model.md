@@ -443,6 +443,43 @@ commands. It builds on `glyph-core` for text and transactions,
   new blocks do. Inline diagnostics point past the inlays before
   their column; label jumps count them when the view is scrolled
   sideways.
+- **Rendered Markdown** (change [373](../plans/changes/373-rendered-markdown.md),
+  module `markdown_view`). A view can draw a Markdown document
+  formatted: `StandIn`s (`line_map.rs`) are chars of a line drawn as
+  another text, or not at all, over the unchanged source, so offsets,
+  search, comments, undo and what is copied stay those of the source.
+  They belong to the view, inlays to the document; `LineMap` turns char
+  offsets of a row into drawn ones for both.
+  - *Which views*: conversations and plans from the start, every other
+    document as written. `toggle_markdown_view` (`space t m`, `Markdown
+    rendered` / `Markdown as written`) sets `View::markdown` for the
+    focused view and its document, copied by a split, not in sessions;
+    from the prompt to an agent it switches the view above. A view that
+    shows inline changes or a side-by-side diff draws as written.
+  - *What*: the elements of `glyph_syntax::conceals`
+    ([syntax.md](syntax.md#rendered-markdown)). Markup only is hidden,
+    never HTML, comments, entities, a link's title or a fence's info
+    string. In a conversation only answers and the user's prompts are
+    rendered, questions, calls and outputs never; in a plan link targets
+    stay in view, and what comes with it stays as written.
+  - *As written*: in a document that can be edited each line a range of
+    the selection reaches, in all modes; in a read-only one a line whose
+    cursor stands on a hidden char, as after a search or jump. There
+    `h` / `l` step over hidden chars, word motions go on to a char that
+    shows, and `j` / `k` keep the column drawn.
+  - *Tables* (`markdown_view/table.rs`): columns padded to one width by
+    `unicode-width`, the alignment of the delimiter row kept; as written
+    when wider than the view, over 1 000 rows, or with a part the grammar
+    does not know.
+  - *Kept*: `Document::conceals` holds the lines read from the tree,
+    moved by edits and dropped as highlights are (`LineStore`, shared with
+    `line_spans.rs`); the labels links may name are read again only after
+    an edit near a `]:`; `View::rendered_lines` keeps the finished lines
+    between frames. The cursor's row stays where it is on screen when the
+    view switches or a new tree changes the lines above. Lines without a
+    tree and those over `HIGHLIGHT_LINE_LIMIT` show as written.
+  - *Columns*: wrapping, `x_of` / `pos_at_x`, label jumps and inline
+    diagnostics count stand-ins, each as one unbreakable piece.
 - **Color preview** (change [139](../plans/changes/139-color-preview.md),
   module `colors`). `InlaySource::Colors` puts a `Swatch` with `After`
   affinity before each color on a view's lines and 64 lines around

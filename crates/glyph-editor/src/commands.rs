@@ -575,6 +575,7 @@ pub fn builtin() -> impl Iterator<Item = Command> {
         .chain(surround::BUILTIN)
         .chain(diagnostic::BUILTIN)
         .chain(crate::lsp::inline_diagnostics::BUILTIN)
+        .chain(crate::markdown_view::BUILTIN)
         .chain(crate::lsp::colors::BUILTIN)
         .chain(crate::lsp::inlay_hints::BUILTIN)
         .chain(crate::lsp::code_lens::BUILTIN)
@@ -677,20 +678,28 @@ pub(crate) fn fit(text: RopeSlice<'_>, range: Range, mode: Mode) -> Range {
 }
 
 /// Moves each cursor to `to` of its cursor position; in select mode each
-/// range extends to it instead.
+/// range extends to it instead. A hidden char there gives way to the next
+/// one that shows.
 pub(crate) fn motion(
     ctx: &mut Context<'_>,
     to: impl Fn(RopeSlice<'_>, usize, usize, Mode) -> usize,
 ) -> Result<(), EditorError> {
     let (mode, count) = (ctx.mode(), ctx.count());
     let text = ctx.text().slice(..);
+    let layout = ctx.rendered_layout();
+    let rendered = layout.as_ref().and_then(ViewRows::stepped);
     let selection = ctx.selection().transform(|range| {
-        let pos = to(text, cursor::cursor_position(text, range), count, mode);
+        let from = cursor::cursor_position(text, range);
+        let mut pos = to(text, from, count, mode);
+        if let Some(rendered) = rendered {
+            pos = rendered.landing(from, cursor::clamp(text, pos, mode));
+        }
         match mode {
             Mode::Select => cursor::extend(text, range, cursor::clamp(text, pos, mode)),
             Mode::Normal | Mode::Insert => cursor::place(text, pos, mode),
         }
     });
+    drop(layout);
     ctx.set_selection(selection)
 }
 
@@ -847,6 +856,7 @@ fn row_motion(
         let down = direction == Direction::Forward;
         let (line, part) = layout.text_rows_from((line, part), count, down);
         let pos = layout.pos_at_x(line, part, x).unwrap_or(from);
+        let pos = shown_near(layout, pos, mode);
         let to = match mode {
             Mode::Select => cursor::extend(text, range, cursor::clamp(text, pos, mode)),
             Mode::Normal | Mode::Insert => cursor::place(text, pos, mode),
@@ -866,6 +876,14 @@ fn row_motion(
         (selection.clone(), xs)
     });
     (selection, sticky)
+}
+
+/// `pos` as a cursor of `mode` stands there, on the nearest char that
+/// shows where cursors step over hidden ones.
+pub(crate) fn shown_near(layout: &ViewRows<'_>, pos: usize, mode: Mode) -> usize {
+    layout.stepped().map_or(pos, |rendered| {
+        rendered.nearest(cursor::clamp(layout.text(), pos, mode))
+    })
 }
 
 /// The text row nearest `row`: at or below it when `down`, else at or
@@ -903,6 +921,7 @@ pub(crate) fn screen_row_motion(
         let target = to(index, layout.row_of_pos(from));
         let pos = text_row_near(layout, target, down)
             .map_or(from, |row| wanted.pos_on(layout, row, index, from, mode));
+        let pos = shown_near(layout, pos, mode);
         index += 1;
         let to = match mode {
             Mode::Select => cursor::extend(text, range, cursor::clamp(text, pos, mode)),
@@ -958,12 +977,48 @@ pub(crate) fn fitted(text: RopeSlice<'_>, selection: &Selection) -> Option<Selec
     (fitted != *selection).then_some(fitted)
 }
 
+/// Moves each cursor `count` graphemes within its line, over hidden chars
+/// without counting them.
+fn char_motion(ctx: &mut Context<'_>, right: bool) -> Result<(), EditorError> {
+    let step = if right {
+        cursor::char_right
+    } else {
+        cursor::char_left
+    };
+    let Some(layout) = ctx.rendered_layout() else {
+        return motion(ctx, step);
+    };
+    let text = ctx.text().slice(..);
+    let (mode, count) = (ctx.mode(), ctx.count());
+    let to: Vec<usize> = ctx
+        .selection()
+        .iter()
+        .map(|&range| {
+            let pos = cursor::cursor_position(text, range);
+            layout.stepped().map_or_else(
+                || step(text, pos, count, mode),
+                |rendered| rendered.step(pos, count, right, mode),
+            )
+        })
+        .collect();
+    drop(layout);
+    let mut to = to.into_iter();
+    let selection = ctx.selection().transform(|range| {
+        let pos = to.next().unwrap_or(range.head);
+        match mode {
+            Mode::Select => cursor::extend(text, range, cursor::clamp(text, pos, mode)),
+            Mode::Normal | Mode::Insert => cursor::place(text, pos, mode),
+        }
+    });
+    ctx.set_selection(selection)
+}
+
 fn move_char_left(ctx: &mut Context<'_>) -> Result<(), EditorError> {
-    motion(ctx, cursor::char_left)
+    char_motion(ctx, false)
 }
 
 fn move_char_right(ctx: &mut Context<'_>) -> Result<(), EditorError> {
-    motion(ctx, cursor::char_right)
+    char_motion(ctx, true)
 }
 
 fn move_line_down(ctx: &mut Context<'_>) -> Result<(), EditorError> {

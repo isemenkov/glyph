@@ -740,3 +740,38 @@ fn the_commands_after_a_slash() {
     let mut case = case.keys("down");
     assert_snapshot!(case.snapshot(true));
 }
+
+fn answer_in_markdown() -> Case {
+    let mut case = conversation(true);
+    type_text(&mut case, "Why does **send** fail?");
+    let mut case = case.keys("ret");
+    let text = "## Why it fails\n\nThe **limit** in `net.rs` is fixed, see \
+                [the docs](https://docs.rs/net).\n\n- [x] read it\n- [ ] retry\n\n\
+                ```rust\nlet tries = 3;\n```\n\n| Key | What |\n|---|---|\n| `retry` | *how often* |";
+    events(
+        &mut case,
+        vec![
+            Event::Text(Text {
+                block: 1,
+                part: Part::Whole(text.to_owned()),
+                parent: None,
+            }),
+            Event::End(End::Done),
+        ],
+    );
+    case.parsed()
+}
+
+#[test]
+fn an_answer_in_markdown_shows_rendered() {
+    assert_snapshot!(answer_in_markdown().snapshot(true));
+}
+
+#[test]
+fn an_answer_in_markdown_as_written() {
+    let mut case = answer_in_markdown();
+    case.editor
+        .run("toggle_markdown_view", Invocation::new(Instant::now()))
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_snapshot!(case.snapshot(true));
+}

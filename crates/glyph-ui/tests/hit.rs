@@ -5,11 +5,11 @@ use std::time::Instant;
 
 use common::Case;
 use glyph_config::Color;
-use glyph_core::Selection;
 use glyph_core::grapheme::next_grapheme_boundary;
+use glyph_core::{Rope, Selection};
 use glyph_editor::{
-    Affinity, Axis, Block, BlockSource, Inlay, InlayContent, InlaySource, Invocation, Mode, Role,
-    VirtualRow,
+    Affinity, Axis, Block, BlockSource, FileText, Inlay, InlayContent, InlaySource, Invocation,
+    Mode, ReadOnly, Role, VirtualRow,
 };
 use glyph_render::Rect;
 use glyph_ui::{Bar, HBar, Hit, Side};
@@ -820,4 +820,58 @@ fn clicks_on_an_inlay_go_to_its_char() {
         Hit::None,
         "drawn before the inlays changed"
     );
+}
+
+#[test]
+fn clicks_on_rendered_markdown_go_to_the_source() {
+    let source = "- [x] **ab** [cd](https://e.f) g\n> h\n\n| i | j |\n|---|---|\n| k | l |\n";
+    let file = FileText {
+        read_only: Some(ReadOnly::InvalidUtf8),
+        ..FileText::new(Rope::from_str(source))
+    };
+    let mut case = Case::file(file, "a.md").parsed();
+    let shown = source.find('h').unwrap_or_default();
+    let view = case.editor.focused();
+    assert_eq!(
+        case.editor
+            .set_selection(view, Selection::single(shown, shown + 1)),
+        Ok(())
+    );
+    case.editor
+        .run("toggle_markdown_view", Invocation::new(Instant::now()))
+        .unwrap_or_else(|err| panic!("{err}"));
+    case.scene(true);
+    let area = case.text_area(view);
+    let at = |cells: f32, row: f32| (area.x + cells * 8.4, area.y + 4.0 + 20.0 * row + 10.0);
+    let hits = |row: f32, cells: &[f32]| -> Vec<Option<char>> {
+        cells
+            .iter()
+            .map(|&cells| match case.hit(at(cells, row)) {
+                Hit::Text { pos, .. } => source.chars().nth(pos),
+                _ => None,
+            })
+            .collect()
+    };
+    let c = Some;
+    // `✓ ab cd g`, `│ h` and `k │ l`, each char at its left half.
+    assert_eq!(
+        hits(0.0, &[0.2, 2.2, 3.2, 5.2, 6.2, 8.2, 20.0]),
+        [c('-'), c('a'), c('b'), c('c'), c('d'), c('g'), c('\n')]
+    );
+    assert_eq!(hits(1.0, &[0.2, 2.2]), [c('>'), c('h')]);
+    assert_eq!(hits(5.0, &[0.2, 4.2]), [c('k'), c('l')]);
+    let line = source.find("|---").unwrap_or_default();
+    let Hit::Text { pos, .. } = case.hit(at(2.2, 4.0)) else {
+        panic!("no text");
+    };
+    assert!((line..=line + 9).contains(&pos), "{pos}");
+    toggle_off(&mut case);
+}
+
+/// Hits wait for the next frame after the view switches.
+fn toggle_off(case: &mut Case) {
+    case.editor
+        .run("toggle_markdown_view", Invocation::new(Instant::now()))
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(case.hit((100.0, 20.0)), Hit::None);
 }

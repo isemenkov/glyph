@@ -25,7 +25,7 @@ mod box_text;
 pub(crate) mod choice;
 pub(crate) mod comment_box;
 pub(crate) mod comments;
-mod conversation;
+pub(crate) mod conversation;
 pub(crate) mod files;
 pub(crate) mod list;
 mod message;
@@ -874,6 +874,26 @@ impl Editor {
         Some((open.document, open.prompt))
     }
 
+    /// What the conversation `document` shows says, item by item.
+    pub(crate) fn transcript_of(&self, document: DocumentId) -> Option<&Transcript> {
+        self.agents
+            .all()
+            .find(|open| open.document == document)
+            .map(|open| &open.transcript)
+    }
+
+    /// The view of the active window on the conversation, or on its plan
+    /// in its place.
+    pub(crate) fn view_above_prompt(&self, conversation: DocumentId) -> Option<ViewId> {
+        self.view_here(conversation).or_else(|| {
+            let open = self
+                .agents
+                .all()
+                .find(|open| open.document == conversation)?;
+            self.view_here(open.plans.document?)
+        })
+    }
+
     /// The view of the active window on the document.
     fn view_here(&self, document: DocumentId) -> Option<ViewId> {
         self.window
@@ -1376,6 +1396,7 @@ impl Editor {
         view.sticky_x = None;
         view.expansions = None;
         self.settle_view(id);
+        self.leave_hidden(id);
         self.scroll_to_cursor(id);
     }
 

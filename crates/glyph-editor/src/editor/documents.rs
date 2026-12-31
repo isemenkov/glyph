@@ -177,6 +177,7 @@ impl Editor {
         self.keep_undo_of(&doc);
         for view in self.views.values_mut() {
             view.changes_shown.remove(&id);
+            view.markdown.remove(&id);
         }
         for window in self.all_windows_mut() {
             window.preview_document.take_if(|preview| *preview == id);

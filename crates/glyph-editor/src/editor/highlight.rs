@@ -188,6 +188,7 @@ impl Editor {
         if !self.is_current(document, version) {
             return Err(tree);
         }
+        let rendered = self.before_reparse(document);
         let Some(doc) = self.documents.get_mut(&document) else {
             return Err(tree);
         };
@@ -205,10 +206,15 @@ impl Editor {
             changed.as_ref().map(|changed| &changed.syntax[..]),
         );
         let line_spans = doc.line_spans.get_mut();
-        match changed {
-            Some(changed) => line_spans.drop_bytes(&doc.rope, &changed.highlights),
-            None => line_spans.clear(),
+        let conceals = doc.conceals.get_mut();
+        if let Some(changed) = changed {
+            line_spans.drop_bytes(&doc.rope, &changed.highlights);
+            conceals.reparsed(&doc.rope, Some(&changed.highlights));
+        } else {
+            line_spans.clear();
+            conceals.reparsed(&doc.rope, None);
         }
+        self.document_reparsed(rendered);
         Ok(replaced)
     }
 

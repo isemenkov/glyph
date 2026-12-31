@@ -11,7 +11,7 @@ use glyph_config::Color;
 use glyph_core::{Range, Rope, Selection};
 use glyph_editor::{
     ActivityId, Affinity, Block, Diagnostic, Encoding, FileRequest, FileText, GitRequest, Hunk,
-    HunkKind, Inlay, InlayContent, Mode, RANK_CAP, ReadOnly, Request, Role, RoleSpan,
+    HunkKind, Inlay, InlayContent, Invocation, Mode, RANK_CAP, ReadOnly, Request, Role, RoleSpan,
     SearchRequest, SemanticToken, Severity, Stage, TokenKind, VirtualRow,
 };
 use glyph_render::Rgba;
@@ -3826,4 +3826,62 @@ fn beside_base() -> Case {
 #[test]
 fn a_side_by_side_diff_tints_both_sides_and_fills_the_shorter_one() {
     assert_snapshot!(beside_base().snapshot(false));
+}
+
+const MARKDOWN: &str = "# Why it *fails*\n\nThe **limit** in `net.rs`, see [the docs](https://a.b).\n\n\
+    - [x] read\n- retry\n\n> quoted\n\n---\n\n```rust\nlet a = 1;\n```\n\n\
+    | Key | What |\n|---|--:|\n| `ret` | Send |\n";
+
+fn markdown(selection: Selection, mode: Mode, rendered: bool) -> Case {
+    let mut case = Case::sized(MARKDOWN, Some("a.md"), (640.0, 460.0))
+        .parsed()
+        .mode(mode)
+        .select(selection);
+    if rendered {
+        case.editor
+            .run("toggle_markdown_view", Invocation::new(Instant::now()))
+            .unwrap_or_else(|err| panic!("{err}"));
+    }
+    case
+}
+
+#[test]
+fn a_markdown_file_as_written() {
+    let mut case = markdown(Selection::single(2, 3), Mode::Normal, false);
+    assert_snapshot!(case.snapshot(true));
+}
+
+#[test]
+fn a_rendered_markdown_file_with_the_cursor_line_as_written() {
+    let mut case = markdown(Selection::single(2, 3), Mode::Normal, true);
+    assert_snapshot!(case.snapshot(true));
+}
+
+#[test]
+fn a_bar_cursor_on_an_empty_line_leaves_the_others_rendered() {
+    let mut case = markdown(Selection::point(17), Mode::Insert, true);
+    assert_snapshot!(case.snapshot(true));
+}
+
+#[test]
+fn a_selection_across_hidden_marks_covers_what_shows() {
+    let file = FileText {
+        read_only: Some(ReadOnly::InvalidUtf8),
+        ..FileText::new(Rope::from_str(MARKDOWN))
+    };
+    let mut case = Case::file(file, "a.md").parsed();
+    case.editor
+        .run("toggle_markdown_view", Invocation::new(Instant::now()))
+        .unwrap_or_else(|err| panic!("{err}"));
+    let to = MARKDOWN.find("docs").unwrap_or_default() + 2;
+    let mut case = case.select(Selection::single(0, to));
+    let boxes = case.boxes(1, Theme::default().selection);
+    assert_eq!(
+        boxes.len(),
+        4,
+        "with the cells of two line breaks: {boxes:?}"
+    );
+    // `The limit in net.rs, see the do`
+    assert!((boxes[3].width - 31.0 * 8.4).abs() < 0.1, "{boxes:?}");
+    assert_snapshot!(case.snapshot(true));
 }

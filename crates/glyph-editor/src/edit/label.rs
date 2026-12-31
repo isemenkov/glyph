@@ -22,6 +22,7 @@ use crate::editor::Editor;
 use crate::error::EditorError;
 use crate::input::{KeyPress, char_argument, register_prefix};
 use crate::keymap::Lookup;
+use crate::line_map::{StandIn, is_drawn, stand_in_at};
 use crate::lsp::inlays::Inlays;
 use crate::mode::Mode;
 use crate::prompt::PromptKind;
@@ -220,7 +221,7 @@ fn same(c: char, typed: char) -> bool {
 }
 
 /// The pixels of a line's start a view without wrapping shows, its
-/// inlays taking room.
+/// inlays and stand-ins taking room.
 #[derive(Debug, Clone, Copy)]
 struct Columns<'m> {
     left: f32,
@@ -231,8 +232,9 @@ struct Columns<'m> {
 
 impl Columns<'_> {
     /// Whether the char `pos` of the line starting at `start` is drawn
-    /// between the edges, the inlays before it taking room.
-    fn shows(&self, text: RopeSlice<'_>, start: usize, pos: usize) -> bool {
+    /// between the edges, the inlays before it and the line's `stand_ins`
+    /// taking room.
+    fn shows(&self, text: RopeSlice<'_>, start: usize, pos: usize, stand_ins: &[StandIn]) -> bool {
         let inlays = self.inlays.between(start, pos + 1);
         let mut next = 0;
         let mut x = 0.0f32;
@@ -247,6 +249,11 @@ impl Columns<'_> {
             }
             if at >= pos {
                 return x >= self.left;
+            }
+            if let Some(stand_in) = stand_in_at(stand_ins, at - start) {
+                x += wrap::inlay_width(&stand_in.text, x, self.measure);
+                at = start + stand_in.chars.end;
+                continue;
             }
             let end = next_grapheme_boundary(text, at).max(at + 1);
             x += self.measure.width(&String::from(text.slice(at..end)), x);
@@ -329,6 +336,7 @@ fn scan(
             window: VecDeque::new(),
         };
         let inlays = columns.map_or_default(|columns| columns.inlays.between(row_start, end));
+        let stand_ins = layout.stand_ins(line);
         let mut next_inlay = 0;
         let mut pos = row_start;
         let mut x = 0.0f32;
@@ -339,8 +347,9 @@ fn scan(
             } else {
                 None
             };
+            let stand_in = stand_in_at(&stand_ins, pos - start);
             let shown = match columns {
-                None => true,
+                None => stand_in.is_none(),
                 Some(columns) => {
                     while let Some(inlay) = inlays.get(next_inlay).filter(|i| i.pos <= pos) {
                         x += wrap::inlay_width(inlay.content.text(), x, columns.measure);
@@ -348,6 +357,14 @@ fn scan(
                     }
                     if x >= columns.right {
                         break;
+                    }
+                    if let Some(stand_in) = stand_in {
+                        if stand_in.chars.start == pos - start {
+                            x += wrap::inlay_width(&stand_in.text, x, columns.measure);
+                        }
+                        ahead.skip_to(next);
+                        pos = next;
+                        continue;
                     }
                     let owned;
                     let grapheme: &str = if let Some(c) = single {
@@ -1110,7 +1127,8 @@ fn columns_of<'a>(
 }
 
 /// The screen row and column of the char `pos` in a view showing `rows`
-/// rows from `top`; `None` when it does not show.
+/// rows from `top`; `None` when it does not show, as a char a rendered
+/// view hides.
 fn shown_at(
     layout: &ViewRows<'_>,
     top: Top,
@@ -1127,7 +1145,10 @@ fn shown_at(
     let row = layout.distance(top, at, rows).filter(|&row| row < rows)?;
     let line = text.char_to_line(pos);
     let start = text.line_to_char(line);
-    if columns.is_some_and(|columns| !columns.shows(text, start, pos)) {
+    let stand_ins = layout.stand_ins(line);
+    if !is_drawn(&stand_ins, pos - start)
+        || columns.is_some_and(|columns| !columns.shows(text, start, pos, &stand_ins))
+    {
         return None;
     }
     let (s, _) = layout.span(line, layout.part_of(line, pos - start));
@@ -1308,9 +1329,11 @@ mod tests {
             measure: &measure,
             inlays: &Inlays::NONE,
         };
-        let shown: Vec<usize> = (0..=6).filter(|&pos| columns.shows(text, 0, pos)).collect();
+        let shown: Vec<usize> = (0..=6)
+            .filter(|&pos| columns.shows(text, 0, pos, &[]))
+            .collect();
         assert_eq!(shown, [2, 3]);
-        assert!(!columns.shows(text, 7, 8));
+        assert!(!columns.shows(text, 7, 8, &[]));
     }
 
     proptest! {

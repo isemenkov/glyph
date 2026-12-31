@@ -6,6 +6,7 @@
 
 use glyph_core::{Range, RopeSlice, Selection};
 
+use crate::commands::shown_near;
 use crate::cursor;
 use crate::document::DocumentId;
 use crate::edit::motion::{self, Class};
@@ -168,7 +169,7 @@ impl Wanted {
     pub(crate) fn of(v: &crate::view::View, layout: &ViewRows<'_>, mode: Mode) -> Self {
         let text = layout.text();
         let at = |range: Range| cursor::clamp(text, cursor::cursor_position(text, range), mode);
-        if layout.wraps() {
+        if layout.keeps_x() {
             return Self::Xs(v.sticky_xs().map_or_else(
                 || {
                     v.selection()
@@ -252,6 +253,7 @@ fn wanted_at(
     let pos = cursor::cursor_position(layout.text(), v.selection().primary());
     let index = v.selection().primary_index();
     let to = wanted.pos_on(layout, target, index, pos, mode);
+    let to = shown_near(layout, to, mode);
     Some((to, wanted))
 }
 
@@ -302,6 +304,18 @@ impl Editor {
         self.prompt().is_some() || self.picker().is_some() || self.waiting_paste().is_some()
     }
 
+    /// Where the pointer over the char `pos` of the view points: a hidden
+    /// one, as past the end of its line, gives way to one that shows.
+    fn pointed(&self, view: ViewId, pos: usize) -> usize {
+        self.views
+            .get(&view)
+            .and_then(|v| self.layout_of(v))
+            .map_or(pos, |layout| match layout.stepped() {
+                Some(_) => shown_near(&layout, pos, self.window.mode),
+                None => pos,
+            })
+    }
+
     /// A press at `pos` in the view's text: focuses the view and sets
     /// its selection by `unit` and `kind`, keeping the mode. A drag
     /// continues from it until `release`. False and no change while a
@@ -329,7 +343,7 @@ impl Editor {
         let doc = &self.documents[&document];
         let version = doc.version();
         let text = doc.text().slice(..);
-        let pos = pos.min(text.len_chars());
+        let pos = self.pointed(view, pos.min(text.len_chars()));
         let selection = self.views[&view].selection.clone();
         let (range, from) = match kind {
             ClickKind::Extend => {
@@ -397,7 +411,7 @@ impl Editor {
         }
         let mode = self.window.mode;
         let text = doc.text().slice(..);
-        let pos = pos.min(text.len_chars());
+        let pos = self.pointed(view, pos.min(text.len_chars()));
         let range = match drag.from {
             From::Unit(from, unit) => span(from, unit_at(text, pos, unit, mode)),
             From::Extend(primary) => extended(text, primary, pos, mode),

@@ -207,11 +207,19 @@ impl<'a> Context<'a> {
         self.editor.focused_document()
     }
 
-    /// The rows the focused view shows, when its lines wrap.
+    /// The rows the focused view shows, when vertical motions keep the x
+    /// on them.
     pub(crate) fn wrapped_layout(&self) -> Option<ViewRows<'_>> {
         self.editor
             .layout_of(self.editor.focused_view())
-            .filter(ViewRows::wraps)
+            .filter(ViewRows::keeps_x)
+    }
+
+    /// The rows the focused view shows, when it renders its document.
+    pub(crate) fn rendered_layout(&self) -> Option<ViewRows<'_>> {
+        self.editor
+            .layout_of(self.editor.focused_view())
+            .filter(ViewRows::is_rendered)
     }
 
     #[must_use]

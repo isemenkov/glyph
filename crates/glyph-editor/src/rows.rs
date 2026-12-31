@@ -7,9 +7,11 @@ use glyph_core::RopeSlice;
 use glyph_core::line_table::LineTable;
 
 use crate::code_block::BlockEdges;
+use crate::line_map::StandIn;
 use crate::lsp::inlays::Inlays;
+use crate::markdown_view::Rendered;
 use crate::markup::{Role, RoleSpan};
-use crate::wrap::{self, LineInlay, Measure, WrapCache};
+use crate::wrap::{self, Extras, LineInlay, Measure, WrapCache};
 
 /// The units of one row: heights in a view count quarter rows, so gaps
 /// stay whole numbers.
@@ -441,6 +443,10 @@ pub struct ViewRows<'a> {
     edges: Option<BlockEdges<'a>>,
     /// The offsets of the lines a walk will cross, when known.
     table: Option<LineTable<'a>>,
+    /// What the view draws otherwise, when it renders its document.
+    rendered: Option<Rendered<'a>>,
+    /// The measure of the view's text, wrapped or not.
+    measure: Option<&'a Measure>,
     /// The breaks of each line asked for.
     kept: RefCell<BTreeMap<usize, Arc<[usize]>>>,
 }
@@ -454,6 +460,8 @@ impl<'a> ViewRows<'a> {
             wrap,
             edges: None,
             table: None,
+            rendered: None,
+            measure: wrap.map(|wrap| wrap.measure),
             kept: RefCell::default(),
         }
     }
@@ -471,6 +479,47 @@ impl<'a> ViewRows<'a> {
     pub(crate) const fn with_edges(mut self, edges: BlockEdges<'a>) -> Self {
         self.edges = Some(edges);
         self
+    }
+
+    /// The rows of a view that renders its document.
+    #[must_use]
+    pub(crate) fn with_rendered(
+        mut self,
+        rendered: Rendered<'a>,
+        measure: Option<&'a Measure>,
+    ) -> Self {
+        self.rendered = Some(rendered);
+        self.measure = self.measure.or(measure);
+        self
+    }
+
+    /// Whether some lines may be drawn otherwise than as written.
+    #[must_use]
+    pub const fn is_rendered(&self) -> bool {
+        self.rendered.is_some()
+    }
+
+    /// The chars of `line` drawn as another text, sorted and not
+    /// overlapping; none on a line drawn as written.
+    #[must_use]
+    pub fn stand_ins(&self, line: usize) -> Arc<[StandIn]> {
+        self.rendered
+            .as_ref()
+            .map_or_default(|rendered| rendered.stand_ins(line))
+    }
+
+    /// The rendered text when cursors step over its hidden chars.
+    pub(crate) fn stepped(&self) -> Option<&Rendered<'a>> {
+        self.rendered
+            .as_ref()
+            .filter(|rendered| rendered.steps_over())
+    }
+
+    /// Whether vertical motions keep the x rather than the grapheme
+    /// column: where lines wrap, and where cursors stay on lines with
+    /// hidden chars.
+    pub(crate) fn keeps_x(&self) -> bool {
+        self.wrap.is_some() || (self.measure.is_some() && self.stepped().is_some())
     }
 
     /// The gap above the row at `top`, in units: one per code block
@@ -632,7 +681,10 @@ impl<'a> ViewRows<'a> {
         };
         let breaks = wrap.cache.breaks(
             content,
-            &inlays,
+            Extras {
+                inlays: &inlays,
+                stand_ins: &self.stand_ins(line),
+            },
             wrap.width,
             (wrap.measure, wrap.generation),
         );
@@ -940,28 +992,46 @@ impl<'a> ViewRows<'a> {
     }
 
     /// The x of the char `pos` from the start of its row, in logical
-    /// pixels; `None` without wrapping.
+    /// pixels, stand-ins taking the room they are drawn in; `None` where
+    /// motions do not keep it.
     #[must_use]
     pub fn x_of(&self, pos: usize) -> Option<f32> {
-        let wrap = self.wrap?;
+        let measure = self.measure.filter(|_| self.keeps_x())?;
         let pos = pos.min(self.text.len_chars());
         let line = self.text.char_to_line(pos);
         let offset = pos - self.text.line_to_char(line);
         let (start, _) = self.span(line, self.part_of(line, offset));
-        Some(wrap::x_at(self.content(line), start, offset, wrap.measure))
+        Some(wrap::x_at(
+            self.content(line),
+            start,
+            offset,
+            &self.stand_ins(line),
+            measure,
+        ))
     }
 
     /// The char of row `part` of `line` under `x` pixels from the row's
     /// start: the grapheme holding it, the row's last one right of its
-    /// text, the content end on the line's last row; `None` without
-    /// wrapping.
+    /// text, the content end on the line's last row; `None` where motions
+    /// do not keep it. A line that is drawn as written once a cursor is on
+    /// it counts as written.
     #[must_use]
     pub fn pos_at_x(&self, line: usize, part: usize, x: f32) -> Option<usize> {
-        let wrap = self.wrap?;
+        let measure = self.measure.filter(|_| self.keeps_x())?;
+        let stand_ins = self
+            .stepped()
+            .map_or_default(|rendered| rendered.stand_ins(line));
         let line = line.min(self.lines.saturating_sub(1));
         let (start, end) = self.span(line, part);
         let last = part + 1 >= self.parts(line);
-        let offset = wrap::offset_at(self.content(line), (start, end), x, last, wrap.measure);
+        let offset = wrap::offset_at(
+            self.content(line),
+            (start, end),
+            x,
+            last,
+            &stand_ins,
+            measure,
+        );
         Some(self.text.line_to_char(line) + offset)
     }
 }

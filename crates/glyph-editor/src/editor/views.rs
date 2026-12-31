@@ -151,6 +151,7 @@ impl Editor {
             height: old.height,
             width: old.width,
             jumps: old.jumps.clone(),
+            markdown: old.markdown.clone(),
             ..View::new(old.document)
         };
         let id = self.insert_view(view, axis);

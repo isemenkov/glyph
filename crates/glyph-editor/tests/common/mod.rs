@@ -10,7 +10,7 @@ use glyph_config::{Key, KeyCode, KeySequence, keymap};
 use glyph_core::{Range, Rope, Selection};
 use glyph_editor::{
     AgentRequest, DocumentId, Editor, EditorError, GitRequest, Invocation, KeyPress, Keymap, Mode,
-    Request, SyntaxRequest,
+    Request, SyntaxRequest, ViewId,
 };
 
 /// The requests the editor holds without the git repository ones that
@@ -369,4 +369,26 @@ pub(crate) fn try_keys(editor: &mut Editor, keys: &str) -> Result<(), EditorErro
 
 pub(crate) fn keys(editor: &mut Editor, typed: &str) {
     try_keys(editor, typed).unwrap_or_else(|err| panic!("{typed}: {err}"));
+}
+
+/// Each line of the view's document as the view draws it, without the
+/// breaks where it wraps.
+pub(crate) fn drawn(editor: &Editor, view: ViewId) -> Vec<String> {
+    let layout = editor.view_rows(view).unwrap_or_else(|err| panic!("{err}"));
+    let text = layout.text();
+    (0..text.len_lines())
+        .map(|line| {
+            let source: Vec<char> = text.line(line).chars().collect();
+            let mut out = String::new();
+            let mut at = 0;
+            for stand_in in layout.stand_ins(line).iter() {
+                assert!(at <= stand_in.chars.start && !stand_in.chars.is_empty());
+                out.extend(&source[at..stand_in.chars.start]);
+                out.push_str(&stand_in.text);
+                at = stand_in.chars.end;
+            }
+            out.extend(&source[at..]);
+            out.trim_end_matches(['\n', '\r']).to_owned()
+        })
+        .collect()
 }

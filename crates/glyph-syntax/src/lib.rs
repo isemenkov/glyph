@@ -2,14 +2,15 @@
 //! over a `Rope`: compiled-in grammars, incremental re-parse through
 //! `InputEdit`s, highlight spans for a byte range, node and text object
 //! ranges around a byte range, the indentation of a new line, the
-//! outline of definitions, the blocks around a byte range and a
-//! script's imports, exports and Vue component tags. Code of
-//! another language inside a document (HTML in PHP, script and style in
-//! HTML) parses as injection layers, each innermost one taking over the
-//! bytes it covers. No threads and no I/O; callers run `parse` on a
+//! outline of definitions, the blocks around a byte range, the marks a
+//! rendered view of Markdown hides and a script's imports, exports and
+//! Vue component tags. Code of another language inside a document (HTML
+//! in PHP, script and style in HTML) parses as injection layers, each
+//! innermost one taking over the bytes it covers. No threads and no I/O; callers run `parse` on a
 //! worker.
 
 mod block;
+mod conceal;
 mod edit;
 #[cfg(test)]
 mod fixtures;
@@ -24,6 +25,10 @@ mod parse;
 mod symbol;
 
 pub use block::code_blocks;
+pub use conceal::{
+    CellAlign, Conceal, ConcealKind, Conceals, Reference, Table, TableRow, conceals,
+    link_definitions, normalized_label, table_at,
+};
 pub use edit::input_edits;
 pub use grammar::{GRAMMARS, Grammar};
 pub use highlight::{HIGHLIGHT_LINE_LIMIT, Highlight, Span, highlights};

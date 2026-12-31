@@ -20,6 +20,7 @@ use crate::line_spans::LineSpans;
 use crate::lsp::diagnostic::{self, Diagnostic};
 use crate::lsp::inlays::Inlays;
 use crate::lsp::server_messages::ServerStatus;
+use crate::markdown_view::ConcealCache;
 use crate::popup::ServerFeatures;
 use crate::sync::{self, Synced};
 use crate::undo_file::UndoSnapshot;
@@ -158,6 +159,8 @@ pub struct Document {
     pub(crate) syntax: Option<Syntax>,
     /// The highlights per line, for the text and the tree.
     pub(crate) line_spans: RefCell<LineSpans>,
+    /// What a rendered view draws otherwise, for the text and the tree.
+    pub(crate) conceals: RefCell<ConcealCache>,
     /// Where the code blocks start and end, for the text and the tree.
     pub(crate) block_edges: RefCell<Edges>,
     /// The version the last parse was asked for at.
@@ -227,6 +230,7 @@ impl Document {
             shown: 0,
             syntax: None,
             line_spans: RefCell::default(),
+            conceals: RefCell::default(),
             block_edges: RefCell::default(),
             parse_asked: None,
             server: None,
@@ -346,6 +350,7 @@ impl Document {
     pub(crate) fn append_generated(&mut self, text: &str) {
         self.rope.insert(self.rope.len_chars(), text);
         self.line_spans.get_mut().clear();
+        self.conceals.get_mut().clear();
         self.history = History::new(self.rope.len_chars());
         self.saved = Some(self.history.current());
         self.version += 1;
@@ -412,6 +417,7 @@ impl Document {
         if self.syntax.as_ref().map(Syntax::grammar) != grammar {
             self.syntax = grammar.map(Syntax::new);
             self.line_spans.get_mut().clear();
+            self.conceals.get_mut().clear();
             self.parse_asked = None;
         }
     }
@@ -478,6 +484,7 @@ impl Document {
             self.line_spans
                 .get_mut()
                 .edited(changes, &before, &self.rope);
+            self.conceals.get_mut().edited(changes, &before, &self.rope);
         }
         self.block_edges.get_mut().edited(
             &before,

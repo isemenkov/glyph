@@ -442,6 +442,24 @@ language inside another parses as a layer of its own.
   dropped when an answer is kept (change
   [097](../plans/changes/097-frame-hot-paths.md)).
 
+### Rendered Markdown
+
+Since change [373](../plans/changes/373-rendered-markdown.md)
+`conceals(syntax, text, bytes)` (`conceal.rs`) gives what a rendered view
+draws otherwise in a byte range: the kind and bytes of each delimiter,
+bullet, task box, quote mark, thematic break, setext underline and link
+target, and the bytes of each table. The query `conceal.scm`, for
+`markdown` and `markdown_inline` alone (`Grammar::is_rendered`), names the
+nodes; the Rust side reads their bytes and leaves out one that no longer
+holds the marks it was parsed as, so a tree older than the text hides
+nothing else. A link that names its target by a label comes with the
+label: it is a link only with its definition (`link_definitions`). A link
+without text or with a target over a line end is left out. `table_at`
+gives a table's rows, cells and alignments. A definition with the label
+`x` is no definition to the grammar, which takes `[x]` for a task box, so
+links naming it show as written. How views draw them:
+[editing-model.md](editing-model.md#editor-state).
+
 ### Semantic tokens
 
 Since change [285](../plans/changes/285-semantic-tokens.md) a language

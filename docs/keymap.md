@@ -282,7 +282,8 @@ Not in `keymap.toml`; no binding may start with them.
 `space t w` and `space t b` flip a `config.toml` setting until the
 next reload; `space t d`, `space t c` and `space t a` last for the rest
 of the run; `space t i` lasts until its setting changes and the session
-keeps it; `space t h` changes the focused file alone.
+keeps it; `space t h` changes the focused file alone, and `space t m` the
+focused view of its document alone.
 
 | Keys | Command | What it does |
 |---|---|---|
@@ -291,6 +292,7 @@ keeps it; `space t h` changes the focused file alone.
 | `space t d` | `toggle_inline_diagnostics` | Show diagnostics inside the text, or stop showing them there |
 | `space t c` | `toggle_color_preview` | Show swatches before the colors written in files, or stop showing them |
 | `space t i` | `toggle_inlay_hints` | Show the language server's type and parameter hints inside lines, or stop showing them |
+| `space t m` | `toggle_markdown_view` | Show Markdown rendered in the view, or as it is written; from the prompt to an agent, in the conversation above |
 | `space t h` | `hex_toggle` | Read the file again as its hex dump, or from the dump back as text |
 | `space t a` | `toggle_inline_blame` | Show who last changed the cursor's line after its text, or stop showing it |
 

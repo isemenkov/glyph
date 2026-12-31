@@ -515,12 +515,12 @@ Since change [138](../plans/changes/138-inline-virtual-text.md) a
 pane draws the document's inlays
 ([editing-model.md](editing-model.md#editor-state)) inside its line
 rows. `Screen::new` takes the drawn lines' inlays from
-`Editor::inlays` and gives each line row an `InlayMap` (`glyph-ui`
-`inlay_map`) of those it shows: at a wrapped row's edge an inlay
+`Editor::inlays` and gives each line row a `LineMap` (`glyph-editor`
+`line_map`) of those it shows: at a wrapped row's edge an inlay
 shows on the row of the char it sticks to, past the content end on
 the last row; none in the git log and on conflict marker lines. The
 row's shaped line is its text with each inlay's text put in before
-its char (`insert_inlays`: syntax colors move with their chars, a span
+its char (`insert_texts`: syntax colors move with their chars, a span
 an inlay falls inside goes on after it, a text inlay takes its role's
 color, a swatch's two spaces draw clear), so horizontal scroll and the
 widest row count them. The map turns a row's char offsets into shaped
@@ -543,6 +543,19 @@ blocks against 559 µs, within noise; 881 µs with four inlays on every
 line (`scroll_frame_4k_inlays`); a 10 000-char line with 1 000
 swatches set anew and shaped each frame 295 µs
 (`long_line_swatches_frame_4k`).
+
+In a view that renders Markdown (change
+[373](../plans/changes/373-rendered-markdown.md)) the row's `LineMap`
+also holds the line's stand-ins (`ViewRows::stand_ins`), chars drawn as
+another text or not at all. `insert_texts` puts that text in their place
+in the look of the first of them, so a table's `│` or a link's text
+keeps its color. A cursor or selection edge on a char inside a stand-in
+is at the stand-in's edge, and a click on it goes to its first char.
+`Editor::rendered_generation` is part of what a drawn pane is checked
+against. A 4K frame of `CHANGELOG.md` (`frames -- markdown`, medians,
+2026-12-31) as written against rendered: 193 µs against 310 µs, 467 µs
+against 517 µs after a line scrolled, 705 µs against 918 µs after a typed
+char.
 
 Color swatches (change [139](../plans/changes/139-color-preview.md))
 are the first inlays a feature gives: a swatch before each color in
@@ -1201,11 +1214,11 @@ it costs no shaping and lands on the pixels shown.
   right of a row that is not its line's last, it hits the row's last
   grapheme, and the gutter beside any row of a line hits that line.
   A pane whose view changed document, version, `Top`, blocks
-  generation, inlays generation or wrapping since it was drawn answers
+  generation, inlays generation, rendered lines or wrapping since it was drawn answers
   `Hit::None`, so a press between an edit and the next frame is
   dropped, not mapped through old rows. Over an inlay (change
   [138](../plans/changes/138-inline-virtual-text.md)) the row's
-  `InlayMap` maps the shaped offset back to the inlay's char, on
+  `LineMap` maps the shaped offset back to the inlay's char, on
   either half of it; a line without inlays maps as before.
 - `TabBar`: the tab or `…` under the x, else `Hit::None`.
 - `DockPane` (change 080), asked before the panes: `Hit::DockEdge {

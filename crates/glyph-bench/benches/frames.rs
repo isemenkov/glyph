@@ -12,7 +12,9 @@
 //! key with its new tree and a frame. Then plain text of 1 MB and
 //! 10 MB blocked by indentation with lines at indent zero against the
 //! same text indented throughout: a typed key and a one-line scroll,
-//! each with a 4K frame.
+//! each with a 4K frame. Then this repository's changelog as written
+//! against rendered: a screen as it is, one line scrolled down then up,
+//! and a char typed then deleted.
 
 #![allow(clippy::expect_used)]
 
@@ -28,6 +30,7 @@ use glyph_render::{TextSettings, TextSystem};
 use glyph_syntax::{Changed, Tree};
 use glyph_ui::{Compositor, FrameInput, Minibuffer, Panes, TabBar, Theme, Viewport};
 
+const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
 const SOURCE: &str = include_str!("../fixtures/editor.rs");
 const DOCUMENT_LINES: usize = 20_000;
 const SECOND_TOP: usize = 2_000;
@@ -327,6 +330,86 @@ fn code_blocks_key_4k(bencher: Bencher, on: bool) {
         .expect("moved");
     editor.set_mode(Mode::Insert);
     black_box(compositor.frame(&editor, &mut text, INPUT));
+    let mut typed = false;
+    bencher.bench_local(|| {
+        if typed {
+            editor
+                .run("delete_char_backward", Invocation::new(Instant::now()))
+                .expect("deleted");
+        } else {
+            editor.insert_text("x", Instant::now()).expect("typed");
+        }
+        typed = !typed;
+        let _ = editor.take_requests();
+        black_box(compositor.frame(&editor, &mut text, INPUT))
+    });
+}
+
+/// The changelog wrapped, as written or rendered, the cursor in its
+/// middle and its views given their sizes.
+fn changelog(rendered: bool) -> (Editor, TextSystem, Compositor) {
+    let mut editor = editor_at(CHANGELOG, "/p/CHANGELOG.md");
+    let mut text = text_system();
+    let advances = std::sync::Arc::new(text.advances());
+    let (tab, cell) = (advances.tab(), advances.cell());
+    editor.set_measure(Measure::new(move |g| advances.advance(g), tab, cell));
+    editor.set_soft_wrap(true);
+    if rendered {
+        editor
+            .run("toggle_markdown_view", Invocation::new(Instant::now()))
+            .expect("rendered");
+    }
+    assert_eq!(editor.markdown_rendered(editor.focused()), rendered);
+    let mut compositor = compositor();
+    for Viewport {
+        view,
+        rows,
+        columns,
+        width,
+    } in compositor.viewports(&editor, &text, INPUT)
+    {
+        editor
+            .set_view_size(view, rows, columns)
+            .expect("view size");
+        editor.set_view_width(view, width).expect("view width");
+    }
+    let view = editor.focused();
+    let document = editor.focused_document().text();
+    let middle = document.line_to_char(document.len_lines() / 2);
+    editor
+        .set_selection(view, Selection::single(middle, middle + 1))
+        .expect("moved");
+    black_box(compositor.frame(&editor, &mut text, INPUT));
+    (editor, text, compositor)
+}
+
+/// A screen of the changelog as written, then rendered.
+#[divan::bench(args = [false, true])]
+fn markdown_4k(bencher: Bencher, rendered: bool) {
+    let (editor, mut text, mut compositor) = changelog(rendered);
+    bencher.bench_local(|| black_box(compositor.frame(&editor, &mut text, INPUT)));
+}
+
+/// The changelog scrolled one line down, then up, a frame after each.
+#[divan::bench(args = [false, true])]
+fn markdown_scroll_4k(bencher: Bencher, rendered: bool) {
+    let (mut editor, mut text, mut compositor) = changelog(rendered);
+    let view = editor.focused();
+    let mut down = true;
+    bencher.bench_local(|| {
+        let notch = if down { 1 } else { -1 };
+        down = !down;
+        assert!(editor.scroll_view(view, notch).expect("scrolled"));
+        black_box(compositor.frame(&editor, &mut text, INPUT))
+    });
+}
+
+/// A char typed then deleted in the middle of the changelog, a frame
+/// after each.
+#[divan::bench(args = [false, true])]
+fn markdown_key_4k(bencher: Bencher, rendered: bool) {
+    let (mut editor, mut text, mut compositor) = changelog(rendered);
+    editor.set_mode(Mode::Insert);
     let mut typed = false;
     bencher.bench_local(|| {
         if typed {

@@ -1,0 +1,61 @@
+---
+source: crates/glyph-ui/tests/agent.rs
+expression: answer_in_markdown().snapshot(true)
+---
+view top 0
+background #1e1f22ff
+layer 0
+layer 1
+  base #1e1f22ff
+  base 70.80 322.00 489.20 20.00 #26282eff
+  under 0.00 0.00 70.80 294.00 #1e1f22ff
+  under 171.60 264.00 8.40 20.00 #43454aff
+  under 0.00 294.00 560.00 24.00 #2b2d30ff
+  under 0.00 318.00 70.80 94.00 #1e1f22ff
+  under 0.00 322.00 70.80 20.00 #26282eff
+  under 0.00 412.00 560.00 24.00 #2b2d30ff
+  text 0..14 at 24.80 4.00 clip 0.00 0.00 70.80 294.00 #4b5059ff
+    4 "  5"
+    5 "  6"
+    6 "  7"
+    7 "  8"
+    8 "  9"
+    9 " 10"
+    10 " 11"
+    11 " 12"
+    12 " 13"
+    13 " 14"
+    14 " 15"
+    15 " 16"
+    16 " 17"
+    17 " 18"
+  text 14..28 at 70.80 4.00 clip 70.80 0.00 489.20 294.00 #bcbec4ff
+    4 "The limit in net.rs is fixed, see the docs."
+    5 ""
+    6 "✓ read it"
+    7 "□ retry"
+    8 ""
+    9 "rust"
+    10 "let tries = 3;"
+    11 ""
+    12 ""
+    13 "Key   │ What"
+    14 "──────┼──────────"
+    15 "retry │ how often"
+    16 ""
+    17 "Done in 0:05"
+  text 28..29 at 8.00 296.00 clip 0.00 294.00 560.00 24.00 #6f737aff
+    0 "Claude: Why does **send** fail? [RO]"
+  text 29..30 at 510.00 296.00 clip 0.00 294.00 560.00 24.00 #6f737aff
+    1 "18:13"
+  text 30..31 at 24.80 322.00 clip 0.00 318.00 70.80 94.00 #a1a3abff
+    0 "  1"
+  text 31..32 at 70.80 322.00 clip 70.80 318.00 489.20 94.00 #bcbec4ff
+    0 ""
+  text 32..33 at 8.00 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
+    0 "INS  net  Claude · manual · ready"
+  text 33..34 at 442.80 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
+    1 "1:1  ret send"
+  over 552.00 65.33 6.00 228.67 #ffffff26
+  over 70.80 322.00 2.00 20.00 #5a5d63ff
+layer 2

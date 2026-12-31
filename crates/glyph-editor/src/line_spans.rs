@@ -4,13 +4,29 @@ use std::ops::Range;
 use glyph_core::{ChangeSet, Operation, Rope};
 use glyph_syntax::{HIGHLIGHT_LINE_LIMIT, Span, Syntax};
 
+/// What is known of some lines of a text of `lines` lines. Edits drop the
+/// lines they touch and move the others.
+#[derive(Debug, Clone)]
+pub(crate) struct LineStore<T> {
+    pub(crate) lines: usize,
+    pub(crate) known: BTreeMap<usize, T>,
+}
+
+impl<T> Default for LineStore<T> {
+    fn default() -> Self {
+        Self {
+            lines: 0,
+            known: BTreeMap::new(),
+        }
+    }
+}
+
 /// A document's highlight spans per line, in bytes from the line start,
-/// for the text of `lines` lines and the document's tree. Edits move it;
-/// a new tree drops the lines whose syntax changed.
+/// for its text and its tree. Edits move it; a new tree drops the lines
+/// whose syntax changed.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct LineSpans {
-    lines: usize,
-    spans: BTreeMap<usize, Line>,
+    store: LineStore<Line>,
     #[cfg(test)]
     pub(crate) queried: usize,
 }
@@ -24,17 +40,17 @@ struct Line {
 
 impl LineSpans {
     pub(crate) fn clear(&mut self) {
-        self.spans.clear();
+        self.store.known.clear();
     }
 
     #[cfg(test)]
     pub(crate) fn get(&self, line: usize) -> Option<&[Span]> {
-        self.spans.get(&line).map(|line| &line.spans[..])
+        self.store.known.get(&line).map(|line| &line.spans[..])
     }
 
     #[cfg(test)]
     pub(crate) fn cached(&self) -> Vec<usize> {
-        self.spans.keys().copied().collect()
+        self.store.known.keys().copied().collect()
     }
 
     /// Queries the lines of `lines` not cached yet, consecutive ones in
@@ -42,13 +58,10 @@ impl LineSpans {
     /// no spans. A text of another line count than the cache's starts
     /// it over.
     pub(crate) fn fill(&mut self, syntax: &Syntax, text: &Rope, lines: Range<usize>) {
-        if self.lines != text.len_lines() {
-            self.spans.clear();
-            self.lines = text.len_lines();
-        }
+        self.store.fit(text);
         let mut run: Option<Range<usize>> = None;
         for line in lines.start..lines.end.min(text.len_lines()) {
-            if self.spans.contains_key(&line) {
+            if self.store.known.contains_key(&line) {
                 if let Some(run) = run.take() {
                     self.query(syntax, text, run);
                 }
@@ -59,7 +72,7 @@ impl LineSpans {
                 if let Some(run) = run.take() {
                     self.query(syntax, text, run);
                 }
-                self.spans.insert(
+                self.store.known.insert(
                     line,
                     Line {
                         len,
@@ -101,7 +114,7 @@ impl LineSpans {
                 }
                 next += 1;
             }
-            self.spans.insert(
+            self.store.known.insert(
                 line,
                 Line {
                     len,
@@ -118,7 +131,7 @@ impl LineSpans {
         let mut out: Vec<Span> = Vec::new();
         let end = lines.end.min(text.len_lines());
         let mut at: Option<(usize, usize)> = None;
-        for (&line, cached) in self.spans.range(lines.start..end.max(lines.start)) {
+        for (&line, cached) in self.store.known.range(lines.start..end.max(lines.start)) {
             let start = match at {
                 Some((next, byte)) if next == line => byte,
                 _ => text.line_to_byte(line),
@@ -142,14 +155,39 @@ impl LineSpans {
         out
     }
 
+    /// See `LineStore::edited`.
+    pub(crate) fn edited(&mut self, changes: &ChangeSet, before: &Rope, after: &Rope) {
+        self.store.edited(changes, before, after);
+    }
+
+    /// Drops the lines of `text` that the byte ranges reach.
+    pub(crate) fn drop_bytes(&mut self, text: &Rope, ranges: &[Range<usize>]) {
+        self.store.drop_bytes(text, ranges);
+    }
+
+    /// Keeps the lines inside one of `ranges` only.
+    pub(crate) fn keep(&mut self, ranges: &[Range<usize>]) {
+        self.store.keep(ranges);
+    }
+}
+
+impl<T> LineStore<T> {
+    /// Starts over for a text of another line count than the store's.
+    pub(crate) fn fit(&mut self, text: &Rope) {
+        if self.lines != text.len_lines() {
+            self.known.clear();
+            self.lines = text.len_lines();
+        }
+    }
+
     /// After `changes` turned `before` into `after`: drops the lines the
     /// changes touched and renumbers the lines after them.
     pub(crate) fn edited(&mut self, changes: &ChangeSet, before: &Rope, after: &Rope) {
         if self.lines != before.len_lines() {
-            self.spans.clear();
+            self.known.clear();
         }
         self.lines = after.len_lines();
-        if self.spans.is_empty() {
+        if self.known.is_empty() {
             return;
         }
         let touched = touched_lines(changes, before, after);
@@ -162,7 +200,7 @@ impl LineSpans {
             }
             return;
         }
-        let tail = self.spans.split_off(&first.old.start);
+        let tail = self.known.split_off(&first.old.start);
         let mut touched = touched.iter().peekable();
         let mut shift = 0;
         for (line, cached) in tail {
@@ -176,7 +214,7 @@ impl LineSpans {
                 continue;
             }
             if let Some(line) = line.checked_add_signed(shift) {
-                self.spans.insert(line, cached);
+                self.known.insert(line, cached);
             }
         }
     }
@@ -192,15 +230,16 @@ impl LineSpans {
         }
     }
 
-    fn remove(&mut self, lines: Range<usize>) {
-        while let Some((&line, _)) = self.spans.range(lines.clone()).next() {
-            self.spans.remove(&line);
+    /// Drops `lines`.
+    pub(crate) fn remove(&mut self, lines: Range<usize>) {
+        while let Some((&line, _)) = self.known.range(lines.clone()).next() {
+            self.known.remove(&line);
         }
     }
 
     /// Keeps the lines inside one of `ranges` only.
     pub(crate) fn keep(&mut self, ranges: &[Range<usize>]) {
-        self.spans
+        self.known
             .retain(|line, _| ranges.iter().any(|range| range.contains(line)));
     }
 }
@@ -309,11 +348,14 @@ mod tests {
     fn moved(text: &str, edits: Vec<Edit>) -> Vec<usize> {
         let before = Rope::from_str(text);
         let mut cache = LineSpans {
-            lines: before.len_lines(),
+            store: LineStore {
+                lines: before.len_lines(),
+                ..LineStore::default()
+            },
             ..LineSpans::default()
         };
         for line in 0..before.len_lines() {
-            cache.spans.insert(
+            cache.store.known.insert(
                 line,
                 Line {
                     len: before.line(line).len_bytes(),
@@ -323,7 +365,7 @@ mod tests {
         }
         let (changes, after) = edit(&before, edits);
         cache.edited(&changes, &before, &after);
-        assert_eq!(cache.lines, after.len_lines());
+        assert_eq!(cache.store.lines, after.len_lines());
         cache.cached()
     }
 

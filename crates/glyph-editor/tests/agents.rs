@@ -20,6 +20,7 @@ mod files;
 mod modes;
 mod plans;
 mod progress;
+mod rendered;
 mod review;
 mod rules;
 mod several;

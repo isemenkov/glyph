@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
@@ -11,6 +12,7 @@ use crate::git::diff::{ChangesBase, ChangesKey};
 use crate::git::diff_split::Paired;
 use crate::lsp::code_lens::LensKey;
 use crate::lsp::inline_diagnostics::DiagnosticsKey;
+use crate::markdown_view::RenderedLines;
 use crate::mode::Mode;
 use crate::rows::{RowMap, Top};
 use crate::wrap::WrapCache;
@@ -52,6 +54,11 @@ pub struct View {
     /// The documents whose changes the view shows inline when it shows
     /// them, and what against.
     pub(crate) changes_shown: BTreeMap<DocumentId, ChangesBase>,
+    /// The documents this view was switched to show rendered (`true`) or
+    /// as written.
+    pub(crate) markdown: BTreeMap<DocumentId, bool>,
+    /// The lines it renders, as `rendered_of` keeps them.
+    pub(crate) rendered_lines: RefCell<RenderedLines>,
     /// The view's part in a side-by-side diff, which shows no inline
     /// changes.
     pub(crate) paired: Option<Paired>,
@@ -141,6 +148,8 @@ impl View {
             move_run: None,
             jumps: JumpList::default(),
             changes_shown: BTreeMap::new(),
+            markdown: BTreeMap::new(),
+            rendered_lines: RefCell::default(),
             paired: None,
             changes_key: None,
             diagnostics_key: None,

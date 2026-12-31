@@ -6,8 +6,9 @@ use glyph_core::line_table::{LineSpan, LineTable};
 use glyph_core::{Range, RopeSlice};
 use glyph_editor::{
     Conflict, Document, DocumentId, Editor, EndOfLine, Focus, FollowX, Inlay, InlayContent,
-    JumpMark, LineInfo, LogView, Marker, Mode, ROW_UNITS, Role, RowMap, Severity, Span, Top, View,
-    ViewId, ViewRow, ViewRows, VirtualRow, conflicts_in, cursor_position, inlay_on_row,
+    JumpMark, LineInfo, LineMap, LogView, Marker, Mode, PLAIN_ROW, Piece, ROW_UNITS, Role, RowMap,
+    Severity, Span, StandIn, Top, View, ViewId, ViewRow, ViewRows, VirtualRow, conflicts_in,
+    cursor_position, inlay_on_row,
 };
 use glyph_render::{Carets, ColorSpan, Face, Layer, Quad, Rect, Rgba, Shape, TextRun};
 
@@ -15,7 +16,7 @@ use crate::component::{Component, Frame, Size, Viewport, clipped, is_empty, push
 use crate::graph;
 use crate::guides::{Cells, Pen};
 use crate::icons::Icon;
-use crate::inlay_map::{InlayMap, NO_INLAYS, insert_inlays};
+use crate::inlay_map::{Insert, insert_texts};
 use crate::lines::{Lines, Shaped};
 
 /// Above the first line; the gutter left of the text keeps it off the
@@ -162,10 +163,12 @@ pub(crate) struct Screen {
     pub(crate) line_height: f32,
     /// Whether the last drawn row is the view's last.
     pub(crate) end: bool,
-    /// The inlays on the drawn lines in the order they show, and each
-    /// drawn row's map of those it shows; no maps without inlays.
+    /// The inlays on the drawn lines in the order they show, the
+    /// stand-ins of each drawn row's line, and each drawn row's map of
+    /// those it shows; no maps without any.
     pub(crate) inlays: Arc<[Inlay]>,
-    pub(crate) maps: Vec<InlayMap>,
+    pub(crate) stand_ins: Vec<Arc<[StandIn]>>,
+    pub(crate) maps: Vec<LineMap>,
 }
 
 impl Screen {
@@ -180,13 +183,13 @@ impl Screen {
         let most = rows_in(area, line_height, f32::ceil) + 1;
         let layout = layout.with_lines(top.line..top.line.saturating_add(most));
         let mut screen = Self::from_layout(&layout, top, area, line_height);
-        screen.place_inlays(editor, id, layout.text());
+        screen.place_inlays(editor, id, &layout);
         Some(screen)
     }
 
-    /// The inlays of the drawn lines placed on their rows; none in the
-    /// git log and on conflict marker lines.
-    fn place_inlays(&mut self, editor: &Editor, id: ViewId, text: RopeSlice<'_>) {
+    /// The inlays and stand-ins of the drawn lines placed on their rows;
+    /// none in the git log and on conflict marker lines.
+    fn place_inlays(&mut self, editor: &Editor, id: ViewId, layout: &ViewRows<'_>) {
         if crate::gutter::log_of(editor, id).is_some() {
             return;
         }
@@ -194,21 +197,33 @@ impl Screen {
         let Ok(view) = editor.view(id) else {
             return;
         };
-        if inlays.is_empty() {
+        if layout.is_rendered() {
+            self.stand_ins = self
+                .rows
+                .iter()
+                .map(|row| match *row {
+                    ViewRow::Line { line, .. } => layout.stand_ins(line),
+                    ViewRow::Virtual { .. } => Arc::default(),
+                })
+                .collect();
+        }
+        if inlays.is_empty() && self.stand_ins.iter().all(|row| row.is_empty()) {
             return;
         }
+        let text = layout.text();
         let markers = markers(editor, view.document(), self.lines());
         let lines = text.len_lines();
         self.maps = self
             .rows
             .iter()
             .zip(&self.spans)
-            .map(|(row, &(s, e, last))| {
+            .enumerate()
+            .map(|(n, (row, &(s, e, last)))| {
                 let ViewRow::Line { line, .. } = *row else {
-                    return InlayMap::default();
+                    return LineMap::default();
                 };
                 if line >= lines || markers.iter().any(|&(at, _)| at == line) {
-                    return InlayMap::default();
+                    return LineMap::default();
                 }
                 let start = text.line_to_char(line);
                 let next = if line + 1 < lines {
@@ -217,7 +232,7 @@ impl Screen {
                     text.len_chars() + 1
                 };
                 let first = inlays.partition_point(|inlay| inlay.pos < start + s);
-                InlayMap::new(
+                LineMap::new(
                     inlays[first..]
                         .iter()
                         .enumerate()
@@ -226,16 +241,33 @@ impl Screen {
                         })
                         .map(|(k, inlay)| (first + k, (inlay.pos - start).min(e), inlay))
                         .filter(|&(_, at, inlay)| inlay_on_row(at, inlay.affinity, (s, e), last))
-                        .map(|(index, at, inlay)| (index, at - s, inlay)),
+                        .map(|(index, at, inlay)| {
+                            let chars = inlay.content.text().chars().count();
+                            (index, at - s, inlay.affinity, chars)
+                        }),
+                    self.stand_ins
+                        .get(n)
+                        .into_iter()
+                        .flat_map(|stand_ins| stand_ins.iter().enumerate())
+                        .filter(|(_, stand_in)| {
+                            s <= stand_in.chars.start && stand_in.chars.end <= e
+                        })
+                        .map(|(index, stand_in)| {
+                            (
+                                index,
+                                stand_in.chars.start - s..stand_in.chars.end - s,
+                                stand_in.text.chars().count(),
+                            )
+                        }),
                 )
             })
             .collect();
         self.inlays = inlays;
     }
 
-    /// Drawn row `n`'s inlays.
-    pub(crate) fn map(&self, n: usize) -> &InlayMap {
-        self.maps.get(n).unwrap_or(&NO_INLAYS)
+    /// Drawn row `n`'s inlays and stand-ins.
+    pub(crate) fn map(&self, n: usize) -> &LineMap {
+        self.maps.get(n).unwrap_or(&PLAIN_ROW)
     }
 
     #[allow(clippy::cast_precision_loss)]
@@ -293,6 +325,7 @@ impl Screen {
             line_height,
             end,
             inlays: Arc::new([]),
+            stand_ins: Vec::new(),
             maps: Vec::new(),
         }
     }
@@ -578,10 +611,9 @@ impl EditorPane {
                     n,
                     line,
                     content,
-                    start,
                     bytes: b0..b1,
                 };
-                push_inlaid(lines, screen, &row, colors, frame);
+                push_inlaid(lines, screen, &row, &colors, frame);
             } else if hidden.is_empty() {
                 push_row(lines, line, span, content, b0..b1, colors);
             } else {
@@ -961,7 +993,6 @@ struct Inlaid<'a> {
     n: usize,
     line: usize,
     content: RopeSlice<'a>,
-    start: usize,
     bytes: ops::Range<usize>,
 }
 
@@ -971,16 +1002,40 @@ fn push_inlaid(
     lines: &mut Lines,
     screen: &Screen,
     row: &Inlaid<'_>,
-    colors: Vec<ColorSpan>,
+    colors: &[ColorSpan],
     frame: &Frame<'_>,
 ) {
     let shown = String::from(row.content.byte_slice(row.bytes.clone()));
-    let inserts = screen.map(row.n).inlays().map(|(at, index)| {
-        let inlay = &screen.inlays[index];
-        let byte = row.content.char_to_byte(row.start + at) - row.bytes.start;
-        (byte, inlay.content.text(), inlay_span(inlay, frame))
+    let (mut chars, mut bytes) = (0, 0);
+    let ascii = shown.is_ascii();
+    let mut byte = |at: usize| {
+        if ascii {
+            return at.min(shown.len());
+        }
+        let rest = &shown[bytes..];
+        bytes += rest
+            .char_indices()
+            .nth(at - chars)
+            .map_or(rest.len(), |(byte, _)| byte);
+        chars = at;
+        bytes
+    };
+    let inserts = screen.map(row.n).placed().map(|placed| {
+        let (text, look) = match placed.piece {
+            Piece::Inlay(index) => {
+                let inlay = &screen.inlays[index];
+                (inlay.content.text(), Some(inlay_span(inlay, frame)))
+            }
+            Piece::StandIn(index) => (&*screen.stand_ins[row.n][index].text, None),
+        };
+        let start = byte(placed.chars.start);
+        Insert {
+            bytes: start..byte(placed.chars.end),
+            text,
+            look,
+        }
     });
-    let (shown, colors) = insert_inlays(&shown, colors, inserts);
+    let (shown, colors) = insert_texts(&shown, colors, inserts);
     lines.push_str_colored(row.line, &shown, colors);
 }
 
@@ -1157,7 +1212,7 @@ struct Row<'a> {
     end: usize,
     last: bool,
     carets: &'a Carets,
-    inlays: &'a InlayMap,
+    inlays: &'a LineMap,
 }
 
 impl Row<'_> {
@@ -1708,10 +1763,13 @@ impl<'a> Rows<'a> {
             };
             let y = self.y_of(n);
             for placed in map.placed() {
-                let x = self.origin.0 + carets.x(placed.shaped.start);
-                match &self.screen.inlays[placed.index].content {
+                let Piece::Inlay(index) = placed.piece else {
+                    continue;
+                };
+                let x = self.origin.0 + carets.x(placed.drawn.start);
+                match &self.screen.inlays[index].content {
                     InlayContent::Text { .. } => {
-                        let width = carets.x(placed.shaped.end) - carets.x(placed.shaped.start);
+                        let width = carets.x(placed.drawn.end) - carets.x(placed.drawn.start);
                         let rect = Rect::new(
                             x,
                             y + INLAY_INSET,
@@ -1727,8 +1785,7 @@ impl<'a> Rows<'a> {
                         }
                     }
                     InlayContent::Swatch { color } => {
-                        let cell =
-                            carets.x(placed.shaped.start + 1) - carets.x(placed.shaped.start);
+                        let cell = carets.x(placed.drawn.start + 1) - carets.x(placed.drawn.start);
                         let side = (cell * SWATCH_FILL).min(self.line_height).round();
                         let rect = Rect::new(
                             (x + (cell - side) / 2.0).round(),

@@ -9,8 +9,9 @@ use crate::command::{Command, Context, Scope};
 use crate::cursor;
 use crate::editor::Editor;
 use crate::error::EditorError;
+use crate::line_map::{StandIn, stand_in_at};
 use crate::lsp::diagnostic::{Diagnostic, Severity};
-use crate::lsp::inlays::Affinity;
+use crate::lsp::inlays::{Affinity, Inlays};
 use crate::markup::{Role, RoleSpan};
 use crate::mode::Mode;
 use crate::rows::{Block, BlockSource, Guide, RowGuide, VirtualRow};
@@ -66,6 +67,8 @@ pub(crate) struct DiagnosticsKey {
     wrap: Option<(u32, u64)>,
     /// The generation of the document's inlays.
     inlays: u64,
+    /// What the lines the view renders depend on; 0 for one that does not.
+    rendered: u64,
     settings: InlineDiagnostics,
 }
 
@@ -82,9 +85,16 @@ fn passes(severity: Severity, threshold: Option<Severity>) -> bool {
 
 /// The cells of `text` from its start to char `to`, tabs reaching the
 /// next multiple of `tab_width`, with the cells of the texts `inlays`
-/// show before the chars they are at, sorted, up to `to` itself. A `to`
-/// inside a grapheme counts the whole grapheme.
-fn column(text: RopeSlice<'_>, to: usize, tab_width: usize, inlays: &[(usize, &str)]) -> usize {
+/// show before the chars they are at, sorted, up to `to` itself, and
+/// those of `stand_ins` in place of their chars. A `to` inside a grapheme
+/// counts the whole grapheme, one inside a stand-in none of it.
+fn column(
+    text: RopeSlice<'_>,
+    to: usize,
+    tab_width: usize,
+    inlays: &[(usize, &str)],
+    stand_ins: &[StandIn],
+) -> usize {
     let mut at = 0;
     let mut cells = 0;
     let mut inlays = inlays.iter().peekable();
@@ -99,6 +109,18 @@ fn column(text: RopeSlice<'_>, to: usize, tab_width: usize, inlays: &[(usize, &s
         if at >= to {
             break;
         }
+        if let Some(stand_in) = stand_in_at(stand_ins, at) {
+            if to < stand_in.chars.end {
+                break;
+            }
+            cells += stand_in.text.width();
+            while at < stand_in.chars.end
+                && let Some(grapheme) = graphemes.next()
+            {
+                at += grapheme.chars().count();
+            }
+            continue;
+        }
         let Some(grapheme) = graphemes.next() else {
             break;
         };
@@ -111,6 +133,41 @@ fn column(text: RopeSlice<'_>, to: usize, tab_width: usize, inlays: &[(usize, &s
         at += grapheme.chars().count();
     }
     cells
+}
+
+/// The cells before the char `offset` of `line`, which starts at the char
+/// `start` of the text and at `breaks` its rows after the first, on its
+/// row with the inlays and stand-ins there.
+fn drawn_column(
+    line: RopeSlice<'_>,
+    (start, offset): (usize, usize),
+    breaks: &[usize],
+    (inlays, stand_ins): (&Inlays, &[StandIn]),
+    tab_width: usize,
+) -> usize {
+    let part = breaks
+        .iter()
+        .rev()
+        .find(|&&at| at <= offset)
+        .copied()
+        .unwrap_or_default();
+    let row_start = start + part;
+    let inlays: Vec<(usize, &str)> = inlays
+        .between(row_start, start + offset + 1)
+        .into_iter()
+        .filter(|inlay| inlay.pos > row_start || part == 0 || inlay.affinity == Affinity::After)
+        .map(|inlay| (inlay.pos - row_start, inlay.content.text()))
+        .collect();
+    let stand_ins: Vec<StandIn> = stand_ins
+        .iter()
+        .filter(|stand_in| stand_in.chars.start >= part)
+        .map(|stand_in| StandIn {
+            chars: stand_in.chars.start - part..stand_in.chars.end - part,
+            text: stand_in.text.clone(),
+        })
+        .collect();
+    let row = line.slice(part..);
+    column(row, offset - part, tab_width, &inlays, &stand_ins)
 }
 
 /// One row being laid out: its text, the roles of its bytes and its
@@ -503,12 +560,14 @@ impl Editor {
             width: v.width,
             wrap: wrap.map(|wrap| (wrap.width.to_bits(), wrap.generation)),
             inlays: doc.inlays.generation(),
+            rendered: self.rendered_of(v).map_or(0, |rendered| rendered.key()),
             settings,
         };
         if v.diagnostics_key == Some(key) {
             return;
         }
-        let wrapped = wrap.and_then(|_| self.layout_of(v));
+        let laid_out = self.layout_of(v);
+        let wrapped = laid_out.as_ref().filter(|_| wrap.is_some());
         let looked_at = if settings.other_lines.is_some() {
             0..text.len_lines()
         } else {
@@ -530,33 +589,20 @@ impl Editor {
                 continue;
             }
             let start = chars.start;
-            let breaks = wrapped.as_ref().map(|rows| rows.breaks(line));
+            let breaks = wrapped.map(|rows| rows.breaks(line));
+            let stand_ins = laid_out
+                .as_ref()
+                .map_or_default(|rows| rows.stand_ins(line));
             let placed: Vec<Placed<'_>> = shown
-                .map(|item| {
-                    let offset = item.start - start;
-                    let part = breaks.as_deref().map_or(0, |breaks| {
-                        breaks
-                            .iter()
-                            .rev()
-                            .find(|&&at| at <= offset)
-                            .copied()
-                            .unwrap_or(0)
-                    });
-                    let row_start = start + part;
-                    let from = text.slice(row_start..chars.end);
-                    let inlays: Vec<(usize, &str)> = doc
-                        .inlays
-                        .between(row_start, item.start + 1)
-                        .into_iter()
-                        .filter(|inlay| {
-                            inlay.pos > row_start || part == 0 || inlay.affinity == Affinity::After
-                        })
-                        .map(|inlay| (inlay.pos - row_start, inlay.content.text()))
-                        .collect();
-                    Placed {
-                        column: column(from, offset - part, self.settings.tab_width(), &inlays),
-                        item,
-                    }
+                .map(|item| Placed {
+                    column: drawn_column(
+                        text.slice(chars.clone()),
+                        (start, item.start - start),
+                        breaks.as_deref().unwrap_or_default(),
+                        (&doc.inlays, &stand_ins),
+                        self.settings.tab_width(),
+                    ),
+                    item,
                 })
                 .collect();
             lines.push(line);
@@ -972,15 +1018,29 @@ mod tests {
     #[test]
     fn columns_count_tabs_and_wide_chars() {
         let text = RopeSlice::from("\tab\u{4e2d}x");
-        assert_eq!(column(text, 0, 4, &[]), 0);
-        assert_eq!(column(text, 1, 4, &[]), 4);
-        assert_eq!(column(text, 3, 4, &[]), 6);
-        assert_eq!(column(text, 4, 4, &[]), 8);
-        assert_eq!(column(RopeSlice::from("ab\tc"), 3, 4, &[]), 4);
-        assert_eq!(column(RopeSlice::from("e\u{301}x"), 2, 4, &[]), 1);
-        assert_eq!(column(RopeSlice::from("ab"), 9, 4, &[]), 2);
+        assert_eq!(column(text, 0, 4, &[], &[]), 0);
+        assert_eq!(column(text, 1, 4, &[], &[]), 4);
+        assert_eq!(column(text, 3, 4, &[], &[]), 6);
+        assert_eq!(column(text, 4, 4, &[], &[]), 8);
+        assert_eq!(column(RopeSlice::from("ab\tc"), 3, 4, &[], &[]), 4);
+        assert_eq!(column(RopeSlice::from("e\u{301}x"), 2, 4, &[], &[]), 1);
+        assert_eq!(column(RopeSlice::from("ab"), 9, 4, &[], &[]), 2);
         let inlays = [(0, "xy"), (3, crate::SWATCH_TEXT), (4, "no")];
-        assert_eq!(column(RopeSlice::from("ab\tc"), 3, 4, &inlays), 10);
+        assert_eq!(column(RopeSlice::from("ab\tc"), 3, 4, &inlays, &[]), 10);
+    }
+
+    #[test]
+    fn columns_count_what_stands_in_for_chars() {
+        let made = |chars: ops::Range<usize>, text: &'static str| StandIn {
+            chars,
+            text: text.into(),
+        };
+        let text = RopeSlice::from("- [x] **bé** c");
+        let stand_ins = [made(0..5, "V"), made(6..8, ""), made(10..12, "")];
+        let at = |to| column(text, to, 4, &[], &stand_ins);
+        assert_eq!([at(0), at(3), at(5), at(6), at(8)], [0, 0, 1, 2, 2]);
+        assert_eq!([at(9), at(11), at(12), at(13)], [3, 4, 4, 5]);
+        assert_eq!(column(text, 8, 4, &[(6, "no")], &stand_ins), 4);
     }
 
     #[test]
@@ -1095,7 +1155,7 @@ mod tests {
                 .collect();
             inlays.sort_by_key(|&(pos, _)| pos);
             prop_assert_eq!(
-                column(text.slice(start..end), to, tab_width, &inlays),
+                column(text.slice(start..end), to, tab_width, &inlays, &[]),
                 stepped_column(text.slice(start..), to, tab_width, &inlays)
             );
         }

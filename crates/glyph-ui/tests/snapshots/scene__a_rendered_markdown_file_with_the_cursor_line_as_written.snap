@@ -1,0 +1,62 @@
+---
+source: crates/glyph-ui/tests/scene.rs
+expression: case.snapshot(true)
+---
+view top 0
+background #1e1f22ff
+layer 0
+layer 1
+  base #1e1f22ff
+  base 70.80 4.00 569.20 20.00 #26282eff
+  under 0.00 0.00 70.80 412.00 #1e1f22ff
+  under 0.00 4.00 70.80 20.00 #26282eff
+  under 87.60 4.00 8.40 20.00 #5a5d63ff
+  under 0.00 412.00 640.00 24.00 #2b2d30ff
+  text 0..1 at 24.80 4.00 clip 0.00 0.00 70.80 412.00 #a1a3abff
+    0 "  1"
+  text 1..19 at 24.80 24.00 clip 0.00 0.00 70.80 412.00 #4b5059ff
+    1 "  2"
+    2 "  3"
+    3 "  4"
+    4 "  5"
+    5 "  6"
+    6 "  7"
+    7 "  8"
+    8 "  9"
+    9 " 10"
+    10 " 11"
+    11 " 12"
+    12 " 13"
+    13 " 14"
+    14 " 15"
+    15 " 16"
+    16 " 17"
+    17 " 18"
+    18 " 19"
+  text 19..38 at 70.80 4.00 clip 70.80 0.00 569.20 412.00 #bcbec4ff
+    0 "# Why it *fails*"
+    1 ""
+    2 "The limit in net.rs, see the docs."
+    3 ""
+    4 "✓ read"
+    5 "• retry"
+    6 ""
+    7 "│ quoted"
+    8 ""
+    9 "──────────────────────────────────────────────────────────────────"
+    10 ""
+    11 "rust"
+    12 "let a = 1;"
+    13 ""
+    14 ""
+    15 "Key │ What"
+    16 "────┼─────"
+    17 "ret │ Send"
+    18 ""
+  text 38..39 at 8.00 414.00 clip 0.00 412.00 640.00 24.00 #9da0a8ff
+    0 "NOR  a.md"
+  text 39..40 at 430.40 414.00 clip 0.00 412.00 640.00 24.00 #9da0a8ff
+    1 "1:3  markdown  UTF-8  LF"
+layer 2
+  text 40..41 at 8.00 438.00 clip 0.00 436.00 640.00 24.00 #bcbec4ff
+    0 "Markdown rendered"

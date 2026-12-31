@@ -15,7 +15,10 @@ use crate::editor::scroll_off;
 use crate::error::EditorError;
 use crate::mode::Mode;
 use crate::mouse::{band, top_within};
-use crate::rows::{ROW_UNITS, ViewRow};
+use crate::rows::{ROW_UNITS, ViewRow, ViewRows};
+
+/// The most words a motion goes over to one that shows.
+const HIDDEN_WORDS: usize = 64;
 
 pub(crate) const BUILTIN: [Command; 25] = [
     Command {
@@ -588,7 +591,64 @@ pub(crate) fn goto_line_index(ctx: &mut Context<'_>, line: usize) -> Result<(), 
 
 fn word_motion(ctx: &mut Context<'_>, target: WordTarget, long: bool) -> Result<(), EditorError> {
     let count = ctx.count();
-    span_motion(ctx, |text, range| word(text, range, count, target, long))
+    shown_span_motion(ctx, |text, range| word(text, range, count, target, long))
+}
+
+/// `span_motion` that goes on where its cursor would stand on a char a
+/// rendered view hides, up to the next one that shows.
+fn shown_span_motion(
+    ctx: &mut Context<'_>,
+    to: impl Fn(RopeSlice<'_>, Range) -> Range,
+) -> Result<(), EditorError> {
+    if ctx
+        .rendered_layout()
+        .is_none_or(|layout| layout.stepped().is_none())
+    {
+        return span_motion(ctx, to);
+    }
+    let mode = ctx.mode();
+    let text = ctx.text().slice(..);
+    let layout = ctx.rendered_layout();
+    let rendered = layout.as_ref().and_then(ViewRows::stepped);
+    let spans: Vec<(Range, Range)> = ctx
+        .selection()
+        .iter()
+        .map(|&range| {
+            let mut span = to(text, range);
+            let Some(rendered) = rendered else {
+                return (range, span);
+            };
+            // A span of one grapheme becomes the block at its line's end.
+            let stand = |span: Range| {
+                let pos = cursor::cursor_position(text, span);
+                if mode == Mode::Normal && next_grapheme_boundary(text, span.from()) >= span.to() {
+                    cursor::clamp(text, pos, mode)
+                } else {
+                    pos
+                }
+            };
+            for _ in 0..HIDDEN_WORDS {
+                if rendered.is_shown(stand(span)) {
+                    return (range, span);
+                }
+                let next = to(text, span);
+                if next == span {
+                    break;
+                }
+                span = next;
+            }
+            let from = cursor::cursor_position(text, range);
+            let pos = rendered.landing(from, stand(span));
+            (range, cursor::block_at(text, pos))
+        })
+        .collect();
+    drop(layout);
+    span_motion(ctx, |_, range| {
+        spans
+            .iter()
+            .find(|(of, _)| *of == range)
+            .map_or(range, |&(_, span)| span)
+    })
 }
 
 fn move_next_word_start(ctx: &mut Context<'_>) -> Result<(), EditorError> {
@@ -646,7 +706,7 @@ fn till_prev_char(ctx: &mut Context<'_>) -> Result<(), EditorError> {
 fn goto_next_paragraph(ctx: &mut Context<'_>) -> Result<(), EditorError> {
     ctx.repeatable();
     let count = ctx.count();
-    span_motion(ctx, |text, range| {
+    shown_span_motion(ctx, |text, range| {
         next_paragraph(text, range, count, WHOLE_FILE_LIMIT)
     })
 }
@@ -654,7 +714,7 @@ fn goto_next_paragraph(ctx: &mut Context<'_>) -> Result<(), EditorError> {
 fn goto_prev_paragraph(ctx: &mut Context<'_>) -> Result<(), EditorError> {
     ctx.repeatable();
     let count = ctx.count();
-    span_motion(ctx, |text, range| {
+    shown_span_motion(ctx, |text, range| {
         prev_paragraph(text, range, count, WHOLE_FILE_LIMIT)
     })
 }

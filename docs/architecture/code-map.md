@@ -132,7 +132,7 @@ Domain `Syntax`. Topic: [syntax.md](syntax.md).
 
 | Crate | Files |
 |---|---|
-| `glyph-syntax` | All of it: `grammar.rs` (grammars), `parse.rs`, `edit.rs`, `inject.rs` and `layers.rs` (injections), `highlight.rs`, `indent.rs`, `object.rs` (text objects), `block.rs`, `symbol.rs`, `imports.rs`; queries in `../queries/<grammar>/` (`pascal/` since change 294), sample sources in `../tests/fixtures/<grammar>/` |
+| `glyph-syntax` | All of it: `grammar.rs` (grammars), `parse.rs`, `edit.rs`, `inject.rs` and `layers.rs` (injections), `highlight.rs`, `indent.rs`, `object.rs` (text objects), `conceal.rs` (what rendered Markdown hides), `block.rs`, `symbol.rs`, `imports.rs`; queries in `../queries/<grammar>/` (`pascal/` since change 294), sample sources in `../tests/fixtures/<grammar>/` |
 | `glyph-editor` | `editor/highlight.rs` (languages, parses, highlights), `line_spans.rs` (spans per line), `lsp/semantic.rs` (semantic tokens per line), `line_blocks.rs` (values per line in blocks, for the tokens), `code_block.rs`, `breadcrumbs.rs`, `lsp/symbols.rs` (outline), `edit/indent.rs`, `edit/object.rs`, `edit/object_motion.rs` (next and previous object, block edges), `edit/comment.rs` (toggle comments) |
 | `glyph` | `parse.rs` |
 | `glyph-config` | `languages.rs` |
@@ -171,7 +171,7 @@ and [Mouse](editing-model.md#mouse).
 
 | Crate | Files |
 |---|---|
-| `glyph-editor` | `window.rs`, `layout.rs` (splits), `view.rs` and `editor/views.rs`, `rows.rs`, `wrap.rs`, `editor/rows.rs` and `editor/caches.rs` (what a view shows per row), `prompt.rs`, `editor/prompt.rs`, `line.rs` (one-line input) and `typed.rs` (`:` commands), `dashboard.rs`, `breadcrumbs.rs`, `activity.rs`, `mouse.rs` |
+| `glyph-editor` | `window.rs`, `layout.rs` (splits), `view.rs` and `editor/views.rs`, `rows.rs`, `wrap.rs`, `line_map.rs` (chars to drawn text, for inlays and stand-ins), `markdown_view.rs` and `markdown_view/table.rs` (rendered Markdown), `editor/rows.rs` and `editor/caches.rs` (what a view shows per row), `prompt.rs`, `editor/prompt.rs`, `line.rs` (one-line input) and `typed.rs` (`:` commands), `dashboard.rs`, `breadcrumbs.rs`, `activity.rs`, `mouse.rs` |
 | `glyph-ui` | `compositor.rs`, `component.rs` (trait, options), `hit.rs`, `lines.rs`, `theme.rs`, `panes.rs`, `pane.rs`, `gutter.rs`, `scrollbar.rs`, `tab_bar.rs`, `breadcrumbs.rs`, `status_bar.rs`, `minibuffer.rs`, `spinner.rs`, `dashboard.rs`, `popup.rs`, `picker.rs`, `dock_pane.rs`, `icons.rs`, `guides.rs`, `rounded.rs`, `lib.rs` |
 | `glyph` | `clipboard.rs`, `keys.rs` and `mouse.rs` (`winit` events), `blink.rs`, `logo.rs`, `link.rs` (web links) |
 

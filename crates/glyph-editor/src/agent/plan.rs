@@ -33,6 +33,8 @@ pub(super) struct Plans {
     pub(super) document: Option<DocumentId>,
     /// The texts since the last plan accepted.
     versions: Vec<Rope>,
+    /// The lines of the last version before what comes with it.
+    prose: usize,
     /// The question about the last version, until it is answered.
     pub(super) waits: Option<String>,
     accepted: bool,
@@ -81,12 +83,13 @@ pub(super) fn changes(ctx: &mut Context<'_>) -> Result<(), EditorError> {
 }
 
 /// The plan as shown, with one break at its end. What else a yes would
-/// allow stands below it.
-fn text_of(plan: &Plan) -> Rope {
+/// allow stands below it, from the line given with the text on.
+fn text_of(plan: &Plan) -> (Rope, usize) {
     let mut text = conversation::prose(plan.text.trim_end());
     if text.trim().is_empty() {
         NO_TEXT.clone_into(&mut text);
     }
+    let prose = text.split('\n').count();
     for (name, value) in &plan.more {
         text.push_str("\n\nIt comes with ");
         text.push_str(&conversation::one_line(name));
@@ -94,7 +97,7 @@ fn text_of(plan: &Plan) -> Rope {
         text.push_str(&conversation::verbatim(value));
     }
     text.push('\n');
-    Rope::from_str(&text)
+    (Rope::from_str(&text), prose)
 }
 
 /// The change that makes `new` of `old`, line by line.
@@ -132,6 +135,14 @@ impl Conversation {
 }
 
 impl Editor {
+    /// The lines of the plan `document` shows before what comes with it.
+    pub(crate) fn plan_lines(&self, document: DocumentId) -> Option<usize> {
+        self.agents
+            .all()
+            .find(|open| open.plans.document == Some(document))
+            .map(|open| open.plans.prose)
+    }
+
     pub(super) fn plan_status(&self, document: DocumentId) -> Option<AgentStatus> {
         let open = self
             .agents
@@ -182,7 +193,9 @@ impl Editor {
         if std::mem::take(&mut plans.accepted) {
             plans.versions.clear();
         }
-        plans.versions.push(text_of(plan));
+        let (text, prose) = text_of(plan);
+        plans.versions.push(text);
+        plans.prose = prose;
         plans.waits = Some(plan.id.clone());
         plans.since = Some(now);
         plans.warned = false;
@@ -500,12 +513,15 @@ mod tests {
                 text,
                 more,
             })
-            .to_string()
         };
-        assert_eq!(plan("1. A\u{1b}\n\n", Vec::new()), "1. A\\u{1b}\n");
-        assert_eq!(plan(" \n", Vec::new()), "This plan has no text.\n");
+        let shown = |text: &str, more: Vec<(String, String)>| plan(text, more).0.to_string();
+        let more = vec![("allowed".to_owned(), "[\"ls\"]".to_owned())];
+        assert_eq!(plan("1. A\n2. B", more).1, 2);
+        assert_eq!(plan("1. A\n2. B", Vec::new()).1, 2);
+        assert_eq!(shown("1. A\u{1b}\n\n", Vec::new()), "1. A\\u{1b}\n");
+        assert_eq!(shown(" \n", Vec::new()), "This plan has no text.\n");
         assert_eq!(
-            plan("1. A", vec![("allowed".to_owned(), "[\"ls\"]".to_owned())]),
+            shown("1. A", vec![("allowed".to_owned(), "[\"ls\"]".to_owned())]),
             "1. A\n\nIt comes with allowed:\n\n    [\"ls\"]\n"
         );
     }

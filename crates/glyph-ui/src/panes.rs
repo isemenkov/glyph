@@ -6,7 +6,7 @@ use glyph_core::grapheme::prev_grapheme_boundary;
 use glyph_core::line_table::LineTable;
 use glyph_editor::{
     Area, Axis, BreadcrumbPart, CommentBox, DocumentId, Editor, Focus, FollowX, Gaps, LayoutRoom,
-    RowMap, Top, View, ViewEdge, ViewId, ViewRow,
+    LineMap, PLAIN_ROW, RowMap, Top, View, ViewEdge, ViewId, ViewRow,
 };
 use glyph_render::{Layer, Rect, TextSystem};
 
@@ -14,7 +14,6 @@ use crate::breadcrumbs::{Header, Spans};
 use crate::component::{BreadcrumbsMode, Component, Frame, Size, Viewport, is_empty, push_clipped};
 use crate::gutter::Gutter;
 use crate::hit::{Bar, EDGE_BAND, HBar, Hit, clamp_into, contains};
-use crate::inlay_map::{InlayMap, NO_INLAYS};
 use crate::lines::{Lines, Shaped};
 use crate::pane::{EditorPane, Screen, TOP_PADDING};
 use crate::scrollbar::{self, TickCache};
@@ -72,6 +71,8 @@ struct Key {
     top: Top,
     blocks: u64,
     inlays: u64,
+    /// The generation of the lines the view renders.
+    rendered: u64,
     wraps: bool,
     area: Rect,
     line_height: f32,
@@ -87,6 +88,7 @@ impl Key {
             top: view.anchor(),
             blocks: view.rows().generation(),
             inlays: editor.inlays_generation(pane.view),
+            rendered: editor.rendered_generation(pane.view),
             wraps: editor.wraps(pane.view),
             area: pane.text,
             line_height,
@@ -106,12 +108,14 @@ struct Drawn {
     top_row: usize,
     blocks: u64,
     inlays: u64,
+    /// The generation of the lines the view renders.
+    rendered: u64,
     wraps: bool,
     /// What each drawn row shows, and for text the char offsets of its
     /// start and end in the text and whether it is its line's last row.
     shown: Vec<(ViewRow, usize, usize, bool)>,
-    /// Each drawn row's inlays; none without inlays.
-    maps: Vec<InlayMap>,
+    /// Each drawn row's inlays and stand-ins; none without any.
+    maps: Vec<LineMap>,
     area: Rect,
     gutter: Rect,
     text: Rect,
@@ -187,6 +191,7 @@ impl Drawn {
                 && view.anchor() == self.top
                 && view.rows().generation() == self.blocks
                 && editor.inlays_generation(self.view) == self.inlays
+                && editor.rendered_generation(self.view) == self.rendered
                 && editor.wraps(self.view) == self.wraps
                 && editor
                     .document(self.document)
@@ -249,8 +254,8 @@ impl Drawn {
         Some(at)
     }
 
-    fn map(&self, n: usize) -> &InlayMap {
-        self.maps.get(n).unwrap_or(&NO_INLAYS)
+    fn map(&self, n: usize) -> &LineMap {
+        self.maps.get(n).unwrap_or(&PLAIN_ROW)
     }
 
     fn hit(&self, editor: &Editor, shaped: &TextSystem, point: (f32, f32)) -> Hit {
@@ -454,6 +459,7 @@ impl Panes {
             top_row,
             blocks: view.rows().generation(),
             inlays: editor.inlays_generation(pane.view),
+            rendered: editor.rendered_generation(pane.view),
             wraps: screen.wraps,
             shown: drawn,
             maps: screen.maps.clone(),
