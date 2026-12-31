@@ -122,7 +122,7 @@ impl Talk {
     }
 
     fn list_with(&mut self, earlier: Vec<Found>) -> Vec<Vec<String>> {
-        run(&mut self.editor, "exp_agents_list", 1, self.now);
+        run(&mut self.editor, "agent_list", 1, self.now);
         let ask = self
             .all_requests()
             .into_iter()
@@ -139,7 +139,7 @@ impl Talk {
 #[test]
 fn without_accounts_nothing_is_asked_or_shown() {
     let mut talk = Talk::with(accounts(&[]));
-    run(&mut talk.editor, "exp_agents_account", 1, talk.now);
+    run(&mut talk.editor, "agent_account", 1, talk.now);
     assert!(talk.editor.picker().is_none());
     assert_eq!(
         talk.editor.message(),
@@ -226,7 +226,7 @@ fn files_wait_for_the_account_and_go_with_an_esc() {
     );
     talk.requests();
     for choose in [false, true] {
-        run(&mut talk.editor, "exp_agents_new_with", 1, talk.now);
+        run(&mut talk.editor, "agent_new_with", 1, talk.now);
         assert_eq!(talk.requests(), [asked()]);
         talk.last(None);
         if choose {
@@ -265,7 +265,7 @@ fn files_wait_for_the_account_and_go_with_an_esc() {
     );
 
     talk.keys("esc");
-    run(&mut talk.editor, "exp_agents_account", 1, talk.now);
+    run(&mut talk.editor, "agent_account", 1, talk.now);
     talk.keys("w o r k ret");
     talk.there(WORK);
     let status = talk.editor.agent_status(talk.document("prompt to Claude"));
@@ -278,7 +278,7 @@ fn files_wait_for_the_account_and_go_with_an_esc() {
 fn before_the_first_prompt_the_account_changes_in_place() {
     let mut talk = Talk::on(two(), PERSONAL);
     assert_eq!(talk.state(), "Claude personal · manual · ready");
-    run(&mut talk.editor, "exp_agents_account", 1, talk.now);
+    run(&mut talk.editor, "agent_account", 1, talk.now);
     assert_eq!(
         talk.cells(),
         [
@@ -288,7 +288,7 @@ fn before_the_first_prompt_the_account_changes_in_place() {
     );
     talk.keys("esc");
     assert_eq!(talk.state(), "Claude personal · manual · ready");
-    run(&mut talk.editor, "exp_agents_account", 1, talk.now);
+    run(&mut talk.editor, "agent_account", 1, talk.now);
     talk.keys("down ret");
     assert_eq!(talk.requests(), [uses(WORK)]);
     talk.there(WORK);
@@ -307,7 +307,7 @@ fn after_the_first_prompt_another_account_starts_a_new_conversation() {
     let mut talk = Talk::on(two(), PERSONAL);
     talk.keys("o n e ret");
     assert_eq!(talk.started_with(), [(1, Some(PathBuf::from(PERSONAL)))]);
-    run(&mut talk.editor, "exp_agents_account", 1, talk.now);
+    run(&mut talk.editor, "agent_account", 1, talk.now);
     talk.keys("down ret");
     talk.requests();
     talk.there(WORK);
@@ -344,7 +344,7 @@ fn a_missing_folder_is_named_and_starts_nothing() {
     assert_eq!(talk.editor.documents().count(), 1);
 
     let mut talk = Talk::on(two(), PERSONAL);
-    run(&mut talk.editor, "exp_agents_account", 1, talk.now);
+    run(&mut talk.editor, "agent_account", 1, talk.now);
     talk.keys("down ret");
     talk.editor.agent_account_found(Path::new(WORK), gone());
     assert_eq!(talk.state(), "Claude personal · manual · ready");
@@ -407,7 +407,7 @@ fn an_earlier_conversation_goes_on_with_its_own_account() {
 #[test]
 fn the_accounts_named_go_with_the_question_for_the_list() {
     let mut talk = Talk::with(two());
-    run(&mut talk.editor, "exp_agents_list", 1, talk.now);
+    run(&mut talk.editor, "agent_list", 1, talk.now);
     let folders = talk
         .requests()
         .into_iter()
@@ -510,7 +510,7 @@ fn another_account_ends_the_agent_started_for_its_commands() {
     talk.keys("/");
     assert_eq!(talk.started_with(), [(1, Some(PathBuf::from(PERSONAL)))]);
     talk.event(Event::Commands(vec![known]));
-    run(&mut talk.editor, "exp_agents_account", 1, talk.now);
+    run(&mut talk.editor, "agent_account", 1, talk.now);
     talk.keys("down ret");
     talk.there(WORK);
     let ends = AgentRequest::End { conversation: 1 };

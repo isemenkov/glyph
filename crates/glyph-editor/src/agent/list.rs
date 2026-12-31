@@ -380,13 +380,13 @@ impl Editor {
     /// not.
     pub(super) fn agent_takes_prompts(&mut self) -> bool {
         let why = match &self.agents.open {
-            None => "no conversation is open, exp_agents_new starts one",
+            None => "no conversation is open, agent_new starts one",
             Some(open) if open.state == State::Untrusted => {
                 "answer first whether to start the agent here"
             }
             Some(open) if open.resumes.is_some() => "the earlier text is still being read",
             Some(open) if open.lost => {
-                "this conversation cannot be resumed, exp_agents_new starts a new one"
+                "this conversation cannot be resumed, agent_new starts a new one"
             }
             Some(_) => return true,
         };

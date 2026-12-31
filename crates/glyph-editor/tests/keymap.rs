@@ -53,7 +53,67 @@ fn builtin_keymap_resolves_against_builtin_commands() {
         })
         .collect();
     assert_eq!(bound, commands);
-    assert_eq!(keymap.len(), 546);
+    assert_eq!(keymap.len(), 606);
+}
+
+#[test]
+fn every_agent_command_has_its_key() {
+    let keymap = builtin();
+    let bound = [
+        ("space i n", "agent_new"),
+        ("space i N", "agent_clear"),
+        ("space i l", "agent_list"),
+        ("space i w", "agent_next_waiting"),
+        ("space i x", "agent_stop"),
+        ("space i b", "agent_tasks"),
+        ("space i S-tab", "agent_mode"),
+        ("space i /", "agent_commands"),
+        ("space i a", "agent_account"),
+        ("space i u", "agent_usage"),
+        ("space i i", "agent_add"),
+        ("space i I", "agent_new_with"),
+        ("space i t", "agent_talk"),
+        ("space i T", "agent_talk_open"),
+        ("space i z", "agent_talk_fold"),
+        ("space i r", "agent_review"),
+        ("space i R", "agent_reviewed"),
+        ("space i c", "agent_comment"),
+        ("space i C", "agent_comment_file"),
+        ("space i q", "agent_ask"),
+        ("space i e", "agent_comment_edit"),
+        ("space i d", "agent_comment_delete"),
+        ("space i m", "agent_comments"),
+        ("space i s", "agent_send"),
+        ("space i p", "agent_plan"),
+        ("space i P", "agent_plan_changes"),
+        ("space i y", "agent_plan_accept"),
+        ("space i Y", "agent_plan_accept_in"),
+        ("] m", "agent_comment_next"),
+        ("[ m", "agent_comment_prev"),
+    ];
+    for (key, command) in bound {
+        for mode in [Mode::Normal, Mode::Select] {
+            assert_eq!(
+                keymap.lookup(mode, &keys(key)),
+                Lookup::Command(command),
+                "{key}"
+            );
+        }
+    }
+    let editor = Editor::with_builtin_commands();
+    let commands: BTreeSet<&str> = editor
+        .registry()
+        .iter()
+        .map(|command| command.name)
+        .filter(|name| name.starts_with("agent_"))
+        .collect();
+    assert_eq!(
+        bound
+            .map(|(_, command)| command)
+            .into_iter()
+            .collect::<BTreeSet<_>>(),
+        commands
+    );
 }
 
 #[test]
@@ -491,7 +551,7 @@ fn empty_registry_rejects_every_binding() {
         &KeymapFile::default(),
         editor.registry(),
     );
-    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(317));
+    assert_eq!(resolved.map_err(|errors| errors.len()).err(), Some(347));
 }
 
 #[test]
@@ -591,8 +651,8 @@ fn redesigned_keys_run_their_commands() {
     }
     assert_eq!(n("space g"), Lookup::Prefix);
     assert_eq!(n("space t"), Lookup::Prefix);
+    assert_eq!(n("space i"), Lookup::Prefix);
     assert_eq!(n("space w"), Lookup::None);
-    assert_eq!(n("space i"), Lookup::None);
     assert_eq!(n("space G"), Lookup::None);
     assert_eq!(n("] q"), Lookup::None);
     assert_eq!(n("[ q"), Lookup::None);

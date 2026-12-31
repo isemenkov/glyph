@@ -159,7 +159,7 @@ system with a remote path:
 
 The editor refuses first where it can (`Editor::refused_remotely`):
 `git_*` commands say `git is not available over ssh`, and
-`global_search`, `grep`, `format*` and `exp_agents*` give the messages above, so no
+`global_search`, `grep`, `format*` and `agent_*` give the messages above, so no
 empty picker opens. `OpenProject` of a local project always starts a
 new local Glyph in a remote one, since the backend cannot change in
 place. File visits are not counted (`note_visit`), so the shared

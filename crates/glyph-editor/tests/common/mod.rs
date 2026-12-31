@@ -9,13 +9,13 @@ use std::time::Instant;
 use glyph_config::{Key, KeyCode, KeySequence, keymap};
 use glyph_core::{Range, Rope, Selection};
 use glyph_editor::{
-    DocumentId, Editor, EditorError, GitRequest, Invocation, KeyPress, Keymap, Mode, Request,
-    SyntaxRequest,
+    AgentRequest, DocumentId, Editor, EditorError, GitRequest, Invocation, KeyPress, Keymap, Mode,
+    Request, SyntaxRequest,
 };
 
 /// The requests the editor holds without the git repository ones that
-/// opening and closing files with a path make and the project `HEAD`
-/// reads of the dashboard.
+/// opening and closing files with a path make, the project `HEAD` reads
+/// of the dashboard and the read of a project's comments.
 pub(crate) fn taken(editor: &mut Editor) -> Vec<Request> {
     let mut requests = editor.take_requests();
     requests.retain(|request| {
@@ -25,7 +25,7 @@ pub(crate) fn taken(editor: &mut Editor) -> Vec<Request> {
                 GitRequest::Repo { .. }
                     | GitRequest::Forget { .. }
                     | GitRequest::ProjectHead { .. }
-            )
+            ) | Request::Agent(AgentRequest::ReadComments { .. })
         )
     });
     requests

@@ -340,7 +340,7 @@ fn each_conversation_has_its_own_count() {
     talk.event_in(2, tasks(&["c"]));
     talk.event_in(2, Event::End(End::Done));
     talk.keys("esc");
-    run(&mut talk.editor, "exp_agents_list", 1, talk.now);
+    run(&mut talk.editor, "agent_list", 1, talk.now);
     let count = |talk: &Talk, prompt: &str| {
         let rows = talk.listed().into_iter();
         rows.filter(|(_, first)| first == prompt)
@@ -385,7 +385,7 @@ fn the_process_stays_while_a_task_runs() {
 #[test]
 fn a_task_of_an_earlier_process_may_have_run() {
     let mut talk = Talk::new();
-    run(&mut talk.editor, "exp_agents_list", 1, talk.now);
+    run(&mut talk.editor, "agent_list", 1, talk.now);
     let ask = talk
         .all_requests()
         .into_iter()

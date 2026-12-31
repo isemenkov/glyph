@@ -89,7 +89,7 @@ impl Talk {
     /// The first question about the cursor's line, sent and answered.
     fn told_why(answer: &str) -> (Self, DocumentId) {
         let (mut talk, document) = Self::at_line();
-        talk.do_command("exp_agents_talk");
+        talk.do_command("agent_talk");
         assert_eq!(talk.ask("Why?"), [(1, format!("Why?{ABOUT_ONE}"))]);
         talk.event(whole(1, answer));
         talk.event(Event::End(End::Done));
@@ -115,7 +115,7 @@ impl Talk {
 #[test]
 fn a_question_about_the_cursors_line_starts_a_conversation_and_shows_its_answer() {
     let (mut talk, _) = Talk::at_line();
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk");
     assert_eq!(talk.requests(), []);
     let shown = talk
         .editor
@@ -161,7 +161,7 @@ fn a_question_about_the_cursors_line_starts_a_conversation_and_shows_its_answer(
 fn a_part_of_a_line_and_several_selections_are_told() {
     let (mut talk, _) = Talk::at_line();
     talk.select_chars(13, 16);
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk");
     assert_eq!(
         talk.ask("What?"),
         [(
@@ -176,7 +176,7 @@ fn a_part_of_a_line_and_several_selections_are_told() {
     talk.editor
         .set_selection(view, selection)
         .unwrap_or_else(|err| panic!("{err}"));
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk");
     let shown = talk.editor.comment_box().map(|shown| shown.line);
     assert_eq!(shown, Some(5));
     let sent = talk.ask("All?");
@@ -197,7 +197,7 @@ fn a_part_of_a_line_and_several_selections_are_told() {
 fn whole_lines_name_no_selected_part() {
     let (mut talk, _) = Talk::at_line();
     talk.select(0..3);
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk");
     assert_eq!(
         talk.ask("Why?"),
         [(
@@ -213,21 +213,21 @@ fn whole_lines_name_no_selected_part() {
 fn leaving_an_empty_box_leaves_nothing_and_a_text_is_kept() {
     let (mut talk, _) = Talk::at_line();
     for leave in ["esc", "C-c", "ret esc"] {
-        talk.do_command("exp_agents_talk");
+        talk.do_command("agent_talk");
         talk.keys(leave);
         assert_eq!(talk.box_text(), None, "{leave}");
         assert_eq!(talk.comment_rows(), Vec::<String>::new(), "{leave}");
     }
-    talk.do_command("exp_agents_talk_fold");
+    talk.do_command("agent_talk_fold");
     assert_eq!(
         talk.noted(),
-        "nothing was asked about this line, exp_agents_talk asks"
+        "nothing was asked about this line, agent_talk asks"
     );
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk");
     talk.write("Wh");
     talk.keys("esc");
     assert_eq!(talk.talk_rows(), ["2│ Claude · not sent", "2│ > Wh"]);
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk");
     assert_eq!(talk.box_text().as_deref(), Some("Wh"));
     assert_eq!(talk.ask("y?"), [(1, format!("Why?{ABOUT_ONE}"))]);
 }
@@ -241,11 +241,11 @@ fn the_conversation_under_way_stays_the_current_one() {
     talk.do_command("wclose");
     talk.file(NET, TEXT);
     talk.cursor_to(1);
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk");
     assert_eq!(talk.ask("Why?"), [(2, format!("Why?{ABOUT_ONE}"))]);
     talk.event_in(2, whole(1, "So."));
     talk.keys("esc");
-    talk.do_command("exp_agents_add");
+    talk.do_command("agent_add");
     assert_eq!(talk.looked_with(plain), [PathBuf::from(NET)]);
     assert_eq!(talk.noted(), "added src/net.rs to \"first\"");
     talk.back();
@@ -269,7 +269,7 @@ fn an_unused_conversation_is_not_taken() {
     talk.do_command("wclose");
     talk.file(NET, TEXT);
     talk.cursor_to(1);
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk");
     assert_eq!(talk.ask("Why?"), [(2, format!("Why?{ABOUT_ONE}"))]);
     talk.keys("esc");
     talk.open();
@@ -281,7 +281,7 @@ fn an_unused_conversation_is_not_taken() {
 fn a_folder_not_trusted_is_asked_about_first() {
     for no in ["n", "esc"] {
         let (mut talk, _) = Talk::at_line();
-        talk.do_command("exp_agents_talk");
+        talk.do_command("agent_talk");
         talk.write("Why?");
         talk.keys("ret");
         let root = PathBuf::from(ROOT);
@@ -328,7 +328,7 @@ fn lines_that_may_hold_secrets_or_are_outside_are_asked_about() {
     for path in ["/w/.env", "/other/a.rs"] {
         let (mut talk, _) = Talk::new_with(path, TEXT);
         talk.cursor_to(1);
-        talk.do_command("exp_agents_talk");
+        talk.do_command("agent_talk");
         assert_eq!(talk.ask("Why?"), []);
         let asked = talk.asked_about_file().map(|(question, _)| question);
         assert_eq!(asked, Some(FileQuestion::Care), "{path}");
@@ -348,7 +348,7 @@ fn lines_that_may_hold_secrets_or_are_outside_are_asked_about() {
 #[test]
 fn a_file_that_cannot_be_looked_at_puts_the_text_back() {
     let (mut talk, _) = Talk::at_line();
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk");
     talk.write("Why?");
     talk.keys("ret");
     talk.requests();
@@ -374,7 +374,7 @@ fn a_file_that_cannot_be_looked_at_puts_the_text_back() {
 #[test]
 fn what_happens_before_the_file_is_looked_at_misleads_nothing() {
     let (mut talk, document) = Talk::at_line();
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk");
     talk.write("Why?");
     talk.keys("ret");
     talk.requests();
@@ -414,7 +414,7 @@ fn a_reply_goes_to_the_same_conversation_with_the_lines_when_they_changed() {
     talk.edit(document, 0, 0, "// new\n");
     assert!(talk.talk_rows()[0].starts_with("3│"));
     talk.cursor_to(2);
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk");
     assert_eq!(
         talk.ask("Now?"),
         [(
@@ -439,7 +439,7 @@ fn lines_that_go_are_said_to_be_gone_and_come_back() {
         "0│ Claude · manual · done in 0:04 · lines are gone"
     );
     talk.cursor_to(0);
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk");
     assert_eq!(talk.editor.comment_box().map(|shown| shown.line), Some(0));
     talk.keys("esc");
     talk.keys("u");
@@ -511,7 +511,7 @@ fn growing_rows_move_no_line_above_them() {
     let text = "line\n".repeat(100);
     let (mut talk, document) = Talk::new_with(NET, &text);
     talk.cursor_to(50);
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk");
     talk.ask("Why?");
     talk.keys("esc");
     let first = talk.editor.focused();
@@ -557,7 +557,7 @@ fn no_key_in_the_box_answers_the_agent() {
         (choice(&json!([colors(false)])), "asks: choose"),
     ] {
         let (mut talk, _) = Talk::at_line();
-        talk.do_command("exp_agents_talk");
+        talk.do_command("agent_talk");
         talk.ask("Why?");
         talk.event(event);
         assert_eq!(talk.settle(plain), []);
@@ -612,12 +612,12 @@ fn the_whole_conversation_takes_the_place_of_one_shown() {
     talk.do_command("vsplit");
     talk.file(NET, TEXT);
     talk.cursor_to(1);
-    talk.do_command("exp_agents_talk_open");
+    talk.do_command("agent_talk_open");
     assert_eq!(
         talk.noted(),
-        "nothing was asked about this line, exp_agents_talk asks"
+        "nothing was asked about this line, agent_talk asks"
     );
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk");
     talk.keys("A-o");
     assert_eq!(
         talk.noted(),
@@ -626,7 +626,7 @@ fn the_whole_conversation_takes_the_place_of_one_shown() {
     talk.ask("Why?");
     talk.keys("esc");
     let views = talk.editor.views().count();
-    talk.do_command("exp_agents_talk_open");
+    talk.do_command("agent_talk_open");
     assert_eq!(talk.editor.views().count(), views);
     assert!(talk.editor.focused_document().name().contains("Why?"));
     let code = talk.editor.views().any(|(_, view)| {
@@ -641,24 +641,21 @@ fn the_whole_conversation_takes_the_place_of_one_shown() {
 fn a_talk_folds_and_is_taken_off() {
     let (mut talk, _) = Talk::told_why("So.");
     talk.keys("esc");
-    talk.do_command("exp_agents_talk_fold");
+    talk.do_command("agent_talk_fold");
     assert_eq!(
         talk.talk_rows(),
         ["2│ Claude · manual · done in 0:04 · > Why?"]
     );
-    talk.do_command("exp_agents_talk_fold");
+    talk.do_command("agent_talk_fold");
     assert_eq!(talk.talk_rows().len(), 3);
-    talk.do_command("exp_agents_talk_fold");
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk_fold");
+    talk.do_command("agent_talk");
     assert_eq!(talk.talk_rows().len(), 3);
     talk.keys("A-d");
     assert_eq!(talk.comment_rows(), Vec::<String>::new());
     assert_eq!(talk.box_text(), None);
-    assert_eq!(
-        talk.noted(),
-        "taken off, exp_agents_list has the conversation"
-    );
-    talk.do_command("exp_agents_list");
+    assert_eq!(talk.noted(), "taken off, agent_list has the conversation");
+    talk.do_command("agent_list");
     talk.all_requests();
     let rows = talk.editor.picker().map(glyph_editor::Picker::len);
     assert_eq!(rows, Some(1));
@@ -682,17 +679,17 @@ fn talks_and_comments_on_one_line_show_in_order() {
     let (mut talk, _) = Talk::told_why("So.");
     talk.keys("esc");
     talk.select_chars(13, 16);
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk");
     assert_eq!(talk.ask("Two?").len(), 1);
     talk.keys("esc");
-    talk.do_command("exp_agents_ask");
+    talk.do_command("agent_ask");
     talk.write("Note");
     talk.keys("ret");
     let rows = talk.talk_rows();
     assert!(rows[0].contains("question"), "{rows:?}");
     assert_eq!(rows[3], "2│ > Why?");
     assert_eq!(rows.last().map(String::as_str), Some("2│ > Two?"));
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk");
     let shown = talk.editor.comment_box().map(|shown| shown.index);
     assert_eq!(shown, Some(rows.len()));
 }
@@ -700,7 +697,7 @@ fn talks_and_comments_on_one_line_show_in_order() {
 #[test]
 fn a_failed_turn_says_why() {
     let (mut talk, _) = Talk::at_line();
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk");
     talk.ask("Why?");
     talk.event(failed(FailureKind::Other, "no network"));
     let rows = talk.talk_rows();
@@ -714,7 +711,7 @@ fn a_failed_turn_says_why() {
 #[test]
 fn commands_after_a_slash_are_held_back() {
     let (mut talk, _) = Talk::at_line();
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk");
     assert_eq!(talk.ask("/clear"), []);
     assert_eq!(
         talk.noted(),
@@ -727,18 +724,9 @@ fn commands_after_a_slash_are_held_back() {
 fn what_is_no_file_of_the_project_is_refused() {
     let mut talk = Talk::started();
     talk.keys("esc");
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk");
     assert_eq!(talk.box_text(), None);
     assert_eq!(talk.noted(), "this is no file, save it to a file first");
-}
-
-#[test]
-fn turned_off_the_rows_and_the_box_go() {
-    let (mut talk, _) = Talk::told_why("So.");
-    talk.editor.set_experiments(Experiments::none(EXPERIMENTS));
-    assert_eq!(talk.comment_rows(), Vec::<String>::new());
-    assert!(talk.editor.prompt().is_none());
-    assert_eq!(talk.editor.documents().count(), 1);
 }
 
 #[test]
@@ -747,7 +735,7 @@ fn a_reply_to_a_conversation_closed_meanwhile_goes_nowhere() {
     talk.keys("esc");
     talk.settle(plain);
     talk.edit(document, 13, 16, "three");
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk");
     talk.write("Now?");
     talk.keys("ret");
     let requests = talk.requests();
@@ -773,7 +761,7 @@ fn a_window_closed_meanwhile_keeps_the_text() {
         .activate(second)
         .unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(talk.editor.focused_view().document(), document);
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk");
     talk.write("Why?");
     talk.keys("ret");
     talk.requests();
@@ -785,7 +773,7 @@ fn a_window_closed_meanwhile_keeps_the_text() {
     talk.editor.agent_trust(Path::new(ROOT), true);
     assert_eq!(talk.settle(plain), []);
     assert_eq!(talk.talk_rows(), ["2│ Claude · not sent", "2│ > Why?"]);
-    talk.do_command("exp_agents_talk");
+    talk.do_command("agent_talk");
     assert_eq!(talk.box_text().as_deref(), Some("Why?"));
 }
 
@@ -809,7 +797,7 @@ fn the_account_is_chosen_before_the_first_question_is_sent() {
     for chooses in [true, false] {
         let (mut talk, _) = Talk::at_line();
         talk.editor.set_agent_accounts(two());
-        talk.do_command("exp_agents_talk");
+        talk.do_command("agent_talk");
         talk.write("Why?");
         talk.keys("ret");
         let root = Path::new(ROOT);

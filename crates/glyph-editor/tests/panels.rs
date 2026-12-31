@@ -614,7 +614,7 @@ fn docks_come_back_with_the_session() {
     assert_eq!(docks.bottom.active.as_deref(), Some("locations"));
     assert_eq!(
         docks.bottom.panels,
-        ["problems".to_owned(), "locations".to_owned()]
+        ["problems", "locations", "comments"].map(str::to_owned)
     );
     let mut restored = Editor::with_builtin_commands();
     restored.restore_session(workspace);

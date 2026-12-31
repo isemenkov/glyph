@@ -6,7 +6,6 @@ use std::time::{Duration, Instant};
 
 use common::Case;
 use glyph_agent::{Action, End, Event, Part, Question, Text};
-use glyph_config::{EXPERIMENTS, Experiments};
 use glyph_editor::{
     AgentRequest, CommentKind, CommentOn, FileFacts, Invocation, OnDisk, PanelKind, Request,
     SavedComment, SavedPlace,
@@ -35,9 +34,6 @@ fn saved(kind: CommentKind, line: usize, quote: &str, text: &str) -> SavedCommen
 
 fn with_project(size: (f32, f32)) -> Case {
     let mut case = Case::sized(TEXT, Some("/w/net/a.txt"), size).with_comment_box();
-    let mut experiments = Experiments::none(EXPERIMENTS);
-    experiments.set("agents", true);
-    case.editor.set_experiments(experiments);
     let root = PathBuf::from("/w/net");
     case.editor.set_directories(root.clone(), root);
     case.editor.take_requests();
@@ -82,7 +78,7 @@ fn comments_show_wrapped_under_their_lines() {
 #[test]
 fn the_box_lies_over_its_free_rows() {
     let mut case = commented();
-    command(&mut case, "exp_agents_ask");
+    command(&mut case, "agent_ask");
     write(
         &mut case,
         "Is this the only place where the count of the tries is given?",
@@ -102,7 +98,7 @@ fn the_box_lies_over_its_free_rows() {
 #[test]
 fn the_question_to_drop_stands_in_place_of_the_keys() {
     let mut case = commented();
-    command(&mut case, "exp_agents_comment_file");
+    command(&mut case, "agent_comment_file");
     write(&mut case, "Split it.");
     let mut case = case.keys("esc");
     case.editor.take_requests();
@@ -112,7 +108,7 @@ fn the_question_to_drop_stands_in_place_of_the_keys() {
 #[test]
 fn the_list_shows_every_comment() {
     let mut case = commented().with_docks();
-    command(&mut case, "exp_agents_comments");
+    command(&mut case, "agent_comments");
     case.resize();
     assert_eq!(
         case.editor
@@ -127,7 +123,7 @@ fn the_list_shows_every_comment() {
 /// A question about the second line sent to an agent, which says `events`.
 fn talked(events: Vec<Event>) -> Case {
     let mut case = with_project((640.0, 420.0)).keys("j");
-    command(&mut case, "exp_agents_talk");
+    command(&mut case, "agent_talk");
     write(&mut case, "Why three?");
     let mut case = case.keys("ret");
     loop {
@@ -176,7 +172,7 @@ fn answer() -> Vec<Event> {
 #[test]
 fn a_question_about_a_line_is_written_under_it() {
     let mut case = with_project((640.0, 420.0)).keys("j");
-    command(&mut case, "exp_agents_talk");
+    command(&mut case, "agent_talk");
     write(&mut case, "Why three?");
     assert_snapshot!(case.snapshot(true));
 }
@@ -189,7 +185,7 @@ fn an_answer_shows_under_its_line_with_the_box_after_it() {
 #[test]
 fn a_folded_answer_takes_one_row() {
     let mut case = talked(answer()).keys("esc");
-    command(&mut case, "exp_agents_talk_fold");
+    command(&mut case, "agent_talk_fold");
     case.editor.take_requests();
     assert_snapshot!(case.snapshot(true));
 }

@@ -72,7 +72,7 @@ impl Editor {
             return Some(Ok(()));
         }
         if inserting && pressed(KeyCode::Tab, Modifiers::SHIFT) {
-            return Some(self.run("exp_agents_mode", Invocation::new(now)));
+            return Some(self.run("agent_mode", Invocation::new(now)));
         }
         if in_prompt && let Some(result) = self.agent_files_key(press) {
             return Some(result);
@@ -239,10 +239,7 @@ impl Editor {
             };
             let message = match &self.agents.open {
                 Some(open) if others || open.is_aside() => {
-                    format!(
-                        "{} {asks}, exp_agents_next_waiting goes there",
-                        open.label()
-                    )
+                    format!("{} {asks}, agent_next_waiting goes there", open.label())
                 }
                 _ if plan => format!("{NAME} {asks}, ret in its conversation opens it"),
                 _ => format!("{NAME} {asks}, ret in its conversation answers it"),

@@ -259,7 +259,7 @@ pub(super) fn fold(ctx: &mut Context<'_>) -> Result<(), EditorError> {
     Ok(())
 }
 
-const NOT_HERE: &str = "nothing was asked about this line, exp_agents_talk asks";
+const NOT_HERE: &str = "nothing was asked about this line, agent_talk asks";
 
 /// What was selected in the lines of `quote`, unless that is all of them.
 fn part_of(selected: &str, quote: &str) -> Option<String> {
@@ -567,7 +567,7 @@ impl Editor {
         self.forget_talk(id);
         self.leave_talk_box();
         if begun {
-            self.set_message("taken off, exp_agents_list has the conversation");
+            self.set_message("taken off, agent_list has the conversation");
         }
     }
 

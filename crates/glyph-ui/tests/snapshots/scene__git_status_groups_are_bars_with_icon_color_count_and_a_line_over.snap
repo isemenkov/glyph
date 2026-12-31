@@ -111,5 +111,5 @@ layer 0
       6..9 #519abaff
       21..22 #9da0a8ff
   text 17..18 at 88.00 323.60 clip 80.00 39.60 640.00 316.80 #9da0a8ff
-    0 "ret open  C-v/C-s split  tab mark  A-s stage  A-u unstage  A-h/A-l fold  …"
+    0 "ret open  C-v/C-s split  tab mark  A-s stage  A-u unstage  A-i add to Cla…"
   over 104.80 43.60 2.00 20.00 #5a5d63ff

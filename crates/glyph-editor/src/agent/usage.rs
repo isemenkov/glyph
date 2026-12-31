@@ -649,16 +649,6 @@ impl Editor {
             }
         }
     }
-
-    pub(super) const fn has_usage_page(&self) -> bool {
-        self.agents.usages.page.is_some()
-    }
-
-    pub(super) fn close_usage_page(&mut self) {
-        if let Some(page) = self.agents.usages.page {
-            self.close_buffer_of(page, true).ok();
-        }
-    }
 }
 
 #[cfg(test)]

@@ -3804,7 +3804,9 @@ fn a_selected_group_header_hints_the_group_actions() {
             .picker()
             .map(glyph_editor::Picker::hints)
             .as_deref(),
-        Some("ret fold  A-s stage all  A-j/A-k group  A-J/A-K file  A-p preview")
+        Some(
+            "ret fold  A-s stage all  A-j/A-k group  A-J/A-K file  A-p preview  A-i add to Claude  A-I new with Claude"
+        )
     );
     assert_snapshot!(case.layer(3));
 }

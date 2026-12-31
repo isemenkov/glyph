@@ -429,7 +429,7 @@ fn a_selected_header_hints_its_group_actions_until_rows_are_marked() {
     let mut editor = editor();
     opened(&mut editor, status());
     let hints = |editor: &Editor| editor.picker().map(glyph_editor::Picker::hints);
-    let file_hints = "ret open  C-v/C-s split  tab mark  A-s stage  A-u unstage  A-h/A-l fold  A-H/A-L all  A-j/A-k group  A-J/A-K file  A-p preview";
+    let file_hints = "ret open  C-v/C-s split  tab mark  A-s stage  A-u unstage  A-i add to Claude  A-I new with Claude  A-h/A-l fold  A-H/A-L all  A-j/A-k group  A-J/A-K file  A-p preview";
     assert_eq!(hints(&editor).as_deref(), Some(file_hints));
     let mut seen = Vec::new();
     for _ in 0..4 {
@@ -439,10 +439,10 @@ fn a_selected_header_hints_its_group_actions_until_rows_are_marked() {
     assert_eq!(
         seen,
         [
-            "ret fold  A-u unstage all  A-j/A-k group  A-J/A-K file  A-p preview",
-            "ret fold  A-s stage all  A-j/A-k group  A-J/A-K file  A-p preview",
-            "ret fold  A-s stage all  A-j/A-k group  A-J/A-K file  A-p preview",
-            "ret fold  A-s mark all resolved  A-j/A-k group  A-J/A-K file  A-p preview",
+            "ret fold  A-u unstage all  A-j/A-k group  A-J/A-K file  A-p preview  A-i add to Claude  A-I new with Claude",
+            "ret fold  A-s stage all  A-j/A-k group  A-J/A-K file  A-p preview  A-i add to Claude  A-I new with Claude",
+            "ret fold  A-s stage all  A-j/A-k group  A-J/A-K file  A-p preview  A-i add to Claude  A-I new with Claude",
+            "ret fold  A-s mark all resolved  A-j/A-k group  A-J/A-K file  A-p preview  A-i add to Claude  A-I new with Claude",
         ]
     );
     keys(&mut editor, "tab up");

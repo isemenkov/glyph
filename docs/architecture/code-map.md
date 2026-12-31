@@ -90,7 +90,7 @@ outline of a document without a server `Syntax`. Topics:
 
 ## Agents
 
-Domain `Agent`, experiment `agents`. Topic: [agents.md](agents.md).
+Domain `Agent`. Topic: [agents.md](agents.md).
 
 | Crate | Files |
 |---|---|

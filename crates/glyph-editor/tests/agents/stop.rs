@@ -99,7 +99,7 @@ fn a_key_stops_the_turn_once_and_keeps_the_text() {
     assert_eq!(talk.state(), "Claude · manual · stopping");
     talk.keys("C-c esc C-c");
     assert_eq!(talk.sent(), nothing());
-    talk.command("exp_agents_stop");
+    talk.command("agent_stop");
     assert_eq!(talk.sent(), [stop(2)]);
     talk.event(Event::End(End::Stopped));
     talk.event(piece(2, "b"));
@@ -173,7 +173,7 @@ fn the_hint_is_there_during_a_turn_only() {
 #[test]
 fn the_list_keeps_up_with_the_tasks() {
     let mut talk = Talk::with_tasks();
-    talk.command("exp_agents_tasks");
+    talk.command("agent_tasks");
     assert_eq!(talk.title(), "What Claude runs in the background");
     assert_eq!(
         talk.listed(),
@@ -203,7 +203,7 @@ fn the_list_keeps_up_with_the_tasks() {
 #[test]
 fn without_tasks_no_list_opens() {
     let mut talk = Talk::new();
-    talk.command("exp_agents_tasks");
+    talk.command("agent_tasks");
     assert_eq!(talk.editor.message(), Some("no conversation is open"));
     let mut talk = Talk::started();
     let ambient = Task {
@@ -211,7 +211,7 @@ fn without_tasks_no_list_opens() {
         ..task("w")
     };
     talk.event(Event::Tasks(vec![ambient]));
-    talk.command("exp_agents_tasks");
+    talk.command("agent_tasks");
     assert_eq!(
         talk.editor.message(),
         Some("Claude runs nothing in the background")
@@ -232,7 +232,7 @@ fn starts_alone_are_listed_in_their_order() {
         );
     }
     talk.after(0, stopped("a"));
-    talk.command("exp_agents_tasks");
+    talk.command("agent_tasks");
     assert_eq!(
         talk.listed(),
         listed(&[("What b does", "0:02"), ("What c does", "0:00")])
@@ -243,7 +243,7 @@ fn starts_alone_are_listed_in_their_order() {
 fn a_yes_stops_the_task_chosen() {
     let mut talk = Talk::with_tasks();
     for no in ["n", "esc", "x"] {
-        talk.command("exp_agents_tasks");
+        talk.command("agent_tasks");
         talk.keys("down A-d");
         assert_eq!(
             talk.asks_to_stop().as_deref(),
@@ -256,7 +256,7 @@ fn a_yes_stops_the_task_chosen() {
             "{no}"
         );
     }
-    talk.command("exp_agents_tasks");
+    talk.command("agent_tasks");
     talk.keys("down A-d y");
     assert_eq!(talk.sent(), [glyph_agent::stop_task("glyph-task-1-b", "b")]);
     assert!(
@@ -283,7 +283,7 @@ fn a_yes_stops_the_task_chosen() {
 #[test]
 fn a_task_that_ends_while_it_is_asked_about_is_not_stopped() {
     let mut talk = Talk::with_tasks();
-    talk.command("exp_agents_tasks");
+    talk.command("agent_tasks");
     talk.keys("A-d");
     talk.after(0, tasks(&["b"]));
     talk.keys("y");
@@ -294,7 +294,7 @@ fn a_task_that_ends_while_it_is_asked_about_is_not_stopped() {
 #[test]
 fn a_task_not_stopped_says_why() {
     let mut talk = Talk::with_tasks();
-    talk.command("exp_agents_tasks");
+    talk.command("agent_tasks");
     talk.keys("A-d y");
     talk.event(Event::Answered {
         id: "glyph-task-1-a".to_owned(),
@@ -313,7 +313,7 @@ fn a_task_not_stopped_says_why() {
 #[test]
 fn a_task_chosen_shows_its_row() {
     let mut talk = Talk::with_tasks();
-    talk.command("exp_agents_tasks");
+    talk.command("agent_tasks");
     talk.keys("down ret");
     let conversation = talk.view("Claude");
     assert_eq!(talk.editor.focused(), conversation);
@@ -335,7 +335,7 @@ fn a_task_chosen_shows_its_row() {
 fn a_task_without_a_row_leads_to_the_conversation() {
     let mut talk = Talk::started();
     talk.event(tasks(&["c"]));
-    talk.command("exp_agents_tasks");
+    talk.command("agent_tasks");
     talk.keys("ret");
     assert_eq!(
         talk.editor.message(),
@@ -348,12 +348,12 @@ fn a_task_without_a_row_leads_to_the_conversation() {
 fn the_list_is_of_the_conversation_it_was_opened_in() {
     let mut talk = Talk::with_tasks();
     talk.keys("o n e ret");
-    talk.command("exp_agents_tasks");
+    talk.command("agent_tasks");
     let kind = talk.editor.picker().map(|picker| picker.kind().clone());
     assert_eq!(kind, Some(PickerKind::AgentTasks { conversation: 1 }));
     talk.keys("esc");
     talk.another();
-    talk.command("exp_agents_tasks");
+    talk.command("agent_tasks");
     assert!(talk.editor.picker().is_none());
     assert_eq!(
         talk.editor.message(),

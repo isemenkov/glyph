@@ -156,7 +156,7 @@ impl Talk {
 #[test]
 fn the_file_is_added_as_a_link_and_sent_with_the_next_prompt() {
     let mut talk = Talk::with_file(NET, TEXT);
-    talk.do_command("exp_agents_add");
+    talk.do_command("agent_add");
     assert_eq!(talk.looked(), [PathBuf::from(NET)]);
     assert_eq!(
         talk.message(),
@@ -179,7 +179,7 @@ fn the_file_is_added_as_a_link_and_sent_with_the_next_prompt() {
 fn selected_lines_go_as_text_with_their_path() {
     let mut talk = Talk::with_file(NET, TEXT);
     talk.select_lines(&[(0, 1), (1, 2), (4, 5)]);
-    talk.do_command("exp_agents_add");
+    talk.do_command("agent_add");
     assert_eq!(talk.looked(), [PathBuf::from(NET)]);
     assert_eq!(
         talk.message(),
@@ -208,7 +208,7 @@ fn an_unsaved_file_is_saved_first_or_sent_as_its_text() {
     let unsaved = || {
         let mut talk = Talk::with_file(NET, TEXT);
         talk.change();
-        talk.do_command("exp_agents_add");
+        talk.do_command("agent_add");
         talk.looked();
         let (question, label) = talk
             .asked_about_file()
@@ -270,7 +270,7 @@ fn lines_of_an_unsaved_file_say_so() {
     let mut talk = Talk::with_file(NET, TEXT);
     talk.change();
     talk.select_lines(&[(0, 1)]);
-    talk.do_command("exp_agents_add");
+    talk.do_command("agent_add");
     talk.looked();
     assert_eq!(talk.asked_about_file(), None);
     assert!(talk.told_with("Why?").ends_with(
@@ -285,7 +285,7 @@ fn a_large_unsaved_text_is_refused() {
     let text = format!("{line}\n").repeat(256);
     let mut talk = Talk::with_file(NET, &text);
     talk.change();
-    talk.do_command("exp_agents_add");
+    talk.do_command("agent_add");
     talk.looked();
     assert_eq!(talk.asked_about_file(), None);
     assert_eq!(
@@ -293,14 +293,14 @@ fn a_large_unsaved_text_is_refused() {
         "src/net.rs has over 256 KB not saved, save it first or add a selection"
     );
     talk.select_lines(&[(0, 256)]);
-    talk.do_command("exp_agents_add");
+    talk.do_command("agent_add");
     talk.looked();
     assert_eq!(
         talk.message(),
         "added src/net.rs lines 1-256 to the conversation with Claude"
     );
     talk.select_lines(&[(0, 257)]);
-    talk.do_command("exp_agents_add");
+    talk.do_command("agent_add");
     talk.looked();
     assert_eq!(
         talk.message(),
@@ -312,7 +312,7 @@ fn a_large_unsaved_text_is_refused() {
 fn an_unsaved_text_that_grew_too_large_is_not_sent() {
     let mut talk = Talk::with_file(NET, TEXT);
     talk.change();
-    talk.do_command("exp_agents_add");
+    talk.do_command("agent_add");
     talk.looked();
     talk.keys("n");
     command(&mut talk.editor, "insert_mode");
@@ -336,7 +336,7 @@ fn an_unsaved_text_that_grew_too_large_is_not_sent() {
 fn a_file_that_may_hold_secrets_is_added_only_with_a_yes() {
     for (key, added) in [("ret", false), ("n", false), ("esc", false), ("y", true)] {
         let mut talk = Talk::with_file("/w/.env", "KEY=1\n");
-        talk.do_command("exp_agents_add");
+        talk.do_command("agent_add");
         talk.looked();
         assert_eq!(
             talk.asked_about_file(),
@@ -357,7 +357,7 @@ fn a_file_that_may_hold_secrets_is_added_only_with_a_yes() {
 fn a_yes_typed_too_soon_adds_nothing() {
     let mut talk = Talk::with_file("/w/.env", "KEY=1\n");
     talk.keys("esc");
-    talk.do_command("exp_agents_add");
+    talk.do_command("agent_add");
     talk.looked();
     talk.quick_keys("y");
     assert!(talk.asked_about_file().is_some());
@@ -368,7 +368,7 @@ fn a_yes_typed_too_soon_adds_nothing() {
 #[test]
 fn a_file_outside_the_project_is_asked_about_with_its_path() {
     let mut talk = Talk::with_file("/w/link", "a\n");
-    talk.do_command("exp_agents_add");
+    talk.do_command("agent_add");
     talk.looked_with(|path| FileFacts {
         real: Some(PathBuf::from("/home/u/id_rsa")),
         outside: true,
@@ -384,7 +384,7 @@ fn a_file_outside_the_project_is_asked_about_with_its_path() {
     talk.keys("n");
 
     talk.show("/other/a.rs", "a\n");
-    talk.do_command("exp_agents_add");
+    talk.do_command("agent_add");
     talk.looked();
     assert_eq!(
         talk.asked_about_file().map(|(_, label)| label).as_deref(),
@@ -459,7 +459,7 @@ fn list_dir_of(talk: &mut Talk, names: &[&str]) {
 #[test]
 fn a_path_with_a_line_break_arrives_as_one_path() {
     let mut talk = Talk::with_file("/w/a \"b\"\n- c.rs", "a\n");
-    talk.do_command("exp_agents_add");
+    talk.do_command("agent_add");
     talk.looked();
     assert!(
         talk.told_with("Why?")
@@ -472,7 +472,7 @@ fn rows_are_walked_and_removed() {
     let mut talk = Talk::with_file("/w/a.rs", "a\n");
     for path in ["/w/a.rs", "/w/b.rs", "/w/c.rs", "/w/b.rs"] {
         talk.show(path, "a\n");
-        talk.do_command("exp_agents_add");
+        talk.do_command("agent_add");
         talk.looked();
     }
     talk.at_prompt();
@@ -509,7 +509,7 @@ fn rows_are_walked_and_removed() {
 #[test]
 fn up_moves_the_cursor_until_the_first_row() {
     let mut talk = Talk::with_file(NET, TEXT);
-    talk.do_command("exp_agents_add");
+    talk.do_command("agent_add");
     talk.looked();
     talk.at_prompt();
     talk.keys("a A-ret b up");
@@ -523,7 +523,7 @@ fn the_rows_scroll_to_the_one_chosen() {
     let mut talk = Talk::with_file(NET, TEXT);
     for n in 0..9 {
         talk.show(&format!("/w/{n}.rs"), "a\n");
-        talk.do_command("exp_agents_add");
+        talk.do_command("agent_add");
         talk.looked();
     }
     talk.at_prompt();
@@ -546,7 +546,7 @@ fn the_rows_scroll_to_the_one_chosen() {
 #[test]
 fn files_alone_are_not_sent() {
     let mut talk = Talk::with_file(NET, TEXT);
-    talk.do_command("exp_agents_add");
+    talk.do_command("agent_add");
     talk.looked();
     talk.at_prompt();
     talk.keys("ret");
@@ -556,7 +556,7 @@ fn files_alone_are_not_sent() {
 
 #[test]
 fn without_a_conversation_adding_starts_one_and_sends_nothing() {
-    for name in ["exp_agents_add", "exp_agents_new_with"] {
+    for name in ["agent_add", "agent_new_with"] {
         let mut talk = Talk::new();
         talk.show(NET, TEXT);
         talk.requests();
@@ -591,7 +591,7 @@ fn a_no_to_the_folder_forgets_the_files() {
     let mut talk = Talk::new();
     talk.show("/w/.env", TEXT);
     talk.requests();
-    talk.do_command("exp_agents_add");
+    talk.do_command("agent_add");
     talk.requests();
     talk.editor.agent_trust(Path::new(ROOT), false);
     talk.looked();
@@ -610,7 +610,7 @@ fn a_no_to_the_folder_forgets_the_files() {
 #[test]
 fn new_with_starts_a_conversation_unless_one_is_unused() {
     let mut talk = Talk::with_file(NET, TEXT);
-    talk.do_command("exp_agents_new_with");
+    talk.do_command("agent_new_with");
     talk.looked();
     assert_eq!(talk.editor.focused_document().name(), PROMPT);
     assert_eq!(talk.editor.mode(), Mode::Insert);
@@ -619,7 +619,7 @@ fn new_with_starts_a_conversation_unless_one_is_unused() {
     talk.sent();
     talk.keys("esc");
     talk.show("/w/b.rs", "b\n");
-    talk.do_command("exp_agents_new_with");
+    talk.do_command("agent_new_with");
     talk.requests();
     talk.editor.agent_trust(Path::new(ROOT), true);
     talk.looked();
@@ -633,12 +633,12 @@ fn new_with_starts_a_conversation_unless_one_is_unused() {
 #[test]
 fn files_go_along_when_the_agent_starts_again() {
     let mut talk = Talk::with_file(NET, TEXT);
-    talk.do_command("exp_agents_add");
+    talk.do_command("agent_add");
     talk.looked();
     talk.editor.agent_ended(1, AgentEnd::Missing);
     talk.requests();
     talk.show("/w/b.rs", "b\n");
-    talk.do_command("exp_agents_add");
+    talk.do_command("agent_add");
     talk.looked();
     talk.at_prompt();
     assert_eq!(talk.file_rows(), ["net.rs · b.rs"]);
@@ -647,7 +647,7 @@ fn files_go_along_when_the_agent_starts_again() {
 #[test]
 fn text_without_a_file_is_refused() {
     let mut talk = Talk::new();
-    talk.do_command("exp_agents_add");
+    talk.do_command("agent_add");
     assert_eq!(talk.message(), "this is no file, save it to a file first");
     assert_eq!(talk.requests(), []);
 }
@@ -655,7 +655,7 @@ fn text_without_a_file_is_refused() {
 #[test]
 fn a_failed_look_says_so() {
     let mut talk = Talk::with_file(NET, TEXT);
-    talk.do_command("exp_agents_add");
+    talk.do_command("agent_add");
     let look = talk.requests();
     let [AgentRequest::LookAt { ask, .. }] = look.as_slice() else {
         panic!("{look:?}");
@@ -671,7 +671,7 @@ fn a_failed_look_says_so() {
 #[test]
 fn a_file_renamed_in_glyph_keeps_its_place() {
     let mut talk = Talk::with_file(NET, TEXT);
-    talk.do_command("exp_agents_add");
+    talk.do_command("agent_add");
     talk.looked();
     talk.editor
         .run_typed("explorer-move /w/lib/net.rs", talk.now)
@@ -874,7 +874,8 @@ fn the_explorer_adds_its_row_or_the_marked_ones() {
     assert_eq!(talk.editor.focused_document().name(), PROMPT);
 
     let mut off = Talk::new();
-    off.editor.set_experiments(Experiments::none(EXPERIMENTS));
+    let target = Target::parse(b"ssh://host/w").unwrap_or_else(|err| panic!("{err}"));
+    off.editor.set_remote(Some(&target));
     command(&mut off.editor, "file_explorer");
     list_dir_of(&mut off, &["src/", "a.rs"]);
     assert_eq!(keys(&off), with - 1);
@@ -889,9 +890,10 @@ fn the_explorer_adds_its_row_or_the_marked_ones() {
 }
 
 #[test]
-fn with_the_experiment_off_the_pickers_know_nothing_of_it() {
+fn over_ssh_the_pickers_add_no_files() {
     let mut talk = Talk::new();
-    talk.editor.set_experiments(Experiments::none(EXPERIMENTS));
+    let target = Target::parse(b"ssh://host/w").unwrap_or_else(|err| panic!("{err}"));
+    talk.editor.set_remote(Some(&target));
     command(&mut talk.editor, "file_picker");
     pick(&mut talk, &["a.rs"]);
     let hints = talk
@@ -912,9 +914,9 @@ fn the_files_not_sent_go_along_to_a_cleared_conversation() {
     talk.event(Event::End(End::Done));
     talk.sent();
     talk.show(NET, TEXT);
-    talk.do_command("exp_agents_add");
+    talk.do_command("agent_add");
     talk.looked();
-    talk.do_command("exp_agents_clear");
+    talk.do_command("agent_clear");
     talk.requests();
     assert_eq!(talk.editor.focused_document().name(), PROMPT);
     let hints = |talk: &Talk| {

@@ -4,7 +4,7 @@ use glyph_agent::{
     Cause, Causes, Fill, Login, PlanLimits, PlanUse, Share, Span, Taken, Usage, Window,
 };
 use glyph_config::AgentAccount;
-use glyph_editor::{AgentAccounts, Place};
+use glyph_editor::AgentAccounts;
 
 use super::*;
 
@@ -90,7 +90,7 @@ type Probe = (u64, Option<PathBuf>, Vec<Vec<u8>>);
 impl Talk {
     fn usage(&mut self) {
         self.now += PAUSE;
-        run(&mut self.editor, "exp_agents_usage", 1, self.now);
+        run(&mut self.editor, "agent_usage", 1, self.now);
     }
 
     fn parts(&self) -> Vec<String> {
@@ -362,7 +362,7 @@ fn the_command_goes_to_the_page_there_is() {
     talk.usage();
     talk.usage_asked();
     let page = talk.document(PAGE);
-    run(&mut talk.editor, "exp_agents_list", 1, talk.now);
+    run(&mut talk.editor, "agent_list", 1, talk.now);
     talk.keys("ret");
     assert_ne!(talk.editor.focused_view().document(), page);
     talk.usage();
@@ -483,27 +483,4 @@ fn every_account_named_is_asked() {
             (Some(PathBuf::from("/h/work")), 2)
         ]
     );
-}
-
-#[test]
-fn the_page_closes_with_the_experiment() {
-    let mut talk = Talk::new();
-    talk.usage();
-    talk.editor.open_file(
-        PathBuf::from("/w/a"),
-        glyph_editor::FileText::new(glyph_core::Rope::new()),
-        Place::Focused,
-    );
-    let ask = talk.usage_asked().1[0].0;
-    talk.editor.set_experiments(Experiments::none(EXPERIMENTS));
-    assert!(talk.editor.documents().all(|(_, doc)| doc.name() != PAGE));
-    assert!(
-        talk.all_requests()
-            .contains(&AgentRequest::EndUsage { ask })
-    );
-    let off = talk
-        .editor
-        .run("exp_agents_usage", glyph_editor::Invocation::new(talk.now));
-    assert!(matches!(off, Err(EditorError::ExperimentOff(_))), "{off:?}");
-    assert_eq!(talk.all_requests(), []);
 }

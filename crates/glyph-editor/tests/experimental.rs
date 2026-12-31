@@ -180,41 +180,7 @@ fn every_experimental_builtin_command_has_its_experiment() {
     assert_eq!(orphans, Vec::<&str>::new());
     assert_eq!(
         experimental,
-        [
-            "exp_agents_account",
-            "exp_agents_add",
-            "exp_agents_ask",
-            "exp_agents_clear",
-            "exp_agents_commands",
-            "exp_agents_comment",
-            "exp_agents_comment_delete",
-            "exp_agents_comment_edit",
-            "exp_agents_comment_file",
-            "exp_agents_comment_next",
-            "exp_agents_comment_prev",
-            "exp_agents_comments",
-            "exp_agents_list",
-            "exp_agents_mode",
-            "exp_agents_new",
-            "exp_agents_new_with",
-            "exp_agents_next_waiting",
-            "exp_agents_plan",
-            "exp_agents_plan_accept",
-            "exp_agents_plan_accept_in",
-            "exp_agents_plan_changes",
-            "exp_agents_review",
-            "exp_agents_reviewed",
-            "exp_agents_send",
-            "exp_agents_stop",
-            "exp_agents_talk",
-            "exp_agents_talk_fold",
-            "exp_agents_talk_open",
-            "exp_agents_tasks",
-            "exp_agents_usage",
-            "exp_snippets_end",
-            "exp_snippets_next",
-            "exp_snippets_prev"
-        ]
+        ["exp_snippets_end", "exp_snippets_next", "exp_snippets_prev"]
     );
 }
 
@@ -222,7 +188,7 @@ fn every_experimental_builtin_command_has_its_experiment() {
 fn bindings_to_promoted_commands_warn_under_their_old_names() {
     let editor = Editor::with_builtin_commands();
     let user = keymap::parse(
-        "[normal]\nw = \"exp_git_status\"\nX = \"exp_explorer_root\"\nu = \"exp_hex_toggle\"\nU = \"exp_ssh_connect\"\nb = \"exp_ssh_reconnect\"\n",
+        "[normal]\nw = \"exp_git_status\"\nX = \"exp_explorer_root\"\nu = \"exp_hex_toggle\"\nU = \"exp_ssh_connect\"\nb = \"exp_ssh_reconnect\"\ne = \"exp_agents_new\"\n",
         Path::new(USER),
     )
     .unwrap_or_else(|err| panic!("{err:?}"));
@@ -238,6 +204,7 @@ fn bindings_to_promoted_commands_warn_under_their_old_names() {
             format!("{USER}:4: no command named exp_hex_toggle, ignored"),
             format!("{USER}:5: no command named exp_ssh_connect, ignored"),
             format!("{USER}:6: no command named exp_ssh_reconnect, ignored"),
+            format!("{USER}:7: no command named exp_agents_new, ignored"),
         ]
     );
     let w = KeySequence::parse("w").unwrap_or_else(|err| panic!("{err}"));

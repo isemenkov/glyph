@@ -16,7 +16,7 @@ use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 use super::comments::selected_lines;
 use super::message::numbers;
 use super::prompt::{Answer, DEAF, answer_of};
-use super::{Conversation, NAME, conversation, is_on, place};
+use super::{Conversation, NAME, conversation, place};
 use crate::command::Context;
 use crate::cursor;
 use crate::document::{Document, DocumentId, ReadOnly};
@@ -360,7 +360,7 @@ fn padded(text: &str, cells: usize) -> String {
 impl Editor {
     /// Whether pickers and the explorer offer to add files for the agent.
     pub(crate) fn offers_agent(&self) -> bool {
-        is_on(self.settings.experiments()) && self.project.remote().is_none()
+        self.project.remote().is_none()
     }
 
     /// Adds the focused file, or its selected lines.

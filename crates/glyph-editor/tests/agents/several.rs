@@ -101,7 +101,7 @@ impl Talk {
 
     fn lists(&mut self, found: Vec<Found>) {
         self.keys("esc");
-        self.command("exp_agents_list");
+        self.command("agent_list");
         let ask = self
             .all_requests()
             .into_iter()
@@ -214,7 +214,7 @@ fn the_list_shows_who_waits_works_and_rests() {
 fn the_list_opens_from_the_prompt_too() {
     let mut talk = Talk::three();
     assert_eq!(talk.editor.mode(), Mode::Insert);
-    talk.do_command("exp_agents_list");
+    talk.do_command("agent_list");
     assert_eq!(talk.listed().len(), 3);
     talk.picks("one");
     assert_eq!(talk.at(), "prompt to Claude: one");
@@ -228,7 +228,7 @@ fn the_one_that_waits_is_named_and_gone_to() {
     talk.event_in(1, question("q1", "make"));
     assert_eq!(
         talk.editor.message(),
-        Some("\"one\" asks a question, exp_agents_next_waiting goes there")
+        Some("\"one\" asks a question, agent_next_waiting goes there")
     );
     assert_eq!(
         talk.editor.agent_waiting().as_deref(),
@@ -240,7 +240,7 @@ fn the_one_that_waits_is_named_and_gone_to() {
             .agent_waiting()
             .is_some_and(|text| text.starts_with("wait for you: ") && text.ends_with(" and 1 more"))
     );
-    talk.command("exp_agents_next_waiting");
+    talk.command("agent_next_waiting");
     assert_eq!(talk.at(), "prompt to Claude: one");
     assert!(talk.question_is_open());
     assert_eq!(talk.editor.views().count(), 2);
@@ -252,11 +252,11 @@ fn the_one_that_waits_is_named_and_gone_to() {
             message: glyph_agent::allow("q1", "call-q1"),
         })
     );
-    talk.command("exp_agents_next_waiting");
+    talk.command("agent_next_waiting");
     assert_eq!(talk.at(), "prompt to Claude: two");
     talk.keys("y");
     talk.requests();
-    talk.command("exp_agents_next_waiting");
+    talk.command("agent_next_waiting");
     assert_eq!(talk.editor.message(), Some("no conversation waits for you"));
 }
 
@@ -495,7 +495,7 @@ fn what_is_kept_brings_the_review_back() {
         "{since:?}"
     );
     talk.keys("esc");
-    talk.command("exp_agents_review");
+    talk.command("agent_review");
     let review = talk.requests();
     assert!(
         matches!(review.as_slice(), [AgentRequest::Review { ask, .. }] if ask.reviewed == id(1)),

@@ -584,7 +584,7 @@ impl Editor {
                 }
                 names(&paths).map_or_else(
                     || "No file changed since.".to_owned(),
-                    |names| format!("Changed since: {names}. exp_agents_review shows it."),
+                    |names| format!("Changed since: {names}. agent_review shows it."),
                 )
             }
             Err(why) => format!("What changed since cannot be told: {why}."),
@@ -1061,7 +1061,7 @@ impl Editor {
             .collect();
         if whole.is_empty() {
             let message = if review.opened.is_empty() {
-                "no changed file was opened, exp_agents_review lists them"
+                "no changed file was opened, agent_review lists them"
             } else {
                 "only a part of the changes was shown, open the files since your last review"
             };

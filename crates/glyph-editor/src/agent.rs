@@ -7,7 +7,6 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use glyph_agent::{Action, End, Event, FailureKind, Fill, LimitState, Part, Question, Taken, Text};
-use glyph_config::Experiments;
 use glyph_core::{Assoc, ChangeSet, Edit, Rope, Selection};
 
 use crate::command::{Command, Context, Scope};
@@ -58,18 +57,6 @@ use slash::Slash;
 use talk::Talks;
 use usage::Usages;
 
-/// The experiment that turns the conversation on.
-pub const EXPERIMENT: &str = "agents";
-
-/// Whether `experiments` knows the experiment and has it on.
-pub(crate) fn is_on(experiments: &Experiments) -> bool {
-    experiments
-        .known()
-        .iter()
-        .any(|known| known.name == EXPERIMENT)
-        && experiments.is_on(EXPERIMENT)
-}
-
 const NAME: &str = "Claude";
 const PROMPT_NAME: &str = "prompt to Claude";
 const PLAN_NAME: &str = "plan by Claude";
@@ -85,181 +72,181 @@ const UNREADABLE: &str = "Glyph cannot read this request, so it was refused.";
 
 pub(crate) const BUILTIN: [Command; 30] = [
     Command {
-        name: "exp_agents_new",
+        name: "agent_new",
         doc: "Start a conversation with Claude in the project.",
         run: open,
         scope: Scope::Global,
     },
     Command {
-        name: "exp_agents_stop",
+        name: "agent_stop",
         doc: "Stop what Claude is doing; the conversation goes on.",
         run: stop,
         scope: Scope::Global,
     },
     Command {
-        name: "exp_agents_tasks",
+        name: "agent_tasks",
         doc: "Pick one of the commands and helper agents Claude runs in the background, to go to its row or to stop it.",
         run: tasks::list,
         scope: Scope::Global,
     },
     Command {
-        name: "exp_agents_clear",
+        name: "agent_clear",
         doc: "Go to a fresh conversation with Claude in place of this one, which stays in the list; as /clear in the prompt.",
         run: slash::clear,
         scope: Scope::Global,
     },
     Command {
-        name: "exp_agents_commands",
+        name: "agent_commands",
         doc: "Go to the prompt to Claude and show the commands it can start with.",
         run: slash::commands,
         scope: Scope::Global,
     },
     Command {
-        name: "exp_agents_mode",
+        name: "agent_mode",
         doc: "Go to Claude's next mode: manual, where it asks before edits and commands, edits unasked, auto, where it decides itself what to ask, and plan, where it changes nothing and offers a plan first.",
         run: mode::switch,
         scope: Scope::Global,
     },
     Command {
-        name: "exp_agents_plan",
+        name: "agent_plan",
         doc: "Show the last plan Claude offered in the conversation.",
         run: plan::show,
         scope: Scope::Global,
     },
     Command {
-        name: "exp_agents_plan_accept",
+        name: "agent_plan_accept",
         doc: "Accept the plan that waits for you: Claude starts the work in the mode manual.",
         run: plan::accept,
         scope: Scope::Global,
     },
     Command {
-        name: "exp_agents_plan_accept_in",
+        name: "agent_plan_accept_in",
         doc: "Pick a mode in which Claude works without asking, and accept the plan that waits for you in it.",
         run: plan::accept_in,
         scope: Scope::Global,
     },
     Command {
-        name: "exp_agents_plan_changes",
+        name: "agent_plan_changes",
         doc: "Show or hide what changed in the plan since the version before.",
         run: plan::changes,
         scope: Scope::Global,
     },
     Command {
-        name: "exp_agents_list",
+        name: "agent_list",
         doc: "Pick a conversation with Claude in the project: an open one, an earlier one or one from the terminal.",
         run: list::list,
         scope: Scope::Global,
     },
     Command {
-        name: "exp_agents_account",
+        name: "agent_account",
         doc: "Pick the Claude account of the conversation; one that has begun keeps its own, and a new one starts.",
         run: account::choose,
         scope: Scope::Global,
     },
     Command {
-        name: "exp_agents_usage",
+        name: "agent_usage",
         doc: "Show how much of the limits of each Claude account is used, when they reset, and what the conversation took.",
         run: usage::show,
         scope: Scope::Global,
     },
     Command {
-        name: "exp_agents_next_waiting",
+        name: "agent_next_waiting",
         doc: "Go to the next conversation with Claude that waits for you.",
         run: list::next_waiting,
         scope: Scope::Global,
     },
     Command {
-        name: "exp_agents_review",
+        name: "agent_review",
         doc: "Pick a file that changed since your last review, whoever changed it, and open it with its changes.",
         run: review::review,
         scope: Scope::Global,
     },
     Command {
-        name: "exp_agents_reviewed",
+        name: "agent_reviewed",
         doc: "Mark the changes you opened from the review as reviewed; files not opened stay.",
         run: review::reviewed,
         scope: Scope::Global,
     },
     Command {
-        name: "exp_agents_comment",
+        name: "agent_comment",
         doc: "Write a comment for Claude on the selected lines, or on lines of its answer.",
         run: comment_box::comment,
         scope: Scope::Text,
     },
     Command {
-        name: "exp_agents_ask",
+        name: "agent_ask",
         doc: "Ask Claude about the selected lines, nothing is changed for a question.",
         run: comment_box::ask,
         scope: Scope::Text,
     },
     Command {
-        name: "exp_agents_comment_file",
+        name: "agent_comment_file",
         doc: "Write a comment for Claude on the whole file.",
         run: comment_box::comment_file,
         scope: Scope::Text,
     },
     Command {
-        name: "exp_agents_comment_edit",
+        name: "agent_comment_edit",
         doc: "Edit the comment at the cursor, or the one selected in the list.",
         run: comment_box::edit,
         scope: Scope::Global,
     },
     Command {
-        name: "exp_agents_comment_delete",
+        name: "agent_comment_delete",
         doc: "Delete the comment at the cursor, or the one selected in the list.",
         run: comments::delete,
         scope: Scope::Global,
     },
     Command {
-        name: "exp_agents_comment_next",
+        name: "agent_comment_next",
         doc: "Go to the next comment, wrapping.",
         run: comments::next,
         scope: Scope::Global,
     },
     Command {
-        name: "exp_agents_comment_prev",
+        name: "agent_comment_prev",
         doc: "Go to the previous comment, wrapping.",
         run: comments::previous,
         scope: Scope::Global,
     },
     Command {
-        name: "exp_agents_comments",
+        name: "agent_comments",
         doc: "Show the comments for Claude in a panel.",
         run: comments::list,
         scope: Scope::Global,
     },
     Command {
-        name: "exp_agents_send",
+        name: "agent_send",
         doc: "Send Claude every comment not sent yet, and mark the changes you opened as reviewed; while a plan waits, ask for another version with them.",
         run: comments::send,
         scope: Scope::Global,
     },
     Command {
-        name: "exp_agents_add",
+        name: "agent_add",
         doc: "Add the file or its selected lines to the conversation with Claude; nothing is sent yet.",
         run: files::add,
         scope: Scope::Text,
     },
     Command {
-        name: "exp_agents_new_with",
+        name: "agent_new_with",
         doc: "Start a conversation with Claude with the file or its selected lines, which are added to it.",
         run: files::new_with,
         scope: Scope::Text,
     },
     Command {
-        name: "exp_agents_talk",
+        name: "agent_talk",
         doc: "Ask Claude about the selected lines in a conversation of its own, shown under them; on lines asked about already, reply.",
         run: talk::talk,
         scope: Scope::Text,
     },
     Command {
-        name: "exp_agents_talk_open",
+        name: "agent_talk_open",
         doc: "Show the whole conversation about the lines at the cursor beside them.",
         run: talk::open,
         scope: Scope::Text,
     },
     Command {
-        name: "exp_agents_talk_fold",
+        name: "agent_talk_fold",
         doc: "Fold what was said about the lines at the cursor to one row, or show it again.",
         run: talk::fold,
         scope: Scope::Text,
@@ -646,9 +633,6 @@ impl Editor {
         else {
             return;
         };
-        if !self.experiment(EXPERIMENT) {
-            return;
-        }
         if let Some(talk) = checking.talk {
             self.talk_checked(talk, checking.account, trusted);
             return;
@@ -1524,15 +1508,6 @@ impl Editor {
         self.remove_document(prompt);
     }
 
-    /// Whether a conversation is open or about to be, lines are asked about,
-    /// or the page with usage is open.
-    pub(crate) fn has_agent(&self) -> bool {
-        self.agents.all().next().is_some()
-            || self.agents.checking.is_some()
-            || !self.agents.talks.is_empty()
-            || self.has_usage_page()
-    }
-
     /// Opens no conversation for a folder asked about but left.
     pub(crate) fn forget_agent_check(&mut self) {
         self.agents.checking = None;
@@ -1548,16 +1523,6 @@ impl Editor {
         if let Some((document, _)) = self.agent_documents() {
             self.close_buffer_of(document, true).ok();
         }
-    }
-
-    /// Closes every conversation, as when their experiment is turned off.
-    pub(crate) fn close_agents(&mut self) {
-        self.forget_agent_check();
-        let open: Vec<u64> = self.agents.all().map(|open| open.id).collect();
-        for id in open {
-            self.in_conversation(id, Self::close_agent);
-        }
-        self.close_usage_page();
     }
 
     fn trust_text(&self, root: &Path) -> String {

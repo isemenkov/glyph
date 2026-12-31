@@ -158,7 +158,7 @@ send hints only when their own settings ask for them.
 ### Agent accounts
 
 Change [365](../plans/changes/365-agent-accounts.md), read by the
-experiment `agents` ([agents.md](agents.md#accounts)). A name and the
+conversations with an agent ([agents.md](agents.md#accounts)). A name and the
 folder Claude Code keeps the account in, in the order they are listed:
 
 ```toml
@@ -189,11 +189,11 @@ explorer (`explorer`), git (`git`, `git_diff`, `git_log`) and symbol
 pickers (`symbols`) in change
 [112](../plans/changes/112-git-explorer-symbols-core.md); the hex view
 (`hex`) and ssh projects (`ssh`) in change
-[197](../plans/changes/197-hex-ssh-core.md). Current experiments:
+[197](../plans/changes/197-hex-ssh-core.md); coding agents (`agents`) in
+change [372](../plans/changes/372-agents-core.md). Current experiments:
 
 | Experiment | What it turns on | What decides keeping it | Change |
 |---|---|---|---|
-| `agents` | Work with the coding agent installed on this machine: conversations, reviewing its changes, sending comments back. | After four weeks of the maintainer's use from change [352](../plans/changes/352-comments-to-the-agent.md) on: most agent work was reviewed in Glyph, no change was missed in a review, no update of Claude Code broke it for longer than a day | [349](../plans/changes/349-agent-conversation.md) |
 | `laravel` | Laravel projects: routes, views, config, env, translations and Inertia pages from Laravel's language server, a routes picker. | A month of daily use on the maintainer's Laravel projects: completion and go to definition of route names, config keys and Inertia pages work in the Docker projects, Intelephense's answers are not crowded out, and no stuck or crashing server | [203](../plans/changes/203-laravel-experiment.md) |
 | `snippets` | Snippets from language servers: placeholders to fill, tab and shift-tab to move between them. | Daily use with rust-analyzer and one more server: argument placeholders save more typing than `tab` taken by the session costs; no stuck sessions or lost text. Your own [snippets](#snippets) use the same sessions whether it is on or off (change [283](../plans/changes/283-user-snippets.md)) | [134](../plans/changes/134-snippet-tabstops.md) |
 

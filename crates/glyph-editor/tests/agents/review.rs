@@ -103,7 +103,7 @@ impl Talk {
 
     /// The review listed with `files`, the files now saved as tree `to`.
     pub(super) fn reviews(&mut self, to: usize, files: Vec<ChangedFile>) -> ReviewAsk {
-        self.command("exp_agents_review");
+        self.command("agent_review");
         let ask = self.asked();
         let list = list(&ask, to, files);
         assert!(self.editor.agent_review(ask.seq, Ok(list)));
@@ -155,7 +155,7 @@ impl Talk {
     }
 
     fn marks(&mut self) -> (u64, ObjectId, Vec<(ObjectId, Vec<PathBuf>)>) {
-        self.command("exp_agents_reviewed");
+        self.command("agent_reviewed");
         match self.requests().pop() {
             Some(AgentRequest::Reviewed {
                 seq, tree, files, ..
@@ -172,7 +172,7 @@ fn a_prompt_waits_until_the_state_is_saved() {
     let step = talk.saving();
     assert_eq!(talk.state(), "Claude · manual · saves the project's state");
     talk.keys("y o ret");
-    talk.command("exp_agents_stop");
+    talk.command("agent_stop");
     assert_eq!(talk.requests(), []);
     talk.editor.agent_snapshot(step + 1, Ok(snapshot(9)));
     assert_eq!(talk.requests(), [], "another state is not waited for");
@@ -190,23 +190,23 @@ fn a_prompt_waits_until_the_state_is_saved() {
 #[test]
 fn a_review_needs_a_saved_state() {
     let mut talk = Talk::new();
-    talk.command("exp_agents_review");
+    talk.command("agent_review");
     assert_eq!(talk.message(), "no conversation is open");
-    talk.command("exp_agents_reviewed");
+    talk.command("agent_reviewed");
     assert_eq!(talk.message(), "no conversation is open");
     let mut talk = Talk::started();
-    talk.command("exp_agents_review");
+    talk.command("agent_review");
     assert_eq!(talk.message(), "nothing was sent yet");
     talk.keys("h i ret");
     let step = talk.saving();
-    talk.command("exp_agents_review");
+    talk.command("agent_review");
     assert_eq!(
         talk.message(),
         "the project is still being saved, try again"
     );
     talk.editor
         .agent_snapshot(step, Err("it is not in a git repository".to_owned()));
-    talk.command("exp_agents_review");
+    talk.command("agent_review");
     assert_eq!(
         talk.message(),
         "the project could not be saved: it is not in a git repository"
@@ -241,7 +241,7 @@ fn a_state_saved_later_stands_in_and_says_so() {
 fn an_answer_to_someone_typing_opens_nothing() {
     let mut talk = Talk::started();
     talk.prompted(1);
-    talk.command("exp_agents_review");
+    talk.command("agent_review");
     let ask = talk.asked();
     talk.keys("i");
     let listed = list(&ask, 2, vec![changed(FileChange::Modified, "a.rs")]);
@@ -335,10 +335,10 @@ fn files_say_who_is_known_to_have_changed_them() {
 fn opened_files_are_marked_and_the_others_stay() {
     let mut talk = Talk::started();
     talk.prompted(1);
-    talk.command("exp_agents_reviewed");
+    talk.command("agent_reviewed");
     assert_eq!(
         talk.message(),
-        "no changed file was opened, exp_agents_review lists them"
+        "no changed file was opened, agent_review lists them"
     );
     talk.keys("esc");
     let files = || {
@@ -390,7 +390,7 @@ fn opened_files_are_marked_and_the_others_stay() {
     assert!(!talk.editor.agent_reviewed(seq, Ok(id(8))), "taken once");
     assert_eq!(talk.message(), "1 file reviewed");
     assert_eq!(talk.editor.focused_view().changes_base(), None);
-    talk.command("exp_agents_review");
+    talk.command("agent_review");
     assert_eq!(talk.asked().from, id(7));
 }
 
@@ -399,11 +399,11 @@ fn a_file_shown_only_in_part_is_not_marked() {
     let mut talk = Talk::started();
     talk.prompted(1);
     talk.answered(2);
-    talk.command("exp_agents_review");
+    talk.command("agent_review");
     talk.requests();
     talk.keys("esc");
     let mut listed = {
-        talk.command("exp_agents_review");
+        talk.command("agent_review");
         let ask = talk.asked();
         let listed = list(&ask, 2, vec![changed(FileChange::Deleted, "a.txt")]);
         (ask.seq, listed)
@@ -411,7 +411,7 @@ fn a_file_shown_only_in_part_is_not_marked() {
     listed.1.partly.insert(PathBuf::from("a.txt"));
     assert!(talk.editor.agent_review(listed.0, Ok(listed.1)));
     talk.opens(Ok(base("old\n")));
-    talk.command("exp_agents_reviewed");
+    talk.command("agent_reviewed");
     assert_eq!(
         talk.message(),
         "only a part of the changes was shown, open the files since your last review"
@@ -439,7 +439,7 @@ fn a_lost_state_falls_back_to_head() {
     let mut talk = Talk::started();
     talk.prompted(1);
     talk.keys("esc");
-    talk.command("exp_agents_review");
+    talk.command("agent_review");
     let ask = talk.asked();
     let mut listed = list(&ask, 2, vec![changed(FileChange::Modified, "a.rs")]);
     listed.lost = true;
@@ -467,7 +467,7 @@ fn a_lost_state_falls_back_to_head() {
 fn left_out_files_and_an_empty_review_are_named() {
     let mut talk = Talk::started();
     talk.prompted(1);
-    talk.command("exp_agents_review");
+    talk.command("agent_review");
     let ask = talk.asked();
     let mut listed = list(&ask, 2, Vec::new());
     listed.to.large = ["a", "b", "c", "d", "e"].map(PathBuf::from).to_vec();
@@ -489,7 +489,7 @@ fn an_agent_started_again_keeps_what_was_not_reviewed() {
     let step = talk.saving();
     talk.editor.agent_snapshot(step, Ok(snapshot(2)));
     talk.prompted(3);
-    talk.command("exp_agents_review");
+    talk.command("agent_review");
     assert_eq!(talk.asked().from, id(1));
     let view = talk.view("prompt to Claude");
     talk.editor

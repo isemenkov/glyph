@@ -12,13 +12,15 @@ by spaces are pressed one after another (`space g c`).
 ## Design rules
 
 1. **One job per prefix.** `space` opens pickers and runs
-   project-wide actions, `space g` is git, `space t` toggles what
-   views show, `g` goes to, `]` / `[` go to the next / previous
-   thing, `m` selects by structure, `C-w` works on views and docks.
+   project-wide actions, `space g` is git, `space i` is the coding
+   agent, `space t` toggles what views show, `g` goes to, `]` / `[`
+   go to the next / previous thing, `m` selects by structure, `C-w`
+   works on views and docks.
 2. **A bracket letter names a kind** and matches its picker where one
    exists: `d` diagnostics (`space d`), `g` changes (`space g g`), `l`
-   locations (`space l`), `b` tabs (`space b`), `x` conflicts, `p`
-   paragraphs. Upper case goes to the first or last one.
+   locations (`space l`), `b` tabs (`space b`), `x` conflicts, `m`
+   comments for the agent (`space i m`), `p` paragraphs. Upper case
+   goes to the first or last one.
 3. **Shift is the stronger or reverse form** of the same letter: `c`
    commit / `C` amend, `p` pull / `P` push, `b` switch / `B` create.
 4. **Every built-in command has a key**, `insert_register` aside (it
@@ -128,6 +130,8 @@ Not in `keymap.toml`; no binding may start with them.
 | `[ C` | `goto_first_comment` | Select the first comment, the cursor at its start |
 | `[ i` | `goto_block_start` | Go to the first line of the code block around the cursor |
 | `] i` | `goto_block_end` | Go to the last line of the code block around the cursor |
+| `] m` | `agent_comment_next` | Go to the next comment for Claude, wrapping |
+| `[ m` | `agent_comment_prev` | Go to the previous comment for Claude, wrapping |
 
 ### Select by structure (`m`)
 
@@ -321,6 +325,45 @@ keeps it; `space t h` changes the focused file alone.
 | `space g ret` | `git_continue` | Continue the merge, rebase, cherry-pick or revert |
 | `space g A` | `git_abort` | Abort the merge, rebase, cherry-pick or revert, after asking |
 
+### Agent (`space i`)
+
+Conversations with Claude Code, reviews and comments
+([agents.md](architecture/agents.md)); `] m` / `[ m` go through the
+comments. None of them works over ssh. The keys inside the prompt, a plan
+and the boxes are under
+[Conversation with an agent](#conversation-with-an-agent).
+
+| Keys | Command | What it does |
+|---|---|---|
+| `space i n` | `agent_new` | Start a conversation with Claude in the project |
+| `space i N` | `agent_clear` | Go to a fresh conversation with Claude in place of this one, which stays in the list; as /clear in the prompt |
+| `space i l` | `agent_list` | Pick a conversation with Claude in the project: an open one, an earlier one or one from the terminal |
+| `space i w` | `agent_next_waiting` | Go to the next conversation with Claude that waits for you |
+| `space i x` | `agent_stop` | Stop what Claude is doing; the conversation goes on |
+| `space i b` | `agent_tasks` | Pick one of the commands and helper agents Claude runs in the background, to go to its row or to stop it |
+| `space i S-tab` | `agent_mode` | Go to Claude's next mode: manual, where it asks before edits and commands, edits unasked, auto, where it decides itself what to ask, and plan, where it changes nothing and offers a plan first |
+| `space i /` | `agent_commands` | Go to the prompt to Claude and show the commands it can start with |
+| `space i a` | `agent_account` | Pick the Claude account of the conversation; one that has begun keeps its own, and a new one starts |
+| `space i u` | `agent_usage` | Show how much of the limits of each Claude account is used, when they reset, and what the conversation took |
+| `space i i` | `agent_add` | Add the file or its selected lines to the conversation with Claude; nothing is sent yet |
+| `space i I` | `agent_new_with` | Start a conversation with Claude with the file or its selected lines, which are added to it |
+| `space i t` | `agent_talk` | Ask Claude about the selected lines in a conversation of its own, shown under them; on lines asked about already, reply |
+| `space i T` | `agent_talk_open` | Show the whole conversation about the lines at the cursor beside them |
+| `space i z` | `agent_talk_fold` | Fold what was said about the lines at the cursor to one row, or show it again |
+| `space i r` | `agent_review` | Pick a file that changed since your last review, whoever changed it, and open it with its changes |
+| `space i R` | `agent_reviewed` | Mark the changes you opened from the review as reviewed; files not opened stay |
+| `space i c` | `agent_comment` | Write a comment for Claude on the selected lines, or on lines of its answer |
+| `space i C` | `agent_comment_file` | Write a comment for Claude on the whole file |
+| `space i q` | `agent_ask` | Ask Claude about the selected lines, nothing is changed for a question |
+| `space i e` | `agent_comment_edit` | Edit the comment at the cursor, or the one selected in the list |
+| `space i d` | `agent_comment_delete` | Delete the comment at the cursor, or the one selected in the list |
+| `space i m` | `agent_comments` | Show the comments for Claude in a panel |
+| `space i s` | `agent_send` | Send Claude every comment not sent yet, and mark the changes you opened as reviewed; while a plan waits, ask for another version with them |
+| `space i p` | `agent_plan` | Show the last plan Claude offered in the conversation |
+| `space i P` | `agent_plan_changes` | Show or hide what changed in the plan since the version before |
+| `space i y` | `agent_plan_accept` | Accept the plan that waits for you: Claude starts the work in the mode manual |
+| `space i Y` | `agent_plan_accept_in` | Pick a mode in which Claude works without asking, and accept the plan that waits for you in it |
+
 ### Views, windows and docks (`C-w`)
 
 Each `C-w` key that splits, closes or moves the focus with a small
@@ -474,8 +517,9 @@ While `m n` shows labels ([node labels](architecture/editing-model.md#node-label
 
 ### Conversation with an agent
 
-With the experiment `agents`
-([agents.md](architecture/agents.md#in-the-editor)).
+In the prompt and the conversation above it
+([agents.md](architecture/agents.md#in-the-editor)); the commands from
+anywhere are under [`space i`](#agent-space-i).
 
 | Keys | What it does |
 |---|---|
@@ -495,8 +539,8 @@ With the experiment `agents`
 | `C-c` in insert or normal mode of either, a turn under way | Stop the turn; the text in the prompt and what runs in the background stay ([agents.md](architecture/agents.md#stopping)) |
 | any other key there | Nothing |
 
-`exp_agents_clear` and `exp_agents_commands` do the same as `/clear` and a
-`/` in an empty prompt; no key is bound to them.
+`agent_clear` (`space i N`) and `agent_commands` (`space i /`) do the same
+as `/clear` and a `/` in an empty prompt.
 
 An open question and the rule shown take no answer in their first 0.3 s,
 counted again from each key pressed meanwhile.
@@ -523,7 +567,7 @@ A question about a file to add takes no `y` in its first 0.3 s:
 | `ret` | Do not add it | Nothing |
 | `esc`, `C-c` | Do not add it | Do not add it |
 
-On the page of `exp_agents_usage`
+On the page of `agent_usage`
 ([agents.md](architecture/agents.md#usage-and-limits)), in normal mode:
 
 | Keys | What it does |
@@ -532,10 +576,9 @@ On the page of `exp_agents_usage`
 
 ### Comment for an agent
 
-In the box `exp_agents_comment`, `exp_agents_ask`,
-`exp_agents_comment_file` and `exp_agents_comment_edit` open (experiment
-`agents`, [agents.md](architecture/agents.md#comments)). The other keys
-are those of every [prompt](architecture/editing-model.md#prompt).
+In the box `agent_comment`, `agent_ask`,
+`agent_comment_file` and `agent_comment_edit` open
+([agents.md](architecture/agents.md#comments)). The other keys are those of every [prompt](architecture/editing-model.md#prompt).
 
 | Keys | What it does |
 |---|---|
@@ -548,8 +591,8 @@ are those of every [prompt](architecture/editing-model.md#prompt).
 
 ### Talk at the lines
 
-In the box `exp_agents_talk` opens under the lines (experiment `agents`,
-[agents.md](architecture/agents.md#talk-at-the-lines)). The other keys are
+In the box `agent_talk` opens under the lines
+([agents.md](architecture/agents.md#talk-at-the-lines)). The other keys are
 those of every [prompt](architecture/editing-model.md#prompt).
 
 | Keys | What it does |
@@ -626,9 +669,8 @@ switches the picker; `backspace` at its start goes back to files, and
 | `?` | List these prefixes |
 
 The actions of each kind (`ret` first; with marked rows, an action
-marked *many* applies to all of them). `A-i` and `A-I` are there only with
-the experiment `agents` on
-([agents.md](architecture/agents.md#files-for-the-agent)): they add the
+marked *many* applies to all of them). `A-i` and `A-I` are not there
+over ssh ([agents.md](architecture/agents.md#files-for-the-agent)): they add the
 rows' files to the current conversation (many), `A-I` to a new one and
 goes there:
 
@@ -636,11 +678,11 @@ goes there:
 |---|---|
 | Files (`space f`) | `ret` open, `C-v` / `C-s` open in a split right / below (many); `A-i` / `A-I` add to Claude |
 | File for the prompt (`@` in the prompt to an agent) | `ret` add |
-| Conversations (`exp_agents_list`) | `ret` go to it, or take it up again |
-| Tasks in the background (`exp_agents_tasks`) | `ret` go to its row, `A-d` stop it, after a question |
+| Conversations (`agent_list`) | `ret` go to it, or take it up again |
+| Tasks in the background (`agent_tasks`) | `ret` go to its row, `A-d` stop it, after a question |
 | Choice (a question of the agent, [agents.md](architecture/agents.md#choices)) | `ret` answer with the row, or with those marked where several are possible (many); `something else…`, or text that fits no row, asks for your own answer; `esc` leave it for later |
 | Modes for a plan (`A` on a plan) | `ret` accept the plan in the mode; `esc` go back to the plan |
-| Claude account (`exp_agents_account`) | `ret` use the account; `esc` change nothing, or open no conversation when it asks for a new one |
+| Claude account (`agent_account`) | `ret` use the account; `esc` change nothing, or open no conversation when it asks for a new one |
 | Tabs (`space b`) | `ret` show, `C-v` / `C-s` split, `A-d` close, `A-w` save (many); `A-i` / `A-I` add to Claude |
 | Commands (`space ?`) | `ret` run |
 | Jumps (`space j`), marks (`space '`) | `ret` go to, `C-v` / `C-s` split, `C-q` keep in Locations, `A-d` remove / delete |
@@ -654,7 +696,7 @@ goes there:
 | Git status (`space g g`) | `ret` open, `C-v` open beside its base (one file; many or untracked: split), `C-s` split, `A-s` stage, `A-u` unstage (many; a folder row takes its files); `A-h` / `A-l` fold / unfold the folder, `A-H` / `A-L` fold / unfold all; `A-j` / `A-k` next / previous group; `A-J` / `A-K` next / previous file; `A-i` / `A-I` add to Claude (a folder row its files) |
 | Replace review (after `A-R`) | `ret` apply every change listed, `A-d` drop (many), `esc` cancel; `A-J` / `A-K` first change of the next / previous file |
 | Commit files (log `d`) | `ret` open (a folder: fold); `A-h` / `A-l` fold / unfold the folder, `A-H` / `A-L` fold / unfold all; `A-J` / `A-K` next / previous file |
-| Agent review (`exp_agents_review`) | `ret` open with its changes (a folder: fold); `A-o` since the last review → the last answer → the whole conversation; `A-h` / `A-l` fold / unfold the folder, `A-H` / `A-L` fold / unfold all; `A-J` / `A-K` next / previous file |
+| Agent review (`agent_review`) | `ret` open with its changes (a folder: fold); `A-o` since the last review → the last answer → the whole conversation; `A-h` / `A-l` fold / unfold the folder, `A-H` / `A-L` fold / unfold all; `A-J` / `A-K` next / previous file |
 | Branches (`space g b`, log `p`, `P`) | `ret` switch / go to / show; switch: `A-d` delete the local branch (asks first, again before losing commits), `A-r` rename it |
 | Remotes (`space g P` without upstream) | `ret` push |
 | Stashes (`space g Z`) | `ret` apply, `A-P` pop, `A-d` drop (asks first) |
@@ -684,7 +726,7 @@ goes there:
 | `y` / `x` | Take the marked rows, else the row, to copy / to move |
 | `p` | Paste what was taken here |
 | `d` | Move the marked rows, else the row, to the trash, after asking |
-| `i` / `I` | Add the marked rows, else the row, to the conversation with Claude / to a new one and go there; only with the experiment `agents` on |
+| `i` / `I` | Add the marked rows, else the row, to the conversation with Claude / to a new one and go there; not over ssh |
 | `q`, `esc`, `C-c` | Close; `esc` first leaves a rename, then clears the filter, then the taken entries and marks |
 
 ### Dashboard

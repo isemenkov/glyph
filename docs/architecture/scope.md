@@ -42,10 +42,11 @@ feature priorities and phasing. Overridden there:
   [055](../plans/changes/055-phase-5-git.md)); SQL as a language
   (highlighting, indentation, folding; change
   [185](../plans/changes/185-sql-language.md)).
-- **Planned experiment:** working with coding agents the user has
-  installed (`agents`): reviewing what they changed and sending comments
-  back (change [339](../plans/changes/339-research-agents.md), built in
-  changes 348 to 355).
+- **Coding agents** the user has installed, Claude Code first:
+  conversations, reviewing what they changed and sending comments back
+  (change [339](../plans/changes/339-research-agents.md), built from change
+  348 on, core since change
+  [372](../plans/changes/372-agents-core.md)).
 - **Not:** scripting/plugin runtime, AI completion and chat of Glyph's
   own, debugger (DAP), embedded terminal, theme picker with live
   preview, middle-click paste of the primary selection (decided in

@@ -491,14 +491,9 @@ impl Editor {
         self.settings.set_dashboard_on_last_close(on);
     }
 
-    /// The experimental features that are on. Turning `agents` off closes
-    /// its conversations.
+    /// The experimental features that are on.
     pub fn set_experiments(&mut self, experiments: Experiments) {
         self.settings.set_experiments(experiments);
-        if self.has_agent() && !self.experiment(crate::agent::EXPERIMENT) {
-            self.close_agents();
-        }
-        self.in_every_window(Self::place_panels);
     }
 
     /// Whether the experiment `name` is on.

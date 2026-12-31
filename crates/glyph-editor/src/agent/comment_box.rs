@@ -435,7 +435,7 @@ impl Editor {
                 self.drop_comment();
             } else {
                 self.set_message(
-                    "a comment without text is not kept, exp_agents_comment_delete deletes it",
+                    "a comment without text is not kept, agent_comment_delete deletes it",
                 );
             }
             return;

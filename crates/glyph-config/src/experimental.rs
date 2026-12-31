@@ -23,10 +23,6 @@ pub struct Experiment {
 /// The experimental features `[experimental]` can turn on.
 pub const EXPERIMENTS: &[Experiment] = &[
     Experiment {
-        name: "agents",
-        about: "Work with the coding agent installed on this machine: conversations, reviewing its changes, sending comments back.",
-    },
-    Experiment {
         name: "laravel",
         about: "Laravel projects: routes, views, config, env, translations and Inertia pages from Laravel's language server, a routes picker.",
     },
@@ -500,6 +496,19 @@ mod tests {
         assert_eq!(
             synced(Some("experimental = { z = false, a = true }\n")).text,
             "experimental = { a = true, b = false }\n"
+        );
+    }
+
+    #[test]
+    fn a_promoted_name_set_to_false_is_dropped() {
+        let source = "[experimental]\nagents = false\nlaravel = true\nsnippets = false\n";
+        assert_eq!(
+            sync(Some(source), EXPERIMENTS),
+            Some(Synced {
+                text: "[experimental]\nlaravel = true\nsnippets = false\n".into(),
+                added: Vec::new(),
+                removed: vec!["agents".into()],
+            })
         );
     }
 

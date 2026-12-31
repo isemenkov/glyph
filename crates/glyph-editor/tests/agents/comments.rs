@@ -2,8 +2,8 @@ use std::ops::Range;
 
 use glyph_core::{ChangeSet, Edit, Rope, Selection, Transaction};
 use glyph_editor::{
-    CommentKind, CommentOn, FileChange, FileText, PanelKind, Place, SavedComment, SavedPlace,
-    SelectionTarget,
+    CommentKind, CommentOn, DockSide, FileChange, FileText, PanelKind, Place, SavedComment,
+    SavedPlace, SelectionTarget,
 };
 
 use super::review::{base, changed, snapshot};
@@ -186,12 +186,8 @@ impl Talk {
 #[test]
 fn a_comment_shows_under_its_lines() {
     let (mut talk, _) = Talk::new_with(NET, TEXT);
-    talk.comments(
-        "exp_agents_comment",
-        1..2,
-        "Take it from the config.\nNot here.",
-    );
-    talk.comments("exp_agents_ask", 3..5, "Why?");
+    talk.comments("agent_comment", 1..2, "Take it from the config.\nNot here.");
+    talk.comments("agent_ask", 3..5, "Why?");
     assert_eq!(
         talk.comment_rows(),
         [
@@ -210,7 +206,7 @@ fn a_long_comment_wraps_in_a_narrow_view() {
     let view = talk.editor.focused();
     assert_eq!(talk.editor.set_view_size(view, 40, 30), Ok(()));
     talk.comments(
-        "exp_agents_comment",
+        "agent_comment",
         0..1,
         "Take the count from the config, not a literal.",
     );
@@ -227,7 +223,7 @@ fn a_long_comment_wraps_in_a_narrow_view() {
 #[test]
 fn a_comment_on_the_file_shows_above_it() {
     let (mut talk, _) = Talk::new_with(NET, TEXT);
-    talk.do_command("exp_agents_comment_file");
+    talk.do_command("agent_comment_file");
     assert_eq!(talk.editor.comment_box().map(|shown| shown.line), Some(0));
     talk.write("Split it.");
     talk.keys("ret");
@@ -241,7 +237,7 @@ fn a_comment_on_the_file_shows_above_it() {
 fn the_box_takes_its_keys() {
     let (mut talk, _) = Talk::new_with(NET, TEXT);
     talk.select(1..2);
-    talk.do_command("exp_agents_comment");
+    talk.do_command("agent_comment");
     talk.editor.take_requests();
     let shown = |talk: &Talk| {
         talk.editor
@@ -270,9 +266,9 @@ fn the_box_takes_its_keys() {
 #[test]
 fn the_box_keeps_rows_free_for_itself() {
     let (mut talk, _) = Talk::new_with(NET, TEXT);
-    talk.comments("exp_agents_comment", 1..2, "first");
+    talk.comments("agent_comment", 1..2, "first");
     talk.select(1..2);
-    talk.do_command("exp_agents_comment");
+    talk.do_command("agent_comment");
     talk.write("a\nb");
     let rows = talk.comment_rows();
     assert_eq!(rows.len(), 2 + 4, "{rows:?}");
@@ -288,7 +284,7 @@ fn a_box_at_the_end_of_the_view_scrolls_into_it() {
         .collect();
     let (mut talk, _) = Talk::new_with(NET, &text);
     talk.select(39..40);
-    talk.do_command("exp_agents_comment");
+    talk.do_command("agent_comment");
     talk.write("a\nb\nc");
     talk.editor.take_requests();
     let view = talk.editor.focused();
@@ -311,10 +307,10 @@ fn a_box_at_the_end_of_the_view_scrolls_into_it() {
 #[test]
 fn esc_asks_before_it_drops_what_was_written() {
     let (mut talk, _) = Talk::new_with(NET, TEXT);
-    talk.do_command("exp_agents_comment");
+    talk.do_command("agent_comment");
     talk.keys("esc");
     assert!(talk.editor.comment_box().is_none());
-    talk.do_command("exp_agents_comment");
+    talk.do_command("agent_comment");
     talk.write("text");
     talk.keys("esc");
     let hint = |talk: &Talk| talk.editor.comment_box().map_or_default(|shown| shown.hint);
@@ -328,7 +324,7 @@ fn esc_asks_before_it_drops_what_was_written() {
     talk.keys("esc y");
     assert!(talk.editor.comment_box().is_none());
     assert_eq!(talk.comment_rows(), [""; 0]);
-    talk.do_command("exp_agents_comment");
+    talk.do_command("agent_comment");
     talk.keys("space ret");
     assert_eq!(talk.comment_rows(), [""; 0]);
     assert_eq!(talk.requests(), []);
@@ -338,7 +334,7 @@ fn esc_asks_before_it_drops_what_was_written() {
 fn a_paste_keeps_its_lines() {
     let (mut talk, _) = Talk::new_with(NET, TEXT);
     talk.editor.set_clipboard_available(true);
-    talk.do_command("exp_agents_comment");
+    talk.do_command("agent_comment");
     talk.keys("C-v");
     let seq = talk
         .editor
@@ -358,7 +354,7 @@ fn a_paste_keeps_its_lines() {
 fn a_box_another_prompt_takes_keeps_its_text() {
     let (mut talk, _) = Talk::new_with(NET, TEXT);
     talk.select(0..1);
-    talk.do_command("exp_agents_comment");
+    talk.do_command("agent_comment");
     talk.write("mine");
     talk.editor.take_requests();
     talk.editor.close_prompt();
@@ -368,20 +364,20 @@ fn a_box_another_prompt_takes_keeps_its_text() {
 #[test]
 fn a_comment_is_edited_and_deleted_at_the_cursor() {
     let (mut talk, _) = Talk::new_with(NET, TEXT);
-    talk.do_command("exp_agents_comment_edit");
+    talk.do_command("agent_comment_edit");
     assert_eq!(talk.says(), "no comment here");
-    talk.comments("exp_agents_comment", 0..2, "one");
-    talk.comments("exp_agents_comment", 4..5, "two");
+    talk.comments("agent_comment", 0..2, "one");
+    talk.comments("agent_comment", 4..5, "two");
     talk.select(0..1);
-    talk.do_command("exp_agents_comment_edit");
+    talk.do_command("agent_comment_edit");
     talk.write(" more");
     talk.keys("tab ret");
     talk.select(4..5);
-    talk.do_command("exp_agents_comment_edit");
+    talk.do_command("agent_comment_edit");
     talk.keys("C-u ret");
     assert!(talk.says().starts_with("a comment without text"));
     talk.keys("esc");
-    talk.do_command("exp_agents_comment_delete");
+    talk.do_command("agent_comment_delete");
     assert_eq!(talk.says(), "comment deleted");
     assert_eq!(
         talk.comment_rows(),
@@ -392,7 +388,7 @@ fn a_comment_is_edited_and_deleted_at_the_cursor() {
 #[test]
 fn a_comment_follows_its_line() {
     let (mut talk, document) = Talk::new_with(NET, TEXT);
-    talk.comments("exp_agents_comment", 1..2, "x");
+    talk.comments("agent_comment", 1..2, "x");
     talk.edit(document, 0, 0, "// new\n");
     assert_eq!(talk.comment_rows()[0], "3│ 1  change · not sent");
     talk.edit(document, 20, 23, "uno");
@@ -415,8 +411,8 @@ fn a_comment_follows_its_line() {
 #[test]
 fn a_file_read_again_keeps_its_comments_in_place() {
     let (mut talk, document) = Talk::new_with(NET, TEXT);
-    talk.comments("exp_agents_comment", 4..5, "x");
-    talk.comments("exp_agents_comment", 1..2, "y");
+    talk.comments("agent_comment", 4..5, "x");
+    talk.comments("agent_comment", 1..2, "y");
     let text = "// head\nfn a() {\n}\nfn b() {\n    two();\n}\n";
     let (version, old) = talk.editor.document(document).map_or_else(
         |err| panic!("{err}"),
@@ -440,8 +436,8 @@ fn a_file_read_again_keeps_its_comments_in_place() {
 #[test]
 fn a_closed_file_keeps_its_comments_by_their_text() {
     let (mut talk, document) = Talk::new_with(NET, TEXT);
-    talk.comments("exp_agents_comment", 1..2, "x");
-    talk.comments("exp_agents_comment", 3..4, "y");
+    talk.comments("agent_comment", 1..2, "x");
+    talk.comments("agent_comment", 3..4, "y");
     talk.file("/w/a.rs", "a\n");
     assert_eq!(talk.editor.close_document(document), Ok(()));
     let list = talk.list();
@@ -467,7 +463,7 @@ fn a_renamed_file_takes_its_comments_along() {
     talk.editor.agent_snapshot(step, Ok(snapshot(1)));
     talk.keys("esc");
     let document = talk.file(NET, TEXT);
-    talk.comments("exp_agents_comment", 1..2, "x");
+    talk.comments("agent_comment", 1..2, "x");
     assert_eq!(talk.editor.close_document(document), Ok(()));
     talk.requests();
     let mut renamed = changed(FileChange::Renamed, "src/wire.rs");
@@ -486,7 +482,7 @@ fn a_line_of_a_deleted_file_is_a_removed_one() {
     talk.reviews(2, vec![changed(FileChange::Deleted, "old.rs")]);
     talk.opens(Ok(base("")));
     talk.select(0..1);
-    talk.comments("exp_agents_comment", 0..1, "Keep it.");
+    talk.comments("agent_comment", 0..1, "Keep it.");
     assert_eq!(
         talk.comment_rows(),
         [
@@ -508,7 +504,6 @@ fn a_line_removed_in_the_side_by_side_diff_is_commented_on() {
         now: Instant::now(),
     };
     crate::common::bind(&mut talk.editor, "");
-    talk.editor.set_experiments(experiments());
     talk.editor
         .set_directories(PathBuf::from("/r"), PathBuf::from("/r"));
     let view = talk.editor.focused();
@@ -538,14 +533,14 @@ fn a_line_removed_in_the_side_by_side_diff_is_commented_on() {
         })
     };
     assert_eq!(talk.editor.focus(base), Ok(()));
-    talk.comments("exp_agents_comment", 1..2, "Keep it.");
+    talk.comments("agent_comment", 1..2, "Keep it.");
     let header = "│ 1  change · not sent · removed line, was line 2";
     assert_eq!(
         shown(&mut talk, base),
         ["a", "b", header, "│ Keep it.", "c", "d", ""]
     );
     assert_eq!(shown(&mut talk, now), ["a", "", "", "", "c", "d", ""]);
-    talk.comments("exp_agents_comment", 2..3, "Why here?");
+    talk.comments("agent_comment", 2..3, "Why here?");
     assert_eq!(
         talk.editor.focused(),
         now,
@@ -578,7 +573,7 @@ fn comments_go_only_where_the_agent_can_read() {
     let mut talk = Talk::started();
     talk.loaded(Vec::new());
     talk.keys("esc");
-    talk.do_command("exp_agents_comment");
+    talk.do_command("agent_comment");
     assert_eq!(
         talk.says(),
         "comments go on files of the project, on the conversation and on plans"
@@ -591,17 +586,13 @@ fn the_comments_are_sent_as_one_message() {
     talk.loaded(Vec::new());
     talk.keys("esc");
     talk.file(NET, TEXT);
-    talk.comments(
-        "exp_agents_comment",
-        1..2,
-        "Take it from the config.\nReally.",
-    );
-    talk.comments("exp_agents_ask", 3..5, "Why?");
-    talk.comments("exp_agents_comment", 2..3, "Here only.");
-    talk.do_command("exp_agents_comment_file");
+    talk.comments("agent_comment", 1..2, "Take it from the config.\nReally.");
+    talk.comments("agent_ask", 3..5, "Why?");
+    talk.comments("agent_comment", 2..3, "Here only.");
+    talk.do_command("agent_comment_file");
     talk.write("Split it.");
     talk.keys("ret");
-    talk.do_command("exp_agents_send");
+    talk.do_command("agent_send");
     assert_eq!(talk.says(), "4 comments sent");
     assert_eq!(
         talk.told(),
@@ -633,7 +624,7 @@ fn the_comments_are_sent_as_one_message() {
     );
     assert_eq!(talk.state(), "Claude · manual · waiting for the model");
     assert_eq!(talk.comment_rows()[2], "2│ 1  change · sent");
-    talk.do_command("exp_agents_send");
+    talk.do_command("agent_send");
     assert_eq!(talk.says(), "no comments to send");
 }
 
@@ -643,15 +634,15 @@ fn the_agent_changing_a_line_after_it_was_sent_is_marked() {
     talk.loaded(Vec::new());
     talk.keys("esc");
     let document = talk.file(NET, TEXT);
-    talk.comments("exp_agents_comment", 1..2, "x");
-    talk.do_command("exp_agents_send");
+    talk.comments("agent_comment", 1..2, "x");
+    talk.do_command("agent_send");
     talk.told();
     talk.edit(document, 13, 16, "uno");
     assert_eq!(
         talk.comment_rows()[0],
         "2│ 1  change · sent · changed since"
     );
-    talk.do_command("exp_agents_comment_edit");
+    talk.do_command("agent_comment_edit");
     assert_eq!(
         talk.says(),
         "this comment was sent already, write another one"
@@ -666,16 +657,16 @@ fn comments_sent_while_the_agent_works_are_queued() {
     talk.sent();
     talk.keys("esc");
     talk.file(NET, TEXT);
-    talk.comments("exp_agents_comment", 1..2, "x");
-    talk.do_command("exp_agents_send");
+    talk.comments("agent_comment", 1..2, "x");
+    talk.do_command("agent_send");
     assert_eq!(talk.says(), "1 comment queued, Claude is working");
     talk.told();
     assert_eq!(talk.comment_rows()[0], "2│ 1  change · queued");
     talk.event(Event::End(End::Done));
     assert_eq!(talk.comment_rows()[0], "2│ 1  change · sent");
-    talk.comments("exp_agents_comment", 0..1, "y");
+    talk.comments("agent_comment", 0..1, "y");
     assert_eq!(talk.comment_rows()[0], "1│ 2  change · not sent");
-    talk.do_command("exp_agents_send");
+    talk.do_command("agent_send");
     assert_eq!(talk.comment_rows(), ["1│ 2  change · sent", "1│ y"]);
 }
 
@@ -687,12 +678,12 @@ fn queued_comments_of_an_agent_that_ends_are_not_sent() {
     talk.sent();
     talk.keys("esc");
     talk.file(NET, TEXT);
-    talk.comments("exp_agents_comment", 1..2, "x");
-    talk.do_command("exp_agents_send");
+    talk.comments("agent_comment", 1..2, "x");
+    talk.do_command("agent_send");
     talk.told();
     talk.editor.agent_ended(1, AgentEnd::Missing);
     assert_eq!(talk.comment_rows()[0], "2│ 1  change · not sent");
-    talk.do_command("exp_agents_send");
+    talk.do_command("agent_send");
     assert_eq!(talk.says(), "1 comment sent");
 }
 
@@ -703,20 +694,20 @@ fn comments_are_queued_and_numbered_for_each_conversation() {
     talk.keys("esc");
     talk.file(NET, TEXT);
     let file = talk.editor.focused();
-    talk.comments("exp_agents_comment", 1..2, "x");
-    talk.do_command("exp_agents_send");
+    talk.comments("agent_comment", 1..2, "x");
+    talk.do_command("agent_send");
     talk.event_in(1, Event::End(End::Done));
     assert_eq!(talk.comment_rows()[0], "2│ 1  change · queued");
     talk.event_in(3, Event::End(End::Done));
     assert_eq!(talk.comment_rows()[0], "2│ 1  change · sent");
 
-    talk.do_command("exp_agents_list");
+    talk.do_command("agent_list");
     talk.picks("two");
     talk.keys("esc");
     assert_eq!(talk.editor.focus(file), Ok(()));
-    talk.comments("exp_agents_comment", 0..1, "y");
+    talk.comments("agent_comment", 0..1, "y");
     assert_eq!(talk.comment_rows()[0], "1│ 1  change · not sent");
-    talk.do_command("exp_agents_send");
+    talk.do_command("agent_send");
     talk.editor.agent_ended(3, AgentEnd::Missing);
     assert_eq!(talk.comment_rows()[0], "1│ 1  change · queued");
     talk.editor.agent_ended(2, AgentEnd::Missing);
@@ -731,9 +722,9 @@ fn a_file_with_unsaved_changes_is_saved_first() {
     talk.loaded(Vec::new());
     talk.keys("esc");
     let document = talk.file(NET, TEXT);
-    talk.comments("exp_agents_comment", 1..2, "x");
+    talk.comments("agent_comment", 1..2, "x");
     talk.edit(document, 0, 0, "// new\n");
-    talk.do_command("exp_agents_send");
+    talk.do_command("agent_send");
     assert_eq!(
         talk.says(),
         "save src/net.rs first, Claude reads the files from the disk"
@@ -750,8 +741,8 @@ fn sending_marks_what_was_opened_as_reviewed() {
     talk.reviews(3, vec![changed(FileChange::Modified, "a.rs")]);
     talk.opens(Ok(base("old\n")));
     talk.file_read("a.rs");
-    talk.comments("exp_agents_comment", 0..1, "x");
-    talk.do_command("exp_agents_send");
+    talk.comments("agent_comment", 0..1, "x");
+    talk.do_command("agent_send");
     let seq = talk
         .requests()
         .into_iter()
@@ -773,8 +764,8 @@ fn an_answer_is_commented_on() {
     talk.keys("esc");
     let conversation = talk.view("Claude");
     assert_eq!(talk.editor.focus(conversation), Ok(()));
-    talk.comments("exp_agents_ask", 0..1, "Is it?");
-    talk.do_command("exp_agents_send");
+    talk.comments("agent_ask", 0..1, "Is it?");
+    talk.do_command("agent_send");
     assert_eq!(
         talk.told(),
         "\n\n1. question, your answer\n   > It is safe.\n   Is it?"
@@ -784,7 +775,7 @@ fn an_answer_is_commented_on() {
 #[test]
 fn comments_are_kept_and_read_again() {
     let (mut talk, document) = Talk::new_with(NET, TEXT);
-    talk.comments("exp_agents_ask", 2..3, "x");
+    talk.comments("agent_ask", 2..3, "x");
     let kept = talk.kept();
     let around = "fn a() {\n    one();\n}\nfn b() {\n    two();\n}";
     assert_eq!(
@@ -821,7 +812,7 @@ fn comments_are_kept_and_read_again() {
 fn nothing_is_written_before_the_kept_ones_are_read() {
     let mut talk = Talk::new();
     talk.file(NET, TEXT);
-    talk.comments("exp_agents_comment", 0..1, "x");
+    talk.comments("agent_comment", 0..1, "x");
     assert_eq!(talk.requests(), []);
     talk.editor
         .agent_comments(Path::new(ROOT), Err("broken".to_owned()));
@@ -829,16 +820,16 @@ fn nothing_is_written_before_the_kept_ones_are_read() {
         talk.says(),
         "cannot read the comments kept, new ones are not kept either: broken"
     );
-    talk.comments("exp_agents_comment", 0..1, "y");
+    talk.comments("agent_comment", 0..1, "y");
     assert_eq!(talk.requests(), []);
 }
 
 #[test]
 fn the_list_goes_to_a_comment_and_edits_it() {
     let (mut talk, _) = Talk::new_with(NET, TEXT);
-    talk.comments("exp_agents_comment", 4..5, "two");
+    talk.comments("agent_comment", 4..5, "two");
     talk.file("/w/a.rs", "a\n");
-    talk.comments("exp_agents_ask", 0..1, "one");
+    talk.comments("agent_ask", 0..1, "one");
     assert_eq!(
         talk.list(),
         [
@@ -853,14 +844,14 @@ fn the_list_goes_to_a_comment_and_edits_it() {
         .panel_of(PanelKind::Comments)
         .map(glyph_editor::Panel::count);
     assert_eq!(note.as_deref(), Some("2 not sent"));
-    talk.do_command("exp_agents_comment_next");
+    talk.do_command("agent_comment_next");
     assert_eq!(talk.says(), "comment 2 of 2");
     assert_eq!(talk.editor.focused_document().path(), Some(Path::new(NET)));
-    talk.do_command("exp_agents_comment_prev");
+    talk.do_command("agent_comment_prev");
     assert_eq!(talk.says(), "comment 1 of 2");
-    talk.do_command("exp_agents_comments");
+    talk.do_command("agent_comments");
     talk.do_command("panel_last");
-    talk.do_command("exp_agents_comment_edit");
+    talk.do_command("agent_comment_edit");
     assert_eq!(talk.editor.focused_document().path(), Some(Path::new(NET)));
     assert_eq!(
         talk.editor.comment_box().map(|shown| shown.rows),
@@ -869,16 +860,10 @@ fn the_list_goes_to_a_comment_and_edits_it() {
 }
 
 #[test]
-fn the_comments_panel_is_there_with_the_experiment_only() {
-    let mut talk = Talk::new();
-    let placed = |talk: &Talk| {
-        let id = talk
-            .editor
-            .panel_of(PanelKind::Comments)
-            .map(glyph_editor::Panel::id);
-        id.and_then(|id| talk.editor.docks().side_of(id)).is_some()
-    };
-    assert!(placed(&talk));
-    talk.editor.set_experiments(Experiments::none(EXPERIMENTS));
-    assert!(!placed(&talk));
+fn the_comments_panel_is_there_by_default() {
+    let editor = Editor::new();
+    let side = editor
+        .panel_of(PanelKind::Comments)
+        .and_then(|panel| editor.docks().side_of(panel.id()));
+    assert_eq!(side, Some(DockSide::Bottom));
 }

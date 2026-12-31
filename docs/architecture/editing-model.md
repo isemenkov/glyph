@@ -736,9 +736,9 @@ split tree: `Docks` holds a left, a right and a bottom `Dock { panels,
 active, open, size }`, `size` in columns for the side docks (12–200)
 and rows for the bottom one (3–100). A panel lives in exactly one
 dock, placed by its kind's `[panels]` key ([config.md](config.md));
-a dock without panels is never drawn. Two panels exist: Problems and
-Locations, both in the bottom dock by default, and with the experiment
-`agents` Comments ([agents.md](agents.md#comments)), always there.
+a dock without panels is never drawn. Three panels exist: Problems,
+Locations and Comments ([agents.md](agents.md#comments)), always there
+and in the bottom dock by default.
 
 - **Focus.** `Editor::focused_on()` is `Focus::View(id)` or
   `Focus::Panel(id)`; `focused()` stays the last focused view, so every
@@ -2192,18 +2192,15 @@ and `:exp_…` alike. The default keymap binds no `exp_` command.
 `:` commands named `exp_…` are gated the same way (`ExperimentOff`,
 left out of completion and the palette). Current: `exp_snippets_next`,
 `exp_snippets_prev`, `exp_snippets_end` (experiment `snippets`,
-[popups](#popups)), `exp_agents_new`, `exp_agents_clear`, `exp_agents_commands`, `exp_agents_list`,
-`exp_agents_account`, `exp_agents_usage`, `exp_agents_next_waiting`, `exp_agents_stop`, `exp_agents_tasks`,
-`exp_agents_talk`, `exp_agents_talk_open`, `exp_agents_talk_fold`,
-`exp_agents_review`, `exp_agents_reviewed`, `exp_agents_comment`,
-`exp_agents_ask`, `exp_agents_comment_file`, `exp_agents_comment_edit`,
-`exp_agents_comment_delete`, `exp_agents_comment_next`,
-`exp_agents_comment_prev`, `exp_agents_comments`, `exp_agents_send`,
-`exp_agents_add`, `exp_agents_new_with`, `exp_agents_mode`,
-`exp_agents_plan`, `exp_agents_plan_accept`, `exp_agents_plan_accept_in`
-and `exp_agents_plan_changes`
-(experiment `agents`,
-[agents.md](agents.md#in-the-editor)).
+[popups](#popups)).
+
+### Agent commands
+
+An experiment until change [372](../plans/changes/372-agents-core.md), core
+since: `agent_…`, 30 commands under `space i` and `] m` / `[ m`
+([keymap.md](../keymap.md#agent-space-i),
+[agents.md](agents.md#in-the-editor)). A `keymap.toml` binding to an old
+`exp_agents_…` name is a warning.
 
 ### Hex and ssh commands
 
@@ -2227,7 +2224,7 @@ again (`not connected over ssh` in a local Glyph, `connected to <host>`
 while connected). In a remote Glyph, `git_*` commands say `git is not
 available over ssh`, `global_search` and `:grep` `project search is
 not available over ssh`, and `format*` `formatting is not available
-over ssh`, and `exp_agents*` `agents are not available over ssh`,
+over ssh`, and `agent_*` `agents are not available over ssh`,
 before running; ssh's password, passphrase and host-key
 questions use git sync's question prompts.
 

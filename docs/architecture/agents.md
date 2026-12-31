@@ -1,9 +1,13 @@
 # Coding agents
 
 A conversation with the coding agent the user has installed, Claude Code
-first. The experiment `agents`, since change
-[349](../plans/changes/349-agent-conversation.md); what it is for: change
-[339](../plans/changes/339-research-agents.md).
+first. Since change [349](../plans/changes/349-agent-conversation.md); an
+experiment until change [372](../plans/changes/372-agents-core.md), core
+since. What it is for: change
+[339](../plans/changes/339-research-agents.md). The commands are named
+`agent_…` and their keys start with `space i`
+([keymap.md](../keymap.md#agent-space-i)). Nothing starts `claude` until a
+conversation is asked for and its folder trusted.
 
 Three parts: `glyph-agent` reads and writes the messages (change
 [348](../plans/changes/348-agent-messages.md)), `glyph-editor` holds the
@@ -14,7 +18,7 @@ answers) only.
 
 ## In the editor
 
-`exp_agents_new` opens a conversation in the project, or goes to one
+`agent_new` opens a conversation in the project, or goes to one
 without a prompt yet. It is two documents: the conversation, read-only
 and generated, and below it the prompt, where the keys go in insert mode.
 Both are named after the first prompt, highlighted as Markdown and always
@@ -69,7 +73,7 @@ word of the prompt after a `/` that is its first char, without a second
 `/`, which makes it a path.
 
 - **`/clear`**, `/new` and `/reset` are Glyph's own, as is
-  `exp_agents_clear`: a fresh conversation in the same place, folder and
+  `agent_clear`: a fresh conversation in the same place, folder and
   account. Nothing is sent, and the one before goes on in the background
   with its turn, questions, review and comments; the list goes back to it.
   Files not sent and the mode `plan` go along, other modes start as
@@ -87,7 +91,7 @@ word of the prompt after a `/` that is its first char, without a second
   (`Source::Command`, `popup/commands.rs`): matched by name and alias, the
   agent's own that start with `__` left out. `tab` inserts, `ret` only a
   row chosen, else it sends. A command that takes arguments gets a space.
-  `exp_agents_commands` goes to the prompt and opens it.
+  `agent_commands` goes to the prompt and opens it.
 - **An unknown one** is sent by the second `ret`; a changed text asks
   again. Not before the commands are known, and not while a plan waits,
   since the text is then what to change in it. Claude Code leaves commands
@@ -131,7 +135,7 @@ the conversation, or `p` keeps them in the project.
 ## Modes
 
 `agent/mode.rs`, change [366](../plans/changes/366-agent-modes.md).
-`S-tab` in the prompt and `exp_agents_mode` go to the next one, also
+`S-tab` in the prompt and `agent_mode` go to the next one, also
 during a turn: `manual`, `edits unasked` (`acceptEdits`), `auto`, `plan`,
 and again.
 
@@ -176,7 +180,7 @@ terminal. Glyph reads and stores no login.
   ([files.md](files.md)). With several and none chosen there, a list
   (`PickerKind::AgentAccount`) asks first; `esc` opens nothing and forgets
   files that waited for it. A single one is taken without asking.
-- **`exp_agents_account`** changes the account of a conversation without a
+- **`agent_account`** changes the account of a conversation without a
   prompt. After that it starts a new one: the text is in the folder of its
   account, and Glyph never writes there. Files and comments not sent stay.
   A process started for its [commands](#commands-after-a-slash) ends.
@@ -242,14 +246,14 @@ agents may go on while the agent does something else, also after the turn.
 Change [371](../plans/changes/371-stop-agent-tasks.md).
 
 - **The turn**: `C-c` in the prompt or the conversation, in insert and
-  normal mode, or `exp_agents_stop`. The key is taken only while a turn is
+  normal mode, or `agent_stop`. The key is taken only while a turn is
   under way, else a binding of the user works; while it says `stopping` it
   does nothing more. The text in the prompt stays, and `C-c stop` stands
   first among the hints, in place of `S-tab`.
 - **What runs in the background goes on** when the turn is stopped. A plain
   `interrupt` would end the helper agents there and spare the commands, so
   `stop_turn` asks to spare both. The end of the process uses the plain one.
-- **One task**: `exp_agents_tasks` (`agent/tasks.rs`,
+- **One task**: `agent_tasks` (`agent/tasks.rs`,
   `PickerKind::AgentTasks`) lists what runs in the background of the
   current conversation with its time, the oldest first, and keeps up while
   open. `ret` goes to its row, `A-d` stops it after a question. `ambient`
@@ -272,7 +276,7 @@ login. Asking uses nothing of the plan.
   belong to the conversation.
 - **A warning** comes in a message when Claude Code says that a window is
   near its limit (`allowed_warning`), once until that window resets.
-- **`exp_agents_usage`** opens the page `Claude usage`, a read-only
+- **`agent_usage`** opens the page `Claude usage`, a read-only
   generated document, or goes to it: the limits of each account named (else
   the one Claude Code takes by itself) and of those in use, what the current
   conversation took, and what used the limits in the last day and week.
@@ -339,15 +343,15 @@ mode `plan` the agent changes nothing and offers a plan (`Event::Plan`).
 - **The document**: read-only, Markdown, one for each conversation, shown
   in its place. It holds the plan, and below it any other argument a yes
   would allow. `ret` in the conversation or the prompt opens it, as does
-  `exp_agents_plan`. When one arrives it opens as a question does, but the
+  `agent_plan`. When one arrives it opens as a question does, but the
   keys stay in the prompt when they were there.
-- **Accepting in another mode** (`A`, `exp_agents_plan_accept_in`): a list
+- **Accepting in another mode** (`A`, `agent_plan_accept_in`): a list
   (`PickerKind::AgentPlanMode`) of the modes that act unasked, but for
   refused ones. `ret` accepts, `esc` goes back to the plan. Glyph tells
   `manual`, then the mode, then the yes, so a refusal leaves `manual`. The
   guards are those of `a`; the list closes when its plan is replaced or
   taken back.
-- **Accepting** (`a`, `exp_agents_plan_accept`): Glyph first sets the mode
+- **Accepting** (`a`, `agent_plan_accept`): Glyph first sets the mode
   `manual`, then says yes, so that no other mode can hold in between. The
   agent starts the work, and asks before edits and commands. The
   conversation says so, since an agent may also ask to leave the mode
@@ -356,11 +360,11 @@ mode `plan` the agent changes nothing and offers a plan (`Event::Plan`).
   first yes only says so. As for other questions, `a`, `A` and `s` do
   nothing in the first 0.3 s.
 - **Asking for changes**: while a plan waits, comments (`s`,
-  `exp_agents_send`) and a prompt go as the no to it. The message of the
+  `agent_send`) and a prompt go as the no to it. The message of the
   comments has a head of its own: not to start, and to offer the changed
   plan. Files opened in a review are not marked as reviewed by it.
 - **Versions**: another plan replaces the text, and comments follow their
-  lines as in a file. `d` (`exp_agents_plan_changes`) shows what changed
+  lines as in a file. `d` (`agent_plan_changes`) shows what changed
   since the version before with the inline changes
   (`ChangesBase::Review`). Versions count from 1 again after an accepted
   plan.
@@ -396,11 +400,11 @@ the current one meanwhile.
   for you` (a question, or whether to trust the folder), `failed`. The status line of the focused view
   names the one that waits while another document is looked at, cut to the
   room there is; language, encoding and line ending make room for it.
-- **`exp_agents_list`** (`PickerKind::Agents`) lists the state, first
+- **`agent_list`** (`PickerKind::Agents`) lists the state, first
   prompt, files Claude reported to have changed and age: open ones first,
   those that wait on top, then earlier ones of this project: `closed`,
   `from a terminal`, `cannot be resumed`. An open list keeps up with them.
-- **`exp_agents_next_waiting`** goes to the next that waits and opens its
+- **`agent_next_waiting`** goes to the next that waits and opens its
   question.
 - **Showing** one takes the place of the conversation shown in the window.
 - **Two that write** in the same folder: the second is told so in its
@@ -453,7 +457,7 @@ a turn and after each answer. The prompt, and what is sent after it, waits
 for that, at most 10 s; the status line says so. When saving fails, the
 prompt is sent all the same.
 
-- **`exp_agents_review`** lists the files that differ between the last
+- **`agent_review`** lists the files that differ between the last
   review (the first prompt, before one) and now. `A-o` there goes on to
   the last answer, then the whole conversation. A row says who is known to
   have changed the file since: `you` (saved or moved in Glyph), `Claude`
@@ -462,7 +466,7 @@ prompt is sent all the same.
   from (`ChangesBase::Review`, [git.md](git.md#inline-changes)), a deleted
   file as it was. Staging and reverting hunks stay on the index and
   `HEAD`.
-- **`exp_agents_reviewed`** marks the opened files as reviewed, as they
+- **`agent_reviewed`** marks the opened files as reviewed, as they
   were when listed: a later edit comes back in the next review. Files not
   opened stay. So does one whose changes were shown only in part, because
   the last answer did not start from the last review.
@@ -487,8 +491,8 @@ ended. Filters of the project run as for `git add`.
 collected while reading and sent together. Each is a **change** or a
 **question**; the kind is chosen and shown, never guessed from the text.
 
-- **Writing**: `exp_agents_comment` and `exp_agents_ask` take the selected
-  lines, `exp_agents_comment_file` the file. They work on a file, on the
+- **Writing**: `agent_comment` and `agent_ask` take the selected
+  lines, `agent_comment_file` the file. They work on a file, on the
   conversation, on a plan, on the last text of a deleted file opened from a review,
   and in the base view of a [side-by-side diff](git.md#side-by-side-diff):
   a removed line there is commented on as removed, a line still there in
@@ -499,10 +503,9 @@ collected while reading and sent together. Each is a **change** or a
   closes it (another prompt, a closed window), what was typed is kept.
 - **Showing**: rows under the lines (`BlockSource::Comments`), those on
   the file or on lines that are gone above the first line. The Comments
-  panel (`exp_agents_comments`, bottom dock, there with the experiment
-  only) lists them all by file. `exp_agents_comment_next`, `_prev`,
+  panel (`agent_comments`, bottom dock) lists them all by file. `agent_comment_next`, `_prev`,
   `_edit` and `_delete` work at the cursor and on the panel's row.
-- **Sending**: `exp_agents_send` sends every comment not sent as one
+- **Sending**: `agent_send` sends every comment not sent as one
   message (`agent/message.rs`) and marks the files opened in a review as
   reviewed. During a turn they are queued, and `not sent` again if the
   agent ends before it came to them. Files with unsaved changes have to be
@@ -547,16 +550,15 @@ for a plan passed one run with a change and a question.
 Files are added to the next prompt; adding sends nothing. A message names
 what was added.
 
-- **From where**: `exp_agents_add` takes the current file, or its selected
+- **From where**: `agent_add` takes the current file, or its selected
   lines when more than the cursor's char is selected, to the current
   conversation; with several open the message names it. `A-i` takes the marked
   rows of files, tabs, project search and Git status (each file once, a
   folder row of Git status its files); `i` those of the explorer.
-  `exp_agents_new_with`, `A-I` and `I` add them to a new conversation, or
+  `agent_new_with`, `A-I` and `I` add them to a new conversation, or
   one without a prompt yet, and go there. With none open, each of them
   starts one, after the question about the folder;
-  a `no` there forgets the files. While the experiment is off, or over
-  ssh, these keys are neither there nor listed.
+  a `no` there forgets the files. Over ssh these keys are neither there nor listed.
 - **The prompt**: a line above it (`BlockSource::AgentFiles`) names the
   files; `up` on the first row opens a row for each, with what is sent and
   its size ([keymap.md](../keymap.md#conversation-with-an-agent)). Files
@@ -597,7 +599,7 @@ A question about lines is asked and answered under them. A talk is a
 conversation of its own, in the list like the others; what shows at the
 lines is a second view of it.
 
-- **Asking**: `exp_agents_talk` with more than the cursor's char selected
+- **Asking**: `agent_talk` with more than the cursor's char selected
   opens a box under the selection; else it opens the box of the talk on
   the cursor's line for a reply, or one for a new question about that
   line. `ret` sends. Before the first `ret` there is no conversation, and
@@ -630,11 +632,11 @@ lines is a second view of it.
   or the open box would leave the view.
 - **When the agent asks**, the head says `asks: …`; nothing in the box
   answers it, and no text is sent until it is answered. `A-o` goes there.
-- **The whole conversation**: `A-o` in the box or `exp_agents_talk_open`.
+- **The whole conversation**: `A-o` in the box or `agent_talk_open`.
   It takes the place of a conversation shown in the window, else it opens
   beside the code when both get 60 columns, else below. What was typed
   goes to its prompt.
-- **`exp_agents_talk_fold`** shows one row, or all again. `A-d` in the box
+- **`agent_talk_fold`** shows one row, or all again. `A-d` in the box
   takes the talk off its lines, the conversation stays in the list and
   goes on; closing the conversation removes the talk.
 - **Places** follow the table of the [comments](#comments); once all lines
@@ -659,8 +661,7 @@ process group of its own, one for each conversation. It starts with the
 first prompt, or with a [`/`](#commands-after-a-slash) before it. After 30 minutes without a key or a message in the
 conversation it ends, and the next prompt resumes it; not while it works,
 asks, or has any task in the background, an `ambient` one included. Ending it,
-by this, by closing the conversation, leaving the project, turning the
-experiment off or quitting:
+by this, by closing the conversation, leaving the project or quitting:
 
 1. With a turn under way: interrupt it, at most 2 s.
 2. List the processes below it, close its stdin, wait at most 2 s.

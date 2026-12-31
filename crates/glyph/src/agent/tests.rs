@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use glyph_agent::Mode;
-use glyph_config::{EXPERIMENTS, Experiments, KeySequence};
+use glyph_config::KeySequence;
 use glyph_core::Rope;
 use glyph_editor::{FileText, Invocation, KeyPress, Place, PromptKind, Request};
 
@@ -38,7 +38,7 @@ fn say(line: &str) -> String {
     format!("cat <<'EOF'\n{line}\nEOF\n")
 }
 
-/// An editor with the experiment on and a shell script in place of the
+/// An editor with a shell script in place of the
 /// agent, run in its folder.
 struct Fixture {
     dir: TestDir,
@@ -62,9 +62,6 @@ impl Fixture {
         fs::set_permissions(&program, fs::Permissions::from_mode(0o755))
             .unwrap_or_else(|err| panic!("{err}"));
         let mut editor = Editor::with_builtin_commands();
-        let mut experiments = Experiments::none(EXPERIMENTS);
-        experiments.set("agents", true);
-        editor.set_experiments(experiments);
         editor.set_directories(project.clone(), project);
         let trusted = dir.path().join("state/trusted.json");
         let mut agents = Agents::new(
@@ -117,17 +114,14 @@ impl Fixture {
     fn restart(&mut self) {
         self.agents.stop();
         let project = self.dir.path().join("project");
-        let mut experiments = Experiments::none(EXPERIMENTS);
-        experiments.set("agents", true);
         self.editor = Editor::with_builtin_commands();
-        self.editor.set_experiments(experiments);
         self.editor.set_directories(project.clone(), project);
         self.saved = 0;
     }
 
     fn open(&mut self) {
         self.editor
-            .run("exp_agents_new", Invocation::new(Instant::now()))
+            .run("agent_new", Invocation::new(Instant::now()))
             .unwrap_or_else(|err| panic!("{err}"));
     }
 
@@ -345,9 +339,9 @@ fn a_plan_is_changed_and_then_accepted() {
     fixture.until_said("offers a plan, version 1");
     fixture.send("green");
     fixture.until_said("offers a plan, version 2");
-    fixture.command("exp_agents_plan");
+    fixture.command("agent_plan");
     assert_eq!(fixture.editor.focused_document().text(), "1. Green\n");
-    fixture.command("exp_agents_plan_accept");
+    fixture.command("agent_plan_accept");
     fixture.until_said("Done.");
     let expected = [
         glyph_agent::set_mode("glyph-mode-1", &Mode::Plan),
@@ -374,7 +368,7 @@ fn a_turn_is_interrupted_and_the_next_one_runs() {
     fixture.until_said("Working");
     fixture
         .editor
-        .run("exp_agents_stop", Invocation::new(Instant::now()))
+        .run("agent_stop", Invocation::new(Instant::now()))
         .unwrap_or_else(|err| panic!("{err}"));
     fixture.until_said("Stopped");
     assert_eq!(
@@ -562,7 +556,7 @@ impl Fixture {
 
     fn listed(&mut self) -> Vec<String> {
         self.command("normal_mode");
-        self.command("exp_agents_review");
+        self.command("agent_review");
         self.until("the review", |f| f.editor.picker().is_some());
         self.rows()
     }
@@ -624,14 +618,14 @@ fn a_comment_not_sent_reaches_the_agent_after_a_restart() {
     };
     open(&mut fixture);
     fixture.step();
-    fixture.command("exp_agents_ask");
+    fixture.command("agent_ask");
     fixture.send("Why one?");
     fixture.until("the comment is not kept", |_| kept() == 1);
     fixture.restart();
     fixture.open();
     fixture.until("the trust question", Fixture::asked_trust);
     fixture.keys("y esc");
-    fixture.command("exp_agents_send");
+    fixture.command("agent_send");
     fixture.until("nothing sent", |f| {
         f.file("got").contains("1. question, a.txt line 1")
     });
@@ -658,7 +652,7 @@ fn a_question_at_the_lines_is_answered_there() {
         .editor
         .set_view_size(view, 40, 80)
         .unwrap_or_else(|err| panic!("{err}"));
-    fixture.command("exp_agents_talk");
+    fixture.command("agent_talk");
     fixture.send("Why?");
     fixture.until("the trust question", |f| {
         f.editor
@@ -692,7 +686,7 @@ fn a_file_added_reaches_the_agent_with_the_prompt() {
     fs::write(&path, "one\n").unwrap_or_else(|err| panic!("{err}"));
     let text = FileText::new(Rope::from_str("one\n"));
     fixture.editor.open_file(path, text, Place::Focused);
-    fixture.command("exp_agents_add");
+    fixture.command("agent_add");
     fixture.until("the trust question", Fixture::asked_trust);
     fixture.keys("y");
     fixture.until("the file is not added", |f| {
@@ -737,7 +731,7 @@ impl Fixture {
     /// The states and first prompts in the list of conversations, `n` of
     /// them.
     fn conversations(&mut self, n: usize) -> Vec<(String, String)> {
-        self.command("exp_agents_list");
+        self.command("agent_list");
         self.until("the list", |f| {
             f.editor.picker().is_some_and(|picker| picker.len() == n)
         });
@@ -986,7 +980,7 @@ fn each_account_gets_its_folder_and_the_default_one_no_variable() {
     fixture.opens(Some("ret"));
     fixture.send("hi");
     fixture.until_said("Done.");
-    fixture.command("exp_agents_account");
+    fixture.command("agent_account");
     fixture.picks_account("down ret");
     fixture.until_new_prompt();
     fixture.send("hi");
@@ -1170,7 +1164,7 @@ fn an_agent_only_asked_gets_no_prompt_and_ends_with_its_answers() {
     );
     let mut fixture = Fixture::new(&script);
     fs::create_dir(fixture.dir.path().join("claude")).unwrap_or_else(|err| panic!("{err}"));
-    fixture.command("exp_agents_usage");
+    fixture.command("agent_usage");
     let pid = fixture.aside_pid();
     fixture.until("the page", |f| {
         f.page().contains("42%") && f.page().contains("long conversations")
@@ -1195,14 +1189,14 @@ fn an_agent_only_asked_gets_no_prompt_and_ends_with_its_answers() {
 #[test]
 fn an_agent_only_asked_ends_when_the_page_closes_and_when_glyph_quits() {
     let mut fixture = Fixture::new(&format!("{TAKE}sleep 60"));
-    fixture.command("exp_agents_usage");
+    fixture.command("agent_usage");
     let pid = fixture.aside_pid();
     fixture.close();
     fixture.until_nobody_is_asked();
     assert!(!alive(pid));
     let folder = fixture.dir.path().join("state/usage/pid");
     fs::remove_file(folder).unwrap_or_else(|err| panic!("{err}"));
-    fixture.command("exp_agents_usage");
+    fixture.command("agent_usage");
     let pid = fixture.aside_pid();
     assert!(alive(pid));
     fixture.agents.stop();
@@ -1212,7 +1206,7 @@ fn an_agent_only_asked_ends_when_the_page_closes_and_when_glyph_quits() {
 #[test]
 fn an_agent_only_asked_that_says_nothing_is_named_on_the_page() {
     let mut fixture = Fixture::new("echo broken >&2\nexit 3");
-    fixture.command("exp_agents_usage");
+    fixture.command("agent_usage");
     fixture.until("the reason", |f| {
         let page = f.page();
         page.contains("exit status: 3, broken") || page.contains("cannot write to it")
@@ -1228,7 +1222,7 @@ fn an_agent_only_asked_uses_the_account() {
     let script = format!("echo \"${{CLAUDE_CONFIG_DIR-none}}\" >> folders\n{TAKE}sleep 60");
     let mut fixture = Fixture::accounts(&script);
     let two = fixture.config("two").display().to_string();
-    fixture.command("exp_agents_usage");
+    fixture.command("agent_usage");
     fixture.until("the folders", |f| f.aside("folders").lines().count() == 2);
     let folders = fixture.aside("folders");
     let mut folders: Vec<&str> = folders.lines().collect();
@@ -1243,7 +1237,7 @@ fn an_agent_only_asked_uses_the_account() {
 fn asking_an_agent_that_rests_does_not_keep_it_from_ending() {
     let mut fixture = Fixture::answered("while read -r line; do echo \"$line\" >> got; done");
     fixture.asks = true;
-    fixture.command("exp_agents_usage");
+    fixture.command("agent_usage");
     fixture.until("the questions", |f| {
         f.file("got").contains("get_usage") && f.file("got").contains("get_context_usage")
     });

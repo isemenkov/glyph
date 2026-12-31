@@ -81,7 +81,7 @@ impl Talk {
         for _ in 1..line {
             self.keys("j");
         }
-        self.do_command("exp_agents_comment");
+        self.do_command("agent_comment");
         self.editor
             .insert_text(text, self.now)
             .unwrap_or_else(|err| panic!("{err}"));
@@ -141,7 +141,7 @@ fn a_plan_opens_as_a_document_and_a_yes_goes_on_in_manual() {
     assert!(talk.question_is_open());
     assert_eq!(talk.sent(), Vec::<Vec<u8>>::new());
     talk.keys("esc");
-    talk.do_command("exp_agents_plan");
+    talk.do_command("agent_plan");
     assert_eq!(talk.status(), status("Plan · version 1 · accepted", ""));
     talk.keys("a");
     assert_eq!(talk.note(), "no plan waits for your answer");
@@ -242,7 +242,7 @@ fn a_plan_leaves_the_keys_in_the_prompt() {
     let mut talk = Talk::started();
     talk.event(plan("p", FIRST));
     let prompt = talk.view("prompt to Claude");
-    talk.do_command("exp_agents_plan_accept");
+    talk.do_command("agent_plan_accept");
     assert_eq!(talk.note(), "read the plan, then accept it");
     assert_eq!(talk.shown(), FIRST);
     assert_eq!(talk.sent(), Vec::<Vec<u8>>::new());
@@ -279,7 +279,7 @@ fn a_plan_closed_opens_again_with_its_comments() {
             .documents()
             .any(|(_, doc)| doc.name().starts_with(PLAN))
     );
-    talk.do_command("exp_agents_plan");
+    talk.do_command("agent_plan");
     assert_eq!(talk.shown(), FIRST);
     assert_eq!(talk.comment_rows()[0], "3│ 1  change · not sent");
     talk.back();
@@ -390,14 +390,14 @@ fn a_choice_taken_back_closes_its_list() {
 fn without_a_plan_there_is_nothing_to_show() {
     let mut talk = Talk::started();
     talk.now += PAUSE;
-    for command in ["exp_agents_plan", "exp_agents_plan_changes"] {
+    for command in ["agent_plan", "agent_plan_changes"] {
         run(&mut talk.editor, command, 1, talk.now);
         assert_eq!(
             talk.note(),
             "Claude has offered no plan in this conversation"
         );
     }
-    run(&mut talk.editor, "exp_agents_plan_accept", 1, talk.now);
+    run(&mut talk.editor, "agent_plan_accept", 1, talk.now);
     assert_eq!(talk.note(), "no plan waits for your answer");
     assert!(!matches!(
         talk.all_requests().last(),

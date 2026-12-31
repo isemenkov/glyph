@@ -8,6 +8,7 @@ use glyph_editor::{
     GitRequest, Invocation, Place, Repo, Request, StatusAt,
 };
 
+use crate::common::taken;
 use crate::picker::{ROOT, editor};
 
 const FILE: &str = "/w/.git/COMMIT_EDITMSG";
@@ -489,7 +490,7 @@ fn no_refresh_is_asked_while_the_message_commits() {
 fn no_refresh_without_an_open_message() {
     let mut editor = editor();
     editor.refresh_commit_comments();
-    assert_eq!(editor.take_requests(), []);
+    assert_eq!(taken(&mut editor), []);
     assert_eq!(editor.commit_repo(), None);
     opened(&mut editor, "git_commit");
     assert_eq!(editor.commit_repo(), Some(&repo()));

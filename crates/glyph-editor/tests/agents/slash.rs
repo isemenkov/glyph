@@ -192,7 +192,7 @@ fn an_empty_conversation_stays() {
     talk.sends("/clear");
     assert_eq!(talk.message(), EMPTY);
     assert_eq!((talk.here().as_str(), talk.conversations()), ("", 1));
-    talk.command("exp_agents_clear");
+    talk.command("agent_clear");
     assert_eq!(talk.message(), EMPTY);
 }
 
@@ -327,7 +327,7 @@ fn nothing_starts_in_a_folder_not_trusted() {
     talk.requests();
     talk.editor.agent_trust(Path::new(ROOT), false);
     talk.types("/");
-    talk.command("exp_agents_commands");
+    talk.command("agent_commands");
     assert_eq!(starts(&talk.all_requests()), 0);
 }
 
@@ -439,7 +439,7 @@ fn before_the_list_and_without_one_every_command_is_sent() {
 fn glyphs_way_is_named_for_what_does_not_work_here() {
     for (name, way) in [
         ("plan", Some("S-tab in the prompt")),
-        ("resume", Some("exp_agents_list")),
+        ("resume", Some("agent_list")),
         ("exit", Some("close it")),
         ("quit", Some("close it")),
         ("login", Some("\n\n    claude")),
@@ -468,13 +468,13 @@ fn glyphs_way_is_named_for_what_does_not_work_here() {
 fn the_command_for_commands_goes_to_the_prompt() {
     let mut talk = Talk::once_answered();
     talk.keys("esc C-w k");
-    talk.command("exp_agents_commands");
+    talk.command("agent_commands");
     assert_eq!(talk.here(), "/");
     assert_eq!(talk.editor.mode(), Mode::Insert);
     assert_eq!(talk.menu_rows().len(), 4);
     talk.keys("esc % d i");
     talk.types("a text");
-    talk.command("exp_agents_commands");
+    talk.command("agent_commands");
     assert_eq!(talk.here(), "a text");
     assert_eq!(
         talk.message(),

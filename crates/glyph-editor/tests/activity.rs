@@ -7,6 +7,8 @@ use glyph_editor::{
 };
 use glyph_remote::Target;
 
+use crate::common::taken;
+
 const fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
 }
@@ -243,11 +245,11 @@ fn a_list_says_it_loads_after_the_delay_from_the_first_look() {
     editor.set_picker_preview(false);
     editor.set_directories(PathBuf::from("/w"), PathBuf::from("/w"));
     run(&mut editor, "file_picker");
-    let Some(Request::Search(SearchRequest::ListFiles { picker, .. })) =
-        editor.take_requests().pop()
-    else {
-        panic!("no listing");
+    let requests = taken(&mut editor);
+    let [Request::Search(SearchRequest::ListFiles { picker, .. })] = requests.as_slice() else {
+        panic!("{requests:?}");
     };
+    let picker = *picker;
     assert!(!editor.tick_activities(start));
     assert!(!editor.list_loading());
     assert!(!editor.is_animated());

@@ -5,10 +5,9 @@ use glyph_agent::{
     Action, End, Event, FailureKind, LimitState, Limits, Mode as AgentMode, Part, Question,
     Session, Text, ToolCall, ToolResult,
 };
-use glyph_config::{EXPERIMENTS, Experiments, KeySequence};
+use glyph_config::KeySequence;
 use glyph_editor::{
-    AgentEnd, AgentRequest, DocumentId, Editor, EditorError, KeyPress, Mode, PromptKind, Request,
-    ViewId,
+    AgentEnd, AgentRequest, DocumentId, Editor, KeyPress, Mode, PromptKind, Request, ViewId,
 };
 use glyph_remote::Target;
 
@@ -33,12 +32,6 @@ const ROOT: &str = "/w";
 /// Longer than an open question ignores keys and than typing pauses.
 const PAUSE: Duration = Duration::from_secs(2);
 
-fn experiments() -> Experiments {
-    let mut experiments = Experiments::none(EXPERIMENTS);
-    experiments.set("agents", true);
-    experiments
-}
-
 /// An editor and a clock that moves on before every step.
 struct Talk {
     editor: Editor,
@@ -46,7 +39,7 @@ struct Talk {
 }
 
 impl Talk {
-    /// A window of 40 rows at the project, the experiment on.
+    /// A window of 40 rows at the project.
     fn new() -> Self {
         let mut editor = EditorBuilder::new()
             .default_keymap()
@@ -55,7 +48,6 @@ impl Talk {
             .in_place()
             .size(40, 80)
             .build();
-        editor.set_experiments(experiments());
         editor.take_requests();
         Self {
             editor,
@@ -75,7 +67,7 @@ impl Talk {
     }
 
     fn open(&mut self) {
-        run(&mut self.editor, "exp_agents_new", 1, self.now);
+        run(&mut self.editor, "agent_new", 1, self.now);
     }
 
     /// Gives the conversation's view `rows`.
@@ -152,7 +144,7 @@ impl Talk {
 
     /// Goes back to the current conversation.
     fn back(&mut self) {
-        run(&mut self.editor, "exp_agents_list", 1, self.now);
+        run(&mut self.editor, "agent_list", 1, self.now);
         self.editor.take_requests().iter().for_each(|request| {
             assert!(!matches!(
                 request,
@@ -355,41 +347,28 @@ fn an_answer_for_a_folder_left_opens_nothing() {
 }
 
 #[test]
-fn with_the_experiment_off_there_is_no_command_and_no_conversation() {
-    let mut talk = Talk::started();
-    talk.keys("h i ret");
-    talk.sent();
-    talk.editor.set_experiments(Experiments::none(EXPERIMENTS));
-    assert_eq!(talk.requests(), closed());
-    assert_eq!(talk.editor.documents().count(), 1);
-    for command in [
-        "exp_agents_new",
-        "exp_agents_list",
-        "exp_agents_next_waiting",
-        "exp_agents_review",
-        "exp_agents_reviewed",
-        "exp_agents_stop",
-        "exp_agents_tasks",
-    ] {
-        let ran = talk
-            .editor
-            .run(command, glyph_editor::Invocation::new(talk.now));
-        assert!(matches!(ran, Err(EditorError::ExperimentOff(_))));
-    }
-    assert_eq!(talk.requests(), []);
-}
-
-#[test]
 fn a_remote_glyph_starts_none() {
     let mut talk = Talk::new();
     let target = Target::parse(b"ssh://host/w").unwrap_or_else(|err| panic!("{err}"));
     talk.editor.set_remote(Some(&target));
-    talk.open();
-    assert_eq!(
-        talk.editor.message(),
-        Some("agents are not available over ssh")
-    );
-    assert_eq!(talk.requests(), []);
+    let commands: Vec<&str> = talk
+        .editor
+        .registry()
+        .iter()
+        .map(|command| command.name)
+        .filter(|name| name.starts_with("agent_"))
+        .collect();
+    assert_eq!(commands.len(), 30);
+    for command in commands {
+        talk.editor.set_message("");
+        talk.do_command(command);
+        assert_eq!(
+            talk.editor.message(),
+            Some("agents are not available over ssh"),
+            "{command}"
+        );
+        assert_eq!(talk.requests(), [], "{command}");
+    }
 }
 
 #[test]
@@ -641,14 +620,14 @@ fn calls_are_rows_and_say_when_they_failed() {
 #[test]
 fn stopping_interrupts_the_turn_and_keeps_the_conversation() {
     let mut talk = Talk::new();
-    run(&mut talk.editor, "exp_agents_stop", 1, talk.now);
+    run(&mut talk.editor, "agent_stop", 1, talk.now);
     assert_eq!(talk.editor.message(), Some("no conversation is open"));
     let mut talk = Talk::started();
-    run(&mut talk.editor, "exp_agents_stop", 1, talk.now);
+    run(&mut talk.editor, "agent_stop", 1, talk.now);
     assert_eq!(talk.editor.message(), Some("Claude is not working"));
     assert_eq!(talk.sent(), Vec::<Vec<u8>>::new());
     talk.event(piece(1, "a"));
-    run(&mut talk.editor, "exp_agents_stop", 1, talk.now);
+    run(&mut talk.editor, "agent_stop", 1, talk.now);
     assert_eq!(talk.sent(), [glyph_agent::stop_turn("glyph-stop-1")]);
     assert_eq!(talk.state(), "Claude · manual · stopping");
     talk.event(Event::ToolCall(ToolCall {

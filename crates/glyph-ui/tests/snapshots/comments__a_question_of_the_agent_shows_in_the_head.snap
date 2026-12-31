@@ -44,7 +44,7 @@ layer 1
     5 "waits for you: \"Why three?\""
 layer 2
   text 18..19 at 8.00 398.00 clip 0.00 396.00 640.00 24.00 #bcbec4ff
-    0 "\"Why three?\" asks a question, exp_agents_next_waiting goes there"
+    0 "\"Why three?\" asks a question, agent_next_waiting goes there"
 layer 3
   under 78.80 84.00 546.80 60.00 #43454aff
   under 70.80 92.00 8.00 44.00 #43454aff

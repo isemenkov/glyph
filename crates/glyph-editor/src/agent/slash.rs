@@ -290,7 +290,7 @@ impl Editor {
     /// on in the background.
     fn clear_agent(&mut self) -> Result<(), EditorError> {
         let Some(open) = &self.agents.open else {
-            self.set_message("no conversation is open, exp_agents_new starts one");
+            self.set_message("no conversation is open, agent_new starts one");
             return Ok(());
         };
         if open.state == State::Untrusted {
@@ -330,7 +330,7 @@ impl Editor {
                         .is_some_and(|doc| doc.rope.chars().all(char::is_whitespace))
             })
             .map(|other| other.id);
-        self.set_message("a fresh conversation, exp_agents_list goes back to the one before");
+        self.set_message("a fresh conversation, agent_list goes back to the one before");
         if let Some(id) = fresh {
             self.go_to_agent(id);
         } else {
@@ -401,7 +401,7 @@ impl Editor {
         };
         let way = match name {
             "plan" => "S-tab in the prompt goes to the mode plan.".to_owned(),
-            "resume" => "exp_agents_list goes on with an earlier conversation.".to_owned(),
+            "resume" => "agent_list goes on with an earlier conversation.".to_owned(),
             "exit" | "quit" => "To leave the conversation, close it, as with :bc.".to_owned(),
             "login" | "logout" | "permissions" | "memory" | "hooks" => {
                 let account = self

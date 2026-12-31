@@ -661,9 +661,7 @@ impl Editor {
 
     fn enter_comments(&mut self) {
         let root = self.project_root().to_path_buf();
-        let on = super::is_on(self.settings.experiments())
-            && self.project.remote().is_none()
-            && !root.as_os_str().is_empty();
+        let on = self.project.remote().is_none() && !root.as_os_str().is_empty();
         let root = on.then_some(root);
         if self.agents.comments.root == root {
             return;

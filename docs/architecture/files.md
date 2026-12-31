@@ -613,7 +613,7 @@ restore and history merge, pure); the recent projects since change
   "root": …, "comments": […]}`, gone with the last comment. Written when a
   comment changes and when a file with one is saved or closed, on a
   worker, and by the quit when that did not run yet. Read once, when the
-  project is entered with the experiment on. A file that cannot be read is
+  project is entered. A file that cannot be read is
   told and never written over. Two Glyphs in one project do not see each
   other's comments; the last one to write wins.
 - **Recent projects**, one for every project: `<state dir>/projects.json`,

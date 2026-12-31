@@ -34,8 +34,8 @@ exist; there is no editor to use yet. See [docs/roadmap.md](docs/roadmap.md).
   registry, layered keymaps, the palette and piping selections through
   shell commands.
 - No terminal UI, no native widgets.
-- No AI of its own: no model, no account, no completion by AI. The
-  experiment `agents` talks to the Claude Code you installed.
+- No AI of its own: no model, no account, no completion by AI. Conversations
+  with an agent (`space i`) talk to the Claude Code you installed.
 - No platforms beyond Wayland on Linux.
 
 ## Features by priority

@@ -9,7 +9,7 @@ use glyph_agent::{
     Action, End, Event, Fill, Keep, LimitState, Limits, Login, Mode, Part, Plan, PlanUse, Question,
     Reader, Rule, Session, Span, Step, Task, Text, Tool, ToolCall, ToolResult, Usage, Window,
 };
-use glyph_config::{AgentAccount, EXPERIMENTS, Experiments, Key, KeyCode, Modifiers};
+use glyph_config::{AgentAccount, Key, KeyCode, Modifiers};
 use glyph_core::Rope;
 use glyph_editor::{
     AgentAccounts, AgentRequest, Changes, FileFacts, FileText, Found, GitRequest, Invocation,
@@ -41,13 +41,10 @@ fn conversation_in(size: (f32, f32)) -> Case {
 fn conversation_of(size: (f32, f32), trusted: bool) -> Case {
     let mut case = Case::sized("", None, size).wrapped();
     case.editor.set_soft_wrap(false);
-    let mut experiments = Experiments::none(EXPERIMENTS);
-    experiments.set("agents", true);
-    case.editor.set_experiments(experiments);
     let root = PathBuf::from("/w/net");
     case.editor.set_directories(root.clone(), root);
     case.editor
-        .run("exp_agents_new", Invocation::new(Instant::now()))
+        .run("agent_new", Invocation::new(Instant::now()))
         .unwrap_or_else(|err| panic!("{err}"));
     case.editor.agent_trust(Path::new("/w/net"), trusted);
     case.resize();
@@ -218,7 +215,7 @@ fn with_files() -> Case {
             case = case.keys(["x x", "i a esc"][n - 1]);
         }
         case.editor
-            .run("exp_agents_add", Invocation::new(Instant::now()))
+            .run("agent_add", Invocation::new(Instant::now()))
             .unwrap_or_else(|err| panic!("{err}"));
         for request in case.editor.take_requests() {
             if let Request::Agent(AgentRequest::LookAt { ask, paths, .. }) = request {
@@ -235,7 +232,7 @@ fn with_files() -> Case {
     }
     let mut case = case.keys("n");
     case.editor
-        .run("exp_agents_new", Invocation::new(Instant::now()))
+        .run("agent_new", Invocation::new(Instant::now()))
         .unwrap_or_else(|err| panic!("{err}"));
     case.editor.take_requests();
     case.resize();
@@ -275,7 +272,7 @@ fn two() -> Case {
     type_text(&mut case, "Read the retry count from the settings.");
     let mut case = case.keys("ret");
     case.editor
-        .run("exp_agents_new", Invocation::new(Instant::now()))
+        .run("agent_new", Invocation::new(Instant::now()))
         .unwrap_or_else(|err| panic!("{err}"));
     case.editor.agent_trust(Path::new("/w/net"), true);
     case.resize();
@@ -295,7 +292,7 @@ fn the_list_of_conversations() {
     let mut case = two().with_picker();
     case.editor.take_requests();
     case.editor
-        .run("exp_agents_list", Invocation::new(Instant::now()))
+        .run("agent_list", Invocation::new(Instant::now()))
         .unwrap_or_else(|err| panic!("{err}"));
     let ask = case
         .editor
@@ -348,7 +345,7 @@ fn with_accounts() -> Case {
 fn the_accounts_with_the_one_in_use() {
     let mut case = with_accounts();
     case.editor
-        .run("exp_agents_account", Invocation::new(Instant::now()))
+        .run("agent_account", Invocation::new(Instant::now()))
         .unwrap_or_else(|err| panic!("{err}"));
     case.resize();
     assert_snapshot!(case.snapshot(true));
@@ -359,7 +356,7 @@ fn the_list_of_conversations_names_their_accounts() {
     let mut case = with_accounts();
     case.editor.take_requests();
     case.editor
-        .run("exp_agents_list", Invocation::new(Instant::now()))
+        .run("agent_list", Invocation::new(Instant::now()))
         .unwrap_or_else(|err| panic!("{err}"));
     let ask = case
         .editor
@@ -406,7 +403,7 @@ fn planned() -> Case {
                   2. Use it in `net.rs`.\n3. Test both.\n";
     events(&mut case, vec![plan("p", first), plan("q", second)]);
     case.editor
-        .run("exp_agents_plan", Invocation::new(Instant::now()))
+        .run("agent_plan", Invocation::new(Instant::now()))
         .unwrap_or_else(|err| panic!("{err}"));
     let mut taken = false;
     for request in case.editor.take_requests() {
@@ -433,7 +430,7 @@ fn planned() -> Case {
 fn a_plan_with_a_comment() {
     let mut case = planned().keys("g g j j j");
     case.editor
-        .run("exp_agents_ask", Invocation::new(Instant::now()))
+        .run("agent_ask", Invocation::new(Instant::now()))
         .unwrap_or_else(|err| panic!("{err}"));
     type_text(&mut case, "Only there?");
     let mut case = case.keys("ret");
@@ -445,7 +442,7 @@ fn a_plan_with_a_comment() {
 fn what_changed_in_a_plan() {
     let mut case = planned();
     case.editor
-        .run("exp_agents_plan_changes", Invocation::new(Instant::now()))
+        .run("agent_plan_changes", Invocation::new(Instant::now()))
         .unwrap_or_else(|err| panic!("{err}"));
     case.resize();
     assert_snapshot!(case.snapshot(true));
@@ -554,7 +551,7 @@ fn the_list_of_tasks_in_the_background() {
         case.editor.agent_events(1, vec![Event::Tasks(tasks)], now);
     }
     case.editor
-        .run("exp_agents_tasks", Invocation::new(now))
+        .run("agent_tasks", Invocation::new(now))
         .unwrap_or_else(|err| panic!("{err}"));
     case.resize();
     assert_snapshot!(case.snapshot(true));
@@ -605,7 +602,7 @@ fn the_status_line_in_each_mode() {
 fn the_modes_to_accept_a_plan_in() {
     let mut case = planned().with_picker();
     case.editor
-        .run("exp_agents_plan_accept_in", Invocation::new(Instant::now()))
+        .run("agent_plan_accept_in", Invocation::new(Instant::now()))
         .unwrap_or_else(|err| panic!("{err}"));
     case.resize();
     assert_snapshot!(case.snapshot(true));
@@ -667,7 +664,7 @@ fn page(answers: &[Event]) -> String {
     let mut case = case.keys("ret");
     events(&mut case, vec![Event::End(End::Done)]);
     case.editor
-        .run("exp_agents_usage", Invocation::new(Instant::now()))
+        .run("agent_usage", Invocation::new(Instant::now()))
         .unwrap_or_else(|err| panic!("{err}"));
     let ask = case
         .editor

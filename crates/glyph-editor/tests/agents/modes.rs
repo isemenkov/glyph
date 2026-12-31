@@ -325,7 +325,7 @@ fn a_mode_refused_for_a_plan_leaves_manual() {
     talk.event(told(2, Some("no")));
     assert_eq!(talk.mode_shown(), "manual");
     talk.event(plan("q", SECOND));
-    talk.do_command("exp_agents_plan");
+    talk.do_command("agent_plan");
     talk.keys("A");
     assert_eq!(talk.modes_listed(), Some(vec!["edits unasked".to_owned()]));
 }
@@ -362,7 +362,7 @@ fn the_modes_close_with_the_plan_they_are_for() {
 fn accepting_in_a_mode_has_the_guards_of_a_yes() {
     let mut talk = Talk::started();
     talk.event(plan("p", FIRST));
-    talk.do_command("exp_agents_plan_accept_in");
+    talk.do_command("agent_plan_accept_in");
     assert_eq!(talk.editor.message(), Some("read the plan, then accept it"));
     assert_eq!(talk.modes_listed(), None);
 

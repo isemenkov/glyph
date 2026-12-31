@@ -28,7 +28,7 @@ pub enum PanelKind {
     Problems,
     /// A kept list of places sent from a picker.
     Locations,
-    /// The comments for an agent, with its experiment on.
+    /// The comments for an agent.
     Comments,
 }
 

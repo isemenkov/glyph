@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use glyph_config::AgentAccount;
 
-use super::{EXPERIMENT, NAME, conversation};
+use super::{NAME, conversation};
 use crate::command::Context;
 use crate::editor::Editor;
 use crate::error::EditorError;
@@ -271,7 +271,6 @@ impl Editor {
             .choosing
             .take_if(|choosing| choosing == folder)
             .is_none()
-            || !self.experiment(EXPERIMENT)
         {
             return;
         }

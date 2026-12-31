@@ -67,20 +67,22 @@ layer 5
     0 "Problems E1 W1"
   text 11..12 at 143.80 87.00 clip 135.40 85.00 92.40 24.00 #6f737aff
     1 "Locations"
-  text 12..13 at 9.40 111.00 clip 1.00 109.00 638.00 226.00 #bcbec4ff
-    2 "▾ main.rs"
+  text 12..13 at 236.20 87.00 clip 227.80 85.00 84.00 24.00 #6f737aff
+    2 "Comments"
+  text 13..14 at 9.40 111.00 clip 1.00 109.00 638.00 226.00 #bcbec4ff
+    3 "▾ main.rs"
       0..4 #6f737aff
-  text 13..14 at 588.60 111.00 clip 1.00 109.00 638.00 226.00 #6f737aff
-    3 "E1 W1"
-  text 14..15 at 9.40 135.00 clip 1.00 109.00 638.00 226.00 #bcbec4ff
-    4 "  ● cannot find function `body` in this scope  rustc E0425"
+  text 14..15 at 588.60 111.00 clip 1.00 109.00 638.00 226.00 #6f737aff
+    4 "E1 W1"
+  text 15..16 at 9.40 135.00 clip 1.00 109.00 638.00 226.00 #bcbec4ff
+    5 "  ● cannot find function `body` in this scope  rustc E0425"
       2..6 #f75464ff
       49..60 #6f737aff
-  text 15..16 at 605.40 135.00 clip 1.00 109.00 638.00 226.00 #6f737aff
-    5 "2:5"
-  text 16..17 at 9.40 159.00 clip 1.00 109.00 638.00 226.00 #bcbec4ff
-    6 "  ● function `main` is never used  rustc E0425"
+  text 16..17 at 605.40 135.00 clip 1.00 109.00 638.00 226.00 #6f737aff
+    6 "2:5"
+  text 17..18 at 9.40 159.00 clip 1.00 109.00 638.00 226.00 #bcbec4ff
+    7 "  ● function `main` is never used  rustc E0425"
       2..6 #f2c55cff
       37..48 #6f737aff
-  text 17..18 at 605.40 159.00 clip 1.00 109.00 638.00 226.00 #6f737aff
-    7 "1:4"
+  text 18..19 at 605.40 159.00 clip 1.00 109.00 638.00 226.00 #6f737aff
+    8 "1:4"

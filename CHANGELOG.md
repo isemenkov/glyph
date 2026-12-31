@@ -4,6 +4,28 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.128] - 2026-12-31 (untagged)
+
+### Added
+
+- Default keys for the conversations with Claude Code, under `space i`:
+  `space i n` starts one, `space i l` lists them, `space i r` reviews what
+  changed, `space i c` comments on the selected lines, `space i t` asks
+  about them in place. `] m` / `[ m` go to the next / previous comment.
+  All of them are in `docs/keymap.md`.
+
+### Changed
+
+- Working with Claude Code is no longer experimental: it is always there
+  and `agents` under `[experimental]` in `config.toml` does nothing (`true`
+  is a warning, `false` is removed). Nothing starts Claude Code until you
+  ask for a conversation and trust the folder.
+- Its commands are named `agent_…` instead of `exp_agents_…`; a
+  `keymap.toml` binding to an old name is a warning and is ignored.
+- The Comments panel is always in the bottom dock, and the explorer
+  (`i` / `I`) and the pickers (`A-i` / `A-I`) always offer to add files to
+  a conversation, except over ssh.
+
 ## [0.13.127] - 2026-12-31 (untagged)
 
 ### Added

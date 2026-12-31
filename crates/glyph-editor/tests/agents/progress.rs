@@ -110,7 +110,7 @@ impl Talk {
         let mut reader = Reader::new();
         for event in reader.feed(recording.as_bytes()) {
             if matches!(event, Event::Answered { .. }) {
-                run(&mut self.editor, "exp_agents_stop", 1, self.now);
+                run(&mut self.editor, "agent_stop", 1, self.now);
             }
             let asks = match &event {
                 Event::Question(question) => Some(question.call.clone()),
@@ -198,7 +198,7 @@ fn a_frame_is_asked_for_once_a_second_of_a_turn_in_view() {
     talk.editor.close_other_views();
     assert_eq!(talk.editor.activity_deadline(talk.now), None);
     assert!(!talk.editor.tick_activities(talk.now + second(9)));
-    run(&mut talk.editor, "exp_agents_list", 1, talk.now);
+    run(&mut talk.editor, "agent_list", 1, talk.now);
     assert!(talk.editor.activity_deadline(talk.now).is_some());
     assert!(talk.editor.tick_activities(talk.now + second(20)));
     let row = talk.editor.picker().and_then(|picker| picker.row(0));
@@ -269,7 +269,7 @@ fn a_question_with_a_comment_stays_whole() {
     talk.event(asked("q", "a", bash("make", "One")));
     talk.keys("esc");
     talk.on_line(4);
-    run(&mut talk.editor, "exp_agents_comment", 1, talk.now);
+    run(&mut talk.editor, "agent_comment", 1, talk.now);
     talk.keys("w h y ret");
     talk.keys("ret");
     assert!(talk.question_is_open());
@@ -328,7 +328,7 @@ fn details_come_and_go_and_leave_the_rest_in_place() {
     talk.event(piece(2, "goes "));
     let before = talk.said();
     talk.on_line(2);
-    run(&mut talk.editor, "exp_agents_comment", 1, talk.now);
+    run(&mut talk.editor, "agent_comment", 1, talk.now);
     talk.keys("w h y ret");
     talk.on_line(0);
     talk.keys("ret");
@@ -356,7 +356,7 @@ fn details_with_a_comment_are_not_hidden() {
     talk.on_line(0);
     talk.keys("ret");
     talk.on_line(2);
-    run(&mut talk.editor, "exp_agents_comment", 1, talk.now);
+    run(&mut talk.editor, "agent_comment", 1, talk.now);
     talk.keys("w h y ret");
     let shown = talk.said();
     talk.on_line(0);
