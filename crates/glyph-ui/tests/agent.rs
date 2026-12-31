@@ -413,3 +413,39 @@ fn a_row_with_its_details() {
     case.editor.take_requests();
     assert_snapshot!(case.snapshot(true));
 }
+
+#[test]
+fn the_status_line_in_each_mode() {
+    let mut case = conversation(true);
+    type_text(&mut case, "Go.");
+    let mut case = case.keys("ret");
+    let mut lines = Vec::new();
+    for (n, mode) in [Mode::Edit, Mode::Auto, Mode::Plan, Mode::Ask]
+        .into_iter()
+        .enumerate()
+    {
+        case = case.keys("S-tab");
+        let later = Instant::now() + Duration::from_secs(2);
+        case.editor.tick(later);
+        let text =
+            |case: &Case| glyph_ui::StatusBar::texts(&case.editor, case.editor.focused(), false).0;
+        lines.push(text(&case));
+        let answer = Event::Answered {
+            id: format!("glyph-mode-{}", n + 1),
+            error: None,
+        };
+        events(&mut case, vec![answer, Event::Mode(mode)]);
+        lines.push(text(&case));
+    }
+    assert_snapshot!(lines.join("\n"));
+}
+
+#[test]
+fn the_modes_to_accept_a_plan_in() {
+    let mut case = planned().with_picker();
+    case.editor
+        .run("exp_agents_plan_accept_in", Invocation::new(Instant::now()))
+        .unwrap_or_else(|err| panic!("{err}"));
+    case.resize();
+    assert_snapshot!(case.snapshot(true));
+}

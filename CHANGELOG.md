@@ -4,6 +4,25 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.119] - 2026-12-31 (untagged)
+
+### Added
+
+- **Experimental:** `agents`, let Claude work without asking. `S-tab` in
+  the prompt, or `exp_agents_mode`, now goes through `manual`, `edits
+  unasked`, `auto` and `plan`. In `edits unasked` Claude edits files and
+  may run some commands without asking, in `auto` it decides itself what to
+  ask. Either is told to it after a second without another `S-tab`, or with
+  the next prompt; the status line shows `…` until it holds, and the
+  conversation says when it begins and ends. `A` on a plan, or
+  `exp_agents_plan_accept_in`, accepts it in one of the two. Every
+  conversation starts in `manual`.
+
+### Changed
+
+- **Experimental:** `agents`: a mode Claude Code refuses is left out by
+  `S-tab` until the agent starts again.
+
 ## [0.13.118] - 2026-12-31 (untagged)
 
 ### Added

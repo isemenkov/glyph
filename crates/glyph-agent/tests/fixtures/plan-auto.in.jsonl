@@ -1,0 +1,4 @@
+{"type":"control_request","request_id":"glyph-mode-1","request":{"subtype":"set_permission_mode","mode":"plan"}}
+{"type":"user","message":{"role":"user","content":"Plan how to add the color yellow to the end of colors.txt with the Edit tool, then to run `echo gray >> colors.txt`. Keep the plan to three lines and offer it at once with ExitPlanMode."},"parent_tool_use_id":null}
+{"type":"control_request","request_id":"glyph-mode-2","request":{"subtype":"set_permission_mode","mode":"auto"}}
+{"type":"control_response","response":{"subtype":"success","request_id":"00000000-0000-4000-8000-000000000010","response":{"behavior":"allow","toolUseID":"toolu_3"}}}

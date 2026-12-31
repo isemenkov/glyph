@@ -167,6 +167,7 @@ fn ranked_on(
         | PickerKind::Prefixes
         | PickerKind::Agents
         | PickerKind::AgentChoice { .. }
+        | PickerKind::AgentPlanMode { .. }
         | PickerKind::ServerMessages => Config::DEFAULT,
     };
     let Some(patterns) = Patterns::of(query, kind) else {

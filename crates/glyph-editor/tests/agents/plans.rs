@@ -7,10 +7,11 @@ use serde_json::{Value, json};
 use super::{AgentRequest, PAUSE, PromptKind, Talk, closed, question, run};
 
 const PLAN: &str = "plan by Claude";
-const FIRST: &str = "1. Read the count.\n2. Wait between.\n3. Test both.\n";
-const SECOND: &str = "1. Read the count.\n2. Wait twice as long.\n3. Test both.\n4. Say so.\n";
+pub(super) const FIRST: &str = "1. Read the count.\n2. Wait between.\n3. Test both.\n";
+pub(super) const SECOND: &str =
+    "1. Read the count.\n2. Wait twice as long.\n3. Test both.\n4. Say so.\n";
 
-fn plan(id: &str, text: &str) -> Event {
+pub(super) fn plan(id: &str, text: &str) -> Event {
     Event::Plan(Plan {
         id: id.to_owned(),
         call: format!("call-{id}"),
@@ -47,13 +48,13 @@ fn answered(event: &Event, answers: &[&[&str]]) -> Vec<u8> {
     glyph_agent::choose(choice, &answers)
 }
 
-fn mode(n: u64, mode: &AgentMode) -> Vec<u8> {
+pub(super) fn mode(n: u64, mode: &AgentMode) -> Vec<u8> {
     glyph_agent::set_mode(&format!("glyph-mode-{n}"), mode)
 }
 
 impl Talk {
     /// A conversation with a prompt sent and its first plan in view.
-    fn planned() -> Self {
+    pub(super) fn planned() -> Self {
         let mut talk = Self::started();
         talk.editor
             .agent_comments(super::ROOT.as_ref(), Ok(Vec::new()));
@@ -75,7 +76,7 @@ impl Talk {
             .map_or_default(|status| (status.text, status.hints))
     }
 
-    fn comment_on_line(&mut self, line: usize, text: &str) {
+    pub(super) fn comment_on_line(&mut self, line: usize, text: &str) {
         self.keys("g g");
         for _ in 1..line {
             self.keys("j");
@@ -88,7 +89,7 @@ impl Talk {
     }
 
     /// The messages sent, without the comments to keep.
-    fn told_agent(&mut self) -> Vec<Vec<u8>> {
+    pub(super) fn told_agent(&mut self) -> Vec<Vec<u8>> {
         let requests = self.requests().into_iter();
         requests
             .filter_map(|request| match request {
@@ -124,7 +125,7 @@ fn a_plan_opens_as_a_document_and_a_yes_goes_on_in_manual() {
     assert!(talk.editor.focused_document().read_only().is_some());
     assert_eq!(
         talk.status(),
-        status("Plan · version 1 · waits", "a accept")
+        status("Plan · version 1 · waits", "a accept · A accept in…")
     );
     assert_eq!(talk.state(), "Claude · manual · offers a plan");
     assert!(talk.said().contains("**Claude offers a plan, version 1**"));
@@ -152,7 +153,10 @@ fn comments_are_the_no_and_the_next_version_is_compared() {
     talk.comment_on_line(2, "Double it.");
     assert_eq!(
         talk.status(),
-        status("Plan · version 1 · waits", "a accept · s send 1")
+        status(
+            "Plan · version 1 · waits",
+            "a accept · s send 1 · A accept in…"
+        )
     );
     talk.keys("s");
     let sent = talk.told_agent();
@@ -175,7 +179,10 @@ fn comments_are_the_no_and_the_next_version_is_compared() {
     assert_eq!(talk.shown(), SECOND);
     assert_eq!(
         talk.status(),
-        status("Plan · version 2 · waits", "a accept · d diff")
+        status(
+            "Plan · version 2 · waits",
+            "a accept · d diff · A accept in…"
+        )
     );
     assert_eq!(
         talk.comment_rows()[0],
@@ -285,42 +292,6 @@ fn a_plan_closed_opens_again_with_its_comments() {
         assert!(requests.contains(&request), "{requests:?}");
     }
     assert_eq!(talk.editor.documents().count(), 1);
-}
-
-#[test]
-fn the_mode_is_switched_at_the_prompt() {
-    let mut talk = Talk::started();
-    talk.keys("S-tab");
-    assert_eq!(talk.state(), "Claude · plan · ready");
-    assert_eq!(talk.requests(), []);
-    talk.keys("g o ret");
-    let sent = talk.sent();
-    assert_eq!(sent, [mode(1, &AgentMode::Plan), glyph_agent::prompt("go")]);
-    let told = |n: u64, error: Option<&str>| Event::Answered {
-        id: format!("glyph-mode-{n}"),
-        error: error.map(str::to_owned),
-    };
-    talk.event(told(1, None));
-    talk.event(Event::Mode(AgentMode::Plan));
-    talk.keys("S-tab S-tab S-tab");
-    assert_eq!(talk.state(), "Claude · manual · waiting for the model 0:06");
-    assert_eq!(talk.sent().len(), 3);
-    for (n, mode) in [
-        (2, AgentMode::Ask),
-        (3, AgentMode::Plan),
-        (4, AgentMode::Ask),
-    ] {
-        talk.event(told(n, None));
-        talk.event(Event::Mode(mode));
-    }
-    assert_eq!(talk.said(), "> go");
-    talk.keys("S-tab");
-    talk.event(told(5, Some("not now")));
-    assert_eq!(talk.state(), "Claude · manual · waiting for the model 0:22");
-    assert!(
-        talk.said()
-            .ends_with("**Claude did not change its mode, it is manual: not now**")
-    );
 }
 
 #[test]

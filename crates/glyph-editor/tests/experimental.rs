@@ -197,6 +197,7 @@ fn every_experimental_builtin_command_has_its_experiment() {
             "exp_agents_next_waiting",
             "exp_agents_plan",
             "exp_agents_plan_accept",
+            "exp_agents_plan_accept_in",
             "exp_agents_plan_changes",
             "exp_agents_review",
             "exp_agents_reviewed",

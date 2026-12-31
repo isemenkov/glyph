@@ -1,0 +1,5 @@
+{"type":"user","message":{"role":"user","content":"Do exactly these steps, each as its own Bash call, one after another, never combined, without asking me: 1. `sleep 2 && echo red >> colors.txt` 2. `sleep 2 && echo green >> colors.txt` 3. `sleep 2 && echo pink >> colors.txt`. Then say done."},"parent_tool_use_id":null}
+{"type":"control_request","request_id":"glyph-mode-1","request":{"subtype":"set_permission_mode","mode":"auto"}}
+{"type":"control_response","response":{"subtype":"success","request_id":"00000000-0000-4000-8000-000000000004","response":{"behavior":"allow","toolUseID":"toolu_1"}}}
+{"type":"control_request","request_id":"glyph-mode-2","request":{"subtype":"set_permission_mode","mode":"default"}}
+{"type":"control_response","response":{"subtype":"success","request_id":"00000000-0000-4000-8000-000000000012","response":{"behavior":"allow","toolUseID":"toolu_3"}}}

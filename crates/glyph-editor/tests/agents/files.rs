@@ -502,7 +502,7 @@ fn rows_are_walked_and_removed() {
     assert_eq!(talk.file_rows(), [""; 0]);
     assert_eq!(
         talk.hints(),
-        "ret send · S-tab plan · A-ret new line · @ file"
+        "ret send · S-tab edits unasked · A-ret new line · @ file"
     );
 }
 

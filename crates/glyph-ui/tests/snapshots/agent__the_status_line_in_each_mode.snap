@@ -1,0 +1,12 @@
+---
+source: crates/glyph-ui/tests/agent.rs
+expression: "lines.join(\"\\n\")"
+---
+INS  net  Claude · edits unasked… · saves the project's state
+INS  net  Claude · edits unasked · saves the project's state
+INS  net  Claude · auto… · saves the project's state
+INS  net  Claude · auto · saves the project's state
+INS  net  Claude · plan… · saves the project's state
+INS  net  Claude · plan · saves the project's state
+INS  net  Claude · manual… · saves the project's state
+INS  net  Claude · manual · saves the project's state

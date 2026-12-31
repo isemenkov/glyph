@@ -6,9 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use glyph_agent::{
-    Action, End, Event, FailureKind, LimitState, Mode as AgentMode, Part, Question, Text,
-};
+use glyph_agent::{Action, End, Event, FailureKind, LimitState, Part, Question, Text};
 use glyph_config::Experiments;
 use glyph_core::{Assoc, ChangeSet, Edit, Rope, Selection};
 
@@ -30,6 +28,7 @@ mod conversation;
 pub(crate) mod files;
 pub(crate) mod list;
 mod message;
+mod mode;
 mod place;
 mod plan;
 mod progress;
@@ -41,6 +40,7 @@ use comments::{CommentOn, Comments};
 use conversation::{Change, Key, Transcript};
 use files::{Adding, Attachments, Naming};
 use list::{AgentRow, Checking, Found, Parked};
+use mode::Modes;
 use plan::Plans;
 use progress::{Over, Progress, STATUS_CHARS};
 use review::Review;
@@ -70,7 +70,7 @@ const MODE_ID: &str = "glyph-mode-";
 /// What the agent reads when its request cannot be shown.
 const UNREADABLE: &str = "Glyph cannot read this request, so it was refused.";
 
-pub(crate) const BUILTIN: [Command; 21] = [
+pub(crate) const BUILTIN: [Command; 22] = [
     Command {
         name: "exp_agents_new",
         doc: "Start a conversation with Claude in the project.",
@@ -85,8 +85,8 @@ pub(crate) const BUILTIN: [Command; 21] = [
     },
     Command {
         name: "exp_agents_mode",
-        doc: "Switch Claude between the modes plan, where it changes nothing and offers a plan first, and manual, where it asks before edits and commands.",
-        run: plan::switch_mode,
+        doc: "Go to Claude's next mode: manual, where it asks before edits and commands, edits unasked, auto, where it decides itself what to ask, and plan, where it changes nothing and offers a plan first.",
+        run: mode::switch,
         scope: Scope::Global,
     },
     Command {
@@ -99,6 +99,12 @@ pub(crate) const BUILTIN: [Command; 21] = [
         name: "exp_agents_plan_accept",
         doc: "Accept the plan that waits for you: Claude starts the work in the mode manual.",
         run: plan::accept,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "exp_agents_plan_accept_in",
+        doc: "Pick a mode in which Claude works without asking, and accept the plan that waits for you in it.",
+        run: plan::accept_in,
         scope: Scope::Global,
     },
     Command {
@@ -346,13 +352,7 @@ struct Conversation {
     document: DocumentId,
     prompt: DocumentId,
     state: State,
-    /// The mode the agent is in or was told to go to.
-    mode: AgentMode,
-    /// The mode it said last.
-    reported: AgentMode,
-    /// The modes it was told, and those of them without an answer.
-    modes: u64,
-    modes_asked: u64,
+    modes: Modes,
     plans: Plans,
     transcript: Transcript,
     progress: Progress,
@@ -446,17 +446,13 @@ impl Editor {
         };
         let asks = !open.questions.is_empty() || open.state == State::Untrusted;
         Some(AgentStatus {
-            text: format!("{NAME} · {} · {state}", mode_name(&open.mode)),
+            text: format!("{NAME} · {} · {state}", open.mode_shown()),
             hints: if open.plans.waits.is_some() {
                 "ret open · or send what to change".to_owned()
             } else if asks {
                 "ret answer".to_owned()
             } else {
-                open.files.hints(if open.mode == AgentMode::Ask {
-                    "plan"
-                } else {
-                    "manual"
-                })
+                open.files.hints(&open.modes.next_name())
             },
         })
     }
@@ -532,10 +528,7 @@ impl Editor {
             document,
             prompt,
             state: State::Untrusted,
-            mode: AgentMode::Ask,
-            reported: AgentMode::Ask,
-            modes: 0,
-            modes_asked: 0,
+            modes: Modes::default(),
             plans: Plans::default(),
             transcript: Transcript::default(),
             progress: Progress::default(),
@@ -611,9 +604,6 @@ impl Editor {
             return;
         };
         open.process = Process::Runs;
-        open.reported = AgentMode::Ask;
-        open.modes_asked = 0;
-        let plans = open.mode == AgentMode::Plan;
         open.transcript.seal();
         let request = AgentRequest::Start {
             conversation: open.id,
@@ -621,9 +611,7 @@ impl Editor {
             session: open.session.clone(),
         };
         self.requests.push(Request::Agent(request));
-        if plans {
-            self.set_agent_mode(AgentMode::Plan);
-        }
+        self.start_agent_mode();
     }
 
     /// The views of the active window on a conversation and on a prompt,
@@ -884,25 +872,6 @@ impl Editor {
             open.state = State::Working;
             self.turn_goes_on();
         }
-    }
-
-    fn agent_mode(&mut self, mode: AgentMode) {
-        let Some(open) = &mut self.agents.open else {
-            return;
-        };
-        open.reported = mode.clone();
-        // The mode told last is the one that holds once it is answered.
-        if open.modes_asked > 0 || open.mode == mode {
-            return;
-        }
-        let name = mode_name(&mode);
-        let unasked = !matches!(mode, AgentMode::Ask | AgentMode::Plan | AgentMode::Refuse);
-        open.mode = mode;
-        self.say(if unasked {
-            format!("**{NAME} is in the mode {name} now and may act without asking.**")
-        } else {
-            format!("{NAME} is in the mode {name} now.")
-        });
     }
 
     /// Text of a helper agent stays out: its calls show what it does, and
@@ -1298,18 +1267,6 @@ impl Editor {
              Glyph does not limit any of it.",
             conversation::one_line(&self.root_label(root))
         )
-    }
-}
-
-fn mode_name(mode: &AgentMode) -> String {
-    match mode {
-        AgentMode::Ask => "manual".to_owned(),
-        AgentMode::Edit => "edits unasked".to_owned(),
-        AgentMode::Auto => "decides itself".to_owned(),
-        AgentMode::Plan => "plan".to_owned(),
-        AgentMode::Refuse => "refuses what needs asking".to_owned(),
-        AgentMode::Everything => "never asks".to_owned(),
-        AgentMode::Other(name) => conversation::one_line(name),
     }
 }
 

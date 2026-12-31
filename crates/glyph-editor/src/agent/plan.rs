@@ -1,5 +1,5 @@
 //! The plans the agent offers: each version as a document to read and
-//! comment on, accepting it, and the mode in which it plans first.
+//! comment on, and accepting it.
 
 use std::time::Instant;
 
@@ -9,9 +9,7 @@ use glyph_core::{ChangeSet, Edit, Rope, diff};
 
 use super::conversation;
 use super::prompt::DEAF;
-use super::{
-    AgentPart, AgentStatus, Asked, Asks, Conversation, MODE_ID, NAME, PLAN_NAME, Process, State,
-};
+use super::{AgentPart, AgentStatus, Asked, Asks, Conversation, NAME, PLAN_NAME};
 use crate::command::Context;
 use crate::document::{DocumentId, ReadOnly};
 use crate::editor::Editor;
@@ -21,6 +19,7 @@ use crate::input::KeyPress;
 use crate::mode::Mode;
 use crate::view::ViewId;
 
+const NONE_WAITS: &str = "no plan waits for your answer";
 const NO_TEXT: &str = "This plan has no text.";
 /// What the state a version is compared with is called.
 const BEFORE: &str = "the version before";
@@ -56,12 +55,6 @@ impl Plans {
 }
 
 #[expect(clippy::unnecessary_wraps, reason = "a command")]
-pub(super) fn switch_mode(ctx: &mut Context<'_>) -> Result<(), EditorError> {
-    ctx.editor_mut().switch_agent_mode();
-    Ok(())
-}
-
-#[expect(clippy::unnecessary_wraps, reason = "a command")]
 pub(super) fn show(ctx: &mut Context<'_>) -> Result<(), EditorError> {
     let now = ctx.now();
     ctx.editor_mut().show_plan(now);
@@ -71,7 +64,14 @@ pub(super) fn show(ctx: &mut Context<'_>) -> Result<(), EditorError> {
 #[expect(clippy::unnecessary_wraps, reason = "a command")]
 pub(super) fn accept(ctx: &mut Context<'_>) -> Result<(), EditorError> {
     let now = ctx.now();
-    ctx.editor_mut().accept_plan_in_view(now);
+    ctx.editor_mut().accept_plan_in_view(false, now);
+    Ok(())
+}
+
+#[expect(clippy::unnecessary_wraps, reason = "a command")]
+pub(super) fn accept_in(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    let now = ctx.now();
+    ctx.editor_mut().accept_plan_in_view(true, now);
     Ok(())
 }
 
@@ -156,62 +156,13 @@ impl Editor {
         if plans.version() > 1 {
             hints.push("d diff".to_owned());
         }
+        if plans.waits.is_some() {
+            hints.push("A accept in…".to_owned());
+        }
         Some(AgentStatus {
             text: format!("Plan · version {} · {state}", plans.version()),
             hints: hints.join(" · "),
         })
-    }
-
-    /// Changes between planning first and asking before each step.
-    fn switch_agent_mode(&mut self) {
-        let Some(open) = &self.agents.open else {
-            self.set_message("no conversation is open");
-            return;
-        };
-        if open.state == State::Untrusted {
-            self.set_message("answer first whether to start the agent here");
-            return;
-        }
-        let (mode, said) = if open.mode == AgentMode::Ask {
-            (AgentMode::Plan, "changes nothing and offers a plan first")
-        } else {
-            (AgentMode::Ask, "asks before edits and commands")
-        };
-        self.set_message(format!("{}: {NAME} {said}", super::mode_name(&mode)));
-        self.set_agent_mode(mode);
-    }
-
-    /// Tells the agent its mode; one that does not run yet is told at its
-    /// start.
-    pub(super) fn set_agent_mode(&mut self, mode: AgentMode) {
-        let Some(open) = &mut self.agents.open else {
-            return;
-        };
-        open.mode = mode;
-        if open.process == Process::None {
-            return;
-        }
-        open.modes += 1;
-        open.modes_asked += 1;
-        let message = glyph_agent::set_mode(&format!("{MODE_ID}{}", open.modes), &open.mode);
-        self.tell_agent(message);
-    }
-
-    /// The agent took a mode, or said why not.
-    pub(super) fn agent_mode_answered(&mut self, error: Option<&str>) {
-        let Some(open) = &mut self.agents.open else {
-            return;
-        };
-        open.modes_asked = open.modes_asked.saturating_sub(1);
-        if let Some(error) = error {
-            open.mode = open.reported.clone();
-            let text = format!(
-                "**{NAME} did not change its mode, it is {}: {}**",
-                super::mode_name(&open.mode),
-                conversation::one_line(error)
-            );
-            self.say(text);
-        }
     }
 
     pub(super) fn agent_plan(&mut self, plan: &Plan, now: Instant) {
@@ -236,8 +187,8 @@ impl Editor {
         plans.warned = false;
         let text = format!(
             "**{NAME} offers a plan, version {}**\n\n\
-             A yes ends the planning and starts the work, whatever the plan says; edits and \
-             commands ask as in the mode manual.",
+             A yes ends the planning and starts the work, whatever the plan says. After a, edits \
+             and commands ask as in the mode manual; A lets you pick a mode that asks less.",
             plans.version()
         );
         self.write_plan();
@@ -369,7 +320,7 @@ impl Editor {
         let key = std::iter::once(press.key)
             .chain(press.fallback)
             .find_map(|key| match key.code {
-                KeyCode::Char(c @ ('a' | 's' | 'd')) if key.mods.is_empty() => Some(c),
+                KeyCode::Char(c @ ('a' | 'A' | 's' | 'd')) if key.mods.is_empty() => Some(c),
                 _ => None,
             })?;
         if key == 'd' {
@@ -381,8 +332,8 @@ impl Editor {
             .is_some_and(|since| now.saturating_duration_since(since) < DEAF);
         if soon && plans.waits.is_some() {
             plans.since = Some(now);
-        } else if key == 'a' {
-            self.accept_plan(now);
+        } else if key == 'a' || key == 'A' {
+            self.accept_plan(key == 'A', now);
         } else {
             self.send_comments();
         }
@@ -391,7 +342,7 @@ impl Editor {
 
     /// `accept_plan`, but only of a plan the user is at: another is shown
     /// instead.
-    fn accept_plan_in_view(&mut self, now: Instant) {
+    fn accept_plan_in_view(&mut self, unasked: bool, now: Instant) {
         self.follow_agent_focus();
         let waits = self.agents.open.as_ref().and_then(|open| {
             open.plans.waits.as_ref()?;
@@ -402,20 +353,20 @@ impl Editor {
                 self.show_plan(now);
                 self.set_message("read the plan, then accept it");
             }
-            _ => self.accept_plan(now),
+            _ => self.accept_plan(unasked, now),
         }
     }
 
-    /// A yes to the plan that waits. The agent asks before each step from
-    /// then on: that is told first, so that no other mode comes between.
-    fn accept_plan(&mut self, now: Instant) {
+    /// A yes to the plan that waits: the agent asks before each step from
+    /// then on, or with `unasked` the user picks another mode first.
+    fn accept_plan(&mut self, unasked: bool, now: Instant) {
         self.follow_agent_focus();
         let Some(open) = &mut self.agents.open else {
             self.set_message("no conversation is open");
             return;
         };
         let Some(id) = open.plans.waits.clone() else {
-            self.set_message("no plan waits for your answer");
+            self.set_message(NONE_WAITS);
             return;
         };
         let unsent = self.agents.comments.unsent_on_plan(open.id);
@@ -429,9 +380,32 @@ impl Editor {
             ));
             return;
         }
+        if unasked {
+            self.open_plan_modes(id);
+        } else {
+            self.say_yes_to_plan(&id, AgentMode::Ask, now);
+        }
+    }
+
+    /// Accepts the plan `id`, if it still waits. The mode is told first, so
+    /// that no other comes between, and `manual` before one that may be
+    /// refused.
+    pub(super) fn say_yes_to_plan(&mut self, id: &str, mode: AgentMode, now: Instant) {
+        let Some(open) = self
+            .agents
+            .open
+            .as_mut()
+            .filter(|open| open.plans.waits.as_deref() == Some(id))
+        else {
+            self.set_message(NONE_WAITS);
+            return;
+        };
         open.plans.accepted = true;
         self.set_agent_mode(AgentMode::Ask);
-        self.answer_agent(&id, None);
+        if mode != AgentMode::Ask {
+            self.set_agent_mode(mode);
+        }
+        self.answer_agent(id, None);
         self.leave_plan();
         self.open_agent_question(now);
     }

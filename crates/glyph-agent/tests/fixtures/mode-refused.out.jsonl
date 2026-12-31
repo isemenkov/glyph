@@ -1,0 +1,5 @@
+{"type":"control_response","response":{"subtype":"success","request_id":"glyph-mode-1","response":{"mode":"acceptEdits"}}}
+{"type":"system","subtype":"status","status":null,"permissionMode":"acceptEdits","uuid":"00000000-0000-4000-8000-000000000002","session_id":"00000000-0000-4000-8000-000000000001"}
+{"type":"control_response","response":{"subtype":"error","request_id":"glyph-mode-2","error":"Cannot set permission mode to auto: auto mode disabled by settings","error_code":"auto_mode_settings"}}
+{"type":"control_response","response":{"subtype":"success","request_id":"glyph-mode-3","response":{"mode":"plan"}}}
+{"type":"system","subtype":"status","status":null,"permissionMode":"plan","uuid":"00000000-0000-4000-8000-000000000003","session_id":"00000000-0000-4000-8000-000000000001"}

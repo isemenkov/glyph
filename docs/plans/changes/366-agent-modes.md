@@ -98,6 +98,22 @@ Uses a little of the maintainer's plan, asked for first. The results go
 into this plan before the code; one that contradicts a decision above is
 brought to the maintainer.
 
+### Results (2026-12-31, Claude Code 2.1.358, Haiku 5.5, no user settings)
+
+| Tried | Result |
+|---|---|
+| Each mode told before a turn | An edit and `echo green >> colors.txt` ran unasked in both |
+| Told during a turn, then `manual` again | Holds from the next step on; the first step after `manual` asked again |
+| Told while a question waits | Not withdrawn within 10 s; still took the yes, and the command ran then |
+| A plan accepted with the mode set first | The mode set holds after the yes; edit and command ran unasked |
+| What `auto` asks | None of: an edit, a command in the project, one writing next to it, `curl` to `example.com` |
+| A refused `auto` | Haiku, Sonnet and Opus all take it. With `disableAutoMode` in the settings: an error with the reason, no status, the mode before holds |
+
+No result contradicts a decision. Recorded as `mode-during`, `mode-waits`,
+`mode-refused` and `plan-auto`. Files with unsaved changes: Glyph never
+reloads such a document, and a save says `changed on disk; not saved`, so
+no text is lost.
+
 ## Phase B — The cycle
 
 The four modes, the wait before a mode that acts unasked, the status line,
@@ -162,11 +178,20 @@ messages and hint, a refused mode, the start of the agent.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `A`: the mode, then the yes | `manual`, the mode, then the yes | If the mode is refused, `manual` holds and not whatever came before `plan` |
+| `S-tab` leaves out a refused `auto` | Any refused mode but `manual` | The cycle would get stuck on another one as well |
+| `…` until the agent has taken the mode | None while no process runs | Nothing is there to take it, and nothing can run |
+| Starting again keeps the mode shown | Not one the user cannot choose, such as `bypassPermissions`: `manual` then | Glyph must not tell a mode it does not offer |
+| Files as listed | Also `agent/list.rs`, `agent/choice.rs`, `pickers.rs`, `picker/`, `tests/keymap.rs` | The wait uses the deadline there; the list is a picker kind of its own |
 
 ## Status
 
-Planned, waiting for approval.
+Implemented 2026-12-31, 0.13.119 (untagged). All 4256 tests of
+`glyph-agent`, `glyph-editor`, `glyph-ui` and `glyph` that ran pass (3
+skipped) and `make lint` is clean. The full check is left to `CI`, which
+has not run on it.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| Trying it by hand in the window with the real `claude` | It uses the maintainer's plan and needs their yes | This change, before the experiment is judged |
 | A default mode in `config.toml` | First see how the modes do in daily use | A change of its own |

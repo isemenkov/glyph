@@ -44,15 +44,42 @@ and ends the agent; closing only the views keeps it.
   for a text allow nothing.
 - **What Glyph cannot show** is refused with a message the agent reads,
   never allowed: unreadable requests, and a `Choice` without questions.
-- **The mode** is `manual`: Claude Code asks before edits and commands,
-  except for what rules in its settings allow. `S-tab` in the prompt and
-  `exp_agents_mode` switch between it and `plan`, also during a turn. The
-  status line shows the mode told last. When Claude Code refuses it or
-  goes to another by itself, the conversation says so.
+- **The mode** starts as `manual`: Claude Code asks before edits and
+  commands, except for what rules in its settings allow. The user can
+  choose [others](#modes).
 - **Failures**: not found, not signed in, usage limit with the time it
   resets, ended with its exit status and last lines of stderr. The next
   prompt starts the agent again and goes on with the conversation. Glyph
   offers no login and stores none.
+
+## Modes
+
+`agent/mode.rs`, change [366](../plans/changes/366-agent-modes.md).
+`S-tab` in the prompt and `exp_agents_mode` go to the next one, also
+during a turn: `manual`, `edits unasked` (`acceptEdits`), `auto`, `plan`,
+and again.
+
+- **What they let through** is decided by Claude Code and can change with
+  any release. `edits unasked` runs some commands unasked too. With 2.1.358
+  `auto` asked for none of these: an edit, a command in the project, one
+  that wrote outside it, one that used the network. The message shown when
+  a mode is chosen promises no limit. `bypassPermissions` is not offered.
+- **Only by choice**: a new conversation and one taken up again are in
+  `manual`. When the agent starts again within an open one, the mode the
+  status line shows is told to it before the prompt.
+- **Passing through**: `edits unasked` and `auto` are told once no `S-tab`
+  came for 1 s (`agents_deadline`), or with the next prompt, so that
+  nothing runs on the way to `plan`. `manual` and `plan` are told at once.
+- **The status line** shows the mode chosen, with `…` until the agent took
+  it; without a process there is nothing to take it and no `…`.
+- **The conversation** has a line when a mode that acts unasked begins to
+  hold and one when it ends, and when Claude Code goes to another mode by
+  itself.
+- **Refused**, as `auto` is when settings turn it off: the conversation
+  says why, the mode that held stays, and `S-tab` leaves the refused one
+  out until the agent starts again.
+- **A question that waits** stays for the user; Claude Code does not
+  withdraw it when the mode changes.
 
 ## What it does
 
@@ -114,14 +141,20 @@ mode `plan` the agent changes nothing and offers a plan (`Event::Plan`).
   would allow. `ret` in the conversation or the prompt opens it, as does
   `exp_agents_plan`. When one arrives it opens as a question does, but the
   keys stay in the prompt when they were there.
+- **Accepting in another mode** (`A`, `exp_agents_plan_accept_in`): a list
+  (`PickerKind::AgentPlanMode`) of the modes that act unasked, but for
+  refused ones. `ret` accepts, `esc` goes back to the plan. Glyph tells
+  `manual`, then the mode, then the yes, so a refusal leaves `manual`. The
+  guards are those of `a`; the list closes when its plan is replaced or
+  taken back.
 - **Accepting** (`a`, `exp_agents_plan_accept`): Glyph first sets the mode
   `manual`, then says yes, so that no other mode can hold in between. The
   agent starts the work, and asks before edits and commands. The
   conversation says so, since an agent may also ask to leave the mode
   `plan` for work that was no plan. The command shows a plan that is not
   in view instead of accepting it. With comments on the plan not sent, the
-  first yes only says so. As for other questions, `a` and `s` do nothing
-  in the first 0.3 s.
+  first yes only says so. As for other questions, `a`, `A` and `s` do
+  nothing in the first 0.3 s.
 - **Asking for changes**: while a plan waits, comments (`s`,
   `exp_agents_send`) and a prompt go as the no to it. The message of the
   comments has a head of its own: not to start, and to offer the changed

@@ -154,6 +154,7 @@ impl Editor {
             return;
         };
         let plan = open.plans.waits.clone();
+        self.tell_mode_due();
         if let Some(plan) = &plan {
             self.answer_agent(plan, Some(text));
             self.leave_plan();
@@ -403,6 +404,7 @@ impl Editor {
         let plan = matches!(asked.kind, Asks::Plan);
         if plan {
             open.plans.waits = None;
+            self.close_choice(id);
         }
         let (message, said) = match refusal {
             None if plan => (

@@ -16,6 +16,7 @@ use crate::common::{EditorBuilder, run};
 
 mod comments;
 mod files;
+mod modes;
 mod plans;
 mod progress;
 mod review;

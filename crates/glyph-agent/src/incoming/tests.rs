@@ -440,6 +440,109 @@ fn modes_told_are_answered_and_said() {
     );
 }
 
+fn modes_of(session: &str) -> Vec<Event> {
+    let mut events = read(session);
+    events.retain(|event| {
+        matches!(
+            event,
+            Event::Answered { .. }
+                | Event::Mode(_)
+                | Event::Question(_)
+                | Event::Plan(_)
+                | Event::Withdrawn(_)
+                | Event::ToolResult(_)
+                | Event::End(_)
+        )
+    });
+    events
+}
+
+fn taken(n: u32) -> Event {
+    Event::Answered {
+        id: format!("glyph-mode-{n}"),
+        error: None,
+    }
+}
+
+#[test]
+fn a_mode_told_during_a_turn_holds_for_the_next_step() {
+    let step = |color: &str| {
+        command(
+            &format!("sleep 2 && echo {color} >> colors.txt"),
+            &format!("Append {color} to colors.txt after 2 seconds"),
+        )
+    };
+    let done = |call| result(call, "(Bash completed with no output)", false);
+    assert_eq!(
+        modes_of(include_str!("../../tests/fixtures/mode-during.out.jsonl")),
+        [
+            question(4, "toolu_1", step("red"), Some(FILE)),
+            taken(1),
+            Event::Mode(Mode::Auto),
+            done("toolu_1"),
+            done("toolu_2"),
+            taken(2),
+            Event::Mode(Mode::Ask),
+            question(12, "toolu_3", step("pink"), Some(FILE)),
+            done("toolu_3"),
+            Event::End(End::Done),
+        ]
+    );
+}
+
+#[test]
+fn a_question_waits_on_when_the_mode_changes() {
+    let green = command("echo green >> colors.txt", "Append green to colors.txt");
+    assert_eq!(
+        modes_of(include_str!("../../tests/fixtures/mode-waits.out.jsonl")),
+        [
+            question(4, "toolu_1", green, Some(FILE)),
+            taken(1),
+            Event::Mode(Mode::Edit),
+            result("toolu_1", "(Bash completed with no output)", false),
+            Event::End(End::Done),
+        ]
+    );
+}
+
+#[test]
+fn a_mode_refused_says_why() {
+    let why = "Cannot set permission mode to auto: auto mode disabled by settings";
+    assert_eq!(
+        modes_of(include_str!("../../tests/fixtures/mode-refused.out.jsonl")),
+        [
+            taken(1),
+            Event::Mode(Mode::Edit),
+            Event::Answered {
+                id: "glyph-mode-2".to_owned(),
+                error: Some(why.to_owned()),
+            },
+            taken(3),
+            Event::Mode(Mode::Plan),
+        ]
+    );
+}
+
+#[test]
+fn the_mode_told_before_the_yes_to_a_plan_holds_after_it() {
+    let events = modes_of(include_str!("../../tests/fixtures/plan-auto.out.jsonl"));
+    let modes: Vec<&Event> = events
+        .iter()
+        .filter(|event| matches!(event, Event::Mode(_) | Event::Plan(_) | Event::Question(_)))
+        .collect();
+    assert!(
+        matches!(
+            modes[..],
+            [
+                Event::Mode(Mode::Plan),
+                Event::Plan(_),
+                Event::Mode(Mode::Auto)
+            ]
+        ),
+        "{modes:?}"
+    );
+}
+
 #[test]
 fn a_session_with_a_choice() {
     let option = |(label, description): (&str, &str)| ChoiceOption {

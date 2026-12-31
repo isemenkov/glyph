@@ -207,7 +207,10 @@ impl Editor {
         let changes = matches!(picker.kind(), PickerKind::CommitFiles { .. })
             .then(|| picker.changes().cloned())
             .flatten();
-        if let PickerKind::AgentFile { .. } | PickerKind::AgentChoice { .. } = picker.kind() {
+        if let PickerKind::AgentFile { .. }
+        | PickerKind::AgentChoice { .. }
+        | PickerKind::AgentPlanMode { .. } = picker.kind()
+        {
             return Some(picker);
         }
         self.pickers.last = Some(Resume {
@@ -551,6 +554,7 @@ impl Editor {
             PickerKind::Files { .. }
             | PickerKind::AgentFile { .. }
             | PickerKind::AgentChoice { .. }
+            | PickerKind::AgentPlanMode { .. }
             | PickerKind::Locations { .. }
             | PickerKind::CodeActions
             | PickerKind::CodeLenses
@@ -586,6 +590,7 @@ impl Editor {
             | PickerKind::CodeLenses
             | PickerKind::AgentFile { .. }
             | PickerKind::AgentChoice { .. }
+            | PickerKind::AgentPlanMode { .. }
             | PickerKind::Remotes { .. } => {
                 self.set_message("nothing to resume");
                 return;
@@ -986,6 +991,10 @@ impl Editor {
         let targets = self.action_targets(action.marks);
         if let PickerKind::AgentChoice { .. } = kind {
             self.accept_agent_choice(&targets, now);
+            return Ok(());
+        }
+        if let PickerKind::AgentPlanMode { .. } = kind {
+            self.accept_plan_mode(&targets, now);
             return Ok(());
         }
         let Some(picker) = &self.window.picker else {

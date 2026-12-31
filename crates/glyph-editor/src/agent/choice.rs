@@ -269,11 +269,16 @@ impl Editor {
         })
     }
 
-    /// Closes the lists of the choice, which is no longer asked.
+    /// Closes the lists of the choice, or of the modes for the plan, which
+    /// is no longer asked.
     pub(super) fn close_choice(&mut self, id: &str) {
         self.in_every_window(|editor| {
             let shown = editor.window.picker.as_ref().is_some_and(|picker| {
-                matches!(picker.kind(), PickerKind::AgentChoice { id: of, .. } if of == id)
+                matches!(
+                    picker.kind(),
+                    PickerKind::AgentChoice { id: of, .. }
+                    | PickerKind::AgentPlanMode { id: of } if of == id
+                )
             });
             if shown {
                 editor.close_picker();

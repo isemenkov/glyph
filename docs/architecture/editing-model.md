@@ -2194,7 +2194,8 @@ left out of completion and the palette). Current: `exp_snippets_next`,
 `exp_agents_comment_delete`, `exp_agents_comment_next`,
 `exp_agents_comment_prev`, `exp_agents_comments`, `exp_agents_send`,
 `exp_agents_add`, `exp_agents_new_with`, `exp_agents_mode`,
-`exp_agents_plan`, `exp_agents_plan_accept` and `exp_agents_plan_changes`
+`exp_agents_plan`, `exp_agents_plan_accept`, `exp_agents_plan_accept_in`
+and `exp_agents_plan_changes`
 (experiment `agents`,
 [agents.md](agents.md#in-the-editor)).
 

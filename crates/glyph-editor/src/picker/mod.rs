@@ -70,6 +70,8 @@ pub enum PickerKind {
         title: String,
         several: bool,
     },
+    /// The modes that act unasked, to accept the plan `id` in one.
+    AgentPlanMode { id: String },
     /// The open documents.
     Buffers,
     /// Every registered and `:` command, given the count and register the
@@ -307,7 +309,7 @@ impl PickerKind {
         match self {
             Self::Files { .. } | Self::AgentFile { .. } => &FILES,
             Self::Agents => &AGENTS,
-            Self::AgentChoice { .. } => &AGENT_CHOICE,
+            Self::AgentChoice { .. } | Self::AgentPlanMode { .. } => &AGENT_CHOICE,
             Self::Projects => &PROJECTS,
             Self::Buffers => &BUFFERS,
             Self::Commands { .. } => &COMMANDS,
@@ -347,6 +349,7 @@ impl PickerKind {
             | Self::Grep { .. } => Source::Streamed,
             Self::Agents
             | Self::AgentChoice { .. }
+            | Self::AgentPlanMode { .. }
             | Self::Buffers
             | Self::Commands { .. }
             | Self::Jumps
@@ -380,6 +383,7 @@ impl PickerKind {
             Self::Files { .. } | Self::AgentFile { .. } => "files",
             Self::Agents => "agents",
             Self::AgentChoice { .. } => "agent-choice",
+            Self::AgentPlanMode { .. } => "agent-plan-mode",
             Self::Buffers => "buffers",
             Self::Commands { .. } => "commands",
             Self::Jumps => "jumps",
@@ -1096,6 +1100,9 @@ impl Picker {
         if let PickerKind::AgentChoice { title, .. } = &self.kind {
             return Some(vec![part(title.clone(), None)]);
         }
+        if let PickerKind::AgentPlanMode { .. } = self.kind {
+            return Some(vec![part("Accept the plan in the mode".to_owned(), None)]);
+        }
         if let PickerKind::AgentFile { .. } = self.kind {
             return Some(vec![part("File for the prompt".to_owned(), None)]);
         }
@@ -1647,7 +1654,7 @@ impl Picker {
             self.generation += 1;
             // An answer cannot be taken back, so `ret` never meets rows of
             // an older query.
-            if let PickerKind::AgentChoice { .. } = self.kind {
+            if let PickerKind::AgentChoice { .. } | PickerKind::AgentPlanMode { .. } = self.kind {
                 let ranked = rank(&self.items, self.query(), &self.kind, RANK_CAP);
                 self.asked = self.generation;
                 self.take_ranking(self.generation, ranked);

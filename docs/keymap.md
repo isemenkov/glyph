@@ -481,7 +481,7 @@ With the experiment `agents`
 |---|---|
 | `ret` in insert mode of the prompt | Send the text; while a plan waits, as what to change in it; with none, open the question or plan waiting |
 | `A-ret` in insert mode of the prompt | Break the line |
-| `S-tab` in insert mode of the prompt | Switch between the modes `plan` and `manual` |
+| `S-tab` in insert mode of the prompt | Go to the next mode: `manual`, `edits unasked`, `auto`, `plan`, and again ([agents.md](architecture/agents.md#modes)) |
 | `@` at the start of a word, in insert mode of the prompt | Pick a file to add; its name takes the place of the `@` |
 | `up` on the prompt's first row, files added | A row for each file: `up` / `down` choose one, `A-d` removes it, `down` from the last or `esc` goes back; any other key goes back and does what it does |
 | `ret` in normal mode of either, a question or plan waiting | Open it |
@@ -499,10 +499,11 @@ other keys are those of any read-only text:
 | Keys | What it does |
 |---|---|
 | `a` | Accept it: the work starts, in the mode `manual`. With comments on it not sent, a second `a` does |
+| `A` | Accept it in a mode that asks less: a list of `edits unasked` and `auto`; comments not sent as for `a` |
 | `s` | Send the comments not sent, to get another version |
 | `d` | Show or hide what changed since the version before |
 
-`a` and `s` do nothing in the first 0.3 s after a version came or was
+`a`, `A` and `s` do nothing in the first 0.3 s after a version came or was
 opened, nor does any key but `esc` and `C-c` in the list of a choice.
 
 A question about a file to add takes no `y` in its first 0.3 s:
@@ -602,6 +603,7 @@ goes there:
 | File for the prompt (`@` in the prompt to an agent) | `ret` add |
 | Conversations (`exp_agents_list`) | `ret` go to it, or take it up again |
 | Choice (a question of the agent, [agents.md](architecture/agents.md#choices)) | `ret` answer with the row, or with those marked where several are possible (many); `something else…`, or text that fits no row, asks for your own answer; `esc` leave it for later |
+| Modes for a plan (`A` on a plan) | `ret` accept the plan in the mode; `esc` go back to the plan |
 | Tabs (`space b`) | `ret` show, `C-v` / `C-s` split, `A-d` close, `A-w` save (many); `A-i` / `A-I` add to Claude |
 | Commands (`space ?`) | `ret` run |
 | Jumps (`space j`), marks (`space '`) | `ret` go to, `C-v` / `C-s` split, `C-q` keep in Locations, `A-d` remove / delete |

@@ -713,14 +713,25 @@ impl Editor {
         unknown
     }
 
-    /// When the first process nobody uses is to end.
+    /// When the first process nobody uses is to end, or a mode is to be
+    /// told.
     pub(crate) fn agents_deadline(&self) -> Option<Instant> {
-        self.agents.all().filter_map(Conversation::unused_at).min()
+        let due = |open: &Conversation| [open.unused_at(), open.mode_due()];
+        self.agents.all().flat_map(due).flatten().min()
     }
 
-    /// Ends the processes nobody used for long; the next prompt starts them
-    /// again.
+    /// Tells the modes that are due and ends the processes nobody used for
+    /// long; the next prompt starts them again.
     pub(crate) fn agents_tick(&mut self, now: Instant) {
+        let due: Vec<u64> = self
+            .agents
+            .all()
+            .filter(|open| open.mode_due().is_some_and(|at| at <= now))
+            .map(|open| open.id)
+            .collect();
+        for conversation in due {
+            self.in_conversation(conversation, Self::tell_mode_due);
+        }
         let unused: Vec<u64> = self
             .agents
             .all()

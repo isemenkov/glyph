@@ -328,7 +328,7 @@ fn a_plan_is_changed_and_then_accepted() {
         say(DONE)
     );
     let mut fixture = Fixture::started(&script);
-    fixture.keys("S-tab");
+    fixture.keys("S-tab S-tab S-tab");
     fixture.send("paint");
     fixture.until_said("offers a plan, version 1");
     fixture.send("green");
