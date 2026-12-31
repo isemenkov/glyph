@@ -22,33 +22,36 @@ layer 1
     1 "1:1  UTF-8  LF"
 layer 2
   under 0.00 0.00 200.00 276.00 #1e1f22ff
-  under 2.60 200.00 193.20 20.00 #214283ff
+  under 2.60 160.00 193.20 20.00 #214283ff
   text 4..5 at <x> 0.00 clip 0.00 0.00 200.00 276.00 #bcbec4ff
     0 "Glyph <version>"
-  text 5..15 at 11.00 40.00 clip 0.00 0.00 200.00 276.00 #bcbec4ff
-    1 "f  Find file  space f"
+  text 5..16 at 11.00 40.00 clip 0.00 0.00 200.00 276.00 #bcbec4ff
+    1 "f  …d file  space f"
       0..1 #548af7ff
       14..21 #9da0a8ff
-    2 "e  …explorer  space e"
+    2 "e  …plorer  space e"
       0..1 #548af7ff
-      16..23 #9da0a8ff
-    3 "o  …projects  space o"
+      14..21 #9da0a8ff
+    3 "o  …ojects  space o"
       0..1 #548af7ff
-      16..23 #9da0a8ff
-    4 "p  … palette  space ?"
+      14..21 #9da0a8ff
+    4 "p  …alette  space ?"
       0..1 #548af7ff
-      16..23 #9da0a8ff
-    5 "n  New file"
+      14..21 #9da0a8ff
+    5 "a  …Claude  space i n"
       0..1 #548af7ff
-    6 "q  Quit       :qa"
+      14..23 #9da0a8ff
+    6 "n  …w file"
       0..1 #548af7ff
-      14..17 #9da0a8ff
-    7 ""
-    8 "Recent projects"
+    7 "q  Quit     :qa"
+      0..1 #548af7ff
+      12..15 #9da0a8ff
+    8 ""
+    9 "Recent projects"
       0..15 #9da0a8ff
-    9 "1  …/project"
+    10 "1  …roject"
       0..1 #548af7ff
-    10 "2  /tmp"
+    11 "2  /tmp"
       0..1 #548af7ff
 layer 3
 layer 4

@@ -347,8 +347,8 @@ and the boxes are under
 | `space i /` | `agent_commands` | Go to the prompt to Claude and show the commands it can start with |
 | `space i a` | `agent_account` | Pick the Claude account of the conversation; one that has begun keeps its own, and a new one starts |
 | `space i u` | `agent_usage` | Show how much of the limits of each Claude account is used, when they reset, and what the conversation took |
-| `space i i` | `agent_add` | Add the file or its selected lines to the conversation with Claude; nothing is sent yet |
-| `space i I` | `agent_new_with` | Start a conversation with Claude with the file or its selected lines, which are added to it |
+| `space i i` | `agent_add` | Add the file or its selected lines to the conversation with Claude; nothing is sent yet. From an empty document without a file, as under the dashboard, go to the conversation or start the first |
+| `space i I` | `agent_new_with` | Start a conversation with Claude with the file or its selected lines, which are added to it; from an empty document without a file, without any |
 | `space i t` | `agent_talk` | Ask Claude about the selected lines in a conversation of its own, shown under them; on lines asked about already, reply |
 | `space i T` | `agent_talk_open` | Show the whole conversation about the lines at the cursor beside them |
 | `space i z` | `agent_talk_fold` | Fold what was said about the lines at the cursor to one row, or show it again |
@@ -737,7 +737,7 @@ goes there:
 |---|---|
 | `j` `down` `tab` `C-n`, `k` `up` `S-tab` `C-p` | Next / previous row, wrapping |
 | `ret` | Run the selected row |
-| `f` `e` `o` `p` `n` `q`, `1`–`9` | Run that row: find file, explorer, recent projects, palette, new file, quit, a recent project (switching this Glyph to it) |
+| `f` `e` `o` `p` `a` `n` `q`, `1`–`9` | Run that row: find file, explorer, recent projects, palette, a conversation with Claude (not over ssh), new file, quit, a recent project (switching this Glyph to it) |
 | `C-o` | Open the selected recent project in a new window |
 | `esc` | Close |
 

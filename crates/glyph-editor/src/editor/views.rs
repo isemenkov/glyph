@@ -72,9 +72,9 @@ impl Editor {
             .collect()
     }
 
-    /// Shows the tab `count` after (`forward`) or before the focused
-    /// view's in the focused view, wrapping; nothing with one tab or from
-    /// a document that has none.
+    /// Goes to the tab `count` after (`forward`) or before the focused
+    /// view's as `go_to_document` does, wrapping; nothing with one tab or
+    /// from a document that has none.
     pub(crate) fn step_tab(&mut self, count: usize, forward: bool) {
         let tabs = self.tabs();
         let current = self.focused_view().document;
@@ -88,7 +88,7 @@ impl Editor {
             (at + tabs.len() - step) % tabs.len()
         };
         if to != at {
-            self.show(tabs[to], true);
+            self.go_to_document(tabs[to], true);
         }
     }
 
@@ -325,13 +325,19 @@ impl Editor {
             self.window.preview_origin = None;
             self.window.pending.clear();
         }
+        self.move_focus(id);
+        Ok(())
+    }
+
+    /// Focuses the view, one of the active window; a focused panel keeps
+    /// the keys.
+    pub(crate) fn move_focus(&mut self, id: ViewId) {
         if id != self.window.focused {
             self.seal_focused();
             self.window.focused = id;
             self.stamp_focus();
             self.window.pending.clear();
         }
-        Ok(())
     }
 
     /// Focuses the view next to the focused one towards `direction`: of

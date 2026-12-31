@@ -834,7 +834,7 @@ impl Editor {
         {
             self.show_restored(id);
             let selection = pending.landing(self.documents[&id].rope.slice(..));
-            self.land_spot(focused, &selection);
+            self.land_spot(self.window.focused, &selection);
         }
         let shown = self.views.values().any(|view| view.document == id);
         if !shown

@@ -399,16 +399,16 @@ fn dashboard_rows_take_the_pointer() {
     let mut case = dashboard_case();
     let first = dashboard_line(&mut case, 2);
     assert_eq!(case.hit((200.0, first)), Hit::Dashboard { row: Some(0) });
-    let quit = dashboard_line(&mut case, 7);
-    assert_eq!(case.hit((200.0, quit)), Hit::Dashboard { row: Some(5) });
-    let project = dashboard_line(&mut case, 10);
-    assert_eq!(case.hit((200.0, project)), Hit::Dashboard { row: Some(6) });
+    let quit = dashboard_line(&mut case, 8);
+    assert_eq!(case.hit((200.0, quit)), Hit::Dashboard { row: Some(6) });
+    let project = dashboard_line(&mut case, 11);
+    assert_eq!(case.hit((200.0, project)), Hit::Dashboard { row: Some(7) });
 }
 
 #[test]
 fn dashboard_space_between_rows_hits_no_row() {
     let mut case = dashboard_case();
-    for n in [0, 1, 8, 9, 12] {
+    for n in [0, 1, 9, 10, 13] {
         let y = dashboard_line(&mut case, n);
         assert_eq!(
             case.hit((200.0, y)),
@@ -432,8 +432,8 @@ fn dashboard_rows_under_the_project_line_take_the_pointer_one_line_lower() {
         (1, None),
         (2, None),
         (3, Some(0)),
-        (8, Some(5)),
-        (11, Some(6)),
+        (9, Some(6)),
+        (12, Some(7)),
     ] {
         let y = dashboard_line(&mut case, n);
         assert_eq!(case.hit((200.0, y)), Hit::Dashboard { row }, "line {n}");

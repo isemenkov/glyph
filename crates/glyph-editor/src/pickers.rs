@@ -1134,7 +1134,8 @@ impl Editor {
     /// Each target in a new split off the focused view while there is
     /// room, the rest as tabs.
     pub(crate) fn open_in_splits(&mut self, targets: Vec<Target>, axis: Axis) {
-        let from = self.window.focused;
+        let focused = self.window.focused;
+        let from = self.view_for_files(focused).unwrap_or(focused);
         let fit = self.splits_fitting(from, axis).min(targets.len());
         let over = targets.len() - fit;
         for (n, target) in targets.into_iter().enumerate() {
@@ -1154,14 +1155,21 @@ impl Editor {
     }
 
     /// How many splits along `axis` `view` takes, each leaving the parts
-    /// big enough to read; all of them while its size is not known.
+    /// big enough to read; all of them while its size is not known. For a
+    /// view of the agent the first is the new one beside it, which takes
+    /// the others.
     fn splits_fitting(&self, view: crate::view::ViewId, axis: Axis) -> usize {
-        let halves = self.window.layout.halves(view, axis);
+        let beside = self.view_for_files(view).is_none();
+        if beside && self.room_beside_agent().is_err() {
+            return 0;
+        }
+        let halves = !beside && self.window.layout.halves(view, axis);
         let Some(view) = self.views.get(&view) else {
             return usize::MAX;
         };
         let (size, least) = match axis {
             Axis::Horizontal => (view.height, MIN_SPLIT_ROWS),
+            Axis::Vertical if beside => (view.width / 2, MIN_SPLIT_COLUMNS),
             Axis::Vertical => (view.width, MIN_SPLIT_COLUMNS),
         };
         if size == 0 {
@@ -1173,7 +1181,7 @@ impl Editor {
                 .take_while(|&size| size >= least)
                 .count();
         }
-        size / (2 * least)
+        size / (2 * least) + usize::from(beside)
     }
 
     /// Opens a path, document or spot at `place`.
@@ -1184,13 +1192,19 @@ impl Editor {
     pub(crate) fn open_target(&mut self, target: Target, place: Place) -> Result<(), EditorError> {
         match target {
             Target::Path(path) => self.open_path(path, place),
-            Target::Document(id) => match self.show_document_at(id, place) {
-                Err(EditorError::UnknownDocument(_)) => {
-                    self.set_message("buffer closed");
-                    Ok(())
+            Target::Document(id) => {
+                let shown = match place {
+                    Place::Focused => self.show_tab(id),
+                    _ => self.show_document_at(id, place),
+                };
+                match shown {
+                    Err(EditorError::UnknownDocument(_)) => {
+                        self.set_message("buffer closed");
+                        Ok(())
+                    }
+                    result => result,
                 }
-                result => result,
-            },
+            }
             Target::Spot(spot) | Target::Mark { spot, .. } | Target::Symbol { spot, .. } => {
                 self.open_spot(spot, place)
             }
@@ -1227,14 +1241,8 @@ impl Editor {
                 return Ok(());
             }
             Place::Split { from, axis } => {
-                let from = if self.views.contains_key(&from) {
-                    from
-                } else {
-                    self.window.focused
-                };
-                self.room(from, axis)?;
-                self.focus(from)?;
-                self.split_view(axis)?;
+                let of_agent = matches!(spot.at, Where::Open(id) if self.is_of_agent(id));
+                self.split_from(from, axis, of_agent)?;
             }
             Place::Focused | Place::Restored | Place::Hidden => {}
         }

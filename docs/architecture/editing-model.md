@@ -606,9 +606,15 @@ since); showing it again in any view (`show`: tabs, the buffer picker,
 the first time. Showing a document the focused view already shows
 changes nothing. `buffer_next` / `buffer_previous` step `count` tabs
 from the focused view's, wrapping, through `show` with a jump pushed
-as the buffer picker does. `buffer_close` (`:bc`) closes the focused
+as the buffer picker does. Documents of an agent are gone to where they are
+shown, and others do not take its views
+([agents.md](agents.md#in-the-editor)). `buffer_close` (`:bc`) closes the focused
 view's document; every view showing it shows the most recently shown
-other tab instead (a new scratch when there is none), and spots on it
+other tab instead (a new scratch when there is none), for a file another
+file before a document of an agent. With only those left, the view closes
+when its window shows one of them already, else a conversation comes
+with its prompt (change
+[374](../plans/changes/374-agent-views-of-their-own.md)). Spots on it
 close as with any closed document ([jumps](#jumps-and-marks)). When a
 close the user asked for (`:bc` / `:bc!`, `buffer_close`, a middle
 click on a tab, the buffer picker's close, a commit closing its
@@ -2305,7 +2311,9 @@ their code hiding it; this avoids that.
   `f` Find file (`file_picker`), `e` File explorer
   (`file_explorer`, change
   [090](../plans/changes/090-dashboard-explorer-row.md)), `o` Recent projects
-  (`project_picker`), `p` Command palette (`command_palette`), `n` New
+  (`project_picker`), `p` Command palette (`command_palette`), `a` Ask
+  Claude (`agent_new`, not over ssh, change
+  [374](../plans/changes/374-agent-views-of-their-own.md)), `n` New
   file, `q` Quit (`:quit-all`, so it quits over splits too and asks
   first when documents are unsaved). Each command's keys are its
   normal-mode binding in the live keymap with the fewest keys (empty

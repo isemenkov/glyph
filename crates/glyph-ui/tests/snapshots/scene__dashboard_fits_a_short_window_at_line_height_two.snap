@@ -22,10 +22,10 @@ layer 1
     1 "1:1  UTF-8  LF"
 layer 2
   under 0.00 0.00 400.00 168.00 #1e1f22ff
-  under 77.60 56.00 243.60 28.00 #214283ff
+  under 69.60 56.00 260.40 28.00 #214283ff
   text 4..5 at <x> 0.00 clip 0.00 0.00 400.00 168.00 #bcbec4ff
     0 "Glyph <version>"
-  text 5..9 at 86.00 56.00 clip 0.00 0.00 400.00 168.00 #bcbec4ff
+  text 5..9 at 78.00 56.00 clip 0.00 0.00 400.00 168.00 #bcbec4ff
     1 "f  Find file        space f"
       0..1 #548af7ff
       20..27 #9da0a8ff

@@ -22,13 +22,13 @@ layer 1
     1 "1:1  UTF-8  LF"
 layer 2
   under 0.00 0.00 400.00 316.00 #1e1f22ff
-  under 77.60 60.00 243.60 20.00 #214283ff
+  under 69.60 60.00 260.40 20.00 #214283ff
   text 4..5 at <x> 0.00 clip 0.00 0.00 400.00 316.00 #bcbec4ff
     0 "Glyph <version>"
   text 5..6 at 124.00 20.00 clip 0.00 0.00 400.00 316.00 #bcbec4ff
     1 "\u{ea83} ~/code/x  \u{ec6f} main"
       14..22 #548af7ff
-  text 6..17 at 86.00 60.00 clip 0.00 0.00 400.00 316.00 #bcbec4ff
+  text 6..18 at 78.00 60.00 clip 0.00 0.00 400.00 316.00 #bcbec4ff
     2 "f  Find file        space f"
       0..1 #548af7ff
       20..27 #9da0a8ff
@@ -41,19 +41,22 @@ layer 2
     5 "p  Command palette  space ?"
       0..1 #548af7ff
       20..27 #9da0a8ff
-    6 "n  New file"
+    6 "a  Ask Claude       space i n"
       0..1 #548af7ff
-    7 "q  Quit             :qa"
+      20..29 #9da0a8ff
+    7 "n  New file"
+      0..1 #548af7ff
+    8 "q  Quit             :qa"
       0..1 #548af7ff
       20..23 #9da0a8ff
-    8 ""
-    9 "Recent projects"
+    9 ""
+    10 "Recent projects"
       0..15 #9da0a8ff
-    10 "1  \u{ea83} ~/code/glyph"
+    11 "1  \u{ea83} ~/code/glyph"
       0..1 #548af7ff
-    11 "2  \u{ea83} /srv/www"
+    12 "2  \u{ea83} /srv/www"
       0..1 #548af7ff
-    12 "3  \u{ea83} ~"
+    13 "3  \u{ea83} ~"
       0..1 #548af7ff
 layer 3
 layer 4

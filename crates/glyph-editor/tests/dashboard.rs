@@ -7,11 +7,12 @@ use glyph_config::keymap::{self, KeymapFile};
 use glyph_config::{KeySequence, Languages};
 use glyph_core::Rope;
 use glyph_editor::{
-    Axis, CurrentProject, DashboardAction, Editor, EditorError, FileRequest, FileText, GitHead,
-    GitRequest, Invocation, Keymap, Mode, Place, ProjectAt, ProjectOpen, PromptKind,
-    RecentProjects, Repo, Request, Run, SESSION_VERSION, SavedLayout, SavedSelection, SavedView,
-    SearchRequest, SessionRequest, UiRequest, Workspace,
+    AgentRequest, Axis, CurrentProject, DashboardAction, Editor, EditorError, FileRequest,
+    FileText, GitHead, GitRequest, Invocation, Keymap, Mode, Place, ProjectAt, ProjectOpen,
+    PromptKind, RecentProjects, Repo, Request, Run, SESSION_VERSION, SavedLayout, SavedSelection,
+    SavedView, SearchRequest, SessionRequest, UiRequest, Workspace,
 };
+use glyph_remote::Target;
 
 const ROOT: &str = "/w";
 
@@ -82,6 +83,7 @@ fn rows_are_the_menu_with_its_keys_then_the_projects() {
             row('e', "File explorer", "space e"),
             row('o', "Recent projects", "space o"),
             row('p', "Command palette", "space ?"),
+            row('a', "Ask Claude", "space i n"),
             row('n', "New file", ""),
             row('q', "Quit", ":qa"),
             row('1', "~/code/x", ""),
@@ -89,7 +91,7 @@ fn rows_are_the_menu_with_its_keys_then_the_projects() {
         ]
     );
     let dashboard = editor.dashboard().unwrap_or_else(|| panic!("not shown"));
-    assert_eq!(dashboard.menu().len(), 6);
+    assert_eq!(dashboard.menu().len(), 7);
     assert_eq!(
         dashboard.projects()[0].action,
         DashboardAction::Project(ProjectAt::local(PathBuf::from("/home/u/code/x")))
@@ -112,6 +114,47 @@ fn an_unbound_command_shows_no_keys_and_a_rebound_one_its_new_keys() {
     let rows = labels(&editor);
     assert_eq!(rows[2], row('o', "Recent projects", ""));
     assert_eq!(rows[3], row('p', "Command palette", "F"));
+}
+
+#[test]
+fn every_way_to_claude_opens_the_conversation_and_closes_the_dashboard() {
+    let ways: [fn(&mut Editor); 5] = [
+        |editor| keys(editor, "a"),
+        |editor| {
+            assert_eq!(
+                editor.click_dashboard(4, ProjectOpen::Switch, Instant::now()),
+                Ok(true)
+            );
+        },
+        |editor| keys(editor, "space i n"),
+        |editor| keys(editor, "space i i"),
+        |editor| keys(editor, "space i I"),
+    ];
+    for (n, way) in ways.into_iter().enumerate() {
+        for trusted in [true, false] {
+            let mut editor = shown();
+            way(&mut editor);
+            let asked = taken(&mut editor).into_iter().any(|request| {
+                matches!(request, Request::Agent(AgentRequest::Trusted { root }) if root == Path::new(ROOT))
+            });
+            assert!(asked, "way {n}");
+            assert!(editor.dashboard().is_some());
+            editor.agent_trust(Path::new(ROOT), trusted);
+            editor.settle_dashboard();
+            assert!(editor.dashboard().is_none(), "way {n}");
+            assert_eq!(editor.focused_document().name(), "prompt to Claude");
+            assert_eq!(editor.views().count(), 2);
+        }
+    }
+}
+
+#[test]
+fn over_ssh_there_is_no_row_for_claude() {
+    let mut editor = editor();
+    let target = Target::parse(b"ssh://host/w").unwrap_or_else(|err| panic!("{err}"));
+    editor.set_remote(Some(&target));
+    editor.show_dashboard();
+    assert!(labels(&editor).iter().all(|(key, ..)| *key != 'a'));
 }
 
 #[test]
@@ -164,7 +207,7 @@ fn no_projects_leave_only_the_menu() {
 fn moves_wrap_and_leave_the_text_alone() {
     let mut editor = shown();
     keys(&mut editor, "k");
-    assert_eq!(selected(&editor), Some(7));
+    assert_eq!(selected(&editor), Some(8));
     keys(&mut editor, "j j tab");
     assert_eq!(selected(&editor), Some(2));
     keys(&mut editor, "S-tab up");
@@ -377,7 +420,7 @@ fn a_project_row_opens_the_project() {
         })]
     );
     let mut editor = shown();
-    keys(&mut editor, "j j j j j j ret");
+    keys(&mut editor, "j j j j j j j ret");
     assert_eq!(
         taken(&mut editor),
         [Request::Session(SessionRequest::OpenProject {
@@ -393,7 +436,7 @@ fn c_o_opens_the_selected_project_in_a_new_window() {
     keys(&mut editor, "C-o");
     assert_eq!(taken(&mut editor), []);
     assert!(editor.dashboard().is_some());
-    keys(&mut editor, "j j j j j j C-o");
+    keys(&mut editor, "j j j j j j j C-o");
     assert_eq!(
         taken(&mut editor),
         [Request::Session(SessionRequest::OpenProject {
@@ -406,7 +449,7 @@ fn c_o_opens_the_selected_project_in_a_new_window() {
 #[test]
 fn o_on_a_project_opens_the_recent_projects_not_a_window() {
     let mut editor = shown();
-    keys(&mut editor, "j j j j j j o");
+    keys(&mut editor, "j j j j j j j o");
     assert!(!taken(&mut editor).iter().any(|request| matches!(
         request,
         Request::Session(SessionRequest::OpenProject { .. })
@@ -463,7 +506,7 @@ fn hover_selects_and_a_click_runs() {
         editor.click_dashboard(40, switch, Instant::now()),
         Ok(false)
     );
-    assert_eq!(editor.click_dashboard(7, switch, Instant::now()), Ok(true));
+    assert_eq!(editor.click_dashboard(8, switch, Instant::now()), Ok(true));
     assert_eq!(
         taken(&mut editor),
         [Request::Session(SessionRequest::OpenProject {
@@ -473,7 +516,7 @@ fn hover_selects_and_a_click_runs() {
     );
     let new_window = ProjectOpen::NewWindow;
     assert_eq!(
-        editor.click_dashboard(7, new_window, Instant::now()),
+        editor.click_dashboard(8, new_window, Instant::now()),
         Ok(true)
     );
     assert_eq!(
@@ -484,7 +527,7 @@ fn hover_selects_and_a_click_runs() {
         })]
     );
     assert_eq!(
-        editor.click_dashboard(4, new_window, Instant::now()),
+        editor.click_dashboard(5, new_window, Instant::now()),
         Ok(true)
     );
     assert!(editor.dashboard().is_none());

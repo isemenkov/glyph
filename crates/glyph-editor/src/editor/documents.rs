@@ -353,8 +353,8 @@ impl Editor {
     }
 
     /// Closes the focused view's document as the user asked; every view
-    /// showing it shows the most recently shown other tab instead, or a
-    /// new scratch, which this window shows under the dashboard unless
+    /// showing it shows what `close_buffer_of` says instead, or a new
+    /// scratch, which this window shows under the dashboard unless
     /// `dashboard-on-last-close` is off.
     ///
     /// # Errors
@@ -390,8 +390,11 @@ impl Editor {
     }
 
     /// Closes the document without the dashboard, for closes the user did
-    /// not ask for. True when no other tab was left, so its views show a
-    /// new scratch.
+    /// not ask for. Its views show the most recently shown other tab, those
+    /// of a file no document of the agent while another file is open. When
+    /// only the agent's are left, a view closes if its window shows one of
+    /// them already, else a conversation comes with its prompt. True when no
+    /// other tab was left, so its views show a new scratch.
     ///
     /// # Errors
     ///
@@ -409,11 +412,15 @@ impl Editor {
         }
         let id = self.closes_with(id);
         self.close_agent_prompt(id);
+        let of_agent = self.is_of_agent(id);
         let next = self
             .tabs()
             .into_iter()
             .filter(|&tab| tab != id)
-            .max_by_key(|tab| (self.documents[tab].shown, std::cmp::Reverse(*tab)));
+            .max_by_key(|tab| {
+                let file = !of_agent && !self.is_of_agent(*tab);
+                (file, self.documents[tab].shown, std::cmp::Reverse(*tab))
+            });
         let to_scratch = next.is_none();
         let next = next.unwrap_or_else(|| self.open_document(Rope::new(), None));
         self.seal_focused();
@@ -423,10 +430,32 @@ impl Editor {
             .filter(|(_, view)| view.document == id)
             .map(|(&view, _)| view)
             .collect();
+        let mut alone = Vec::new();
         for view in on {
             self.restoring.forget(view);
             for window in self.all_windows_mut() {
                 window.pending_jump.take_if(|pending| pending.view == view);
+            }
+            let Some(window) = self.window_of_view(view) else {
+                continue;
+            };
+            let closed = self.in_window(window, |editor| {
+                let shown = if of_agent {
+                    editor.view_here(next)
+                } else {
+                    editor.view_of_agent()
+                };
+                let closes = editor.is_of_agent(next) && shown.is_some();
+                if closes {
+                    editor.remove_view(view);
+                }
+                closes
+            });
+            if closed == Some(true) {
+                continue;
+            }
+            if !of_agent {
+                alone.push(window);
             }
             let landing = self.landing(view, next);
             self.put(view, next, landing);
@@ -438,6 +467,9 @@ impl Editor {
         }
         self.window.pending.clear();
         self.remove_document(id);
+        for window in alone {
+            self.in_window(window, |editor| editor.show_conversation(next));
+        }
         Ok(to_scratch)
     }
 
@@ -575,7 +607,7 @@ impl Editor {
             return Ok(());
         }
         if let Place::Split { from, axis } = place {
-            self.room(from, axis)?;
+            self.room_for_files(from, axis)?;
         }
         self.window.pending_jump = None;
         self.request(Request::File(FileRequest::Open { path, place }));

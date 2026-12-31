@@ -4,6 +4,29 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.130] - 2026-12-31 (untagged)
+
+### Added
+
+- The start dashboard has a row for Claude Code: `a` starts a conversation.
+  It is not there over ssh.
+
+### Changed
+
+- `space i i` and `space i I` on an empty document without a file, as under
+  the dashboard, open the conversation instead of asking for a file.
+- The tab of a conversation, `g n` / `g p` and the buffer picker go to where
+  the conversation is shown. One in no view comes with its prompt.
+
+### Fixed
+
+- A file opened from the prompt to Claude Code, a conversation, a plan or the
+  usage page no longer takes its place. It opens in the view used last for
+  files, or in a new one on the left, in normal mode. Without room for one it
+  takes the conversation's place, whose tab brings it back with its prompt.
+- Closing a file no longer shows a conversation a second time in its view: the
+  view shows another file, or closes when none is left.
+
 ## [0.13.129] - 2026-12-31 (untagged)
 
 ### Added

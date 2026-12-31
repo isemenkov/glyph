@@ -626,7 +626,7 @@ impl Editor {
             return Ok(false);
         }
         self.clear_message();
-        self.show_document(document)?;
+        self.show_tab(document)?;
         Ok(true)
     }
 

@@ -30,6 +30,21 @@ shows its answers and the user's prompts as
 outputs are always drawn char by char, as a yes needs all of it in view.
 `space t m` switches to the text as written, from the prompt too.
 
+- **Its views stay its own** (`agent/views.rs`, change
+  [374](../plans/changes/374-agent-views-of-their-own.md)): a document that
+  is not the agent's never takes the place of a conversation, a prompt, a
+  plan or the usage page. `Editor::show` moves on first
+  (`leave_agent_for`): to the view of the window used last that is not the
+  agent's, else to a new one along the left edge, else, without room for
+  one, to the conversation's place, and the prompt's view closes. The mode
+  is normal then, and a file is read before any of it. A split asked for
+  splits the view for files.
+- **Going to it**: the tab of a conversation goes to its view; one in no
+  view comes with its prompt. A click and the buffer picker then go to the
+  prompt, `g n` / `g p` and jumps to the conversation itself, so that the
+  next key is not typed as text. The dashboard has a row for `agent_new`,
+  and `agent_add` / `agent_new_with` from an empty document without a file
+  open the conversation.
 - **The prompt** has no tab, is never modified and kept in no recovery
   file. Its status line says what the agent may do, what it does and for
   how long ([below](#what-it-does)), and which keys work

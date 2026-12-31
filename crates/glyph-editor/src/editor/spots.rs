@@ -9,13 +9,14 @@ use crate::cursor;
 use crate::document::{Document, DocumentId};
 use crate::edit::jump::{self, Spot, Where};
 use crate::error::EditorError;
+use crate::layout::Axis;
 use crate::request::Place;
 use crate::rows::Top;
 use crate::view::{View, ViewId};
 
 impl Editor {
-    /// `show_document` at `place`: in a new view split off `from` (the
-    /// focused view once `from` is gone), which gets focus.
+    /// `show_document` at `place`: in a new view split off as `split_from`
+    /// does, which gets focus.
     ///
     /// # Errors
     ///
@@ -38,14 +39,7 @@ impl Editor {
                 }
             }
             Place::Split { from, axis } => {
-                let from = if self.views.contains_key(&from) {
-                    from
-                } else {
-                    self.window.focused
-                };
-                self.room(from, axis)?;
-                self.focus(from)?;
-                self.split_view(axis)?;
+                self.split_from(from, axis, self.is_of_agent(id))?;
                 self.show(id, push);
             }
             Place::Restored => self.fill_restored(id),
@@ -57,6 +51,39 @@ impl Editor {
             }
         }
         Ok(())
+    }
+
+    /// Splits a new view off `from`, the focused view once that is gone,
+    /// and focuses it. For a document that is not the agent's, asked for in
+    /// a view of the agent, the view for files is split; without one the
+    /// view that `show` opens is the split.
+    ///
+    /// # Errors
+    ///
+    /// `NoRoom`. Nothing changes then.
+    pub(crate) fn split_from(
+        &mut self,
+        from: ViewId,
+        axis: Axis,
+        of_agent: bool,
+    ) -> Result<(), EditorError> {
+        let from = if self.views.contains_key(&from) {
+            from
+        } else {
+            self.window.focused
+        };
+        if of_agent {
+            self.room(from, axis)?;
+            self.focus(from)?;
+            return self.split_view(axis).map(drop);
+        }
+        self.room_for_files(from, axis)?;
+        self.leave_agent_mode();
+        let Some(view) = self.view_for_files(from) else {
+            return self.focus(from);
+        };
+        self.focus(view)?;
+        self.split_view(axis).map(drop)
     }
 
     /// Shows an open document in the focused view where it was left, as
@@ -225,9 +252,9 @@ impl Editor {
         }
     }
 
-    /// Shows the spot in the focused view without adding to its jump
-    /// list. A spot in a closed document opens it; the selection lands
-    /// once it is shown in this view.
+    /// Shows the spot in the focused view, or where `go_to_document` does,
+    /// without adding to its jump list. A spot in a closed document opens
+    /// it; the selection lands once it is shown from this view.
     ///
     /// # Errors
     ///
@@ -256,9 +283,7 @@ impl Editor {
                 }
             }
         };
-        if self.focused_view().document != id {
-            self.show(id, false);
-        }
+        self.go_to_document(id, false);
         self.land_spot(self.window.focused, &spot.selection);
         Ok(())
     }
@@ -278,14 +303,17 @@ impl Editor {
         self.scroll_to_cursor(view);
     }
 
-    /// Shows the document in the focused view where it was left (see
-    /// `landing`); with `push` the place left joins the view's jump list
+    /// Shows the document in the focused view, or in the one for files (see
+    /// `leave_agent_for`), where it was left (see `landing`); with `push`,
+    /// or in the view for files, the place left joins the view's jump list
     /// first. The document shown before stays open unless it has no path,
     /// is unmodified and no other view shows it.
-    pub(super) fn show(&mut self, id: DocumentId, push: bool) {
+    pub(crate) fn show(&mut self, id: DocumentId, push: bool) {
         if !self.window.previewing && self.window.preview_document == Some(id) {
             self.window.preview_document = None;
         }
+        let moved = self.leave_agent_for(id);
+        let push = push || moved && !self.window.previewing;
         self.seal_focused();
         self.restoring.forget(self.window.focused);
         if let Some(doc) = self.documents.get_mut(&id) {

@@ -201,12 +201,15 @@ pub(crate) struct Shown {
     under: Under,
 }
 
+const ASK: &str = "agent_new";
+
 /// The menu: its key, label and command.
-const MENU: [(char, &str, Menu); 6] = [
+const MENU: [(char, &str, Menu); 7] = [
     ('f', "Find file", Menu::Registered("file_picker")),
     ('e', "File explorer", Menu::Registered("file_explorer")),
     ('o', "Recent projects", Menu::Registered("project_picker")),
     ('p', "Command palette", Menu::Registered("command_palette")),
+    ('a', "Ask Claude", Menu::Registered(ASK)),
     ('n', "New file", Menu::NewFile),
     ('q', "Quit", Menu::Typed("quit-all")),
 ];
@@ -227,7 +230,7 @@ impl Editor {
 
     /// Shows the dashboard over the panes in normal mode: the menu with
     /// the normal-mode keys of each command (a `:` command's shortest
-    /// name), then up to
+    /// name), without the agent's row over ssh, then up to
     /// `DASHBOARD_PROJECTS` recent projects as the project picker lists
     /// them. It stays until `esc`, or until a key or a landed request
     /// changes the focused view, its document or that document's
@@ -240,6 +243,7 @@ impl Editor {
         self.close_popups();
         let menu = MENU
             .iter()
+            .filter(|(.., item)| !matches!(item, Menu::Registered(ASK)) || self.offers_agent())
             .map(|&(key, label, item)| {
                 let (keys, action) = match item {
                     Menu::Registered(name) => (

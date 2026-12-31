@@ -28,6 +28,7 @@ mod slash;
 mod stop;
 mod talk;
 mod usage;
+mod views;
 
 const ROOT: &str = "/w";
 /// Longer than an open question ignores keys and than typing pauses.

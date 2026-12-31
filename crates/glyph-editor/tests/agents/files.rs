@@ -452,7 +452,7 @@ fn marks_of_the_other_kinds_show_in_their_rows() {
 }
 
 /// Answers the listing the explorer asked for.
-fn list_dir_of(talk: &mut Talk, names: &[&str]) {
+pub(super) fn list_dir_of(talk: &mut Talk, names: &[&str]) {
     list_dir(&mut talk.editor, names);
 }
 
@@ -647,9 +647,47 @@ fn files_go_along_when_the_agent_starts_again() {
 #[test]
 fn text_without_a_file_is_refused() {
     let mut talk = Talk::new();
-    talk.do_command("agent_add");
-    assert_eq!(talk.message(), "this is no file, save it to a file first");
-    assert_eq!(talk.requests(), []);
+    for add in ["agent_add", "agent_new_with"] {
+        talk.do_command(add);
+        assert_eq!(talk.message(), "this is no file, save it to a file first");
+        assert_eq!(talk.requests(), []);
+    }
+}
+
+#[test]
+fn from_an_empty_document_adding_opens_the_conversation() {
+    let empty = |talk: &mut Talk| {
+        let scratch = talk.editor.open_document(Rope::new(), None);
+        assert_eq!(talk.editor.show_document(scratch), Ok(()));
+        talk.editor.set_mode(Mode::Normal);
+    };
+    for add in ["space i i", "space i I"] {
+        let mut talk = Talk::new();
+        empty(&mut talk);
+        talk.keys(add);
+        assert_eq!(
+            talk.requests(),
+            [AgentRequest::Trusted {
+                root: PathBuf::from(ROOT)
+            }]
+        );
+        talk.editor.agent_trust(Path::new(ROOT), true);
+        assert_eq!(talk.editor.focused_document().name(), PROMPT);
+
+        talk.keys("o n e ret");
+        talk.requests();
+        empty(&mut talk);
+        talk.keys(add);
+        let new = talk
+            .requests()
+            .iter()
+            .any(|request| matches!(request, AgentRequest::Trusted { .. }));
+        assert_eq!(new, add == "space i I");
+        if !new {
+            let name = talk.editor.focused_document().name();
+            assert_eq!(name, "prompt to Claude: one");
+        }
+    }
 }
 
 #[test]

@@ -41,6 +41,7 @@ mod slash;
 pub(crate) mod talk;
 mod tasks;
 mod usage;
+mod views;
 
 use account::AgentAccounts;
 use choice::Choosing;
@@ -829,8 +830,11 @@ impl Editor {
             open.shown = Shown::Whole;
         }
         let (other, other_prompt) = self.agent_views().unwrap_or_default();
-        let place = self.view_here(document).or(other);
         let place_below = self.view_here(prompt).or(other_prompt);
+        let place = self
+            .view_here(document)
+            .or(other)
+            .or_else(|| place_below.and_then(|_| self.view_of_agent()));
         if let Some(view) = place {
             self.focus(view).ok();
         } else if place_below == Some(self.window.focused) {
@@ -895,7 +899,7 @@ impl Editor {
     }
 
     /// The view of the active window on the document.
-    fn view_here(&self, document: DocumentId) -> Option<ViewId> {
+    pub(crate) fn view_here(&self, document: DocumentId) -> Option<ViewId> {
         self.window
             .layout
             .leaves()

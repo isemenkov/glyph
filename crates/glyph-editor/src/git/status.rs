@@ -493,9 +493,12 @@ impl Editor {
             return Ok(());
         };
         let open = self.document_at(path);
-        let paired = self.diff_split_of(self.window.focused).is_some();
+        let focused = self.window.focused;
+        let paired = self
+            .view_for_files(focused)
+            .is_some_and(|view| self.diff_split_of(view).is_some());
         if !paired {
-            self.room(self.window.focused, Axis::Vertical)?;
+            self.room_for_files(focused, Axis::Vertical)?;
         }
         self.show_changes_on_open(target, bases);
         self.git.status.show_beside.insert(path.clone());

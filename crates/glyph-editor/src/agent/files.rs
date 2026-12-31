@@ -363,12 +363,23 @@ impl Editor {
         self.project.remote().is_none()
     }
 
-    /// Adds the focused file, or its selected lines.
+    /// Adds the focused file, or its selected lines. From an empty document
+    /// without a file it only goes to the conversation.
     fn add_shown_file(&mut self, show: bool) -> Result<(), EditorError> {
         let doc = self.focused_document();
         let Some(path) = doc.path().map(Path::to_path_buf) else {
-            self.set_message("this is no file, save it to a file first");
-            return Ok(());
+            let empty = doc.rope.len_chars() == 0 && !doc.is_generated();
+            if !empty || !self.offers_agent() {
+                self.set_message("this is no file, save it to a file first");
+                return Ok(());
+            }
+            return match self.agents.current() {
+                current @ 1.. if !show => {
+                    self.go_to_agent(current);
+                    Ok(())
+                }
+                _ => self.open_agent(),
+            };
         };
         let text = doc.rope.clone();
         let mut blocks: Vec<Range<usize>> = Vec::new();
