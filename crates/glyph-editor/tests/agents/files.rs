@@ -27,7 +27,7 @@ pub(super) fn plain(path: &Path) -> FileFacts {
 }
 
 impl Talk {
-    fn show(&mut self, path: &str, text: &str) -> DocumentId {
+    pub(super) fn show(&mut self, path: &str, text: &str) -> DocumentId {
         let text = FileText::new(Rope::from_str(text));
         self.editor
             .open_file(PathBuf::from(path), text, Place::Focused)

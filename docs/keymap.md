@@ -492,6 +492,7 @@ With the experiment `agents`
 | `y` / `n` on an open question | Allow / refuse, `n` asks for a reason first |
 | `a` on an open question, a rule offered | Show the rule whole ([agents.md](architecture/agents.md#rules)); then `y` allows what it covers in this conversation, `p` keeps it in the project, `esc` / `C-c` goes back |
 | `esc`, `C-c` on an open question | Leave it for later |
+| `C-c` in insert or normal mode of either, a turn under way | Stop the turn; the text in the prompt and what runs in the background stay ([agents.md](architecture/agents.md#stopping)) |
 | any other key there | Nothing |
 
 `exp_agents_clear` and `exp_agents_commands` do the same as `/clear` and a
@@ -636,6 +637,7 @@ goes there:
 | Files (`space f`) | `ret` open, `C-v` / `C-s` open in a split right / below (many); `A-i` / `A-I` add to Claude |
 | File for the prompt (`@` in the prompt to an agent) | `ret` add |
 | Conversations (`exp_agents_list`) | `ret` go to it, or take it up again |
+| Tasks in the background (`exp_agents_tasks`) | `ret` go to its row, `A-d` stop it, after a question |
 | Choice (a question of the agent, [agents.md](architecture/agents.md#choices)) | `ret` answer with the row, or with those marked where several are possible (many); `something else…`, or text that fits no row, asks for your own answer; `esc` leave it for later |
 | Modes for a plan (`A` on a plan) | `ret` accept the plan in the mode; `esc` go back to the plan |
 | Claude account (`exp_agents_account`) | `ret` use the account; `esc` change nothing, or open no conversation when it asks for a new one |

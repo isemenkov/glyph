@@ -2193,7 +2193,7 @@ and `:exp_…` alike. The default keymap binds no `exp_` command.
 left out of completion and the palette). Current: `exp_snippets_next`,
 `exp_snippets_prev`, `exp_snippets_end` (experiment `snippets`,
 [popups](#popups)), `exp_agents_new`, `exp_agents_clear`, `exp_agents_commands`, `exp_agents_list`,
-`exp_agents_account`, `exp_agents_usage`, `exp_agents_next_waiting`, `exp_agents_stop`,
+`exp_agents_account`, `exp_agents_usage`, `exp_agents_next_waiting`, `exp_agents_stop`, `exp_agents_tasks`,
 `exp_agents_talk`, `exp_agents_talk_open`, `exp_agents_talk_fold`,
 `exp_agents_review`, `exp_agents_reviewed`, `exp_agents_comment`,
 `exp_agents_ask`, `exp_agents_comment_file`, `exp_agents_comment_edit`,

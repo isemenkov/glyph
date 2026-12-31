@@ -37,6 +37,8 @@ pub enum ActionId {
     DropStash,
     /// Delete the local branch, after asking.
     DeleteBranch,
+    /// Stop what the agent runs in the background, after asking.
+    StopTask,
     /// Rename the local branch, asking for the name.
     RenameBranch,
     /// Show the other calls, or the other types, from the same symbol, or
@@ -123,6 +125,11 @@ const FILES: [Action; 3] = [
 ];
 
 const AGENTS: [Action; 1] = [action(RET, "go to", ActionId::Accept, Marks::One)];
+
+const AGENT_TASKS: [Action; 2] = [
+    action(RET, "go to", ActionId::Accept, Marks::One),
+    action(A_D, "stop", ActionId::StopTask, Marks::One),
+];
 
 const ANSWER: [Action; 1] = [action(RET, "answer", ActionId::Accept, Marks::One)];
 const ANSWERS: [Action; 1] = [action(RET, "answer", ActionId::Accept, Marks::Many)];
@@ -274,6 +281,7 @@ impl PickerKind {
             Self::Files { .. } => &FILES,
             Self::AgentFile { .. } => &AGENT_FILE,
             Self::Agents => &AGENTS,
+            Self::AgentTasks { .. } => &AGENT_TASKS,
             Self::AgentChoice { several: false, .. } => &ANSWER,
             Self::AgentChoice { several: true, .. } => &ANSWERS,
             Self::AgentPlanMode { .. } => &PLAN_MODE,
@@ -366,6 +374,7 @@ impl PickerKind {
             self,
             Self::Projects
                 | Self::AgentPlanMode { .. }
+                | Self::AgentTasks { .. }
                 | Self::AgentAccount
                 | Self::CodeActions
                 | Self::CodeLenses
@@ -670,6 +679,13 @@ mod tests {
                 "ret fold  A-s stage all  A-j/A-k group  A-J/A-K file  A-p preview",
             ]
         );
+    }
+
+    #[test]
+    fn a_task_of_the_agent_can_be_stopped() {
+        let tasks = PickerKind::AgentTasks { conversation: 1 };
+        assert_eq!(tasks.hints(), "ret go to  A-d stop");
+        assert!(!tasks.marks());
     }
 
     #[test]

@@ -12,6 +12,8 @@ const FAILURE: &str = include_str!("../../tests/fixtures/failure.out.jsonl");
 const INTERRUPT: &str = include_str!("../../tests/fixtures/interrupt.out.jsonl");
 const BACKGROUND: &str = include_str!("../../tests/fixtures/background.out.jsonl");
 const BACKGROUND_ASKS: &str = include_str!("../../tests/fixtures/background-asks.out.jsonl");
+const STOP_TASK: &str = include_str!("../../tests/fixtures/stop-task.out.jsonl");
+const INTERRUPT_SPARE: &str = include_str!("../../tests/fixtures/interrupt-spare.out.jsonl");
 const RULE: &str = include_str!("../../tests/fixtures/rule.out.jsonl");
 const RULE_KEPT: &str = include_str!("../../tests/fixtures/rule-kept.out.jsonl");
 const PLANNED: &str = include_str!("../../tests/fixtures/plan.out.jsonl");
@@ -862,6 +864,8 @@ fn every_recorded_question_cut_short_keeps_its_id() {
         CHOSEN,
         BACKGROUND,
         BACKGROUND_ASKS,
+        STOP_TASK,
+        INTERRUPT_SPARE,
     ] {
         for line in stream.lines() {
             let message: Value = serde_json::from_str(line).unwrap();
@@ -1318,6 +1322,7 @@ proptest! {
             TEXT.to_owned(), EDIT.to_owned(), EDIT_WHOLE.to_owned(), SHELL.to_owned(),
             FAILURE.to_owned(), INTERRUPT.to_owned(), PLANNED.to_owned(), CHOSEN.to_owned(),
             BACKGROUND.to_owned(), BACKGROUND_ASKS.to_owned(),
+            STOP_TASK.to_owned(), INTERRUPT_SPARE.to_owned(),
             LOGIN_NONE.to_owned(), LOGIN_WRONG_KEY.to_owned(), USAGE.to_owned(),
             CONTEXT.to_owned(), refused_and_begun_again(),
         ]),
@@ -1435,6 +1440,7 @@ fn a_call_that_goes_on_in_the_background_is_told() {
     let alone = json!({ "is_backgrounded": true, "ambient": true });
     let ambient = Task {
         id: "t".to_owned(),
+        what: String::new(),
         ambient: true,
     };
     assert_eq!(
@@ -1456,6 +1462,7 @@ fn goes_on(task: &str, call: Option<&str>) -> Event {
 fn listed(id: &str) -> Task {
     Task {
         id: id.to_owned(),
+        what: String::new(),
         ambient: false,
     }
 }
@@ -1468,7 +1475,7 @@ fn task_ended(task: &str, call: Option<&str>, how: Option<TaskEnd>) -> Event {
     }
 }
 
-/// The events about tasks in the background.
+/// The events about tasks in the background, without what those are for.
 fn about_tasks(stream: &str) -> Vec<Event> {
     let mut events = read_all(stream);
     events.retain(|event| {
@@ -1477,7 +1484,71 @@ fn about_tasks(stream: &str) -> Vec<Event> {
             Event::Background { .. } | Event::Tasks(_) | Event::TaskEnded { .. }
         )
     });
+    for event in &mut events {
+        match event {
+            Event::Background { task, .. } => task.what.clear(),
+            Event::Tasks(tasks) => tasks.iter_mut().for_each(|task| task.what.clear()),
+            _ => {}
+        }
+    }
     events
+}
+
+#[test]
+fn tasks_say_what_they_are_for() {
+    let told = read_all(BACKGROUND)
+        .into_iter()
+        .find_map(|event| match event {
+            Event::Tasks(tasks) => tasks.first().map(|task| task.what.clone()),
+            _ => None,
+        });
+    assert_eq!(told.as_deref(), Some("sleep 12"));
+    let started = read_all(BACKGROUND)
+        .into_iter()
+        .find_map(|event| match event {
+            Event::Background { task, .. } => Some(task.what),
+            _ => None,
+        });
+    assert_eq!(started.as_deref(), Some("sleep 12"));
+}
+
+#[test]
+fn stopped_tasks_as_recorded() {
+    let list = |ids: &[&str]| Event::Tasks(ids.iter().map(|id| listed(id)).collect());
+    let gone = |task, call| task_ended(task, Some(call), Some(TaskEnd::Stopped));
+    assert_eq!(
+        about_tasks(STOP_TASK)[6..],
+        [
+            gone("task_1", "toolu_1"),
+            list(&["task_2", "task_3"]),
+            gone("task_3", "toolu_3"),
+            list(&["task_2"]),
+        ]
+    );
+    let answers: Vec<Event> = read_all(STOP_TASK)
+        .into_iter()
+        .filter(|event| matches!(event, Event::Answered { .. }))
+        .collect();
+    let taken = |n: u32| Event::Answered {
+        id: format!("glyph-task-{n}"),
+        error: None,
+    };
+    assert_eq!(answers, [taken(1), taken(2), taken(3), taken(4)]);
+}
+
+#[test]
+fn an_interrupt_that_spares_the_background_as_recorded() {
+    let events = about_tasks(INTERRUPT_SPARE);
+    assert_eq!(events.len(), 6, "{events:?}");
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, Event::TaskEnded { .. }))
+    );
+    assert_eq!(
+        read_all(INTERRUPT_SPARE).pop(),
+        Some(Event::End(End::Stopped))
+    );
 }
 
 #[test]
@@ -1588,9 +1659,13 @@ fn a_list_of_tasks_names_the_ambient_ones() {
         });
         read_all(&message.to_string())
     };
-    let tasks = json!([{ "task_id": "t" }, { "task_id": "u", "ambient": true }]);
+    let tasks = json!([
+        { "task_id": "t" },
+        { "task_id": "u", "ambient": true, "description": "Watch it" },
+    ]);
     let ambient = Task {
         id: "u".to_owned(),
+        what: "Watch it".to_owned(),
         ambient: true,
     };
     assert_eq!(list(tasks), [Event::Tasks(vec![listed("t"), ambient])]);

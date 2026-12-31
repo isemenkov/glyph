@@ -209,6 +209,7 @@ fn every_experimental_builtin_command_has_its_experiment() {
             "exp_agents_talk",
             "exp_agents_talk_fold",
             "exp_agents_talk_open",
+            "exp_agents_tasks",
             "exp_agents_usage",
             "exp_snippets_end",
             "exp_snippets_next",

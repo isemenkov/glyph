@@ -47,6 +47,7 @@ pub struct Reader {
 #[derive(Debug, Default)]
 struct KnownTask {
     call: Option<String>,
+    what: String,
     ambient: bool,
     background: bool,
     paused: bool,
@@ -415,6 +416,7 @@ impl Reader {
             "task_started" => {
                 let task = KnownTask {
                     call: wire.tool_use_id,
+                    what: wire.description.unwrap_or_default(),
                     ambient: wire.ambient.unwrap_or_default(),
                     background: wire.is_backgrounded.unwrap_or_default(),
                     paused: false,
@@ -502,6 +504,7 @@ fn goes_on(id: &str, task: &KnownTask) -> Event {
     Event::Background {
         task: Task {
             id: id.to_owned(),
+            what: task.what.clone(),
             ambient: task.ambient,
         },
         call: task.call.clone(),
@@ -513,6 +516,7 @@ fn tasks(raw: &str) -> Option<Event> {
     let list: TaskList = serde_json::from_str(raw).ok()?;
     let tasks = list.tasks.into_iter().map(|task| Task {
         id: task.task_id,
+        what: task.description.unwrap_or_default(),
         ambient: task.ambient.unwrap_or_default(),
     });
     Some(Event::Tasks(tasks.collect()))
@@ -1038,6 +1042,7 @@ struct TaskNews {
     #[serde(rename = "task_id")]
     id: String,
     tool_use_id: Option<String>,
+    description: Option<String>,
     is_backgrounded: Option<bool>,
     ambient: Option<bool>,
     patch: Option<TaskPatch>,
@@ -1054,6 +1059,7 @@ struct TaskList {
 #[derive(Deserialize)]
 struct ListedTask {
     task_id: String,
+    description: Option<String>,
     ambient: Option<bool>,
 }
 

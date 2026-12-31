@@ -35,8 +35,8 @@ layer 1
     0 ""
   text 13..14 at 8.00 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
     0 "INS  net  Claude · manual · asks"
-  text 14..15 at 426.00 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
-    1 "1:1  ret answer"
+  text 14..15 at 333.60 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
+    1 "1:1  C-c stop · ret answer"
   over 70.80 322.00 2.00 20.00 #5a5d63ff
 layer 2
   text 15..16 at 8.00 438.00 clip 0.00 436.00 560.00 24.00 #bcbec4ff

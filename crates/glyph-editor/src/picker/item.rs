@@ -400,6 +400,8 @@ pub enum Target {
     ReviewFile(Box<crate::agent::review::ReviewFile>),
     /// A conversation with the agent, to go to.
     Agent(crate::agent::list::AgentRow),
+    /// What the agent runs in the background, by its id.
+    AgentTask(String),
     /// Option of a question the agent asks; `None` for an answer of the
     /// user's own.
     AgentOption(Option<usize>),

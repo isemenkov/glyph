@@ -301,6 +301,7 @@ impl Editor {
             self.in_conversation(id, Self::keep_conversation);
         }
         self.refresh_agent_list();
+        self.refresh_agent_tasks();
         self.sync_usage_page();
     }
 

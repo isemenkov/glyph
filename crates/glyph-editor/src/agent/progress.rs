@@ -10,8 +10,10 @@ use std::time::{Duration, Instant};
 use glyph_agent::{Action, Question, Step, TakenBack, Tool, ToolCall};
 use glyph_core::Selection;
 
+pub(super) use self::tasks::RunningTask;
 use self::tasks::{Ended, Tasks};
 use super::conversation::{self, Key};
+use super::tasks::ListedTasks;
 use super::{Asked, Conversation, Follows, State};
 use crate::cursor::cursor_position;
 use crate::editor::Editor;
@@ -473,7 +475,7 @@ impl Progress {
         if failed && call.stand == Stand::Unsaid && call.verdict == Some(Verdict::Unanswered) {
             return;
         }
-        if failed && stopping {
+        if failed && stopping && !aside {
             call.stand = Stand::Stopped;
             call.output = Output::Kept(conversation::output(text));
         } else {
@@ -655,7 +657,7 @@ fn calls(count: usize) -> String {
     }
 }
 
-fn clock(time: Duration) -> String {
+pub(super) fn clock(time: Duration) -> String {
     let seconds = time.as_secs();
     let (hours, minutes, seconds) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
     if hours > 0 {
@@ -814,7 +816,7 @@ impl Editor {
         }
     }
 
-    fn put_cursor(&mut self, id: ViewId, selection: Selection) {
+    pub(super) fn put_cursor(&mut self, id: ViewId, selection: Selection) {
         let Some(window) = self.window_of_view(id) else {
             return;
         };
@@ -901,19 +903,21 @@ impl Editor {
 
     /// Brings the times shown up to `now`; true when one changed.
     pub(crate) fn tick_agents(&mut self, now: Instant) -> bool {
-        let shown = |editor: &Self| -> Vec<String> {
+        let shown = |editor: &Self| -> (Vec<String>, Vec<ListedTasks>) {
             let clock = editor.agents.clock;
             let timed = editor.timed_agents().into_iter();
-            timed.map(|open| open.step(STATUS_CHARS, clock)).collect()
+            let steps = timed.map(|open| open.step(STATUS_CHARS, clock)).collect();
+            (steps, editor.tasks_as_shown())
         };
         let before = shown(self);
-        if before.is_empty() {
+        if before.0.is_empty() && before.1.is_empty() {
             return false;
         }
         self.agents.tell_time(now);
         let changed = shown(self) != before;
         if changed {
             self.refresh_agent_list();
+            self.refresh_agent_tasks();
             self.sync_talk_rows();
         }
         changed
@@ -924,6 +928,7 @@ impl Editor {
         self.timed_agents()
             .into_iter()
             .filter_map(|open| open.progress.next_second(now))
+            .chain(self.tasks_second(now))
             .min()
     }
 }

@@ -63,6 +63,8 @@ pub enum PickerKind {
     AgentFile { root: PathBuf },
     /// The conversations with the agent, open and earlier ones.
     Agents,
+    /// What the agent runs in the background in the conversation.
+    AgentTasks { conversation: u64 },
     /// The options of a question the agent asks in the choice `id`; with
     /// `several`, marked ones answer it together.
     AgentChoice {
@@ -193,6 +195,10 @@ const AGENTS: [Column; 5] = [
     Column::up_to(9).right(),
     Column::up_to(10).right(),
 ];
+const AGENT_TASKS: [Column; 2] = [
+    Column::fill(Cut::Right).named("task"),
+    Column::up_to(10).right(),
+];
 const AGENT_CHOICE: [Column; 2] = [Column::up_to(40).named("answer"), Column::fill(Cut::Right)];
 const AGENT_ACCOUNT: [Column; 3] = [
     Column::up_to(40).named("account"),
@@ -317,6 +323,7 @@ impl PickerKind {
         match self {
             Self::Files { .. } | Self::AgentFile { .. } => &FILES,
             Self::Agents => &AGENTS,
+            Self::AgentTasks { .. } => &AGENT_TASKS,
             Self::AgentChoice { .. } | Self::AgentPlanMode { .. } => &AGENT_CHOICE,
             Self::AgentAccount => &AGENT_ACCOUNT,
             Self::Projects => &PROJECTS,
@@ -357,6 +364,7 @@ impl PickerKind {
             | Self::Hierarchy { .. }
             | Self::Grep { .. } => Source::Streamed,
             Self::Agents
+            | Self::AgentTasks { .. }
             | Self::AgentChoice { .. }
             | Self::AgentPlanMode { .. }
             | Self::AgentAccount
@@ -392,6 +400,7 @@ impl PickerKind {
         match self {
             Self::Files { .. } | Self::AgentFile { .. } => "files",
             Self::Agents => "agents",
+            Self::AgentTasks { .. } => "agent-tasks",
             Self::AgentChoice { .. } => "agent-choice",
             Self::AgentPlanMode { .. } => "agent-plan-mode",
             Self::AgentAccount => "agent-account",
@@ -1107,6 +1116,14 @@ impl Picker {
         }
         if self.kind == PickerKind::Agents {
             return Some(vec![part("Conversations with Claude".to_owned(), None)]);
+        }
+        if let PickerKind::AgentTasks { .. } = &self.kind {
+            let title = if self.items.is_empty() {
+                "Claude runs nothing in the background"
+            } else {
+                "What Claude runs in the background"
+            };
+            return Some(vec![part(title.to_owned(), None)]);
         }
         if let PickerKind::AgentChoice { title, .. } = &self.kind {
             return Some(vec![part(title.clone(), None)]);

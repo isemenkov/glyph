@@ -6,15 +6,43 @@ use std::time::{Duration, Instant};
 
 use glyph_agent::{Event, Task, TaskEnd};
 
-use super::{Call, Progress, Stand, after_space};
-use crate::agent::{Conversation, Process};
+use super::{Call, Progress, SECOND, Stand, after_space};
+use crate::agent::{Conversation, Process, conversation};
 use crate::editor::Editor;
+
+/// A task that is alive.
+#[derive(Debug)]
+struct Live {
+    ambient: bool,
+    what: String,
+    /// When it was first told of.
+    since: Instant,
+    /// Its place among the others.
+    place: usize,
+}
+
+/// A task that does work in the background, for the list of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(in crate::agent) struct RunningTask {
+    pub(in crate::agent) id: String,
+    pub(in crate::agent) what: String,
+    pub(in crate::agent) since: Instant,
+    /// The call that started it.
+    pub(in crate::agent) call: Option<String>,
+}
+
+impl RunningTask {
+    /// When its time in whole seconds changes next.
+    pub(in crate::agent) fn next_second(&self, now: Instant) -> Instant {
+        let seconds = now.saturating_duration_since(self.since).as_secs();
+        self.since + Duration::from_secs(seconds) + SECOND
+    }
+}
 
 /// The tasks of one process of the agent.
 #[derive(Debug, Default)]
 pub(super) struct Tasks {
-    /// Those alive, each with whether it is ambient.
-    live: HashMap<String, bool>,
+    live: HashMap<String, Live>,
     /// The agent tells the whole list, so starts and ends do not count.
     listed: bool,
     /// Those that were alive and left the list.
@@ -116,7 +144,15 @@ impl Progress {
 
     fn task_goes_on(&mut self, task: &Task, call: Option<&str>, now: Instant) -> Vec<String> {
         if !self.tasks.listed {
-            self.tasks.live.insert(task.id.clone(), task.ambient);
+            let place = self.tasks.live.values().map(|live| live.place + 1).max();
+            let known = self.tasks.live.get(&task.id);
+            let live = Live {
+                ambient: task.ambient,
+                what: task.what.clone(),
+                since: known.map_or(now, |known| known.since),
+                place: known.map_or(place.unwrap_or(0), |known| known.place),
+            };
+            self.tasks.live.insert(task.id.clone(), live);
         }
         let Some(id) = call else {
             return Vec::new();
@@ -141,8 +177,16 @@ impl Progress {
 
     fn tasks_are(&mut self, tasks: &[Task], now: Instant) -> Vec<String> {
         self.tasks.listed = true;
-        let live = tasks.iter().map(|task| (task.id.clone(), task.ambient));
-        let before = std::mem::replace(&mut self.tasks.live, live.collect());
+        let before = std::mem::take(&mut self.tasks.live);
+        for (place, task) in tasks.iter().enumerate() {
+            let live = Live {
+                ambient: task.ambient,
+                what: task.what.clone(),
+                since: before.get(&task.id).map_or(now, |known| known.since),
+                place,
+            };
+            self.tasks.live.insert(task.id.clone(), live);
+        }
         let mut changed = Vec::new();
         for task in tasks {
             self.tasks.left.remove(&task.id);
@@ -252,15 +296,34 @@ impl Progress {
         !self.tasks.live.is_empty()
     }
 
+    /// Those that do work, the oldest first.
+    pub(in crate::agent) fn running_tasks(&self) -> Vec<RunningTask> {
+        let live = self.tasks.live.iter().filter(|(_, live)| !live.ambient);
+        let mut live: Vec<(&String, &Live)> = live.collect();
+        live.sort_unstable_by_key(|(_, live)| live.place);
+        live.into_iter()
+            .map(|(id, live)| {
+                let call = self.tasks.calls.get(id);
+                let known = call.and_then(|call| self.calls.get(*self.index.get(call)?));
+                let what = match (known, live.what.trim()) {
+                    (Some(call), _) => call.name.clone(),
+                    (None, "") => "a task".to_owned(),
+                    (None, what) => conversation::clipped(what),
+                };
+                RunningTask {
+                    id: id.clone(),
+                    what,
+                    since: known.and_then(|call| call.since).unwrap_or(live.since),
+                    call: call.cloned(),
+                }
+            })
+            .collect()
+    }
+
     /// `state`, and after it how many tasks do work in the background.
     pub(in crate::agent) fn with_tasks(&self, state: String) -> String {
-        match self
-            .tasks
-            .live
-            .values()
-            .filter(|&&ambient| !ambient)
-            .count()
-        {
+        let working = self.tasks.live.values().filter(|live| !live.ambient);
+        match working.count() {
             0 => state,
             count => format!("{state} · {count} in background"),
         }

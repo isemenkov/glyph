@@ -182,7 +182,7 @@ fn a_prompt_waits_until_the_state_is_saved() {
         [
             glyph_agent::prompt("hi"),
             glyph_agent::prompt("yo"),
-            glyph_agent::interrupt("glyph-stop-1"),
+            glyph_agent::stop_turn("glyph-stop-1"),
         ]
     );
 }

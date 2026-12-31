@@ -209,7 +209,7 @@ says the step of a turn and its time: `Claude · manual · thinking 0:08 ·
 - **The clock**: keys, messages and `tick_activities` tell the time
   (`Agents::clock`); nothing in the editor reads it. A frame is asked for
   once a second, only while a turn is under way and its prompt or the list
-  is on the screen (`agents_second`).
+  is on the screen, or the list of tasks is (`agents_second`).
 
 ### In the background
 
@@ -235,7 +235,26 @@ agents may go on while the agent does something else, also after the turn.
   stay open over the end of a turn, since Claude Code goes on waiting for
   the answer.
 - **When a task ends** Claude Code begins a turn by itself, shown as any
-  other.
+  other. It does so too when the user stops a helper agent.
+
+### Stopping
+
+Change [371](../plans/changes/371-stop-agent-tasks.md).
+
+- **The turn**: `C-c` in the prompt or the conversation, in insert and
+  normal mode, or `exp_agents_stop`. The key is taken only while a turn is
+  under way, else a binding of the user works; while it says `stopping` it
+  does nothing more. The text in the prompt stays, and `C-c stop` stands
+  first among the hints, in place of `S-tab`.
+- **What runs in the background goes on** when the turn is stopped. A plain
+  `interrupt` would end the helper agents there and spare the commands, so
+  `stop_turn` asks to spare both. The end of the process uses the plain one.
+- **One task**: `exp_agents_tasks` (`agent/tasks.rs`,
+  `PickerKind::AgentTasks`) lists what runs in the background of the
+  current conversation with its time, the oldest first, and keeps up while
+  open. `ret` goes to its row, `A-d` stops it after a question. `ambient`
+  tasks are left out, as from the count. The row says `stopped` when Claude
+  Code says so; a refusal is a message.
 
 ## Usage and limits
 
@@ -745,7 +764,11 @@ told), `allow`, `allow_from_now_on` (with rules offered, for the process or
 where they can be kept), `deny` (the agent reads the message and goes on),
 `choose` (the choice's input goes back with the answers, several labels
 joined by a comma), `refuse`, `interrupt` (answered by `Answered`, then
-the turn ends), `usage` (with or without what used the limits), `context`
+the turn ends), `stop_turn` (the same, but helper agents in the background
+go on: `spare_background_tasks`, which the types leave out; a version
+without it does as for `interrupt`), `stop_task` (a task in the background;
+its end comes before `Answered`, which has no error either when the task
+has ended or never was), `usage` (with or without what used the limits), `context`
 and `login` (`initialize`, for the account's kind only), and `commands` (`initialize`
 too, for the commands). Each returns one
 line with its break. `allowed_tools` gives the argument with the rules for a
@@ -762,7 +785,10 @@ wrong API key, and the answers about usage, context and login (`usage`,
 `context`, `usage-none`), put together from several sessions, commands
 after a slash (`commands`, without a login), and tasks in the background:
 two commands and a helper agent (`background`), and a helper agent whose
-question waits through another turn (`background-asks`).
+question waits through another turn (`background-asks`). Two more stop
+things: a command, a helper agent, a task that has ended and one that never
+was (`stop-task`), and a turn while tasks run in the background
+(`interrupt-spare`).
 Content is invented; ids and paths are replaced, usage and long lists cut.
 Recording again uses the maintainer's plan and needs their approval,
 except for the two failed logins and `commands`: they need no account, only an empty

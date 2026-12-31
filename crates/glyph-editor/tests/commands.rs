@@ -13,7 +13,7 @@ use proptest::prelude::*;
 const N: Mode = Mode::Normal;
 const I: Mode = Mode::Insert;
 
-const NAMES: [&str; 298] = [
+const NAMES: [&str; 299] = [
     "move_char_left",
     "move_char_right",
     "move_line_down",
@@ -80,6 +80,7 @@ const NAMES: [&str; 298] = [
     "exp_agents_review",
     "exp_agents_reviewed",
     "exp_agents_stop",
+    "exp_agents_tasks",
     "exp_agents_talk",
     "exp_agents_talk_fold",
     "exp_agents_talk_open",
@@ -316,7 +317,7 @@ const NAMES: [&str; 298] = [
 
 /// The commands that run from a panel too; every other one edits or
 /// moves in the text.
-const GLOBAL: [&str; 111] = [
+const GLOBAL: [&str; 112] = [
     "exp_agents_account",
     "exp_agents_clear",
     "exp_agents_commands",
@@ -337,6 +338,7 @@ const GLOBAL: [&str; 111] = [
     "exp_agents_review",
     "exp_agents_reviewed",
     "exp_agents_stop",
+    "exp_agents_tasks",
     "exp_agents_usage",
     "ssh_connect",
     "ssh_reconnect",

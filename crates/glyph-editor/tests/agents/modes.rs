@@ -1,7 +1,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use glyph_agent::{Event, Mode as AgentMode};
+use glyph_agent::{End, Event, Mode as AgentMode};
 use glyph_editor::PickerKind;
 
 use super::plans::{FIRST, SECOND, mode, plan};
@@ -230,10 +230,12 @@ fn a_refused_mode_is_left_out_until_the_next_start() {
     assert_eq!(talk.sent(), [mode(3, &AgentMode::Plan)]);
     talk.takes(3, AgentMode::Plan);
     talk.quick_keys("S-tab S-tab");
+    talk.event(Event::End(End::Done));
     assert!(talk.hint().contains("S-tab plan "));
     talk.editor.agent_ended(1, AgentEnd::Missing);
     talk.requests();
     talk.keys("o n ret");
+    talk.event(Event::End(End::Done));
     assert!(talk.hint().contains("S-tab auto "));
 }
 

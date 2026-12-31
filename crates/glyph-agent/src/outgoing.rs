@@ -123,13 +123,37 @@ pub fn refuse(id: &str, message: &str) -> Vec<u8> {
     }))
 }
 
-/// Ends the turn under way; `Event::Answered` comes back with `id`.
+/// Ends the turn under way and the helper agents in the background;
+/// `Event::Answered` comes back with `id`.
 #[must_use]
 pub fn interrupt(id: &str) -> Vec<u8> {
     line(&json!({
         "type": "control_request",
         "request_id": id,
         "request": {"subtype": "interrupt"},
+    }))
+}
+
+/// As `interrupt`, but what runs in the background goes on. The types of
+/// the SDK do not name the field for it; a version that does not know it
+/// does as for `interrupt`.
+#[must_use]
+pub fn stop_turn(id: &str) -> Vec<u8> {
+    line(&json!({
+        "type": "control_request",
+        "request_id": id,
+        "request": {"subtype": "interrupt", "spare_background_tasks": true},
+    }))
+}
+
+/// Stops the task in the background; `Event::Answered` comes back with
+/// `id`, without an error also when no such task runs.
+#[must_use]
+pub fn stop_task(id: &str, task: &str) -> Vec<u8> {
+    line(&json!({
+        "type": "control_request",
+        "request_id": id,
+        "request": {"subtype": "stop_task", "task_id": task},
     }))
 }
 

@@ -85,6 +85,18 @@ fn an_interrupt_as_recorded() {
 }
 
 #[test]
+fn stops_as_recorded() {
+    let (sent, _) = session!("interrupt-spare");
+    assert_eq!(parsed(&stop_turn("glyph-1")), recorded(sent)[2]);
+    let (sent, _) = session!("stop-task");
+    let asked = [("glyph-task-1", "task_1"), ("glyph-task-2", "task_3")];
+    assert_eq!(
+        asked.map(|(id, task)| parsed(&stop_task(id, task))),
+        recorded(sent)[1..3]
+    );
+}
+
+#[test]
 fn modes_as_recorded() {
     let (sent, _) = session!("mode");
     let told = [("glyph-mode-1", Mode::Plan), ("glyph-mode-2", Mode::Ask)];

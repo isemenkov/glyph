@@ -4,6 +4,21 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.127] - 2026-12-31 (untagged)
+
+### Added
+
+- **Experimental:** `agents`, stop what Claude does. `C-c` in the prompt or
+  the conversation stops the turn under way, and the prompt's hints say so.
+  `exp_agents_tasks` lists the commands and helper agents that run in the
+  background: `ret` goes to the row of one, `A-d` stops it after a question.
+
+### Changed
+
+- **Experimental:** `agents`, helper agents in the background go on when
+  the turn is stopped, also with `exp_agents_stop`; before, they ended with
+  it.
+
 ## [0.13.126] - 2026-12-31 (untagged)
 
 ### Added

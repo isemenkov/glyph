@@ -166,6 +166,7 @@ fn ranked_on(
         | PickerKind::Line { .. }
         | PickerKind::Prefixes
         | PickerKind::Agents
+        | PickerKind::AgentTasks { .. }
         | PickerKind::AgentChoice { .. }
         | PickerKind::AgentPlanMode { .. }
         | PickerKind::AgentAccount

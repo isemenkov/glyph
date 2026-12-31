@@ -379,7 +379,7 @@ fn a_turn_is_interrupted_and_the_next_one_runs() {
     fixture.until_said("Stopped");
     assert_eq!(
         fixture.file("got").as_bytes(),
-        glyph_agent::interrupt("glyph-stop-1")
+        glyph_agent::stop_turn("glyph-stop-1")
     );
     fixture.send("again");
     fixture.until_said("Again");

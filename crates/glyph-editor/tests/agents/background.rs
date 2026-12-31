@@ -11,6 +11,7 @@ const ASKS: &str = include_str!("../../../glyph-agent/tests/fixtures/background-
 fn task(id: &str) -> Task {
     Task {
         id: id.to_owned(),
+        what: String::new(),
         ambient: false,
     }
 }

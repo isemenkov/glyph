@@ -17,5 +17,5 @@ pub use incoming::Reader;
 pub use lines::MAX_LINE;
 pub use outgoing::{
     allow, allow_from_now_on, allowed_tools, choose, commands, context, deny, interrupt, login,
-    prompt, refuse, set_mode, usage,
+    prompt, refuse, set_mode, stop_task, stop_turn, usage,
 };

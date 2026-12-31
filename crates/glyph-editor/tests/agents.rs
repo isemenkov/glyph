@@ -25,6 +25,7 @@ mod review;
 mod rules;
 mod several;
 mod slash;
+mod stop;
 mod talk;
 mod usage;
 
@@ -368,6 +369,7 @@ fn with_the_experiment_off_there_is_no_command_and_no_conversation() {
         "exp_agents_review",
         "exp_agents_reviewed",
         "exp_agents_stop",
+        "exp_agents_tasks",
     ] {
         let ran = talk
             .editor
@@ -647,7 +649,7 @@ fn stopping_interrupts_the_turn_and_keeps_the_conversation() {
     assert_eq!(talk.sent(), Vec::<Vec<u8>>::new());
     talk.event(piece(1, "a"));
     run(&mut talk.editor, "exp_agents_stop", 1, talk.now);
-    assert_eq!(talk.sent(), [glyph_agent::interrupt("glyph-stop-1")]);
+    assert_eq!(talk.sent(), [glyph_agent::stop_turn("glyph-stop-1")]);
     assert_eq!(talk.state(), "Claude · manual · stopping");
     talk.event(Event::ToolCall(ToolCall {
         id: "c".to_owned(),

@@ -115,11 +115,14 @@ impl Attachments {
     }
 
     /// The keys that do something at the prompt now; `mode` is the one to
-    /// switch to.
-    pub(super) fn hints(&self, mode: &str) -> String {
+    /// switch to, when that is worth its place.
+    pub(super) fn hints(&self, mode: Option<&str>) -> String {
         match (self.selected, self.list.len()) {
             (Some(_), _) => "A-d remove · down back".to_owned(),
-            (None, 0) => format!("ret send · S-tab {mode} · A-ret new line · @ file"),
+            (None, 0) => match mode {
+                Some(mode) => format!("ret send · S-tab {mode} · A-ret new line · @ file"),
+                None => "ret send · A-ret new line · @ file".to_owned(),
+            },
             (None, 1) => "ret send · A-ret new line · up 1 file".to_owned(),
             (None, n) => format!("ret send · A-ret new line · up {n} files"),
         }

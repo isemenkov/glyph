@@ -514,6 +514,7 @@ fn the_status_line_with_tasks_in_the_background() {
     let mut case = conversation(true);
     let task = |id: &str| Task {
         id: id.to_owned(),
+        what: String::new(),
         ambient: false,
     };
     let mut now = Instant::now() + Duration::from_secs(5);
@@ -533,6 +534,30 @@ fn the_status_line_with_tasks_in_the_background() {
         lines.push(left);
     }
     assert_snapshot!(lines.join("\n"));
+}
+
+#[test]
+fn the_list_of_tasks_in_the_background() {
+    let mut case = conversation(true).with_picker();
+    let task = |id: &str, what: &str| Task {
+        id: id.to_owned(),
+        what: what.to_owned(),
+        ambient: false,
+    };
+    let now = Instant::now() + Duration::from_secs(5);
+    let first = task("a", "Serve the pages on port 8000");
+    for (tasks, seconds) in [
+        (vec![first.clone()], 0),
+        (vec![first, task("b", "helper agent: Find the callers")], 70),
+    ] {
+        let now = now + Duration::from_secs(seconds);
+        case.editor.agent_events(1, vec![Event::Tasks(tasks)], now);
+    }
+    case.editor
+        .run("exp_agents_tasks", Invocation::new(now))
+        .unwrap_or_else(|err| panic!("{err}"));
+    case.resize();
+    assert_snapshot!(case.snapshot(true));
 }
 
 #[test]

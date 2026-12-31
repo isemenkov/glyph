@@ -549,6 +549,9 @@ impl Editor {
     fn rebuilt(&self, kind: &PickerKind) -> Option<(Items, Vec<usize>)> {
         match kind {
             PickerKind::Agents => Some((self.agent_items(), Vec::new())),
+            PickerKind::AgentTasks { conversation } => {
+                Some((self.agent_task_items(*conversation), Vec::new()))
+            }
             PickerKind::Buffers => Some((self.buffer_items(), Vec::new())),
             PickerKind::Commands { .. } => Some(self.command_items()),
             PickerKind::Jumps => Some((self.jump_items(), Vec::new())),
@@ -576,6 +579,14 @@ impl Editor {
             | PickerKind::CommitFiles { .. }
             | PickerKind::Review { .. } => None,
             PickerKind::ServerMessages => Some((self.server_message_items(), Vec::new())),
+        }
+    }
+
+    fn resume_agent_picker(&mut self, kind: &PickerKind) {
+        if *kind == PickerKind::Agents {
+            self.list_agents();
+        } else {
+            self.list_agent_tasks();
         }
     }
 
@@ -612,8 +623,8 @@ impl Editor {
                 self.ask_review(*range, None);
                 return;
             }
-            PickerKind::Agents => {
-                self.list_agents();
+            PickerKind::Agents | PickerKind::AgentTasks { .. } => {
+                self.resume_agent_picker(&resume.kind);
                 return;
             }
             PickerKind::Replace { .. } => self.resume_review(resume.kind.clone()),
@@ -999,6 +1010,10 @@ impl Editor {
             self.accept_agent_choice(&targets, now);
             return Ok(());
         }
+        if let PickerKind::AgentTasks { conversation } = kind {
+            self.agent_task_chosen(conversation, &targets, id);
+            return Ok(());
+        }
         if let PickerKind::AgentPlanMode { .. } = kind {
             self.accept_plan_mode(&targets, now);
             return Ok(());
@@ -1193,6 +1208,7 @@ impl Editor {
             | Target::CommitFile(_)
             | Target::ReviewFile(_)
             | Target::Agent(_)
+            | Target::AgentTask(_)
             | Target::AgentOption(_)
             | Target::AgentAccount(_)
             | Target::Stash(_)
@@ -1269,16 +1285,7 @@ impl Editor {
         }
         match target {
             Target::Command(entry) => {
-                let name = self
-                    .window
-                    .picker
-                    .as_ref()
-                    .and_then(Picker::selected_item)
-                    .map(|item| item.cells[0].text.to_string());
-                self.take_picker();
-                if let Some(name) = name {
-                    self.histories.note_command(name);
-                }
+                self.take_command_picker();
                 let (count, register) = match *kind {
                     PickerKind::Commands { count, register } => (count, register),
                     _ => (None, None),
@@ -1337,6 +1344,7 @@ impl Editor {
             | Target::CommitDir { .. }
             | Target::Stash(_)
             | Target::Agent(_)
+            | Target::AgentTask(_)
             | Target::AgentOption(_)
             | Target::AgentAccount(_) => {}
             Target::CommitFile(file) => {
@@ -1364,6 +1372,21 @@ impl Editor {
         }
         self.scroll_to_cursor(self.window.focused);
         Ok(())
+    }
+
+    /// Closes the command palette and notes the command of its selected row
+    /// as used.
+    fn take_command_picker(&mut self) {
+        let name = self
+            .window
+            .picker
+            .as_ref()
+            .and_then(Picker::selected_item)
+            .map(|item| item.cells[0].text.to_string());
+        self.take_picker();
+        if let Some(name) = name {
+            self.histories.note_command(name);
+        }
     }
 
     fn accept_ref_row(&mut self, kind: &PickerKind, target: &Target) {
@@ -1446,6 +1469,7 @@ impl Editor {
             | ActionId::PopStash
             | ActionId::DropStash
             | ActionId::DeleteBranch
+            | ActionId::StopTask
             | ActionId::RenameBranch
             | ActionId::SwitchView
             | ActionId::AddToAgent
@@ -1608,6 +1632,7 @@ impl Editor {
             Target::AgentOption(option) => self.choice_preview(*option),
             Target::Project(_)
             | Target::Agent(_)
+            | Target::AgentTask(_)
             | Target::AgentAccount(_)
             | Target::Action { .. }
             | Target::Lens { .. }

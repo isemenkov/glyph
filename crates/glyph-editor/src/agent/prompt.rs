@@ -62,6 +62,15 @@ impl Editor {
                 .any(|key| key == Pressed { code, mods })
         };
         let is = |mods: Modifiers| pressed(KeyCode::Enter, mods);
+        if matches!(self.window.mode, Mode::Insert | Mode::Normal)
+            && matches!(open.state, State::Working | State::Stopping)
+            && pressed(KeyCode::Char('c'), Modifiers::CTRL)
+        {
+            if open.state == State::Working {
+                self.stop_agent();
+            }
+            return Some(Ok(()));
+        }
         if inserting && pressed(KeyCode::Tab, Modifiers::SHIFT) {
             return Some(self.run("exp_agents_mode", Invocation::new(now)));
         }

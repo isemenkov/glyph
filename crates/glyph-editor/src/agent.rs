@@ -40,6 +40,7 @@ pub(crate) mod review;
 mod rules;
 mod slash;
 pub(crate) mod talk;
+mod tasks;
 mod usage;
 
 use account::AgentAccounts;
@@ -82,7 +83,7 @@ const MODE_ID: &str = "glyph-mode-";
 /// What the agent reads when its request cannot be shown.
 const UNREADABLE: &str = "Glyph cannot read this request, so it was refused.";
 
-pub(crate) const BUILTIN: [Command; 29] = [
+pub(crate) const BUILTIN: [Command; 30] = [
     Command {
         name: "exp_agents_new",
         doc: "Start a conversation with Claude in the project.",
@@ -93,6 +94,12 @@ pub(crate) const BUILTIN: [Command; 29] = [
         name: "exp_agents_stop",
         doc: "Stop what Claude is doing; the conversation goes on.",
         run: stop,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "exp_agents_tasks",
+        doc: "Pick one of the commands and helper agents Claude runs in the background, to go to its row or to stop it.",
+        run: tasks::list,
         scope: Scope::Global,
     },
     Command {
@@ -469,6 +476,7 @@ pub(crate) struct Agents {
     listing: Option<u64>,
     /// The rows an open list shows, and what they say.
     listed: Vec<Listed>,
+    listed_tasks: Vec<tasks::ListedTasks>,
     /// The conversations whose states are being saved, by step.
     saving: BTreeMap<u64, u64>,
     /// When a key was pressed last.
@@ -531,6 +539,15 @@ impl Editor {
             State::Stopping => "stopping".to_owned(),
         };
         let asks = !open.questions.is_empty() || open.state == State::Untrusted;
+        let works = open.state == State::Working;
+        let hints = if open.plans.waits.is_some() {
+            "ret open · or send what to change".to_owned()
+        } else if asks {
+            "ret answer".to_owned()
+        } else {
+            let next = open.modes.next_name();
+            open.files.hints((!works).then_some(next.as_str()))
+        };
         let account = self
             .account_shown(open.account.as_deref())
             .map_or_default(|account| format!(" {account}"));
@@ -541,12 +558,10 @@ impl Editor {
                 open.progress.with_tasks(state)
             ),
             usage: self.usage_status(open),
-            hints: if open.plans.waits.is_some() {
-                "ret open · or send what to change".to_owned()
-            } else if asks {
-                "ret answer".to_owned()
+            hints: if works {
+                format!("C-c stop · {hints}")
             } else {
-                open.files.hints(&open.modes.next_name())
+                hints
             },
         })
     }
@@ -895,7 +910,7 @@ impl Editor {
         }
         open.state = State::Stopping;
         open.stops += 1;
-        let message = glyph_agent::interrupt(&format!("{STOP_ID}{}", open.stops));
+        let message = glyph_agent::stop_turn(&format!("{STOP_ID}{}", open.stops));
         self.tell_agent(message);
     }
 
@@ -1135,6 +1150,8 @@ impl Editor {
                 open.state = State::Working;
             }
             self.say(format!("{NAME} could not be stopped: {error}"));
+        } else if let Some(asked) = id.strip_prefix(tasks::TASK_ID) {
+            self.agent_task_not_stopped(asked, &error);
         } else {
             self.say(format!("{NAME} did not take an answer: {error}"));
         }

@@ -101,6 +101,8 @@ pub enum Event {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Task {
     pub id: String,
+    /// What it is for; empty when the agent did not say.
+    pub what: String,
     /// It is no work, such as one that only watches.
     pub ambient: bool,
 }
