@@ -1336,3 +1336,48 @@ fn an_agent_only_asked_for_its_commands_has_no_turn_to_end() {
     fixture.until_gone();
     assert_eq!(fixture.file("got").as_bytes(), glyph_agent::commands("1"));
 }
+
+#[test]
+fn the_closed_ones_of_all_projects_are_found_with_their_accounts() {
+    let fixture = Fixture::accounts("cat > /dev/null");
+    let two = fixture.config("two");
+    fixture.keep_text_in("claude", "a", "a");
+    fixture.keep_text_in("two", "b", "b");
+    fixture.keep_record("1-1", "a", None);
+    fixture.keep_record("1-2", "b", Some(&two));
+    fixture.keep_record("1-3", "gone", None);
+    fixture.keep_record("1-4", "far", None);
+    let states = fixture.dir.path().join("state/snapshots");
+    let far = states.join("1-4/conversation.json");
+    let record = fs::read_to_string(&far).unwrap_or_else(|err| panic!("{err}"));
+    let root = fixture.dir.path().join("project").display().to_string();
+    let record = record
+        .replace(&root, "/far")
+        .replace("\"used\":5", "\"used\":9");
+    fs::write(&far, record).unwrap_or_else(|err| panic!("{err}"));
+    fs::create_dir_all(states.join("1-5")).unwrap_or_else(|err| panic!("{err}"));
+    fs::write(
+        states.join("1-5/conversation.json"),
+        r#"{"version":99,"x":1}"#,
+    )
+    .unwrap_or_else(|err| panic!("{err}"));
+    let claude = fixture.config("claude");
+    let accounts = [claude.clone(), two.clone()];
+    let closed = records::list_all(Some(&states), &fixture.agents.folders, &accounts);
+    assert_eq!(closed[0].root, Path::new("/far"));
+    let mut found: Vec<_> = closed
+        .into_iter()
+        .map(|closed| closed.found)
+        .map(|found| (found.session, found.account, found.resumable))
+        .collect();
+    found.sort_unstable();
+    assert_eq!(
+        found,
+        [
+            ("a".to_owned(), Some(claude), true),
+            ("b".to_owned(), Some(two), true),
+            ("far".to_owned(), None, false),
+            ("gone".to_owned(), None, false),
+        ]
+    );
+}

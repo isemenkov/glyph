@@ -30,6 +30,7 @@ impl Process {
 #[derive(Debug, PartialEq, Eq)]
 struct Stat {
     parent: i32,
+    group: i32,
     started: u64,
     /// Ended, its parent not told yet.
     dead: bool,
@@ -67,19 +68,28 @@ pub(crate) fn kill_below(root: i32) {
     below(root).into_iter().for_each(Process::kill);
 }
 
+/// What started the process `pid`, or the first one of its group, which may
+/// be a script around it; `None` unless it runs and began at `started`.
+pub(super) fn starter(pid: i32, started: u64) -> Option<i32> {
+    let own = stat(pid).filter(|stat| stat.started == started && !stat.dead)?;
+    Some(stat(own.group).map_or(own.parent, |first| first.parent))
+}
+
 fn stat(pid: i32) -> Option<Stat> {
     parse(&fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
 }
 
 /// Of the fields after the name, which may hold spaces and brackets: the
-/// state, the parent and, as the twentieth, the start time.
+/// state, the parent, the group and, as the twentieth, the start time.
 fn parse(line: &str) -> Option<Stat> {
     let mut fields = line.rsplit_once(')')?.1.split_ascii_whitespace();
     let dead = matches!(fields.next()?, "Z" | "X");
     let parent = fields.next()?.parse().ok()?;
-    let started = fields.nth(17)?.parse().ok()?;
+    let group = fields.next()?.parse().ok()?;
+    let started = fields.nth(16)?.parse().ok()?;
     Some(Stat {
         parent,
+        group,
         started,
         dead,
     })
@@ -96,6 +106,7 @@ mod tests {
             parse(line),
             Some(Stat {
                 parent: 7,
+                group: 42,
                 started: 9001,
                 dead: false
             })
@@ -109,6 +120,8 @@ mod tests {
         let pid = i32::try_from(std::process::id()).unwrap_or_default();
         let started = stat(pid).map_or(0, |stat| stat.started);
         assert!(Process { pid, started }.is_alive());
+        assert!(starter(pid, started).is_some());
+        assert_eq!(starter(pid, started + 1), None);
         let other = started + 1;
         assert!(
             !Process {

@@ -33,6 +33,7 @@ mod code;
 pub(crate) mod comment_box;
 pub(crate) mod comments;
 pub(crate) mod conversation;
+pub(crate) mod elsewhere;
 pub(crate) mod files;
 pub(crate) mod list;
 pub(crate) mod look;
@@ -61,7 +62,7 @@ use code::Around;
 use comments::{CommentOn, Comments};
 use conversation::{Change, Key, Shape, Transcript};
 use files::{Adding, Attachments, Naming};
-use list::{Checking, Found, Listed, Parked};
+use list::{Checking, Found, Listed, Parked, Taking};
 use look::{AgentLine, Block};
 use mode::Modes;
 use plan::Plans;
@@ -168,7 +169,7 @@ pub(crate) const BUILTIN: [Command; 32] = [
     },
     Command {
         name: "agent_dashboard",
-        doc: "Show the conversations with Claude of all running editors: how each stands, what it does or asks, and the limits of their accounts.",
+        doc: "Show the conversations with Claude of all running editors: how each stands, what it does or asks, and the limits of their accounts; also Claude running in terminals, and the latest closed conversations.",
         run: board::show,
         scope: Scope::Global,
     },
@@ -501,6 +502,8 @@ pub(crate) struct Agents {
     /// Those not open, as last listed.
     found: Vec<Found>,
     listing: Option<u64>,
+    /// The earlier one asked for from elsewhere, until it is found.
+    taking: Option<Taking>,
     /// The rows an open list shows, and what they say.
     listed: Vec<Listed>,
     listed_tasks: Vec<tasks::ListedTasks>,
@@ -688,6 +691,7 @@ impl Editor {
             account,
             asks_account,
             talk,
+            window: None,
         });
         if asks_account {
             self.request(Request::Agent(AgentRequest::Account { root }));
@@ -724,13 +728,16 @@ impl Editor {
             self.talk_checked(talk, checking.account, trusted);
             return;
         }
-        self.new_agent(checking);
-        if trusted {
-            self.agent_is_trusted();
-        } else {
-            self.say_as(Block::Question, self.trust_text(root));
-            self.ask_agent_trust();
-        }
+        let window = checking.window;
+        self.in_window_or_here(window, |editor| {
+            editor.new_agent(checking);
+            if trusted {
+                editor.agent_is_trusted();
+            } else {
+                editor.say_as(Block::Question, editor.trust_text(root));
+                editor.ask_agent_trust();
+            }
+        });
     }
 
     /// Opens a conversation and shows it; whether its folder is trusted is
@@ -751,6 +758,7 @@ impl Editor {
             account,
             asks_account: false,
             talk: None,
+            window: None,
         });
         if let Some(open) = &mut self.agents.open {
             open.shown = Shown::AtLines;

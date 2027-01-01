@@ -25,6 +25,7 @@ fn join(bench: &Bench, files: &[&str], token: Option<&str>) {
     let joined = Joined {
         files: files.iter().map(|name| bench.path(name)).collect(),
         token: token.map(str::to_owned),
+        session: None,
     };
     bench
         .app

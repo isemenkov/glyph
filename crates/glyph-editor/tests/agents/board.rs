@@ -1,7 +1,9 @@
 use std::collections::BTreeSet;
 
 use glyph_agent::{Fill, Span, Window};
-use glyph_editor::{AgentReport, ConversationReport, LimitSpan, Standing};
+use glyph_editor::{
+    AgentReport, Closed, ConversationReport, Found, LimitSpan, Standing, Terminal, TerminalStand,
+};
 
 use super::plans::choice;
 use super::several::session;
@@ -13,6 +15,7 @@ const PAGE: &str = "Claude in all projects";
 fn other(id: u64, stands: Standing) -> ConversationReport {
     ConversationReport {
         id,
+        session: None,
         first: Some(format!("other {id}")),
         account: None,
         model: None,
@@ -31,6 +34,8 @@ fn editor(project: &str, conversations: Vec<ConversationReport>) -> AgentReport 
     AgentReport {
         project: project.to_owned(),
         place: format!("~/{project}"),
+        root: None,
+        process: None,
         accounts: Vec::new(),
         conversations,
     }
@@ -310,4 +315,204 @@ fn a_conversation_is_shown_for_another_editor() {
     talk.editor.show_agent_here(1);
     let said = talk.editor.focused_document().name();
     assert!(said.starts_with("prompt to Claude"), "{said}");
+}
+
+fn terminal(process: i32, root: &str) -> Terminal {
+    Terminal {
+        process,
+        starter: 1,
+        session: format!("t{process}"),
+        root: PathBuf::from(root),
+        first: Some(format!("typed {process}")),
+        stands: TerminalStand::Runs,
+        since: None,
+        background: false,
+    }
+}
+
+fn kept(session: &str, root: &str) -> Closed {
+    Closed {
+        root: PathBuf::from(root),
+        found: Found {
+            session: session.to_owned(),
+            first: format!("closed {session}"),
+            used: 5,
+            edited: Some(1),
+            kept: Some("folder".to_owned()),
+            resumable: true,
+            account: None,
+        },
+    }
+}
+
+impl Talk {
+    /// The asks of the lists of closed conversations wanted since.
+    fn lists_closed(&mut self) -> Vec<u64> {
+        let requests = self.all_requests().into_iter();
+        requests
+            .filter_map(|request| match request {
+                AgentRequest::ListClosed { ask, .. } => Some(ask),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The page with these conversations closed.
+    fn board_with(closed: Vec<Closed>) -> Self {
+        let mut talk = Self::new();
+        talk.board();
+        let asks = talk.lists_closed();
+        assert_eq!(asks.len(), 1);
+        talk.editor.agent_earlier(asks[0], Ok(closed));
+        talk.editor.take_requests();
+        talk
+    }
+
+    /// Answers the question which conversations the project has.
+    fn finds(&mut self, found: Vec<Found>) {
+        let ask = self.all_requests().into_iter().find_map(|request| {
+            let AgentRequest::List { ask, root, .. } = request else {
+                return None;
+            };
+            assert_eq!(root, Path::new(ROOT));
+            Some(ask)
+        });
+        let ask = ask.unwrap_or_else(|| panic!("nothing is looked for"));
+        self.editor.agent_conversations(ask, Ok(found));
+    }
+}
+
+#[test]
+fn agents_in_terminals_are_followed_with_the_page_and_ret_leaves_them() {
+    let mut talk = Talk::new();
+    talk.editor.agent_terminals(vec![terminal(1, ROOT)]);
+    talk.board();
+    let watches = AgentRequest::WatchTerminals {
+        accounts: Vec::new(),
+    };
+    assert!(talk.all_requests().contains(&watches));
+    assert!(!talk.text_of(PAGE).contains("typed"));
+    let background = Terminal {
+        background: true,
+        ..terminal(3, "/other")
+    };
+    talk.editor
+        .agent_terminals(vec![terminal(1, ROOT), background]);
+    talk.editor.take_requests();
+    let page = talk.text_of(PAGE);
+    assert!(page.contains("\nother\n  ● runs"), "{page}");
+    assert!(page.contains("\nw\n  ● runs"), "{page}");
+    for (row, says) in [
+        ("typed 1", "this conversation is open in a terminal"),
+        (
+            "typed 3",
+            "this agent runs in the background, a program uses it",
+        ),
+        ("other", "no Glyph has this project open"),
+    ] {
+        talk.down_to(row);
+        talk.keys("ret");
+        assert_eq!(talk.editor.message(), Some(says));
+        assert_eq!(talk.follows(), []);
+    }
+    run(&mut talk.editor, "buffer_close", 1, talk.now);
+    talk.board();
+    assert!(!talk.text_of(PAGE).contains("typed"));
+}
+
+#[test]
+fn a_closed_conversation_of_another_project_is_taken_up_there() {
+    let mut talk = Talk::board_with(vec![kept("a", "/far")]);
+    talk.down_to("closed a");
+    talk.keys("ret");
+    let taken = AgentRequest::TakeUp {
+        root: PathBuf::from("/far"),
+        session: "a".to_owned(),
+    };
+    assert_eq!(talk.all_requests(), [taken]);
+}
+
+#[test]
+fn a_closed_conversation_of_this_project_is_taken_up_here() {
+    let mut talk = Talk::board_with(vec![kept("a", ROOT)]);
+    talk.down_to("closed a");
+    talk.keys("ret");
+    talk.finds(vec![kept("b", ROOT).found, kept("a", ROOT).found]);
+    let trusted = AgentRequest::Trusted { root: ROOT.into() };
+    assert_eq!(talk.all_requests(), [trusted]);
+    talk.editor.agent_trust(Path::new(ROOT), true);
+    let resumes = talk.all_requests();
+    assert!(
+        resumes.iter().any(
+            |request| matches!(request, AgentRequest::Resume { session, .. } if session == "a")
+        ),
+        "{resumes:?}"
+    );
+    talk.editor.take_up_agent("a".to_owned());
+    assert_eq!(talk.all_requests(), []);
+    talk.board();
+    let ask = talk.lists_closed()[0];
+    talk.editor.agent_earlier(ask, Ok(vec![kept("a", ROOT)]));
+    talk.editor.take_requests();
+    assert!(!talk.text_of(PAGE).contains("Earlier"));
+}
+
+#[test]
+fn a_conversation_that_is_not_there_is_said() {
+    let mut talk = Talk::new();
+    talk.editor.take_up_agent("gone".to_owned());
+    talk.finds(vec![kept("b", ROOT).found]);
+    assert_eq!(
+        talk.editor.message(),
+        Some("this project has no such conversation any more")
+    );
+    assert_eq!(talk.all_requests(), []);
+}
+
+#[test]
+fn a_conversation_is_taken_up_in_the_window_it_was_asked_for() {
+    let mut talk = Talk::new();
+    let first = talk.editor.active_window();
+    let window = talk.editor.new_window();
+    talk.editor
+        .show_window(window)
+        .unwrap_or_else(|err| panic!("{err}"));
+    talk.editor.take_up_agent("a".to_owned());
+    talk.editor
+        .show_window(first)
+        .unwrap_or_else(|err| panic!("{err}"));
+    talk.finds(vec![kept("a", ROOT).found]);
+    talk.editor.agent_trust(Path::new(ROOT), false);
+    assert_eq!(talk.editor.active_window(), first);
+    assert!(talk.editor.prompt().is_none());
+    assert!(!talk.editor.focused_document().name().contains("Claude"));
+    talk.editor
+        .show_window(window)
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert!(talk.editor.prompt().is_some());
+    assert!(talk.editor.focused_document().name().contains("Claude"));
+}
+
+#[test]
+fn the_closed_ones_are_listed_again_when_one_closes() {
+    let mut talk = Talk::board_with(Vec::new());
+    let has = |session: &str| ConversationReport {
+        session: Some(session.to_owned()),
+        ..other(1, Standing::Ready)
+    };
+    let told = |talk: &mut Talk, open| {
+        talk.editor
+            .agent_told("x", Some(editor("fleet", vec![open])));
+        talk.lists_closed().len()
+    };
+    assert_eq!(told(&mut talk, has("a")), 0);
+    assert_eq!(told(&mut talk, has("a")), 0);
+    assert_eq!(told(&mut talk, has("b")), 1);
+    talk.editor.agent_told("x", None);
+    let asks = talk.lists_closed();
+    assert_eq!(asks.len(), 1);
+    talk.editor
+        .agent_earlier(asks[0] - 1, Ok(vec![kept("old", "/far")]));
+    talk.editor.take_requests();
+    assert!(!talk.text_of(PAGE).contains("closed old"));
 }

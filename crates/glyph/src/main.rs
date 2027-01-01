@@ -57,7 +57,10 @@ use crate::paths::{Paths, PathsError};
 use crate::recovery::Shared;
 use crate::undo::UndoFiles;
 
-const USAGE: &str = "usage: glyph [--] [FILE | ssh://[USER@]HOST[:PORT][/PATH]]";
+const USAGE: &str = "usage: glyph [--resume ID] [--] [FILE | ssh://[USER@]HOST[:PORT][/PATH]]";
+
+/// The option to go on with a conversation with the agent.
+const RESUME: &str = "--resume";
 
 fn main() {
     if let Some(socket) = env::var_os(askpass::SOCKET_ENV) {
@@ -65,22 +68,7 @@ fn main() {
     }
     let started = Instant::now();
     let activation = project::take_activation_token();
-    let (file, target) = match parse_args(env::args_os().skip(1)) {
-        Ok(Some(Arg::File(file))) => (Some(file), None),
-        Ok(Some(Arg::Target(target))) => (None, Some(target)),
-        Ok(None) => (None, None),
-        Err(message) => {
-            eprintln!("glyph: {message}\n{USAGE}");
-            process::exit(2);
-        }
-    };
-    let file = match file.map(path::absolute).transpose() {
-        Ok(file) => file,
-        Err(err) => {
-            eprintln!("glyph: cannot resolve the file path: {err}");
-            process::exit(2);
-        }
-    };
+    let (file, target, resume) = arguments();
     let paths = Paths::resolve(|name| env::var_os(name));
     let (env_level, log_path, panic_log) = init_logging(&paths);
     let dir = env::current_dir();
@@ -89,7 +77,14 @@ fn main() {
         .as_ref()
         .ok()
         .filter(|_| target.is_none())
-        .and_then(|dir| join_or_own(dir, file.as_deref(), activation.as_deref()));
+        .and_then(|dir| {
+            join_or_own(
+                dir,
+                file.as_deref(),
+                resume.as_deref(),
+                activation.as_deref(),
+            )
+        });
     let shared = paths
         .as_ref()
         .ok()
@@ -114,6 +109,9 @@ fn main() {
     } else {
         set_directories(&mut editor, dir)
     };
+    if let Some(session) = resume {
+        editor.take_up_agent(session);
+    }
     let restore = loaded.settings.config.restore_session;
     let session_files = paths.as_ref().ok().map(|paths| {
         let files = session::Files::new(paths, root.as_deref(), restore, file.is_some());
@@ -156,6 +154,32 @@ fn main() {
         keep_for_recovery(shared.as_deref());
         log::logger().flush();
         process::exit(1);
+    }
+}
+
+/// The absolute path of the file, the target and the conversation to start
+/// with, one at most; ends the process when the command line is wrong.
+fn arguments() -> (
+    Option<PathBuf>,
+    Option<glyph_remote::Target>,
+    Option<String>,
+) {
+    let (file, target, resume) = match parse_args(env::args_os().skip(1)) {
+        Ok(Some(Arg::File(file))) => (Some(file), None, None),
+        Ok(Some(Arg::Target(target))) => (None, Some(target), None),
+        Ok(Some(Arg::Resume(session))) => (None, None, Some(session)),
+        Ok(None) => (None, None, None),
+        Err(message) => {
+            eprintln!("glyph: {message}\n{USAGE}");
+            process::exit(2);
+        }
+    };
+    match file.map(path::absolute).transpose() {
+        Ok(file) => (file, target, resume),
+        Err(err) => {
+            eprintln!("glyph: cannot resolve the file path: {err}");
+            process::exit(2);
+        }
     }
 }
 
@@ -232,12 +256,17 @@ fn forced_present_mode() -> Option<wgpu::PresentMode> {
 fn join_or_own(
     dir: &Path,
     file: Option<&Path>,
+    resume: Option<&str>,
     activation: Option<&str>,
 ) -> Option<instance::Listening> {
     let runtime = env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
     let files: Vec<PathBuf> = file.map(Path::to_path_buf).into_iter().collect();
     let root = walk::project_root(dir);
-    match instance::claim(runtime.as_deref(), &root, &files, activation) {
+    let claim = match resume {
+        Some(session) => instance::claim_to_take_up(runtime.as_deref(), &root, session, activation),
+        None => instance::claim(runtime.as_deref(), &root, &files, activation),
+    };
+    match claim {
         instance::Claim::Joined => {
             log::logger().flush();
             process::exit(0);
@@ -325,20 +354,37 @@ fn keep_for_recovery(recovery: Option<&Shared>) {
 enum Arg {
     File(PathBuf),
     Target(glyph_remote::Target),
+    /// A conversation of the project, by what the agent knows it by.
+    Resume(String),
 }
 
-/// The one optional file path or `ssh://` target; `--` ends options, so
-/// a file may start with `-`.
+/// The one optional file path, `ssh://` target or conversation; `--` ends
+/// options, so a file may start with `-`.
 fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Option<Arg>, String> {
+    let alone = || format!("{RESUME} goes with no file, target or other conversation");
     let mut found = None;
     let mut options = true;
-    for arg in args {
+    let mut args = args.into_iter();
+    while let Some(arg) = args.next() {
         if options && arg == "--" {
             options = false;
             continue;
         }
         if options && arg.as_encoded_bytes().starts_with(b"-") {
+            if arg == RESUME {
+                let session = args.next().and_then(|name| name.into_string().ok());
+                let session = session
+                    .filter(|name| agent::is_session(name))
+                    .ok_or_else(|| format!("{RESUME} needs the id of a conversation"))?;
+                if found.replace(Arg::Resume(session)).is_some() {
+                    return Err(alone());
+                }
+                continue;
+            }
             return Err(format!("unknown option {}", arg.to_string_lossy()));
+        }
+        if matches!(found, Some(Arg::Resume(_))) {
+            return Err(alone());
         }
         if found.is_some() {
             return Err("only one file can be opened".to_owned());
@@ -415,7 +461,7 @@ mod tests {
         parse_args(args.iter().map(OsString::from)).map(|arg| {
             arg.map(|arg| match arg {
                 Arg::File(file) => file,
-                Arg::Target(target) => panic!("{target} is not a file"),
+                other => panic!("{other:?} is not a file"),
             })
         })
     }
@@ -445,6 +491,35 @@ mod tests {
         assert_eq!(
             parse_args(["ssh://"].map(OsString::from)),
             Err("ssh://: the target names no host".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_conversation_is_named_alone_and_by_an_id() {
+        let parsed = parse_args(["--resume", "5e-a"].map(OsString::from));
+        assert_eq!(parsed, Ok(Some(Arg::Resume("5e-a".to_owned()))));
+        for args in [
+            &["--resume"] as &[&str],
+            &["--resume", ""],
+            &["--resume", "--", "a"],
+            &["--resume", "../a"],
+            &["--resume", "a b"],
+            &["--resume", "a\nb"],
+        ] {
+            let why = "--resume needs the id of a conversation";
+            assert_eq!(parse(args), Err(why.to_owned()), "{args:?}");
+        }
+        for args in [
+            ["--resume", "a", "b"],
+            ["b", "--resume", "a"],
+            ["ssh://box", "--resume", "a"],
+        ] {
+            let why = "--resume goes with no file, target or other conversation";
+            assert_eq!(parse(&args), Err(why.to_owned()), "{args:?}");
+        }
+        assert_eq!(
+            parse(&["--", "--resume"]),
+            Ok(Some(PathBuf::from("--resume")))
         );
     }
 

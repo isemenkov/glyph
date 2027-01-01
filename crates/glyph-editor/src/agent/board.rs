@@ -1,8 +1,10 @@
 //! The page with the conversations of all running editors: what each editor
-//! told last, the text of it, and going to a conversation.
+//! told last, the text of it, and going to a conversation. Those open in none
+//! come from `elsewhere`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
+use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use glyph_agent::LimitState;
@@ -12,6 +14,7 @@ use jiff::ZonedDateTime;
 use unicode_width::UnicodeWidthStr;
 
 use super::conversation::name_of;
+use super::elsewhere::{self, Closed, Others, Placed, Terminal};
 use super::look::{AgentLine, AgentLook, AgentTone, Marked, Toned};
 use super::report::{
     AccountNote, AccountReport, AgentReport, ConversationReport, LimitReport, LimitSpan,
@@ -24,6 +27,7 @@ use crate::command::Context;
 use crate::document::{DocumentId, ReadOnly};
 use crate::editor::Editor;
 use crate::error::EditorError;
+use crate::git::blame::age;
 use crate::input::KeyPress;
 use crate::mode::Mode;
 use crate::request::{AgentRequest, Request};
@@ -51,6 +55,14 @@ pub(super) struct Board {
     others: BTreeMap<String, AgentReport>,
     /// What this editor says.
     own: AgentReport,
+    /// The agents running, also those editors started.
+    terminals: Vec<Terminal>,
+    /// The conversations kept, also those open.
+    closed: Vec<Closed>,
+    /// The list of them asked for last.
+    listing: Option<u64>,
+    /// What was open in editors when it was.
+    open: BTreeSet<String>,
     shown: Text,
 }
 
@@ -80,12 +92,38 @@ impl Board {
 
 /// What a line is of; `editor` is `None` for this one.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Row {
-    editor: Option<String>,
-    /// `None` for the row of the project.
-    conversation: Option<u64>,
-    /// It is the one below, with what the agent does or asks.
-    below: bool,
+enum Row {
+    /// The project of an editor.
+    Project { editor: Option<String> },
+    Conversation {
+        editor: Option<String>,
+        id: u64,
+        /// It is the one below, with what the agent does or asks.
+        below: bool,
+    },
+    /// A project no editor has open.
+    Folder(PathBuf),
+    /// An agent no editor started, by its process.
+    Terminal { process: i32, background: bool },
+    /// A closed conversation, by what the agent knows it by.
+    Closed(String),
+}
+
+impl Row {
+    /// Whether both are of one conversation or project.
+    fn is_with(&self, other: &Self) -> bool {
+        match (self, other) {
+            (
+                Self::Conversation { editor, id, .. },
+                Self::Conversation {
+                    editor: of,
+                    id: other,
+                    ..
+                },
+            ) => editor == of && id == other,
+            _ => self == other,
+        }
+    }
 }
 
 /// The text of the page and what each line of it is.
@@ -106,11 +144,7 @@ impl Text {
     }
 
     fn line_of(&self, row: &Row) -> Option<usize> {
-        let of = |found: &Option<Row>| {
-            found.as_ref().is_some_and(|found| {
-                found.editor == row.editor && found.conversation == row.conversation
-            })
-        };
+        let of = |found: &Option<Row>| found.as_ref().is_some_and(|found| found.is_with(row));
         let exact = self
             .rows
             .iter()
@@ -319,9 +353,9 @@ fn write_conversation(
     now: &Now,
 ) {
     let row = |below| {
-        Some(Row {
+        Some(Row::Conversation {
             editor: editor.map(str::to_owned),
-            conversation: Some(open.id),
+            id: open.id,
             below,
         })
     };
@@ -379,6 +413,160 @@ fn write_conversation(
     );
 }
 
+fn first_prompt(terminal: &Terminal) -> String {
+    let first = terminal.first.as_deref();
+    name_of(first.unwrap_or("no prompt yet"), PROMPT_CHARS)
+}
+
+fn write_terminal(text: &mut Text, terminal: &Terminal, columns: &Columns, now: &Now) {
+    let (stands, tone) = terminal.words(now.millis);
+    let place = if terminal.background {
+        "in the background"
+    } else {
+        "in a terminal"
+    };
+    text.add(
+        Some(Row::Terminal {
+            process: terminal.process,
+            background: terminal.background,
+        }),
+        [
+            ("  ", None),
+            ("●", Some(tone)),
+            (" ", None),
+            (&padded(&stands, columns.stands + 2), Some(tone)),
+            (&padded(&first_prompt(terminal), columns.prompt + 3), None),
+            (place, Some(AgentTone::Muted)),
+        ],
+    );
+}
+
+/// The closed conversations, each with its project.
+fn write_closed(text: &mut Text, all: &[Placed<'_, Closed>], now: &Now) {
+    if all.is_empty() {
+        return;
+    }
+    text.blank();
+    text.add(None, [("Earlier", Some(AgentTone::Strong))]);
+    let now = now.seconds().cast_signed();
+    let rows: Vec<[String; 4]> = all
+        .iter()
+        .map(|closed| {
+            let found = &closed.of.found;
+            let twin = all
+                .iter()
+                .any(|other| other.project == closed.project && other.of.root != closed.of.root);
+            let project = if twin { &closed.place } else { &closed.project };
+            let files = match found.edited {
+                None | Some(0) => String::new(),
+                Some(1) => "1 file".to_owned(),
+                Some(count) => format!("{count} files"),
+            };
+            [
+                name_of(project, NAME_CHARS),
+                name_of(&found.first, PROMPT_CHARS),
+                files,
+                age(now, found.used),
+            ]
+        })
+        .collect();
+    let cells = |column: usize| {
+        let cells = rows.iter().map(|row| row[column].width());
+        cells.max().unwrap_or_default()
+    };
+    let gap = |cells: usize| if cells == 0 { 0 } else { cells + 3 };
+    let widths = [cells(0) + 3, cells(1) + 3, gap(cells(2))];
+    for (closed, [project, first, files, used]) in all.iter().zip(&rows) {
+        let lost = if closed.of.found.resumable {
+            ""
+        } else {
+            " · cannot be resumed"
+        };
+        text.add(
+            Some(Row::Closed(closed.of.found.session.clone())),
+            [
+                ("  ", None),
+                (&padded(project, widths[0]), None),
+                (&padded(first, widths[1]), None),
+                (&padded(files, widths[2]), Some(AgentTone::Muted)),
+                (used, Some(AgentTone::Muted)),
+                (lost, Some(AgentTone::Muted)),
+            ],
+        );
+    }
+}
+
+/// A project with what runs in it; `editor` is the one that has it open.
+struct Section<'a> {
+    row: Row,
+    name: String,
+    place: &'a str,
+    editor: Option<(Option<&'a str>, &'a AgentReport)>,
+    terminals: Vec<&'a Terminal>,
+}
+
+/// The projects of the editors and of the agents of none: those that need the
+/// user first, then by name.
+fn sections<'a>(
+    reports: &[(Option<&'a str>, &'a AgentReport)],
+    others: &'a Others<'_>,
+) -> Vec<Section<'a>> {
+    let mut sections: Vec<Section<'a>> = reports
+        .iter()
+        .map(|&(editor, report)| {
+            let name = name_of(&report.project, NAME_CHARS);
+            Section {
+                row: Row::Project {
+                    editor: editor.map(str::to_owned),
+                },
+                name: if name.is_empty() {
+                    "no project".to_owned()
+                } else {
+                    name
+                },
+                place: &report.place,
+                editor: Some((editor, report)),
+                terminals: Vec::new(),
+            }
+        })
+        .collect();
+    for placed in &others.terminals {
+        let root = &placed.of.root;
+        let at = sections.iter().position(|section| match &section.row {
+            Row::Folder(folder) => folder == root,
+            _ => section
+                .editor
+                .is_some_and(|(_, report)| report.root.as_ref() == Some(root)),
+        });
+        if let Some(at) = at {
+            sections[at].terminals.push(placed.of);
+        } else {
+            sections.push(Section {
+                row: Row::Folder(root.clone()),
+                name: name_of(&placed.project, NAME_CHARS),
+                place: &placed.place,
+                editor: None,
+                terminals: vec![placed.of],
+            });
+        }
+    }
+    sections.sort_by_cached_key(|section| {
+        let report = section.editor.map(|(_, report)| report);
+        (
+            !report.is_some_and(|report| report.conversations.iter().any(needs_user)),
+            section.name.to_lowercase(),
+            section.place.to_owned(),
+            section.editor.and_then(|(editor, _)| editor),
+        )
+    });
+    for section in &mut sections {
+        section
+            .terminals
+            .sort_by_key(|terminal| (!terminal.works(), terminal.process));
+    }
+    sections
+}
+
 /// Those that need the user first, then those that work, then the one used
 /// last.
 fn in_order(report: &AgentReport) -> Vec<&ConversationReport> {
@@ -396,9 +584,13 @@ fn in_order(report: &AgentReport) -> Vec<&ConversationReport> {
     open
 }
 
-fn head(reports: &[(Option<&str>, &AgentReport)]) -> Vec<(String, AgentTone)> {
+fn head(
+    reports: &[(Option<&str>, &AgentReport)],
+    terminals: &[Placed<'_, Terminal>],
+) -> Vec<(String, AgentTone)> {
     let all = || reports.iter().flat_map(|(_, report)| &report.conversations);
-    let work = all().filter(|open| open.stands.works()).count();
+    let free = terminals.iter().filter(|placed| placed.of.works()).count();
+    let work = all().filter(|open| open.stands.works()).count() + free;
     let need = all().filter(|open| needs_user(open)).count();
     let work = (work > 0).then(|| (format!("{work} work"), AgentTone::Runs));
     let need = (need > 0).then(|| {
@@ -408,20 +600,23 @@ fn head(reports: &[(Option<&str>, &AgentReport)]) -> Vec<(String, AgentTone)> {
     work.into_iter().chain(need).collect()
 }
 
-fn text_of(reports: &[(Option<&str>, &AgentReport)], now: &Now) -> Text {
+fn text_of(reports: &[(Option<&str>, &AgentReport)], others: &Others<'_>, now: &Now) -> Text {
     let mut text = Text::default();
     let all = || reports.iter().flat_map(|(_, report)| &report.conversations);
+    let free = || others.terminals.iter().map(|placed| placed.of);
     let columns = Columns {
         stands: all()
             .map(|open| stands(open, now).0.width())
+            .chain(free().map(|terminal| terminal.words(now.millis).0.width()))
             .max()
             .map_or(STANDS, |cells| cells.max(STANDS)),
         prompt: all()
             .map(|open| prompt(open).width())
+            .chain(free().map(|terminal| first_prompt(terminal).width()))
             .max()
             .unwrap_or_default(),
     };
-    let counts = head(reports);
+    let counts = head(reports, &others.terminals);
     let title = padded(PAGE_NAME, 4 + columns.stands + 2 + columns.prompt + 3);
     let mut parts = vec![(PAGE_NAME, Some(AgentTone::Strong))];
     if !counts.is_empty() {
@@ -441,59 +636,50 @@ fn text_of(reports: &[(Option<&str>, &AgentReport)], now: &Now) -> Text {
         text.blank();
     }
     let several = accounts.len() > 1;
-    let name = |report: &AgentReport| {
-        let name = name_of(&report.project, NAME_CHARS);
-        if name.is_empty() {
-            "no project".to_owned()
-        } else {
-            name
-        }
-    };
-    let mut ordered: Vec<_> = reports.to_vec();
-    ordered.sort_by_cached_key(|(editor, report)| {
-        (
-            !report.conversations.iter().any(needs_user),
-            name(report).to_lowercase(),
-            report.place.clone(),
-            editor.map(str::to_owned),
-        )
-    });
-    for (editor, report) in &ordered {
-        let project = name(report);
-        let same = ordered.iter().filter(|(_, other)| name(other) == project);
-        let place = if same.count() > 1 && !report.place.is_empty() {
-            format!("  {}", name_of(&report.place, TEXT_CHARS))
+    let sections = sections(reports, others);
+    for section in &sections {
+        let same = sections.iter().filter(|other| other.name == section.name);
+        let place = if same.count() > 1 && !section.place.is_empty() {
+            format!("  {}", name_of(section.place, TEXT_CHARS))
         } else {
             String::new()
         };
-        let none = if report.conversations.is_empty() {
+        let open = section
+            .editor
+            .map_or_default(|(_, report)| in_order(report));
+        let none = if open.is_empty() && section.terminals.is_empty() {
             "  no conversation"
         } else {
             ""
         };
         text.add(
-            Some(Row {
-                editor: editor.map(str::to_owned),
-                conversation: None,
-                below: false,
-            }),
+            Some(section.row.clone()),
             [
-                (project.as_str(), Some(AgentTone::Strong)),
+                (section.name.as_str(), Some(AgentTone::Strong)),
                 (place.as_str(), Some(AgentTone::Muted)),
                 (none, Some(AgentTone::Muted)),
             ],
         );
-        for open in in_order(report) {
+        let editor = section.editor.and_then(|(editor, _)| editor);
+        for open in open {
             let account = accounts.get(&open.account).filter(|_| several);
             let account = account.map(|account| account.name.as_str());
-            write_conversation(&mut text, *editor, open, account, &columns, now);
+            write_conversation(&mut text, editor, open, account, &columns, now);
+        }
+        for terminal in &section.terminals {
+            write_terminal(&mut text, terminal, &columns, now);
         }
     }
+    write_closed(&mut text, &others.closed, now);
     text
 }
 
 /// The milliseconds until a time on the page is another one.
-fn next_change(reports: &[(Option<&str>, &AgentReport)], now: u64) -> Option<u64> {
+fn next_change(
+    reports: &[(Option<&str>, &AgentReport)],
+    others: &Others<'_>,
+    now: u64,
+) -> Option<u64> {
     let turns = reports
         .iter()
         .flat_map(|(_, report)| &report.conversations)
@@ -513,7 +699,10 @@ fn next_change(reports: &[(Option<&str>, &AgentReport)], now: u64) -> Option<u64
             .collect::<Vec<u64>>()
     });
     let limits = limits.map(|seconds| (seconds * SECOND).saturating_sub(part));
-    turns.chain(limits).min()
+    let terminals = others.terminals.iter();
+    let terminals = terminals.filter_map(|placed| placed.of.changes_in(now));
+    let closed = others.closed.iter().map(|placed| placed.of.changes_in(now));
+    turns.chain(limits).chain(terminals).chain(closed).min()
 }
 
 #[expect(clippy::unnecessary_wraps, reason = "a command")]
@@ -564,9 +753,77 @@ impl Editor {
                 AgentRequest::LeaveEditors
             };
             self.requests.push(Request::Agent(request));
+            if in_view {
+                let accounts = self.agents.accounts.folders();
+                let terminals = AgentRequest::WatchTerminals { accounts };
+                self.requests.push(Request::Agent(terminals));
+                self.agents.board.open.clear();
+                self.list_closed();
+            }
         }
         if in_view {
             self.write_board();
+            self.list_closed_since();
+        }
+    }
+
+    fn list_closed(&mut self) {
+        let ask = self.agents.next_ask();
+        self.agents.board.listing = Some(ask);
+        let accounts = self.agents.accounts.folders();
+        self.requests
+            .push(Request::Agent(AgentRequest::ListClosed { ask, accounts }));
+    }
+
+    /// Lists the closed conversations again once one that was open is not.
+    fn list_closed_since(&mut self) {
+        let board = &self.agents.board;
+        let open: BTreeSet<String> = elsewhere::sessions(&board.reports())
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
+        let closed = !board.open.is_subset(&open);
+        self.agents.board.open = open;
+        if closed {
+            self.list_closed();
+        }
+    }
+
+    /// The agents running on this computer.
+    pub fn agent_terminals(&mut self, terminals: Vec<Terminal>) {
+        if self.agents.board.watches {
+            self.agents.board.terminals = terminals;
+        }
+    }
+
+    /// The answer to `AgentRequest::ListClosed`.
+    pub fn agent_earlier(&mut self, ask: u64, result: Result<Vec<Closed>, String>) {
+        let board = &mut self.agents.board;
+        if board.listing.take_if(|listing| *listing == ask).is_none() {
+            return;
+        }
+        match result {
+            Ok(closed) => board.closed = closed,
+            Err(message) => {
+                self.set_message(format!("cannot list the earlier conversations: {message}"));
+            }
+        }
+    }
+
+    /// What the page shows beside the conversations open in editors.
+    fn board_others(&self) -> Others<'_> {
+        let board = &self.agents.board;
+        let (terminals, closed) =
+            elsewhere::not_in_editors(&board.reports(), &board.terminals, &board.closed);
+        Others {
+            terminals: terminals
+                .into_iter()
+                .map(|terminal| self.placed(&terminal.root, terminal))
+                .collect(),
+            closed: closed
+                .into_iter()
+                .map(|closed| self.placed(&closed.root, closed))
+                .collect(),
         }
     }
 
@@ -599,7 +856,7 @@ impl Editor {
         let now = self.agents.clock.unwrap_or_else(Instant::now);
         self.agents.board.own = self.agent_report(now);
         let board = &self.agents.board;
-        let new = text_of(&board.reports(), &Now::read());
+        let new = text_of(&board.reports(), &self.board_others(), &Now::read());
         let text = new.marked.text.clone();
         let old = std::mem::replace(&mut self.agents.board.shown, new);
         let in_sight: Vec<ViewId> = self
@@ -642,7 +899,7 @@ impl Editor {
         if !self.board_is_in_view() {
             return None;
         }
-        let left = next_change(&self.agents.board.reports(), millis())?;
+        let left = next_change(&self.agents.board.reports(), &self.board_others(), millis())?;
         Some(now + Duration::from_millis(left))
     }
 
@@ -651,6 +908,9 @@ impl Editor {
         let board = &mut self.agents.board;
         if board.page.take_if(|page| *page == document).is_some() {
             board.others.clear();
+            board.terminals.clear();
+            board.closed.clear();
+            board.listing = None;
             board.shown = Text::default();
         }
     }
@@ -672,23 +932,49 @@ impl Editor {
         let row = self.agents.board.shown.rows.get(line).cloned().flatten();
         match row {
             None => self.set_message("no conversation or project is on this line"),
-            Some(Row {
+            Some(Row::Conversation {
                 editor: Some(editor),
-                conversation,
+                id,
                 ..
-            }) => self
-                .requests
-                .push(Request::Agent(AgentRequest::OpenElsewhere {
-                    editor,
-                    conversation,
-                })),
-            Some(Row {
-                conversation: Some(id),
-                ..
-            }) => self.go_to_agent(id),
-            Some(_) => self.set_message("you are in this project"),
+            }) => self.go_elsewhere(editor, Some(id)),
+            Some(Row::Project {
+                editor: Some(editor),
+            }) => self.go_elsewhere(editor, None),
+            Some(Row::Conversation { id, .. }) => self.go_to_agent(id),
+            Some(Row::Project { .. }) => self.set_message("you are in this project"),
+            Some(Row::Folder(_)) => self.set_message("no Glyph has this project open"),
+            Some(Row::Terminal {
+                background: true, ..
+            }) => self.set_message("this agent runs in the background, a program uses it"),
+            Some(Row::Terminal { .. }) => {
+                self.set_message("this conversation is open in a terminal");
+            }
+            Some(Row::Closed(session)) => self.take_up_closed(session),
         }
         Some(Ok(()))
+    }
+
+    fn go_elsewhere(&mut self, editor: String, conversation: Option<u64>) {
+        self.requests
+            .push(Request::Agent(AgentRequest::OpenElsewhere {
+                editor,
+                conversation,
+            }));
+    }
+
+    /// Goes on with a closed conversation, here when it is of this project.
+    fn take_up_closed(&mut self, session: String) {
+        let closed = &self.agents.board.closed;
+        let closed = closed.iter().find(|closed| closed.found.session == session);
+        let Some(root) = closed.map(|closed| closed.root.clone()) else {
+            return;
+        };
+        if self.agents.board.own.root.as_ref() == Some(&root) {
+            self.take_up_agent(session);
+        } else {
+            self.requests
+                .push(Request::Agent(AgentRequest::TakeUp { root, session }));
+        }
     }
 
     /// Whether the conversation is open.

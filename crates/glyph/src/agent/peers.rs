@@ -60,6 +60,8 @@ pub(crate) enum PeerDone {
     },
     /// Whether another editor opened the window asked for.
     Went(Result<(), String>),
+    /// None had the project in this folder open, so one was started there.
+    Started(PathBuf),
 }
 
 fn is_closed(err: &io::Error) -> bool {
@@ -345,6 +347,11 @@ impl Peers {
                         self.refused.insert(name);
                     }
                 }
+            }
+            PeerDone::Started(root) => {
+                info!("started Glyph in {}", root.display());
+                let label = editor.root_label(&root);
+                editor.set_message(format!("started Glyph in {label}"));
             }
             PeerDone::Went(Err(why)) => {
                 info!("another Glyph opened no window: {why}");

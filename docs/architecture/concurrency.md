@@ -372,6 +372,12 @@ The terminal blueprint's `tokio` is not used.
   editor, which connects again 1 s after it was cut off, gives an answer or
   a line begun 2 s, and refuses lines over 1 MiB. Dropping the sender a task
   holds the other end of ends it.
+- **Agents in terminals** (change
+  [388](../plans/changes/388-agents-not-open.md), `agent/terminals.rs`): while
+  the page is in view the `sessions` folder of each account is watched with
+  inotify, a look at the files runs on a worker after each change, and one task
+  waits on the pidfds of the processes found, as the file of a killed one
+  stays. No polling. Only the last look asked for counts.
 - **Language servers** (change
   [034](../plans/changes/034-lsp-foundation.md),
   [lsp.md](lsp.md#servers-in-the-binary)): the

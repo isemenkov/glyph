@@ -66,14 +66,18 @@ on start, after logging is up, and on each
 
 ## Command line
 
-`glyph [--] [FILE | ssh://[USER@]HOST[:PORT][/PATH]]` (`parse_args` in
+`glyph [--resume ID] [--] [FILE | ssh://[USER@]HOST[:PORT][/PATH]]` (`parse_args` in
 `crates/glyph/src/main.rs`). An argument starting with `ssh://` is a
 remote target ([remote.md](remote.md), change
 [076](../plans/changes/076-ssh-remote.md)), and anything else is a
 local path, so `./ssh://x` is a file. A local file is one
 optional path, made absolute with `std::path::absolute` (not
 canonicalized, so the status bar shows the name typed and a symlink
-stays a symlink). `--` ends options so a file may start with `-`; any
+stays a symlink). `--resume ID` (change
+[388](../plans/changes/388-agents-not-open.md)) goes on with a conversation of
+the project by the id Claude Code knows it by, alone: with letters, digits and
+`-` only, and not with a file or target. It waits until the files of the
+session are restored. `--` ends options so a file may start with `-`; any
 other `-…` argument or a second path prints the error and
 the usage line to stderr and exits with code 2. Without a
 path the project's saved workspace is restored ([sessions](#sessions)),
@@ -96,7 +100,7 @@ so two starts at once end as one owner and one window) it connects to
 `<key>.sock`, `<key>` the [session](#sessions) key of the root. A live
 owner gets one JSON line `{"ask": "open", "version": 1, "files":
 [<absolute paths>], "token": <activation token or null>, "conversation":
-<id or null>}` and answers `{"ok": true}` (or
+<id or null>}`, with `"session": <id>` for a start with `--resume`, and answers `{"ok": true}` (or
 `{"ok": false, "error": …}`); this start then exits 0 and the owner
 opens a [linked window](editing-model.md#windows) showing the first
 file (the others as tabs) with the token, so it gets the focus. The
@@ -113,7 +117,8 @@ Running Glyphs use the same sockets for the
 [page of all conversations](agents.md#of-all-running-editors) (change
 [387](../plans/changes/387-agents-of-all-editors.md)). An `open` with a
 conversation is answered by the editor, which opens a window only if it
-has that conversation; the asker waits 2 s. `{"ask": "watch", "version": 1}`
+has that conversation; the asker waits 2 s. One with a `session` opens a
+window and goes on with that closed conversation there. `{"ask": "watch", "version": 1}`
 is answered with `{"ok": true}` and then with one report a line for as long
 as the connection is open. The sockets in the dir are the list of running
 editors; one that nobody answers on is passed over.

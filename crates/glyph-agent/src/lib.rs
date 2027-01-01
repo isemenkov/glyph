@@ -5,6 +5,7 @@ mod history;
 mod incoming;
 mod lines;
 mod outgoing;
+mod running;
 mod usage;
 
 pub use changes::{ChangedFile, ChangedLine, Changes, Fate, Piece};
@@ -21,3 +22,4 @@ pub use outgoing::{
     allow, allow_from_now_on, allowed_tools, choose, commands, context, deny, interrupt, login,
     prompt, refuse, set_mode, stop_task, stop_turn, usage,
 };
+pub use running::{RunStand, Running};

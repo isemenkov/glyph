@@ -109,6 +109,7 @@ fn a_second_start_hands_its_files_and_token_to_the_owner() {
         Ok(Joined {
             files: files.to_vec(),
             token: Some("token-1".to_owned()),
+            session: None,
         })
     );
 }
@@ -125,6 +126,7 @@ fn starts_answered_before_the_editor_runs_are_kept_for_it() {
         Ok(Joined {
             files: Vec::new(),
             token: None,
+            session: None,
         })
     );
 }
@@ -254,6 +256,7 @@ fn a_switched_glyph_answers_for_the_new_root_only() {
         Ok(Joined {
             files: Vec::new(),
             token: Some("token-2".to_owned()),
+            session: None,
         })
     );
     let owner = claim(Some(dir.path()), Path::new(ROOT), &[], None);
@@ -287,7 +290,7 @@ fn another_glyph_hears_whether_its_conversation_is_shown() {
         }
         assert!(matches!(
             got.recv_timeout(Duration::from_secs(5)),
-            Ok(Arrival::Joined(Joined { files, token: None })) if files.is_empty()
+            Ok(Arrival::Joined(Joined { files, token: None, .. })) if files.is_empty()
         ));
     });
     let path = socket(&dir);
@@ -352,4 +355,23 @@ fn only_sockets_of_editors_have_names() {
     ] {
         assert_eq!(name_of(&dir.join(other)), None, "{other}");
     }
+}
+
+#[test]
+fn a_start_for_a_conversation_hands_it_to_the_owner() {
+    let dir = TestDir::new("instance-take-up");
+    let listening = own(&dir);
+    let got = joins(&listening);
+    let wanted = Joined {
+        files: Vec::new(),
+        token: Some("t".to_owned()),
+        session: Some("5e-a".to_owned()),
+    };
+    let joined = claim_to_take_up(Some(dir.path()), Path::new(ROOT), "5e-a", Some("t"));
+    assert!(matches!(joined, Claim::Joined), "{joined:?}");
+    assert_eq!(got.recv_timeout(Duration::from_secs(5)), Ok(wanted.clone()));
+    assert_eq!(take_up(&socket(&dir), "5e-a", Some("t")), Ok(true));
+    assert_eq!(got.recv_timeout(Duration::from_secs(5)), Ok(wanted));
+    drop(listening);
+    assert_eq!(take_up(&socket(&dir), "5e-a", None), Ok(false));
 }

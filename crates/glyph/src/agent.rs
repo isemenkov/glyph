@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use glyph_agent::{Event, Rule};
 use glyph_editor::{
-    AgentEnd, AgentRequest, CommitText, Editor, FileFacts, Found, ObjectId, Resumed, ReviewFile,
-    ReviewList, SavedComment, Snapshot,
+    AgentEnd, AgentRequest, Closed, CommitText, Editor, FileFacts, Found, ObjectId, Resumed,
+    ReviewFile, ReviewList, SavedComment, Snapshot,
 };
 use log::{info, warn};
 use smol::channel::{self, Receiver, Sender};
@@ -24,6 +24,7 @@ use peers::PeerDone;
 use records::Records;
 use store::CommentStore;
 use task::{Message, Task};
+use terminals::{TerminalDone, Terminals};
 use usage::Asking;
 
 pub(crate) mod accounts;
@@ -33,8 +34,11 @@ pub(crate) mod processes;
 mod records;
 mod store;
 mod task;
+pub(crate) mod terminals;
 mod trust;
 mod usage;
+
+pub(crate) use records::is_session;
 
 pub(crate) const PROGRAM: &str = "claude";
 /// How long quitting waits for the agents to end before what is left of
@@ -122,6 +126,13 @@ pub(crate) enum AgentDone {
     },
     /// Of other running editors.
     Peer(PeerDone),
+    /// Of the agents running on this computer.
+    Terminal(TerminalDone),
+    /// The conversations kept of all projects.
+    AllListed {
+        ask: u64,
+        result: Result<Vec<Closed>, String>,
+    },
 }
 
 /// An agent running. Dropping it ends the agent.
@@ -195,6 +206,7 @@ pub(crate) struct Agents {
     /// What is kept of each open conversation.
     records: BTreeMap<u64, Records>,
     comments: CommentStore,
+    pub(crate) terminals: Terminals,
 }
 
 impl Agents {
@@ -207,6 +219,7 @@ impl Agents {
             chosen: Chosen::new(files.accounts),
             records: BTreeMap::new(),
             comments: CommentStore::new(files.comments),
+            terminals: Terminals::default(),
             groups,
             program: PathBuf::from(PROGRAM),
             trusted: files.trusted,
@@ -313,10 +326,35 @@ impl Agents {
             AgentRequest::KeepComments { root, comments } => {
                 self.keep_comments(editor, workers, root, comments);
             }
+            AgentRequest::WatchTerminals { .. } | AgentRequest::ListClosed { .. } => {
+                self.look_everywhere(editor, workers, request);
+            }
             // The app carries these out.
             AgentRequest::WatchEditors
             | AgentRequest::LeaveEditors
+            | AgentRequest::TakeUp { .. }
             | AgentRequest::OpenElsewhere { .. } => {}
+        }
+    }
+
+    /// Finds what there is of all projects; other requests do nothing.
+    fn look_everywhere<T>(
+        &mut self,
+        editor: &mut Editor,
+        workers: &Workers<T>,
+        request: AgentRequest,
+    ) where
+        T: From<AgentDone> + Send + 'static,
+    {
+        match request {
+            AgentRequest::WatchTerminals { accounts } => {
+                self.terminals
+                    .watch(workers, self.folders.clone(), accounts);
+            }
+            AgentRequest::ListClosed { ask, accounts } => {
+                self.list_all(editor, workers, ask, accounts);
+            }
+            _ => {}
         }
     }
 
@@ -587,6 +625,33 @@ impl Agents {
         }
     }
 
+    fn list_all<T>(
+        &self,
+        editor: &mut Editor,
+        workers: &Workers<T>,
+        ask: u64,
+        accounts: Vec<PathBuf>,
+    ) where
+        T: From<AgentDone> + Send + 'static,
+    {
+        let (kept, folders) = (self.kept.clone(), self.folders.clone());
+        let started = workers.blocking(
+            move || {
+                let result = Ok(records::list_all(kept.as_deref(), &folders, &accounts));
+                T::from(AgentDone::AllListed { ask, result })
+            },
+            move |message| {
+                T::from(AgentDone::AllListed {
+                    ask,
+                    result: Err(message),
+                })
+            },
+        );
+        if let Err(message) = started {
+            editor.agent_earlier(ask, Err(message));
+        }
+    }
+
     /// Runs `job` with what is kept of the conversation on a worker; a
     /// failure to start or a panic is its answer too.
     fn job<T, R>(
@@ -752,6 +817,7 @@ impl Agents {
                 }
             }
             AgentDone::Peer(_)
+            | AgentDone::Terminal(_)
             | AgentDone::Kept(Ok(()))
             | AgentDone::CommentsKept(Ok(()))
             | AgentDone::ConversationKept(Ok(())) => {}
@@ -785,6 +851,7 @@ impl Agents {
             }
             AgentDone::UsageOver { ask, end } => self.asked_is_over(editor, ask, end),
             AgentDone::Listed { ask, result } => editor.agent_conversations(ask, result),
+            AgentDone::AllListed { ask, result } => editor.agent_earlier(ask, result),
             AgentDone::Resumed {
                 conversation,
                 result,
@@ -799,9 +866,8 @@ impl Agents {
                 editor.set_message(format!("cannot keep the conversation: {message}"));
             }
             AgentDone::Saved { step, result } => {
-                if let Err(message) = &result {
-                    warn!("cannot save the project's state: {message}");
-                }
+                let result = result
+                    .inspect_err(|message| warn!("cannot save the project's state: {message}"));
                 editor.agent_snapshot(step, result);
             }
             AgentDone::Compared { seq, result } => {
@@ -814,9 +880,8 @@ impl Agents {
                 editor.agent_reviewed(seq, result);
             }
             AgentDone::Comments { root, result } => {
-                if let Err(message) = &result {
-                    warn!("cannot read the comments kept: {message}");
-                }
+                let result =
+                    result.inspect_err(|message| warn!("cannot read the comments kept: {message}"));
                 editor.agent_comments(&root, result);
             }
             AgentDone::Looked { ask, result } => editor.agent_files(ask, result),

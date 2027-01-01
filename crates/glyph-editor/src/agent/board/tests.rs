@@ -1,6 +1,8 @@
 use std::path::PathBuf;
 
 use super::*;
+use crate::agent::elsewhere::TerminalStand;
+use crate::agent::list::Found;
 
 const NOW: u64 = 1_800_000_000;
 const HOUR: u64 = 3_600;
@@ -19,6 +21,7 @@ fn folder(name: &str) -> PathBuf {
 fn open(id: u64, stands: Standing) -> ConversationReport {
     ConversationReport {
         id,
+        session: None,
         first: Some(format!("prompt {id}")),
         account: Some(folder("work")),
         model: Some("claude-opus-5-6".to_owned()),
@@ -56,13 +59,15 @@ fn editor(project: &str, conversations: Vec<ConversationReport>) -> AgentReport 
     AgentReport {
         project: project.to_owned(),
         place: format!("~/{project}"),
+        root: None,
+        process: None,
         accounts: Vec::new(),
         conversations,
     }
 }
 
 fn shown(reports: &[(Option<&str>, &AgentReport)]) -> String {
-    text_of(reports, &now()).marked.text
+    text_of(reports, &Others::default(), &now()).marked.text
 }
 
 #[test]
@@ -151,12 +156,20 @@ fn who_needs_the_user_comes_first_then_who_works_then_the_last_used() {
         "c",
         vec![used(1, Standing::Works, 9), used(2, Standing::NeedsUser, 0)],
     );
-    let text = text_of(&[(None, &a), (Some("b"), &b), (Some("c"), &c)], &now());
+    let text = text_of(
+        &[(None, &a), (Some("b"), &b), (Some("c"), &c)],
+        &Others::default(),
+        &now(),
+    );
     let rows: Vec<(Option<String>, Option<u64>)> = text
         .rows
         .into_iter()
         .flatten()
-        .map(|row| (row.editor, row.conversation))
+        .map(|row| match row {
+            Row::Project { editor } => (editor, None),
+            Row::Conversation { editor, id, .. } => (editor, Some(id)),
+            other => panic!("{other:?}"),
+        })
         .collect();
     let c = Some("c".to_owned());
     assert_eq!(
@@ -260,7 +273,7 @@ fn nothing_another_editor_says_breaks_a_line() {
         project: "p\nq".to_owned(),
         ..editor("p", vec![odd])
     };
-    let text = text_of(&[(Some("x"), &report)], &now());
+    let text = text_of(&[(Some("x"), &report)], &Others::default(), &now());
     assert_eq!(text.marked.text.lines().count(), text.rows.len());
     assert!(
         !text
@@ -277,7 +290,13 @@ fn a_line_is_followed_to_its_conversation_or_the_nearest() {
         step: step.map(str::to_owned),
         ..open(id, stands)
     };
-    let text = |conversations| text_of(&[(None, &editor("a", conversations))], &now());
+    let text = |conversations| {
+        text_of(
+            &[(None, &editor("a", conversations))],
+            &Others::default(),
+            &now(),
+        )
+    };
     let old = text(vec![
         doing(1, Standing::Works, Some("thinks")),
         doing(2, Standing::Ready, None),
@@ -290,7 +309,7 @@ fn a_line_is_followed_to_its_conversation_or_the_nearest() {
     let line = |text: &Text, id| {
         text.rows
             .iter()
-            .position(|row| row.as_ref().is_some_and(|row| row.conversation == Some(id)))
+            .position(|row| matches!(row, Some(Row::Conversation { id: of, .. }) if *of == id))
             .unwrap_or_else(|| panic!("no {id}"))
     };
     assert_eq!(old.follow(&new, line(&old, 2)), Some(line(&new, 2)));
@@ -313,7 +332,9 @@ fn the_page_changes_with_a_turn_a_reset_and_the_age_of_limits() {
             }],
         )
     };
-    let next = |report: &AgentReport| next_change(&[(None, report)], NOW * SECOND + 250);
+    let next = |report: &AgentReport| {
+        next_change(&[(None, report)], &Others::default(), NOW * SECOND + 250)
+    };
     assert_eq!(next(&of(None, Vec::new())), None);
     assert_eq!(next(&of(Some(NOW * SECOND), Vec::new())), Some(750));
     assert_eq!(next(&of(Some(NOW * SECOND + 500), Vec::new())), Some(1_250));
@@ -325,4 +346,150 @@ fn the_page_changes_with_a_turn_a_reset_and_the_age_of_limits() {
         ..account("work", Vec::new())
     }];
     assert_eq!(next(&of(None, old)), None);
+}
+
+fn terminal(process: i32, root: &str, stands: TerminalStand) -> Terminal {
+    Terminal {
+        process,
+        starter: 1,
+        session: format!("t{process}"),
+        root: PathBuf::from(root),
+        first: Some(format!("typed {process}")),
+        stands,
+        since: Some((NOW - 72) * SECOND),
+        background: false,
+    }
+}
+
+fn closed(session: &str, root: &str, ago: u64) -> Closed {
+    Closed {
+        root: PathBuf::from(root),
+        found: Found {
+            session: session.to_owned(),
+            first: format!("closed {session}"),
+            used: (NOW - ago).cast_signed(),
+            edited: Some(0),
+            kept: None,
+            resumable: true,
+            account: None,
+        },
+    }
+}
+
+fn others<'a>(
+    reports: &[(Option<&str>, &AgentReport)],
+    terminals: &'a [Terminal],
+    closed: &'a [Closed],
+) -> Others<'a> {
+    let editor = Editor::new();
+    let (terminals, closed) = elsewhere::not_in_editors(reports, terminals, closed);
+    Others {
+        terminals: terminals
+            .into_iter()
+            .map(|terminal| editor.placed(&terminal.root, terminal))
+            .collect(),
+        closed: closed
+            .into_iter()
+            .map(|closed| editor.placed(&closed.root, closed))
+            .collect(),
+    }
+}
+
+#[test]
+fn what_is_open_in_no_editor_has_its_rows() {
+    let glyph = AgentReport {
+        root: Some(PathBuf::from("/w/glyph")),
+        ..editor("glyph", vec![open(1, Standing::Ready)])
+    };
+    let terminals = [
+        Terminal {
+            first: None,
+            background: true,
+            ..terminal(7, "/w/notes", TerminalStand::Runs)
+        },
+        terminal(8, "/w/glyph", TerminalStand::Rests),
+        terminal(9, "/w/glyph", TerminalStand::Works),
+    ];
+    let mut kept = [
+        closed("a", "/w/fleet", 7_200),
+        closed("b", "/w/glyph", 120),
+        closed("c", "/old/fleet", 9_000),
+    ];
+    kept[0].found.edited = Some(3);
+    kept[1].found.resumable = false;
+    let reports = [(None, &glyph)];
+    let text = text_of(&reports, &others(&reports, &terminals, &kept), &now());
+    let expected = "\
+Claude in all projects                  1 work
+
+glyph
+  ● ready               prompt 1        Opus 5.6 · auto · context 41%
+  ● works 1:12          typed 9         in a terminal
+  ● rests 1 min         typed 8         in a terminal
+notes
+  ● runs                no prompt yet   in the background
+
+Earlier
+  glyph        closed b             2 min ago · cannot be resumed
+  /w/fleet     closed a   3 files   2 h ago
+  /old/fleet   closed c             2 h ago";
+    assert_eq!(text.marked.text, expected);
+    assert_eq!(text.marked.text.lines().count(), text.rows.len());
+}
+
+#[test]
+fn what_an_editor_has_is_shown_once() {
+    let has = ConversationReport {
+        session: Some("t2".to_owned()),
+        ..open(1, Standing::Ready)
+    };
+    let report = AgentReport {
+        process: Some(40),
+        ..editor("a", vec![has])
+    };
+    let terminals = [
+        terminal(2, "/a", TerminalStand::Rests),
+        Terminal {
+            starter: 40,
+            ..terminal(3, "/a", TerminalStand::Rests)
+        },
+        terminal(4, "/a", TerminalStand::Rests),
+    ];
+    let kept = ["t2", "t3", "t4", "t5"].map(|session| closed(session, "/a", 60));
+    let others = others(&[(None, &report)], &terminals, &kept);
+    let shown: Vec<i32> = others.terminals.iter().map(|one| one.of.process).collect();
+    assert_eq!(shown, [4]);
+    let shown: Vec<&str> = others
+        .closed
+        .iter()
+        .map(|one| one.of.found.session.as_str())
+        .collect();
+    assert_eq!(shown, ["t5"]);
+}
+
+#[test]
+fn only_the_closed_ones_used_last_are_shown() {
+    let kept: Vec<Closed> = (0..40)
+        .map(|n| closed(&n.to_string(), "/a", 40 - n))
+        .collect();
+    let others = others(&[], &[], &kept);
+    let shown: Vec<&str> = others
+        .closed
+        .iter()
+        .map(|one| one.of.found.session.as_str())
+        .collect();
+    assert_eq!(shown.len(), 30);
+    assert_eq!((shown[0], shown[29]), ("39", "10"));
+}
+
+#[test]
+fn the_page_changes_with_the_times_of_what_is_in_no_editor() {
+    let next = |terminals: &[Terminal], kept: &[Closed]| {
+        next_change(&[], &others(&[], terminals, kept), NOW * SECOND)
+    };
+    let works = [terminal(1, "/a", TerminalStand::Works)];
+    let rests = [terminal(1, "/a", TerminalStand::Rests)];
+    assert_eq!(next(&works, &[]), Some(SECOND));
+    assert_eq!(next(&rests, &[]), Some(48 * SECOND));
+    assert_eq!(next(&[], &[closed("a", "/a", 90)]), Some(30 * SECOND));
 }

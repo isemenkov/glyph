@@ -105,3 +105,16 @@ fn a_wrong_log_level_is_ignored_and_told() {
         "{log}"
     );
 }
+
+#[test]
+fn an_odd_conversation_is_refused_and_a_good_one_starts() {
+    let dirs = Dirs::new("resume");
+    for odd in ["", "--help", "../a", "a b"] {
+        let output = dirs.run(&["--resume", odd], &[]);
+        assert_eq!(output.status.code(), Some(2), "{odd:?}");
+        let said = said(&output);
+        assert!(said.contains("needs the id of a conversation"), "{said}");
+    }
+    assert_eq!(dirs.run(&["--resume", "5e-a"], &[]).status.code(), Some(1));
+    assert!(dirs.log().contains("started, logging to"));
+}

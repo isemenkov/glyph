@@ -23,6 +23,7 @@ use crate::error::EditorError;
 use crate::git::blame::age;
 use crate::picker::{Cell, CellStyle, Item, Items, Picker, PickerKind, Target};
 use crate::request::{AgentRequest, Request};
+use crate::window::WindowId;
 
 /// Chars of the first prompt that name a conversation in a message and in a
 /// row.
@@ -84,6 +85,17 @@ pub(super) struct Checking {
     /// The talk whose first question waits for it; its conversation is not
     /// shown.
     pub(super) talk: Option<u64>,
+    /// The window to show it in, when it is not to be the active one.
+    pub(super) window: Option<WindowId>,
+}
+
+/// An earlier conversation to go on with, known only by its session.
+#[derive(Debug)]
+pub(super) struct Taking {
+    session: String,
+    window: WindowId,
+    /// The list it is looked for in, once asked for.
+    ask: Option<u64>,
 }
 
 /// A conversation that is not the current one.
@@ -301,6 +313,7 @@ impl Editor {
     /// are.
     pub(crate) fn sync_agents(&mut self) {
         self.follow_agent_focus();
+        self.look_for_taken();
         let unkept: Vec<u64> = self
             .agents
             .all()
@@ -492,20 +505,112 @@ impl Editor {
             self.set_message("open a project first, the agent works in its folder");
             return;
         }
-        let ask = self.agents.next_ask();
+        let ask = self.ask_for_list(root);
         self.agents.listing = Some(ask);
+        let items = self.agent_items();
+        self.place_picker(|id| Picker::new(id, PickerKind::Agents, items, false));
+    }
+
+    fn ask_for_list(&mut self, root: PathBuf) -> u64 {
+        let ask = self.agents.next_ask();
         let accounts = self.agents.accounts.folders();
         self.requests.push(Request::Agent(AgentRequest::List {
             ask,
             root,
             accounts,
         }));
-        let items = self.agent_items();
-        self.place_picker(|id| Picker::new(id, PickerKind::Agents, items, false));
+        ask
+    }
+
+    /// Goes to the conversation of the project the agent knows by `session`
+    /// in the active window, taken up again unless it is open.
+    pub fn take_up_agent(&mut self, session: String) {
+        let open = self
+            .agents
+            .all()
+            .find(|open| open.session.as_ref() == Some(&session))
+            .map(|open| open.id);
+        if let Some(id) = open {
+            self.go_to_agent(id);
+            return;
+        }
+        self.agents.taking = Some(Taking {
+            session,
+            window: self.window.id,
+            ask: None,
+        });
+    }
+
+    /// Has the conversation to take up looked for. Files of a restored
+    /// session come first: they would take the place it is shown in.
+    fn look_for_taken(&mut self) {
+        if self.is_restoring()
+            || self
+                .agents
+                .taking
+                .as_ref()
+                .is_none_or(|taking| taking.ask.is_some())
+        {
+            return;
+        }
+        let root = self.project_root().to_path_buf();
+        if root.as_os_str().is_empty() {
+            self.agents.taking = None;
+            self.set_message("open a project first, the agent works in its folder");
+            return;
+        }
+        let ask = self.ask_for_list(root);
+        if let Some(taking) = &mut self.agents.taking {
+            taking.ask = Some(ask);
+        }
+    }
+
+    fn take_up_found(&mut self, taking: Taking, result: Result<Vec<Found>, String>) {
+        let Taking {
+            session, window, ..
+        } = taking;
+        let found = result.map(|found| found.into_iter().find(|found| found.session == session));
+        self.in_window_or_here(Some(window), |editor| {
+            let checked = match found {
+                Ok(Some(found)) => {
+                    let account = found.account.clone();
+                    editor.check_agent(Some(found), account)
+                }
+                Ok(None) => {
+                    editor.set_message("this project has no such conversation any more");
+                    return;
+                }
+                Err(message) => {
+                    editor.set_message(format!("cannot look for the conversation: {message}"));
+                    return;
+                }
+            };
+            if let Err(err) = checked {
+                editor.set_message(err.to_string());
+            } else if let Some(checking) = &mut editor.agents.checking {
+                checking.window = Some(window);
+            }
+        });
+    }
+
+    /// Runs `act` with the window active, or with the one that is when it is
+    /// closed or none is given.
+    pub(super) fn in_window_or_here(
+        &mut self,
+        window: Option<WindowId>,
+        act: impl FnOnce(&mut Self),
+    ) {
+        let window = window.filter(|window| self.windows().contains(window));
+        self.in_window(window.unwrap_or(self.window.id), act);
     }
 
     /// The answer to `AgentRequest::List`, newest first.
     pub fn agent_conversations(&mut self, ask: u64, result: Result<Vec<Found>, String>) {
+        let taking = self.agents.taking.take_if(|taking| taking.ask == Some(ask));
+        if let Some(taking) = taking {
+            self.take_up_found(taking, result);
+            return;
+        }
         if self
             .agents
             .listing

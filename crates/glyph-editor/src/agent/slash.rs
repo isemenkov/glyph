@@ -379,6 +379,7 @@ impl Editor {
             account: open.account.clone(),
             asks_account: false,
             talk: None,
+            window: None,
         };
         let fresh = self
             .agents

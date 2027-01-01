@@ -65,6 +65,7 @@ pub use activity::{
 pub use agent::account::AgentAccounts;
 pub use agent::comment_box::CommentBox;
 pub use agent::comments::{CommentKind, CommentOn, SavedComment, SavedPlace};
+pub use agent::elsewhere::{Closed, Terminal, TerminalStand};
 pub use agent::files::{FileFacts, FileQuestion, OnDisk};
 pub use agent::list::{AgentRow, Found, Resumed};
 pub use agent::look::{AgentBox, AgentLine, AgentLook, AgentTone};

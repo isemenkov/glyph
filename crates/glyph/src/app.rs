@@ -82,7 +82,7 @@ pub(crate) mod syntax;
 pub(crate) mod ui;
 mod window;
 
-use self::agent::AgentDomain;
+use self::agent::{AgentDomain, Elsewhere};
 use self::file::{FileDomain, SaveWait};
 use self::git::GitDomain;
 pub(crate) use self::host::Host;
@@ -873,6 +873,9 @@ impl App {
                     place,
                 }));
             }
+            if let Some(session) = joined.session {
+                app.editor.take_up_agent(session);
+            }
             app.requests();
         });
         self.requests();
@@ -1152,7 +1155,13 @@ impl App {
                 Request::Agent(AgentRequest::OpenElsewhere {
                     editor,
                     conversation,
-                }) => self.go_elsewhere(editor, conversation),
+                }) => self.go_elsewhere(Elsewhere::Window {
+                    editor,
+                    conversation,
+                }),
+                Request::Agent(AgentRequest::TakeUp { root, session }) => {
+                    self.go_elsewhere(Elsewhere::TakeUp { root, session });
+                }
                 Request::Agent(request) => domain!(self.agent.request(request)),
                 Request::Ui(request) => self.ui_request(request),
             }

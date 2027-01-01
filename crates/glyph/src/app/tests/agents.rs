@@ -19,7 +19,10 @@ struct Two {
 }
 
 fn start(project: &str, run: Option<&Path>) -> Bench {
-    let mut setup = Setup::new();
+    start_in(Setup::new(), project, run)
+}
+
+fn start_in(mut setup: Setup, project: &str, run: Option<&Path>) -> Bench {
     setup.project = setup.path(project);
     let run = run.map_or_else(|| setup.path("run"), Path::to_path_buf);
     setup
@@ -150,4 +153,108 @@ fn an_editor_that_switches_is_followed_to_its_new_project() {
         page.contains("\nother  ") && !page.contains("\nfar  ")
     });
     assert_eq!(two.page().matches("no conversation").count(), 2);
+}
+
+const PROMPT: &str = "fix the import";
+
+/// Keeps a conversation of `project` in the state dir of `state`.
+fn keep(state: &Setup, project: &Path, session: &str) {
+    let folder = state.path("state/glyph/agent-snapshots").join(session);
+    let record = format!(
+        r#"{{"version":1,"root":"{}","conversation":{{"session":"{session}","first":"{PROMPT}","used":5,"review":{{"states":{{}},"first":null,"before":null,"after":null,"reviewed":null,"marked":[],"edits":[]}}}}}}"#,
+        project.display()
+    );
+    write(&folder.join("conversation.json"), &record);
+}
+
+#[test]
+fn a_closed_conversation_is_taken_up_by_the_editor_of_its_project() {
+    let here = Setup::new();
+    let run = here.path("run");
+    let far = start("far", Some(&run));
+    keep(&here, &far.setup.project, "s1");
+    keep(&far.setup, &far.setup.project, "s1");
+    let here = start_in(here, "here", None);
+    let mut two = Two { far, here };
+    two.here.keys("space i L");
+    two.until("the other editor", |two| two.page().contains("\nfar  "));
+    two.until("the closed one", |two| two.page().contains(PROMPT));
+    two.go_to(PROMPT);
+    two.here.token("focus");
+    two.until("the window", |two| two.far.open_windows() == 2);
+    assert_eq!(two.far.window(2).token.as_deref(), Some("focus"));
+    two.until("the trust question", |two| {
+        two.far.message().contains("no such conversation")
+            || two.far.app.editor.windows().len() == 2 && two.page().contains("● needs you")
+    });
+    assert!(!two.page().contains("Earlier"), "{}", two.page());
+}
+
+#[test]
+fn without_an_editor_one_is_started_to_take_the_conversation_up() {
+    let setup = Setup::new().program(
+        "glyph",
+        "echo \"$PWD $@\" > \"$here/args.tmp\"\nmv \"$here/args.tmp\" \"$here/args\"\n",
+    );
+    let far = setup.path("far");
+    write(&far.join("a.txt"), "one\n");
+    keep(&setup, &far, "s1");
+    keep(&setup, &setup.path("gone"), "s2");
+    let mut here = start_in(setup, "here", None);
+    here.keys("space i L");
+    here.until("the closed ones", |here| {
+        here.doc_text().matches(PROMPT).count() == 2
+    });
+    let line = |here: &Bench, part: &str| {
+        let text = here.doc_text();
+        let line = text
+            .lines()
+            .position(|line| line.trim_start().starts_with(part));
+        line.unwrap_or_else(|| panic!("{text}"))
+    };
+    let go = |here: &mut Bench, line: usize| {
+        here.keys("g g");
+        (0..line).for_each(|_| here.keys("j"));
+        here.keys("ret");
+        here.token("focus");
+    };
+    let at = line(&here, "gone ");
+    go(&mut here, at);
+    here.until_message("no longer exists");
+    let at = line(&here, "far ");
+    go(&mut here, at);
+    here.until_message("started Glyph in");
+    here.until("the start", |here| !here.written("args").is_empty());
+    assert_eq!(
+        here.written("args"),
+        format!("{} --resume s1\n", far.display())
+    );
+}
+
+#[test]
+fn a_start_goes_on_with_the_conversation_it_is_given() {
+    for (session, file) in [("s1", false), ("s1", true), ("none", true)] {
+        let setup = Setup::new();
+        keep(&setup, &setup.project, "s1");
+        let setup = if file {
+            let mut before = setup.file("a.txt").opened("a.txt");
+            before.command("quit");
+            before.finish().1
+        } else {
+            setup
+        };
+        let mut bench = setup.resuming(session).start();
+        if session == "none" {
+            bench.until_message("no such conversation");
+        } else {
+            bench.until("the trust question", |bench| {
+                bench.prompts(|kind| *kind == PromptKind::AgentTrust)
+            });
+            assert!(
+                bench.doc().name().contains(PROMPT),
+                "{}",
+                bench.doc().name()
+            );
+        }
+    }
 }

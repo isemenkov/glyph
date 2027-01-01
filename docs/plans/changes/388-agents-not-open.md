@@ -126,10 +126,20 @@ Docs, changelog, version, `make lint`, incremental cache cleared.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| Glyph's own processes are told by the session an editor reports | Also by the process that started them, which the report names now | An agent has no session to report before its first prompt, and those asked for the limits never do. They would show as `in the background` |
+| The `sessions` folders are watched | Also the ends of the processes, by pidfd | The file of a killed process stays and nothing in the folder changes |
+| The option carries the conversation | `--resume ID`, refused with a file or target | A file read later would take the place of the conversation |
+| `ret` in a running Glyph of the project | It opens a window there, and looks for the conversation by its id | As joining does; the same code serves a new Glyph and this one |
+| Files listed | Also `glyph-editor`'s `agent/{elsewhere,list,report,slash}.rs`, `glyph`'s `agent/{processes,peers}.rs`, `instance.rs`, and `concurrency.md`, `workspace.md`, `keymap.md` | The types and rows, taking up by id, the process and the folder in a report, the socket message |
 
 ## Status
 
-Planned.
+Done, but for taking one up by hand.
+
+Tried on 2027-01-01 with `claude` 2.1.358 in a terminal and the finder on the
+real config folder: a prompt showed as `works` after 0.3 s, and after
+`SIGKILL` the row was gone within 0.1 s while its file stayed.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| Taking a closed conversation up by hand in the window, here, in a running Glyph and in a new one | Needs somebody at the keyboard; tests cover the three ways with a stand-in | The maintainer |

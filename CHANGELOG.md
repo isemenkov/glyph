@@ -4,6 +4,17 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.7] - 2027-01-01 (untagged)
+
+### Added
+
+- The page `space i L` also shows Claude running in terminals, in its project
+  with whether it works or rests and since when, and under `Earlier` the 30
+  conversations of all projects closed last. `ret` takes a closed one up again:
+  in this editor, in the one that has its project open, or in a new one.
+- `glyph --resume ID` starts with a conversation with Claude of the project
+  taken up again.
+
 ## [0.14.6] - 2027-01-01 (untagged)
 
 ### Added

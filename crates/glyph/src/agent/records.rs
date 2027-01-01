@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use glyph_agent::{History, Past};
-use glyph_editor::{Found, Resumed, SavedConversation};
+use glyph_editor::{Closed, Found, Resumed, SavedConversation};
 use log::warn;
 use serde::{Deserialize, Serialize};
 
@@ -158,11 +158,15 @@ impl Texts {
             .collect()
     }
 
+    /// The first prompt of `session`, which runs in `folder`.
+    pub(super) fn first_prompt(&self, folder: &Path, session: &str) -> Option<String> {
+        prompt_of(&self.file(folder, session)?, |_| true)
+    }
+
     /// The file of `session`, in the folder of the project or, as when that
     /// is named otherwise, in any.
     fn file(&self, root: &Path, session: &str) -> Option<PathBuf> {
-        let plain = |c: char| c.is_ascii_alphanumeric() || c == '-';
-        if session.starts_with('-') || !session.chars().all(plain) {
+        if !is_session(session) {
             return None;
         }
         let name = format!("{session}.jsonl");
@@ -177,6 +181,13 @@ impl Texts {
     }
 }
 
+/// Whether it may be what Claude Code knows a conversation by. Anything else
+/// must become neither a path nor an argument.
+pub(crate) fn is_session(name: &str) -> bool {
+    let plain = |c: char| c.is_ascii_alphanumeric() || c == '-';
+    !name.is_empty() && !name.starts_with('-') && name.chars().all(plain)
+}
+
 /// How Claude Code names the folder of a project.
 fn folder_name(root: &str) -> String {
     root.chars()
@@ -186,13 +197,20 @@ fn folder_name(root: &str) -> String {
 
 /// The first prompt of a conversation begun in the terminal at `root`.
 fn first_prompt(file: &Path, root: &Path) -> Option<String> {
+    prompt_of(file, |history| {
+        history
+            .folder()
+            .is_none_or(|folder| history.in_terminal() && is_same(Path::new(folder), root))
+    })
+}
+
+/// The first prompt in the text, for as long as it is one `wanted`.
+fn prompt_of(file: &Path, wanted: impl Fn(&History) -> bool) -> Option<String> {
     let mut history = History::new();
     let head = std::io::Read::take(File::open(file).ok()?, HEAD);
     for line in BufReader::new(head).split(b'\n') {
         let past = history.line(&line.ok()?);
-        if let Some(folder) = history.folder()
-            && !(history.in_terminal() && is_same(Path::new(folder), root))
-        {
+        if !wanted(&history) {
             return None;
         }
         let prompt = past.into_iter().find_map(|past| match past {
@@ -221,6 +239,79 @@ fn seconds(time: SystemTime) -> i64 {
 /// for the one used when nothing is chosen, and the texts there.
 type Place = (Option<PathBuf>, Texts);
 
+/// The accounts conversations are looked for with.
+struct Places {
+    named: Vec<Place>,
+    /// The one used before the accounts were named, when it is not among
+    /// them.
+    own: Option<Place>,
+}
+
+impl Places {
+    /// Those of `accounts`; without any, the one used when nothing is chosen.
+    fn of(folders: &ConfigFolders, accounts: &[PathBuf]) -> Self {
+        let place = |folder: &Path| (Some(folder.to_path_buf()), folders.texts(Some(folder)));
+        if accounts.is_empty() {
+            return Self {
+                named: vec![(None, folders.texts(None))],
+                own: None,
+            };
+        }
+        Self {
+            named: accounts.iter().map(|folder| place(folder)).collect(),
+            own: folders
+                .own()
+                .filter(|own| own.is_absolute() && !accounts.iter().any(|a| a == own))
+                .map(place),
+        }
+    }
+
+    /// The conversation Glyph kept as `name`, with the account that has its
+    /// text.
+    fn found(&self, folders: &ConfigFolders, name: String, kept: Kept) -> Found {
+        let Kept {
+            root, conversation, ..
+        } = kept;
+        let (account, resumable) = match conversation.account {
+            Some(folder) => {
+                let texts = folders.texts(Some(&folder));
+                let resumable = texts.file(&root, &conversation.session).is_some();
+                (Some(folder), resumable)
+            }
+            None => self
+                .named
+                .iter()
+                .chain(&self.own)
+                .filter_map(|(folder, texts)| {
+                    let file = texts.file(&root, &conversation.session)?;
+                    Some((changed(&file), folder.clone()))
+                })
+                .max_by_key(|(changed, _)| *changed)
+                .map_or((None, false), |(_, folder)| (folder, true)),
+        };
+        Found {
+            edited: Some(conversation.review.edited()),
+            resumable,
+            session: conversation.session,
+            first: conversation.first,
+            used: conversation.used,
+            kept: Some(name),
+            account,
+        }
+    }
+}
+
+/// What is kept in the folder `parent`, of all projects.
+fn records(parent: Option<&Path>) -> impl Iterator<Item = (String, Kept)> {
+    let kept = parent.map_or_default(snapshot::kept);
+    kept.into_iter().filter_map(|(name, record)| {
+        let kept = parse(&record)
+            .map_err(|err| warn!("the conversation kept in {name} is left alone: {err}"))
+            .ok()?;
+        Some((name, kept))
+    })
+}
+
 /// The earlier conversations in `root`, those Glyph kept something of and
 /// those begun in a terminal with one of `accounts`, newest first; without
 /// accounts, with the one used when nothing is chosen.
@@ -230,63 +321,37 @@ pub(super) fn list(
     accounts: &[PathBuf],
     root: &Path,
 ) -> Vec<Found> {
-    let place = |folder: &Path| (Some(folder.to_path_buf()), folders.texts(Some(folder)));
-    let named: Vec<Place> = if accounts.is_empty() {
-        vec![(None, folders.texts(None))]
-    } else {
-        accounts.iter().map(|folder| place(folder)).collect()
-    };
-    // Kept before the accounts were named, perhaps with one not among them.
-    let own = folders
-        .own()
-        .filter(|own| {
-            !accounts.is_empty() && own.is_absolute() && !accounts.iter().any(|a| a == own)
-        })
-        .map(place);
-    let mut found: Vec<Found> = kept
-        .map_or_default(snapshot::kept)
-        .into_iter()
-        .filter_map(|(name, record)| {
-            let kept = parse(&record)
-                .map_err(|err| warn!("the conversation kept in {name} is left alone: {err}"))
-                .ok()?;
-            if kept.root != root {
-                return None;
-            }
-            let conversation = kept.conversation;
-            let (account, resumable) = match conversation.account {
-                Some(folder) => {
-                    let texts = folders.texts(Some(&folder));
-                    let resumable = texts.file(root, &conversation.session).is_some();
-                    (Some(folder), resumable)
-                }
-                None => named
-                    .iter()
-                    .chain(&own)
-                    .filter_map(|(folder, texts)| {
-                        let file = texts.file(root, &conversation.session)?;
-                        Some((changed(&file), folder.clone()))
-                    })
-                    .max_by_key(|(changed, _)| *changed)
-                    .map_or((None, false), |(_, folder)| (folder, true)),
-            };
-            Some(Found {
-                edited: Some(conversation.review.edited()),
-                resumable,
-                session: conversation.session,
-                first: conversation.first,
-                used: conversation.used,
-                kept: Some(name),
-                account,
-            })
-        })
+    let places = Places::of(folders, accounts);
+    let mut found: Vec<Found> = records(kept)
+        .filter(|(_, kept)| kept.root == root)
+        .map(|(name, kept)| places.found(folders, name, kept))
         .collect();
     found.sort_by_key(|found| Reverse(found.used));
     let mut known = BTreeSet::new();
     found.retain(|found| known.insert(found.session.clone()));
-    found.extend(begun_in_terminal(&named, root, known));
+    found.extend(begun_in_terminal(&places.named, root, known));
     found.sort_by_key(|found| Reverse(found.used));
     found
+}
+
+/// The conversations Glyph kept something of in all projects, newest first;
+/// `accounts` as for `list`.
+pub(super) fn list_all(
+    kept: Option<&Path>,
+    folders: &ConfigFolders,
+    accounts: &[PathBuf],
+) -> Vec<Closed> {
+    let places = Places::of(folders, accounts);
+    let mut closed: Vec<Closed> = records(kept)
+        .map(|(name, kept)| Closed {
+            root: kept.root.clone(),
+            found: places.found(folders, name, kept),
+        })
+        .collect();
+    closed.sort_by_key(|closed| Reverse(closed.found.used));
+    let mut known = BTreeSet::new();
+    closed.retain(|closed| known.insert(closed.found.session.clone()));
+    closed
 }
 
 /// When the file was last written, in seconds since 1970.

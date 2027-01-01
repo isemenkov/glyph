@@ -13,9 +13,9 @@ use glyph_agent::{
 use glyph_config::{AgentAccount, Key, KeyCode, Modifiers};
 use glyph_core::Rope;
 use glyph_editor::{
-    AccountReport, AgentAccounts, AgentReport, AgentRequest, Changes, ConversationReport,
-    FileFacts, FileText, Found, GitRequest, Invocation, KeyPress, LimitReport, LimitSpan, OnDisk,
-    Place, Request, Standing, ViewId,
+    AccountReport, AgentAccounts, AgentReport, AgentRequest, Changes, Closed, ConversationReport,
+    Editor, FileFacts, FileText, Found, GitRequest, Invocation, KeyPress, LimitReport, LimitSpan,
+    OnDisk, Place, Request, Standing, Terminal, TerminalStand, ViewId,
 };
 use glyph_ui::Hit;
 use insta::assert_snapshot;
@@ -816,6 +816,11 @@ fn the_page_with_an_api_key() {
 /// The page of all projects with two other editors. Times count on, so
 /// those shown are far from their next change.
 fn board(size: (f32, f32)) -> String {
+    board_with(size, |_| {})
+}
+
+/// As `board`, once `more` was told.
+fn board_with(size: (f32, f32), more: impl FnOnce(&mut Editor)) -> String {
     let mut case = conversation_in(size);
     case.editor.set_agent_accounts(AgentAccounts {
         own: Some(PathBuf::from("/h/work")),
@@ -851,6 +856,7 @@ fn board(size: (f32, f32)) -> String {
     };
     let asks = ConversationReport {
         id: 1,
+        session: None,
         first: Some("Move the import to a queue".to_owned()),
         account: Some(PathBuf::from("/h/work")),
         model: Some("claude-opus-5-6".to_owned()),
@@ -890,11 +896,14 @@ fn board(size: (f32, f32)) -> String {
         let report = AgentReport {
             project: project.to_owned(),
             place: format!("~/{project}"),
+            root: None,
+            process: None,
             accounts: vec![account],
             conversations,
         };
         case.editor.agent_told(project, Some(report));
     }
+    more(&mut case.editor);
     case.editor.take_requests();
     case.resize();
     case.snapshot(true)
@@ -908,6 +917,51 @@ fn the_page_of_all_projects() {
 #[test]
 fn the_page_of_all_projects_in_a_narrow_window() {
     assert_snapshot!(board((420.0, 760.0)));
+}
+
+#[test]
+fn the_page_of_all_projects_with_what_no_editor_has_open() {
+    let terminal = Terminal {
+        process: 1,
+        starter: 1,
+        session: "t".to_owned(),
+        root: PathBuf::from("/h/site"),
+        first: Some("Why is the build slow?".to_owned()),
+        stands: TerminalStand::Rests,
+        since: None,
+        background: false,
+    };
+    let script = Terminal {
+        process: 2,
+        session: "u".to_owned(),
+        stands: TerminalStand::Runs,
+        background: true,
+        ..terminal.clone()
+    };
+    let closed = |session: &str, edited, resumable| Closed {
+        root: PathBuf::from("/h/fleet"),
+        found: Found {
+            session: session.to_owned(),
+            first: "Retry failed deliveries".to_owned(),
+            used: 0,
+            edited: Some(edited),
+            kept: None,
+            resumable,
+            account: None,
+        },
+    };
+    assert_snapshot!(board_with((1_000.0, 760.0), |editor| {
+        let ask = editor
+            .take_requests()
+            .into_iter()
+            .find_map(|request| match request {
+                Request::Agent(AgentRequest::ListClosed { ask, .. }) => Some(ask),
+                _ => None,
+            });
+        editor.agent_terminals(vec![terminal, script]);
+        let closed = vec![closed("a", 3, true), closed("b", 0, false)];
+        editor.agent_earlier(ask.unwrap_or_default(), Ok(closed));
+    }));
 }
 
 #[test]

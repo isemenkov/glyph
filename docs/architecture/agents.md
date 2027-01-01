@@ -685,6 +685,43 @@ is in view.
 - **Over ssh** the page works too, the only agent command that does: it shows
   the editors of this computer.
 
+### Open in no editor
+
+`agent/elsewhere.rs`, and `agent/terminals.rs` and `agent/records.rs` in
+`glyph`, `running.rs` in `glyph-agent`, change
+[388](../plans/changes/388-agents-not-open.md). The page of all editors also
+has:
+
+- **Claude in a terminal**, below the conversations of its project, which gets
+  a heading when no Glyph has it open: `works` or `rests` with the time since,
+  the first prompt, and `in a terminal`, or `in the background` when a program
+  started it (`claude -p`). `ret` only says so: two writing to one
+  conversation would not know of each other.
+- **Where that is from**: Claude Code writes `<config
+  folder>/sessions/<pid>.json` for each process, seen with 2.1.358 and not
+  documented. A file counts when its process runs in the pid namespace of
+  Glyph with the start time in the file; files of ended processes stay there.
+  A status not known is shown as `runs`; a file that cannot be read is passed
+  over, and the first one is logged.
+- **Those of an editor** are there too. They are told by what started them,
+  the process id in the `AgentReport` of an editor, or by their conversation.
+  The parent of the first process of the group counts, so that a script around
+  `claude` changes nothing. A prompt is needed before the conversation has a
+  name, and agents only asked for the limits never get one.
+- **Accounts**: those named in `config.toml` and the one of Glyph's
+  environment.
+- **`Earlier`**: the 30 conversations used last of all projects that Glyph
+  kept something of and that are open nowhere, with project, first prompt,
+  files changed and age. They are read when the page opens and again once one
+  that was open in an editor is not. Older ones are in `agent_list` of their
+  project.
+- **`ret` on a closed one** takes it up again: here when it is of this
+  project, else in the Glyph of its project, over its socket, or in a new one
+  started in its folder with [`--resume`](files.md#command-line). The
+  conversation is looked for there as for `agent_list`, and whether to trust
+  the folder is asked as always. It shows in the window opened for it, or is
+  gone to when it was opened meanwhile. A folder that is gone is said.
+
 ## Reviewing what changed
 
 `agent/review.rs`, change

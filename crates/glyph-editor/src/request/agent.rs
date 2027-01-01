@@ -113,8 +113,18 @@ pub enum AgentRequest {
     /// there are goes to `Editor::agent_editors`, what each says to
     /// `Editor::agent_told`.
     WatchEditors,
-    /// No longer follow them.
+    /// No longer follow them, nor the agents in terminals.
     LeaveEditors,
+    /// Follow the agents running on this computer with the accounts in these
+    /// folders or the one the agent takes by itself: which there are goes to
+    /// `Editor::agent_terminals`.
+    WatchTerminals { accounts: Vec<PathBuf> },
+    /// List the conversations kept of all projects; the answer goes to
+    /// `Editor::agent_earlier` with `ask`. `accounts` as for `List`.
+    ListClosed { ask: u64, accounts: Vec<PathBuf> },
+    /// Have the editor of the project at `root`, started if there is none, go
+    /// on with its conversation `session` in a window with the focus.
+    TakeUp { root: PathBuf, session: String },
     /// Have the editor `editor` open a window with the focus, which shows its
     /// conversation `conversation` if given.
     OpenElsewhere {

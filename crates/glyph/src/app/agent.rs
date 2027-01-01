@@ -1,6 +1,6 @@
 use std::io;
 use std::os::unix::net::UnixStream;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use glyph_editor::AgentRequest;
@@ -12,11 +12,11 @@ use super::window::TokenId;
 use super::{App, Ctx, Then};
 use crate::activity::Shown;
 use crate::agent::peers::{PeerDone, Peers, Watchers};
-use crate::agent::{AgentDone, AgentFiles, Agents};
+use crate::agent::{AgentDone, AgentFiles, Agents, is_session};
 use crate::instance::{self, Listening, Show};
 use crate::lsp::Groups;
 use crate::outcome::Outcome;
-use crate::project;
+use crate::{RESUME, project, session};
 
 /// The coding agents running, and what is said of them to other editors and
 /// by them.
@@ -41,9 +41,15 @@ struct Going {
 }
 
 #[derive(Debug)]
-struct Elsewhere {
-    editor: String,
-    conversation: Option<u64>,
+pub(super) enum Elsewhere {
+    /// Of the editor `editor`, with its conversation if one is given.
+    Window {
+        editor: String,
+        conversation: Option<u64>,
+    },
+    /// Of the editor of the project at `root`, which goes on with the
+    /// conversation `session`.
+    TakeUp { root: PathBuf, session: String },
 }
 
 /// Where the sockets of running editors are.
@@ -85,7 +91,10 @@ impl AgentDomain {
                 Ok(dir) => self.peers.watch(ctx.workers, dir),
                 Err(err) => warn!("cannot look for running editors: {err}"),
             },
-            AgentRequest::LeaveEditors => self.peers.leave(),
+            AgentRequest::LeaveEditors => {
+                self.peers.leave();
+                self.agents.terminals.leave();
+            }
             request => self.agents.request(ctx.editor, ctx.workers, request),
         }
     }
@@ -125,6 +134,10 @@ impl AgentDomain {
                 let own = self.own.as_deref();
                 self.peers.finished(ctx.editor, ctx.workers, own, done);
             }
+            AgentDone::Terminal(done) => {
+                let terminals = &mut self.agents.terminals;
+                terminals.finished(ctx.editor, ctx.workers, done);
+            }
             done => self.agents.finished(ctx.editor, done, Instant::now()),
         }
         ctx.then(Then::Requests);
@@ -137,36 +150,70 @@ impl AgentDomain {
     }
 }
 
-/// Asks the other editor for the window on a worker.
+/// Asks the other editor for the window on a worker, or starts one.
 fn go(ctx: &mut Ctx<'_>, to: Elsewhere, token: Option<String>) {
-    let went = |result| Outcome::from(AgentDone::Peer(PeerDone::Went(result)));
-    let dir = match sockets(ctx.host) {
-        Ok(dir) => dir,
-        Err(err) => {
-            ctx.editor.set_message(format!("cannot go there: {err}"));
-            return;
-        }
-    };
+    let done = |done| Outcome::from(AgentDone::Peer(done));
+    let dir = sockets(ctx.host).map_err(|err| err.to_string());
+    let exe = ctx.host.exe().map_err(|err| err.to_string());
     let started = ctx.workers.blocking(
         move || {
-            let path = instance::socket_of(&dir, &to.editor);
-            went(instance::go_to(&path, to.conversation, token.as_deref()))
+            let went = match to {
+                Elsewhere::Window {
+                    editor,
+                    conversation,
+                } => dir.and_then(|dir| {
+                    let path = instance::socket_of(&dir, &editor);
+                    instance::go_to(&path, conversation, token.as_deref())
+                }),
+                Elsewhere::TakeUp { root, session } => {
+                    match take_up(dir.ok().as_deref(), exe, &root, &session, token.as_deref()) {
+                        Ok(true) => return done(PeerDone::Started(root)),
+                        Ok(false) => Ok(()),
+                        Err(why) => Err(why),
+                    }
+                }
+            };
+            done(PeerDone::Went(went))
         },
-        move |message| went(Err(message)),
+        move |message| done(PeerDone::Went(Err(message))),
     );
     if let Err(message) = started {
         ctx.editor.set_message(message);
     }
 }
 
+/// Has the Glyph of the project at `root` go on with the conversation, one
+/// started for it if none has a socket in `dir`; whether one was.
+fn take_up(
+    dir: Option<&Path>,
+    exe: Result<PathBuf, String>,
+    root: &Path,
+    session: &str,
+    token: Option<&str>,
+) -> Result<bool, String> {
+    if !root.is_dir() {
+        return Err(format!("{} no longer exists", root.display()));
+    }
+    if let Some(dir) = dir {
+        let path = instance::socket_of(dir, &session::key_in(None, root));
+        if instance::take_up(&path, session, token)? {
+            return Ok(false);
+        }
+    }
+    if !is_session(session) {
+        return Err("what names the conversation cannot be used".to_owned());
+    }
+    let mut command = project::command(&exe?, root, token);
+    command.args([RESUME, session]);
+    project::start(command)
+        .map(|()| true)
+        .map_err(|err| format!("cannot start Glyph: {err}"))
+}
+
 impl App {
     /// Has another editor open a window with the focus, once the compositor
     /// gave a token for it.
-    pub(super) fn go_elsewhere(&mut self, editor: String, conversation: Option<u64>) {
-        let to = Elsewhere {
-            editor,
-            conversation,
-        };
+    pub(super) fn go_elsewhere(&mut self, to: Elsewhere) {
         if let Some(token) = self.ask_token() {
             self.agent.going.push(Going {
                 token,
@@ -232,6 +279,9 @@ pub(crate) fn shown(request: &AgentRequest) -> Shown {
         | AgentRequest::WatchEditors
         | AgentRequest::LeaveEditors
         | AgentRequest::OpenElsewhere { .. }
+        | AgentRequest::WatchTerminals { .. }
+        | AgentRequest::ListClosed { .. }
+        | AgentRequest::TakeUp { .. }
         | AgentRequest::ReadComments { .. }
         | AgentRequest::KeepComments { .. } => Shown::Nothing,
     }
@@ -239,9 +289,12 @@ pub(crate) fn shown(request: &AgentRequest) -> Shown {
 
 pub(super) const fn route(request: &AgentRequest) -> Route {
     match request {
-        // Of the editors on this computer.
+        // Of this computer.
         AgentRequest::WatchEditors
         | AgentRequest::LeaveEditors
+        | AgentRequest::WatchTerminals { .. }
+        | AgentRequest::ListClosed { .. }
+        | AgentRequest::TakeUp { .. }
         | AgentRequest::OpenElsewhere { .. } => Route::Here,
         _ => Route::Refused("agents are not available over ssh"),
     }

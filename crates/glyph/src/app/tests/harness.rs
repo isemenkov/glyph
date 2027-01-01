@@ -207,6 +207,7 @@ pub(super) struct Setup {
     file: Option<PathBuf>,
     target: Option<String>,
     activation: Option<String>,
+    resume: Option<String>,
     run: Option<PathBuf>,
     pub(super) desktop: FakeDesktop,
 }
@@ -229,6 +230,7 @@ impl Setup {
             file: None,
             target: None,
             activation: None,
+            resume: None,
             run: None,
             desktop: FakeDesktop::default(),
         };
@@ -265,6 +267,12 @@ impl Setup {
 
     pub(super) fn activation(mut self, token: &str) -> Self {
         self.activation = Some(token.to_owned());
+        self
+    }
+
+    /// Starts to go on with a conversation.
+    pub(super) fn resuming(mut self, session: &str) -> Self {
+        self.resume = Some(session.to_owned());
         self
     }
 
@@ -321,6 +329,9 @@ impl Setup {
         let root = target.is_none().then(|| walk::project_root(&self.project));
         if let Some(root) = &root {
             editor.set_directories(self.project.clone(), root.clone());
+        }
+        if let Some(session) = self.resume.take() {
+            editor.take_up_agent(session);
         }
         let undo = crate::undo_files(&paths, target.as_ref());
         let paths = paths.unwrap_or_else(|err| panic!("{err}"));

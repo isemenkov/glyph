@@ -29,6 +29,12 @@ pub struct AgentReport {
     pub project: String,
     /// The project's folder as shown, with the host of a remote one.
     pub place: String,
+    /// That folder; `None` without one and for one on another computer.
+    #[serde(default, with = "path_text::optional")]
+    pub root: Option<PathBuf>,
+    /// The id of its process, which tells the agents it started.
+    #[serde(default)]
+    pub process: Option<u32>,
     pub accounts: Vec<AccountReport>,
     pub conversations: Vec<ConversationReport>,
 }
@@ -88,6 +94,9 @@ pub enum LimitStand {
 pub struct ConversationReport {
     /// What its editor knows it by.
     pub id: u64,
+    /// What the agent knows it by, once it said so.
+    #[serde(default)]
+    pub session: Option<String>,
     /// Its first prompt, cut; `None` before there is one.
     pub first: Option<String>,
     /// The config folder of its account.
@@ -252,6 +261,7 @@ impl Conversation {
         let works = stands == Standing::Works;
         ConversationReport {
             id: self.id,
+            session: self.session.clone(),
             first: self
                 .first
                 .as_deref()
@@ -294,6 +304,8 @@ impl Editor {
             let host = self.remote().map(|remote| format!("{}:", remote.host));
             format!("{}{}", host.unwrap_or_default(), self.root_label(root))
         };
+        let here = self.remote().is_none() && !root.as_os_str().is_empty();
+        let root = here.then(|| root.to_path_buf());
         let accounts = self.accounts_known().into_iter().map(|(folder, known)| {
             let name = self.account_name(folder.as_deref()).unwrap_or_default();
             account(folder, name, known)
@@ -307,6 +319,8 @@ impl Editor {
             accounts: accounts.collect(),
             conversations: conversations.collect(),
             place: conversation::one_line(&place),
+            root,
+            process: Some(std::process::id()),
         }
     }
 }
@@ -342,6 +356,8 @@ mod tests {
         let report = AgentReport {
             project: "glyph".to_owned(),
             place: "~/glyph".to_owned(),
+            root: Some(PathBuf::from("/h/glyph")),
+            process: Some(7),
             accounts: vec![AccountReport {
                 folder: Some(PathBuf::from("/h/ä")),
                 name: "work".to_owned(),
@@ -357,6 +373,7 @@ mod tests {
             }],
             conversations: vec![ConversationReport {
                 id: 3,
+                session: Some("s".to_owned()),
                 first: Some("a \"quoted\" prompt".to_owned()),
                 account: None,
                 model: None,
@@ -374,6 +391,13 @@ mod tests {
         assert!(!text.contains('\n'));
         let read: AgentReport = serde_json::from_str(&text).unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(read, report);
+    }
+
+    #[test]
+    fn a_report_without_what_came_later_is_read() {
+        let text = r#"{"project":"p","place":"~/p","accounts":[],"conversations":[]}"#;
+        let read: AgentReport = serde_json::from_str(text).unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!((read.root, read.process), (None, None));
     }
 
     #[test]

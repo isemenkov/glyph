@@ -1,11 +1,12 @@
 //! One Glyph per project: the first start in a project root listens on
 //! a socket in the runtime dir, and a later start there hands its files
 //! and activation token to it and exits, so the running Glyph opens a
-//! linked window instead. Other running Glyphs ask it there to show a
+//! linked window instead; so does one that is to go on with a conversation
+//! of the project. Other running Glyphs ask it there to show a
 //! conversation, and what it says of its conversations.
 //!
 //! Each connection begins with one JSON line, `{"ask": "open", "version":
-//! 1, "files": [...], "token": ..., "conversation": ...}` or `{"ask":
+//! 1, "files": [...], "token": ..., "conversation": ..., "session": ...}` or `{"ask":
 //! "watch", "version": 1}`, and gets one back, `{"ok": true}` or `{"ok":
 //! false, "error": ...}`. After a `watch` the reports follow, a line each,
 //! for as long as the connection is open.
@@ -47,7 +48,8 @@ struct FilePath(#[serde(with = "path_text::serde")] PathBuf);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "ask", rename_all = "lowercase", deny_unknown_fields)]
 enum Handoff {
-    /// Open a window, which shows the files, or the conversation.
+    /// Open a window, which shows the files, or the conversation open or to
+    /// be taken up again.
     Open {
         version: u32,
         files: Vec<FilePath>,
@@ -55,12 +57,49 @@ enum Handoff {
         token: Option<String>,
         #[serde(default)]
         conversation: Option<u64>,
+        /// What the agent knows a conversation that is not open by.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        session: Option<String>,
     },
     /// Say what becomes of the conversations.
     Watch { version: u32 },
 }
 
 impl Handoff {
+    fn open(token: Option<&str>) -> Self {
+        Self::Open {
+            version: VERSION,
+            files: Vec::new(),
+            token: token.map(str::to_owned),
+            conversation: None,
+            session: None,
+        }
+    }
+
+    fn files(paths: &[PathBuf], token: Option<&str>) -> Self {
+        let mut open = Self::open(token);
+        if let Self::Open { files, .. } = &mut open {
+            *files = paths.iter().cloned().map(FilePath).collect();
+        }
+        open
+    }
+
+    fn conversation(id: Option<u64>, token: Option<&str>) -> Self {
+        let mut open = Self::open(token);
+        if let Self::Open { conversation, .. } = &mut open {
+            *conversation = id;
+        }
+        open
+    }
+
+    fn session(name: &str, token: Option<&str>) -> Self {
+        let mut open = Self::open(token);
+        if let Self::Open { session, .. } = &mut open {
+            *session = Some(name.to_owned());
+        }
+        open
+    }
+
     const fn version(&self) -> u32 {
         match self {
             Self::Open { version, .. } | Self::Watch { version } => *version,
@@ -75,12 +114,14 @@ struct Reply {
     error: Option<String>,
 }
 
-/// What a joining start handed over: absolute paths and the token its
-/// window takes the focus with.
+/// What a joining start handed over: absolute paths, the token its window
+/// takes the focus with, and the conversation to go on with by what the agent
+/// knows it by.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Joined {
     pub(crate) files: Vec<PathBuf>,
     pub(crate) token: Option<String>,
+    pub(crate) session: Option<String>,
 }
 
 /// Another Glyph asks for a window with a conversation.
@@ -149,12 +190,30 @@ pub(crate) fn claim_on(
     files: &[PathBuf],
     token: Option<&str>,
 ) -> Claim {
+    claim_as(runtime, (target, root), &Handoff::files(files, token))
+}
+
+/// As `claim`, to go on with the conversation `session` of the project.
+pub(crate) fn claim_to_take_up(
+    runtime: Option<&Path>,
+    root: &Path,
+    session: &str,
+    token: Option<&str>,
+) -> Claim {
+    claim_as(runtime, (None, root), &Handoff::session(session, token))
+}
+
+fn claim_as(
+    runtime: Option<&Path>,
+    (target, root): (Option<&str>, &Path),
+    handoff: &Handoff,
+) -> Claim {
     let Some(runtime) = runtime.filter(|dir| !dir.as_os_str().is_empty()) else {
         warn!("XDG_RUNTIME_DIR is not set, so this Glyph does not link windows");
         return Claim::Alone;
     };
     let uid = rustix::process::getuid();
-    match claim_in(runtime, (target, root), files, token, uid) {
+    match claim_in(runtime, (target, root), handoff, uid) {
         Ok(claim) => claim,
         Err(err) => {
             warn!("cannot link windows of {}: {err}", root.display());
@@ -166,8 +225,7 @@ pub(crate) fn claim_on(
 fn claim_in(
     runtime: &Path,
     (target, root): (Option<&str>, &Path),
-    files: &[PathBuf],
-    token: Option<&str>,
+    handoff: &Handoff,
     uid: Uid,
 ) -> io::Result<Claim> {
     let dir = crate::askpass::socket_dir(Some(runtime.as_os_str()), uid)?;
@@ -176,7 +234,7 @@ fn claim_in(
     let path = socket_of(&dir, &key);
     match UnixStream::connect(&path) {
         Ok(stream) => {
-            hand_off(stream, files, token, None, TIMEOUT)?;
+            hand_off(stream, handoff, TIMEOUT)?;
             info!("handed over to the Glyph running in {}", root.display());
             Ok(Claim::Joined)
         }
@@ -227,21 +285,10 @@ fn lock(path: &Path) -> io::Result<File> {
     }
 }
 
-fn hand_off(
-    mut stream: UnixStream,
-    files: &[PathBuf],
-    token: Option<&str>,
-    conversation: Option<u64>,
-    wait: Duration,
-) -> io::Result<()> {
+fn hand_off(mut stream: UnixStream, handoff: &Handoff, wait: Duration) -> io::Result<()> {
     stream.set_read_timeout(Some(wait))?;
     stream.set_write_timeout(Some(TIMEOUT))?;
-    stream.write_all(&line_of(&Handoff::Open {
-        version: VERSION,
-        files: files.iter().cloned().map(FilePath).collect(),
-        token: token.map(str::to_owned),
-        conversation,
-    })?)?;
+    stream.write_all(&line_of(handoff)?)?;
     let mut answer = String::new();
     BufReader::new(stream.take(MAX_LINE)).read_line(&mut answer)?;
     accepted(answer.as_bytes()).map_err(io::Error::other)
@@ -275,17 +322,44 @@ pub(crate) fn go_to(
     conversation: Option<u64>,
     token: Option<&str>,
 ) -> Result<(), String> {
-    UnixStream::connect(path)
-        .and_then(|stream| hand_off(stream, &[], token, conversation, SHOW_WAIT))
-        .map_err(|err| match err.kind() {
-            io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound => {
-                "that Glyph has ended".to_owned()
-            }
-            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => {
-                "that Glyph does not answer".to_owned()
-            }
-            _ => err.to_string(),
-        })
+    let asked = ask(path, &Handoff::conversation(conversation, token))?;
+    asked
+        .then_some(())
+        .ok_or_else(|| "that Glyph has ended".to_owned())
+}
+
+/// Has the Glyph listening at `path` go on with the conversation `session`
+/// in a window that takes the focus with `token`; false when none listens.
+pub(crate) fn take_up(path: &Path, session: &str, token: Option<&str>) -> Result<bool, String> {
+    ask(path, &Handoff::session(session, token))
+}
+
+/// Hands this to the Glyph listening at `path`; false when none does.
+fn ask(path: &Path, handoff: &Handoff) -> Result<bool, String> {
+    let stream = match UnixStream::connect(path) {
+        Ok(stream) => stream,
+        Err(err)
+            if matches!(
+                err.kind(),
+                io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound
+            ) =>
+        {
+            return Ok(false);
+        }
+        Err(err) => return Err(err.to_string()),
+    };
+    match hand_off(stream, handoff, SHOW_WAIT) {
+        Ok(()) => Ok(true),
+        Err(err)
+            if matches!(
+                err.kind(),
+                io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+            ) =>
+        {
+            Err("that Glyph does not answer".to_owned())
+        }
+        Err(err) => Err(err.to_string()),
+    }
 }
 
 type Deliver = Box<dyn Fn(Arrival) + Send>;
@@ -451,10 +525,16 @@ fn answer(stream: UnixStream, uid: Uid, take: impl FnOnce(Arrival)) {
             token,
             asker: Asker(stream),
         })),
-        Ok(Handoff::Open { files, token, .. }) => {
+        Ok(Handoff::Open {
+            files,
+            token,
+            session,
+            ..
+        }) => {
             take(Arrival::Joined(Joined {
                 files: files.into_iter().map(|file| file.0).collect(),
                 token,
+                session,
             }));
             reply(&stream, Ok(()));
         }
