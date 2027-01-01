@@ -40,14 +40,15 @@ pub enum AgentRequest {
     Ask { conversation: u64, message: Vec<u8> },
     /// Start an agent that is only asked, with the account in the folder
     /// `account` or the one it takes by itself: the messages `first`, whose
-    /// answers come soon, and `last`, which may take minutes. What it says
+    /// answers come soon, and `last`, which may take minutes, unless that is
+    /// not wanted. What it says
     /// goes to `Editor::agent_usage_events` with `ask`, its end to
     /// `Editor::agent_usage_over`.
     AskUsage {
         ask: u64,
         account: Option<PathBuf>,
         first: Vec<Vec<u8>>,
-        last: Vec<u8>,
+        last: Option<Vec<u8>>,
     },
     /// End the agent that is only asked; it answers nothing any more.
     EndUsage { ask: u64 },

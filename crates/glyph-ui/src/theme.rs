@@ -83,6 +83,8 @@ pub struct Theme {
     pub agent_command_background: Rgba,
     pub agent_done: Rgba,
     pub agent_muted: Rgba,
+    /// The box with the status over a conversation, which shines through.
+    pub agent_status_background: Rgba,
     /// A label jump's label text, the cell under it, a label shown before
     /// the second character, and the pairs it marks.
     pub jump_label: Rgba,
@@ -400,6 +402,7 @@ impl Default for Theme {
             agent_command_background: Rgba::new(0x00, 0x00, 0x00, 0x66),
             agent_done: Rgba::rgb(0x73, 0xbd, 0x79),
             agent_muted: Rgba::rgb(0x96, 0x9a, 0xa2),
+            agent_status_background: Rgba::new(0x2b, 0x2d, 0x30, 0xed),
             jump_label: Rgba::rgb(0x1e, 0x1f, 0x22),
             jump_label_background: Rgba::rgb(0xcf, 0x8e, 0x6d),
             jump_label_preview: Rgba::rgb(0x86, 0x8a, 0x91),

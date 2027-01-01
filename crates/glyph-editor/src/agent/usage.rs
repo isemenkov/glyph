@@ -29,8 +29,8 @@ const PAGE_NAME: &str = "Claude usage";
 /// What the ids of the two requests for usage end with.
 const LIMITS: &str = "limits";
 const CAUSES: &str = "causes";
-/// How long the numbers on the page are new enough for a turn that ends, and
-/// for going back to it.
+/// How long numbers are new enough for going back to the page, or to a
+/// conversation with a box that shows them.
 const FRESH: Duration = Duration::from_mins(1);
 /// Chars of the first prompt in the title of its part.
 const TITLE_CHARS: usize = 60;
@@ -63,10 +63,19 @@ pub(super) struct Known {
     pub(super) causes: Option<Causes>,
     /// Who was asked for the limits and has not answered yet.
     waits: Option<Asked>,
+    /// When the limits were asked for last.
+    asked: Option<Instant>,
     /// The agent that is only asked, until it ended.
-    probe: Option<u64>,
+    probe: Option<Probe>,
     /// The windows warned about, until they reset.
     warned: BTreeMap<Span, u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Probe {
+    ask: u64,
+    /// It is asked what used the limits too.
+    causes: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,8 +89,8 @@ impl Known {
         self.waits.is_some()
     }
 
-    pub(super) const fn reads_causes(&self) -> bool {
-        self.probe.is_some()
+    pub(super) fn reads_causes(&self) -> bool {
+        self.probe.is_some_and(|probe| probe.causes)
     }
 
     /// Takes an answer for what it says of the account.
@@ -156,7 +165,7 @@ fn limit_name(span: &Span) -> String {
 }
 
 /// The time now, in seconds since 1970.
-fn now() -> u64 {
+pub(super) fn now() -> u64 {
     u64::try_from(list::seconds()).unwrap_or_default()
 }
 
@@ -192,17 +201,18 @@ impl Editor {
             .map(Path::to_path_buf)
     }
 
+    /// What is known of the account of a conversation.
+    pub(super) fn known_of(&self, open: &Conversation) -> Option<&Known> {
+        let account = self.usage_account(open.account.as_deref());
+        self.agents.usages.known.get(&account)
+    }
+
     /// What the status line of the prompt says of the limits and the
     /// context, the part to leave out first at the end.
     pub(super) fn usage_status(&self, open: &Conversation) -> Vec<String> {
         let now = now();
-        let account = self.usage_account(open.account.as_deref());
-        let windows = self
-            .agents
-            .usages
-            .known
-            .get(&account)
-            .map_or(&[][..], |known| &known.windows);
+        let known = self.known_of(open);
+        let windows = known.map_or(&[][..], |known| &known.windows);
         let part = |span: &Span, name: &str| {
             let window = windows.iter().find(|window| window.span == *span)?;
             Some(format!("{name} {}", page::percent(used(window, now)?)))
@@ -272,31 +282,63 @@ impl Editor {
             Ok(usage) => known.take(usage.plan),
             Err(why) => known.failed = Some(conversation::one_line(&why)),
         }
+        if known.planless && known.login.is_none() {
+            self.ask_agent(id, glyph_agent::login(LIMITS));
+        }
+    }
+
+    /// What the agent of the current conversation signs in with.
+    pub(super) fn agent_login(&mut self, login: Option<Login>) {
+        if let Some(open) = &self.agents.open {
+            let account = self.usage_account(open.account.as_deref());
+            self.agents.usages.known.entry(account).or_default().login = login;
+        }
     }
 
     /// The turn of the current conversation is over: its numbers changed.
-    /// Those of the limits are asked for only while the page shows them.
+    /// The price and the tokens come with those of the limits.
     pub(super) fn ask_usage_after_turn(&mut self) {
         let Some(open) = &self.agents.open else {
             return;
         };
         let (id, folder) = (open.id, open.account.clone());
         self.ask_agent(id, glyph_agent::context(&id.to_string()));
-        let clock = self.agents.clock;
-        let fresh = clock
-            .zip(self.agents.usages.asked)
-            .is_some_and(|(now, asked)| now.saturating_duration_since(asked) < FRESH);
-        if fresh || !self.usage_is_in_view() {
-            return;
+        if self.usage_is_in_view() {
+            self.agents.usages.asked = self.agents.clock;
         }
-        self.agents.usages.asked = clock;
         self.ask_limits_of(id, folder.as_deref());
+    }
+
+    /// Asks for the limits of the conversations whose box came into view,
+    /// unless they are new enough or an answer is due.
+    pub(super) fn ask_for_status_boxes(&mut self) {
+        for id in self.new_status_boxes() {
+            let Some(open) = self.conversation(id) else {
+                continue;
+            };
+            let account = self.usage_account(open.account.as_deref());
+            let now = self.agents.clock.unwrap_or_else(Instant::now);
+            let known = self.agents.usages.known.get(&account);
+            let known = known.is_some_and(|known| {
+                let fresh = |asked| now.saturating_duration_since(asked) < FRESH;
+                known.waits() || known.probe.is_some() || known.asked.is_some_and(fresh)
+            });
+            if known {
+                continue;
+            }
+            match self.asked_for(&account) {
+                Some((id, folder)) => self.ask_limits_of(id, folder.as_deref()),
+                None => self.start_probe(account, true, false),
+            }
+        }
     }
 
     fn ask_limits_of(&mut self, conversation: u64, folder: Option<&Path>) {
         let account = self.usage_account(folder);
+        let now = self.agents.clock.unwrap_or_else(Instant::now);
         let known = self.agents.usages.known.entry(account).or_default();
         known.waits = Some(Asked::Conversation(conversation));
+        known.asked = Some(now);
         self.ask_agent(conversation, glyph_agent::usage(LIMITS, false));
     }
 
@@ -321,7 +363,7 @@ impl Editor {
     }
 
     /// Goes to the page, opened unless it is.
-    fn show_usage(&mut self, now: Instant) {
+    pub(super) fn show_usage(&mut self, now: Instant) {
         self.follow_agent_focus();
         let old = self.agents.usages.page;
         let document = old.unwrap_or_else(|| self.open_usage_page());
@@ -424,36 +466,51 @@ impl Editor {
                 self.ask_limits_of(*id, folder.as_deref());
             }
             let known = self.agents.usages.known.entry(account.clone()).or_default();
-            if known.probe.is_some() {
-                continue;
+            match known.probe {
+                Some(probe) if probe.causes => continue,
+                Some(Probe { ask, .. }) => {
+                    known.probe = None;
+                    self.requests
+                        .push(Request::Agent(AgentRequest::EndUsage { ask }));
+                }
+                None => {}
             }
-            let mut first = vec![glyph_agent::login(LIMITS)];
-            if runs.is_none() {
-                known.waits = Some(Asked::Probe);
-                first.push(glyph_agent::usage(LIMITS, false));
-            }
-            let ask = self.agents.next_ask();
-            if let Some(known) = self.agents.usages.known.get_mut(&account) {
-                known.probe = Some(ask);
-            }
-            let accounts = &self.agents.accounts;
-            let own = accounts.own == account;
-            let named = accounts
-                .folders()
-                .iter()
-                .any(|of| Some(of) == account.as_ref());
-            self.requests.push(Request::Agent(AgentRequest::AskUsage {
-                ask,
-                account: account.filter(|_| named || !own),
-                first,
-                last: glyph_agent::usage(CAUSES, true),
-            }));
+            self.start_probe(account, runs.is_none(), true);
         }
+    }
+
+    /// Starts an agent that is only asked: for the login, and if wanted for
+    /// the limits and for what used them.
+    fn start_probe(&mut self, account: Account, limits: bool, causes: bool) {
+        let ask = self.agents.next_ask();
+        let now = self.agents.clock.unwrap_or_else(Instant::now);
+        let known = self.agents.usages.known.entry(account.clone()).or_default();
+        known.probe = Some(Probe { ask, causes });
+        let mut first = vec![glyph_agent::login(LIMITS)];
+        if limits {
+            known.waits = Some(Asked::Probe);
+            known.asked = Some(now);
+            first.push(glyph_agent::usage(LIMITS, false));
+        }
+        let accounts = &self.agents.accounts;
+        let own = accounts.own == account;
+        let named = accounts
+            .folders()
+            .iter()
+            .any(|of| Some(of) == account.as_ref());
+        self.requests.push(Request::Agent(AgentRequest::AskUsage {
+            ask,
+            account: account.filter(|_| named || !own),
+            first,
+            last: causes.then(|| glyph_agent::usage(CAUSES, true)),
+        }));
     }
 
     fn probed(&mut self, ask: u64) -> Option<&mut Known> {
         let known = &mut self.agents.usages.known;
-        known.values_mut().find(|known| known.probe == Some(ask))
+        known
+            .values_mut()
+            .find(|known| known.probe.is_some_and(|probe| probe.ask == ask))
     }
 
     /// What the agent said that `AgentRequest::AskUsage` started.
@@ -492,11 +549,14 @@ impl Editor {
         let Some(known) = self.probed(ask) else {
             return;
         };
+        let causes = known.reads_causes();
         known.probe = None;
         let Some(end) = end else {
             return;
         };
-        known.causes = None;
+        if causes {
+            known.causes = None;
+        }
         if known
             .waits
             .take_if(|waits| *waits == Asked::Probe)
@@ -619,7 +679,7 @@ impl Editor {
     }
 
     /// The page is closed: what was only asked for it ends, and answers do
-    /// not bring it back.
+    /// not bring it back. A box in view that waited for them asks again.
     pub(super) fn usage_page_closed(&mut self, document: DocumentId) {
         let usages = &mut self.agents.usages;
         if usages.page.take_if(|page| *page == document).is_none() {
@@ -627,10 +687,15 @@ impl Editor {
         }
         usages.asked = None;
         for known in usages.known.values_mut() {
-            known.waits.take_if(|waits| *waits == Asked::Probe);
-            if let Some(ask) = known.probe.take() {
-                self.requests
-                    .push(Request::Agent(AgentRequest::EndUsage { ask }));
+            let Some(Probe { ask, .. }) = known.probe.take_if(|probe| probe.causes) else {
+                continue;
+            };
+            self.requests
+                .push(Request::Agent(AgentRequest::EndUsage { ask }));
+            let waited = known.waits.take_if(|waits| *waits == Asked::Probe);
+            if waited.is_some() {
+                known.asked = None;
+                self.agents.boxes.forget();
             }
         }
     }

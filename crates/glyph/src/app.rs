@@ -15,9 +15,9 @@ use glyph_editor::{
 };
 use glyph_render::{Drawn, Rect, Rgba, TextSettings, TextSystem};
 use glyph_ui::{
-    Bar, BreadcrumbsMode, CommentBox, Compositor, DashboardBox, DockPane, FrameInput, HBar, Hit,
-    LineNumbers as UiLineNumbers, Minibuffer, Options, Panes, Picker as PickerBox, Popup,
-    TabBar as TabBarBox, TabBarMode, Theme, Viewport as PaneViewport,
+    AgentStatusBox, Bar, BreadcrumbsMode, CommentBox, Compositor, DashboardBox, DockPane,
+    FrameInput, HBar, Hit, LineNumbers as UiLineNumbers, Minibuffer, Options, Panes,
+    Picker as PickerBox, Popup, TabBar as TabBarBox, TabBarMode, Theme, Viewport as PaneViewport,
 };
 use log::{LevelFilter, debug, info, warn};
 use wgpu::PresentMode;
@@ -340,6 +340,7 @@ pub(crate) fn theme(
         agent_command_background: rgba(colors.agent_command_background),
         agent_done: rgba(colors.agent_done),
         agent_muted: rgba(colors.agent_muted),
+        agent_status_background: rgba(colors.agent_status_background),
         jump_label: rgba(colors.jump_label),
         jump_label_background: rgba(colors.jump_label_background),
         jump_label_preview: rgba(colors.jump_label_preview),
@@ -385,6 +386,7 @@ fn apply_settings(editor: &mut Editor, config: &Config, host: &Host) {
     editor.set_code_blocks(config.code_blocks);
     editor.set_tab_width(config.tab_width.into());
     editor.set_color_preview(config.color_preview);
+    editor.set_agent_status(config.agent_status);
     editor.set_semantic_tokens(config.lsp.semantic_tokens);
     editor.set_inlay_hints(config.lsp.inlay_hints);
     editor.set_code_lens(config.lsp.code_lens);
@@ -504,6 +506,7 @@ fn new_compositor(theme: Theme) -> Compositor {
     let mut compositor = Compositor::new(theme);
     compositor.push(Box::new(TabBarBox::new()));
     compositor.push(Box::new(Panes::new()));
+    compositor.push(Box::new(AgentStatusBox::new()));
     compositor.push(Box::new(DockPane::new(DockSide::Left)));
     compositor.push(Box::new(DockPane::new(DockSide::Right)));
     compositor.push(Box::new(DockPane::new(DockSide::Bottom)));
@@ -1628,6 +1631,7 @@ impl App {
                 (result, Some(Held::HThumb { view, grab }))
             }
             Hit::Status { view } => (self.editor.click_status(view), None),
+            Hit::AgentStatus { view } => (self.editor.click_agent_status(view, now), None),
             Hit::Breadcrumb { view, part } => (self.editor.click_breadcrumb(view, part, now), None),
             Hit::Tab { document } | Hit::TabEdge { document, .. } => {
                 (self.editor.click_tab(document), None)
@@ -1698,6 +1702,7 @@ impl App {
         | Hit::Scrollbar { view, .. }
         | Hit::HScrollbar { view, .. }
         | Hit::Status { view }
+        | Hit::AgentStatus { view }
         | Hit::Breadcrumb { view, .. }) = self.hit()
         else {
             return;

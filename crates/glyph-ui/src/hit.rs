@@ -39,6 +39,10 @@ pub enum Hit {
     Status {
         view: ViewId,
     },
+    /// The box with the status of the agent over a conversation.
+    AgentStatus {
+        view: ViewId,
+    },
     /// A part of the breadcrumbs over the view; a `…` stands for the
     /// innermost part it hides.
     Breadcrumb {

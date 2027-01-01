@@ -70,6 +70,7 @@ pub use agent::list::{AgentRow, Found, Resumed};
 pub use agent::look::{AgentBox, AgentLine, AgentLook, AgentTone};
 pub use agent::review::saved::{SavedConversation, SavedReview};
 pub use agent::review::{ChangedBy, ReviewAsk, ReviewFile, ReviewList, ReviewRange, Snapshot};
+pub use agent::status_box::{AgentStatusBar, AgentStatusBox, AgentStatusRow};
 pub use agent::{AgentEnd, AgentStatus};
 pub use breadcrumbs::{BreadcrumbPart, Breadcrumbs, Crumb, SYMBOLS_DEBOUNCE};
 pub use code_block::{BlockEdges, CodeBlock, CodeBlocks};

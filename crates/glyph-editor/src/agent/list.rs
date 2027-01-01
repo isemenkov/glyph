@@ -312,6 +312,7 @@ impl Editor {
         }
         self.refresh_agent_list();
         self.refresh_agent_tasks();
+        self.ask_for_status_boxes();
         self.sync_usage_page();
         self.sync_step_rows();
     }

@@ -36,7 +36,7 @@ pub(super) struct Asking<T> {
     pub(super) account: Option<PathBuf>,
     pub(super) folders: ConfigFolders,
     pub(super) first: Vec<Vec<u8>>,
-    pub(super) last: Vec<u8>,
+    pub(super) last: Option<Vec<u8>>,
     /// Closes when the agent is to end.
     pub(super) closed: Receiver<()>,
     pub(super) events: Spawner<T>,
@@ -146,17 +146,17 @@ impl<T: From<AgentDone> + Send + 'static> Asking<T> {
     }
 
     async fn talk(&self, stdin: &mut ChildStdin, mut stdout: ChildStdout) -> Over {
-        for message in self.first.iter().chain([&self.last]) {
+        for message in self.first.iter().chain(&self.last) {
             if let Err(err) = write(stdin, message).await {
                 return Over::Write(err);
             }
         }
         let mut reader = Reader::new();
         let mut answers = 0;
-        for (wanted, wait) in [
-            (self.first.len(), FIRST_WAIT),
-            (self.first.len() + 1, LAST_WAIT),
-        ] {
+        let first = (self.first.len(), FIRST_WAIT);
+        let last = self.last.as_ref();
+        let last = last.map(|_| (self.first.len() + 1, LAST_WAIT));
+        for (wanted, wait) in std::iter::once(first).chain(last) {
             let read = self.read(&mut stdout, &mut reader, &mut answers, wanted);
             match within(wait, read).await {
                 Some(true) => {}

@@ -42,8 +42,9 @@ pub enum HostState {
 /// `diagnostic-error`, or `<host> is not answering  12s` in
 /// `diagnostic-warning`), dimmed. The commit
 /// message document shows as `commit`, the prompt to an agent as what the
-/// agent is and does, how much of its limits and context is used (the
-/// first to go where there is no room), with its keys in place of the language, encoding and
+/// agent is and does, how much of its limits and context is used, and the
+/// price and tokens (the first to go where there is no room; alone while a
+/// box over the conversation says the rest), with its keys in place of the language, encoding and
 /// line ending. A conversation with an agent that waits for the user
 /// elsewhere stands before the right text, cut to the room there is, and
 /// takes that of the language, encoding and line ending. A view waiting
@@ -73,8 +74,8 @@ impl StatusBar {
         Self::texts_with(editor, id, icons, usize::MAX)
     }
 
-    /// As `texts`, with at most the first `usage` parts about the limits
-    /// and the context of an agent.
+    /// As `texts`, with at most the first `usage` parts about the limits,
+    /// the context and the price of an agent.
     fn texts_with(editor: &Editor, id: ViewId, icons: bool, usage: usize) -> (String, String) {
         let Some((view, document)) = editor
             .view(id)
@@ -86,6 +87,7 @@ impl StatusBar {
         let agent = editor.agent_status(view.document());
         let file = match (&agent, editor.git_message_name(view.document())) {
             (Some(agent), _) => std::iter::once(&agent.text)
+                .filter(|text| !text.is_empty())
                 .chain(agent.usage.iter().take(usage))
                 .map(String::as_str)
                 .collect::<Vec<_>>()

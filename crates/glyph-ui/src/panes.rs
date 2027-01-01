@@ -334,14 +334,14 @@ impl Drawn {
 }
 
 /// One pane's place in the window.
-struct Pane {
-    view: ViewId,
+pub(crate) struct Pane {
+    pub(crate) view: ViewId,
     focused: bool,
     area: Rect,
     /// Empty without breadcrumbs.
     header: Rect,
     gutter: Rect,
-    text: Rect,
+    pub(crate) text: Rect,
     status: Rect,
 }
 
@@ -479,7 +479,7 @@ impl Panes {
     /// pane shorter than its status line is all status line, one
     /// narrower than its gutter all gutter. The breadcrumbs take the top
     /// of a pane with room for them, a text row and the status line.
-    fn panes(editor: &Editor, area: Rect, frame: &Frame<'_>) -> Vec<Pane> {
+    pub(crate) fn panes(editor: &Editor, area: Rect, frame: &Frame<'_>) -> Vec<Pane> {
         let status = StatusBar::height(frame.line_height);
         let header = if frame.options.breadcrumbs == BreadcrumbsMode::Off {
             0.0

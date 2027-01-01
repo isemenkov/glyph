@@ -112,7 +112,7 @@ impl Talk {
                     first,
                     last,
                 } => {
-                    assert_eq!(last, glyph_agent::usage("causes", true));
+                    assert_eq!(last, Some(glyph_agent::usage("causes", true)));
                     probes.push((ask, account, first));
                 }
                 _ => {}
@@ -165,6 +165,29 @@ fn the_status_line_has_what_is_known() {
 }
 
 #[test]
+fn price_and_tokens_come_last_once_told() {
+    let mut talk = Talk::started();
+    talk.event(context(0.31));
+    talk.event(Event::Usage {
+        id: "limits".to_owned(),
+        usage: Ok(Box::new(Usage {
+            taken: Some(Taken {
+                price: Some(0.42),
+                models: vec![glyph_agent::ModelTokens {
+                    model: "claude-opus-5-6".to_owned(),
+                    read: 20_000,
+                    cached: 100_000,
+                    written: 8_000,
+                }],
+                ..Taken::default()
+            }),
+            ..Usage::default()
+        })),
+    });
+    assert_eq!(talk.parts(), ["context 31%", "about $0.42", "128k tokens"]);
+}
+
+#[test]
 fn without_a_plan_only_the_context_shows() {
     let mut talk = Talk::started();
     talk.event(limits(vec![window(Span::FiveHours, 0.42, soon())]));
@@ -210,7 +233,7 @@ fn a_limit_near_again_after_its_reset_is_said_again() {
 }
 
 #[test]
-fn the_context_is_asked_for_after_each_turn_and_the_limits_only_in_view() {
+fn the_context_and_the_limits_are_asked_for_after_each_turn() {
     let mut talk = Talk::started();
     for _ in 0..2 {
         talk.keys("g o ret");
@@ -219,25 +242,28 @@ fn the_context_is_asked_for_after_each_turn_and_the_limits_only_in_view() {
         talk.event(Event::End(End::Done));
         assert_eq!(
             talk.usage_asked(),
-            (vec![glyph_agent::context("1")], Vec::new())
+            (
+                vec![
+                    glyph_agent::context("1"),
+                    glyph_agent::usage("limits", false)
+                ],
+                Vec::new()
+            )
         );
     }
 }
 
 #[test]
-fn turns_ask_for_the_limits_at_most_once_a_minute() {
+fn a_turn_asks_anew_while_the_page_is_in_view() {
     let mut talk = Talk::rested();
     talk.usage();
     talk.usage_asked();
     let context = glyph_agent::context("1");
     let both = [context, glyph_agent::usage("limits", false)];
-    talk.event(Event::End(End::Done));
-    assert_eq!(talk.usage_asked().0, both[..1]);
-    talk.now += Duration::from_mins(1);
-    talk.event(Event::End(End::Done));
-    assert_eq!(talk.usage_asked().0, both);
-    talk.event(Event::End(End::Done));
-    assert_eq!(talk.usage_asked().0, both[..1]);
+    for _ in 0..2 {
+        talk.event(Event::End(End::Done));
+        assert_eq!(talk.usage_asked().0, both);
+    }
     talk.keys("r");
     assert_eq!(talk.usage_asked().0, both);
 }

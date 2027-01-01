@@ -352,9 +352,10 @@ Code, asked through its messages: Glyph calls no service and reads no
 login. Asking uses nothing of the plan.
 
 - **The status line** of the prompt ends with what is known: `5h 42% ·
-  week 18% · context 31%`. Where there is too little room `context` goes
-  first, then `week`, then `5h`, then the keys on the right. A number not
-  known, or of a window past its reset, is left out.
+  week 18% · context 31% · about $0.42 · 128k tokens`. Where there is too
+  little room the last goes first, then the keys on the right. A number not
+  known, or of a window past its reset, is left out. While the whole [status
+  box](#the-status-box) is shown only price, tokens and keys stand there.
 - **Limits belong to the account**: the newest answer or event of any of
   its conversations counts for all of them. Context and what was taken
   belong to the conversation.
@@ -367,13 +368,15 @@ login. Asking uses nothing of the plan.
   `r` asks again. It works without a conversation or a project. A refresh
   keeps the cursor on its line. The price is an estimate at API prices,
   and the page says so.
-- **When Glyph asks**: for the context after each turn; for the limits when
-  the page is opened, on `r`, when it is gone back to after a minute, and
-  after a turn while it is in view, at most once a minute. There is no
-  timer.
+- **When Glyph asks**: for the context, the limits, price and tokens after
+  each turn, from the agent under way; for the limits when the page is
+  opened, on `r`, when it is gone back to after a minute, and when a
+  conversation with a status box comes into view and its account was not
+  asked for a minute. There is no timer.
 - **Who is asked**: for the limits and the conversation an agent under way
   (`AgentRequest::Ask`, which starts no turn). For the rest, and for the
-  limits where none runs, a process of its own for each account
+  limits where none runs, a process of its own for each account, for the
+  status box without the question what used them
   (`AgentRequest::AskUsage`, `agent/usage.rs` in `glyph`): `claude` with
   `--safe-mode --no-session-persistence` in an empty folder
   ([files.md](files.md)). It gets no prompt, runs no hooks and keeps no
@@ -386,6 +389,40 @@ login. Asking uses nothing of the plan.
 - **A part missing** from an answer, or of another shape, says that Claude
   Code did not say; the others are shown. When no answer comes the last
   numbers stay, with their time and the reason.
+
+### The status box
+
+`agent/status_box.rs`, `agent_status.rs` in `glyph-ui`, change
+[386](../plans/changes/386-agent-status-box.md). A small box in the top right
+corner of each view of a conversation, on by default (`agent-status`,
+`toggle_agent_status`).
+
+- **What it says**: how the agent stands and the account, where accounts are
+  told apart; model, mode and tasks in the background; a bar with the share
+  used and the time until the reset for the five hours, the week and a weekly
+  limit of the model in use; a bar for the context. `Editor::agent_status_box`
+  gives the rows, `glyph-ui` draws them.
+- **How it stands**: `working 1:12` (time the user was waited for not
+  counted), `needs you`, `stopping`, `done in 2:40`, `stopped`, `limit
+  reached`, `failed`, `ready`, and for an earlier conversation `reads the
+  earlier text` and `cannot be resumed`.
+- **Bars** are in `info`, from 75 % or when Claude Code says the limit is near
+  in `warning`, from 90 % in `error`. They are muted with their numbers when
+  the last question got no answer. Without a plan the box says `paid by use`
+  or `not signed in` instead.
+- **Time until a reset**: `1 day, 5 hours`, `2 hours, 10 min`, `45 min`, under
+  30 min a timer, then `reset` and no share until the new one is told. It is
+  read from the system's clock for each frame, so neither a clock set anew nor
+  a computer that slept leaves a wrong one.
+- **Room**: it takes at most three quarters of the view's width and half its
+  height. With less it leaves out the row of the model, then the bars and long
+  times, then all but the status and the limit used most, then itself.
+- **A question** that waits is never under it: while a row of one would be,
+  the box is not drawn.
+- **The pointer**: a click opens the usage page, the wheel scrolls the
+  conversation.
+- **Waking up**: `activity_deadline` is the next change of a time in a box in
+  view, each second only for a turn or a timer.
 
 ## Rows of calls
 

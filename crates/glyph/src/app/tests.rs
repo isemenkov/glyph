@@ -194,6 +194,25 @@ fn color_preview_comes_from_the_config_and_reload_keeps_the_toggle() {
 }
 
 #[test]
+fn the_status_of_the_agent_comes_from_the_config_and_reload_keeps_the_toggle() {
+    let mut editor = Editor::with_builtin_commands();
+    let mut config = Config::defaults();
+    apply_settings(&mut editor, &config, &Host::of_process());
+    assert!(editor.agent_status_on());
+    config.agent_status = false;
+    apply_settings(&mut editor, &config, &Host::of_process());
+    assert!(!editor.agent_status_on());
+    editor
+        .run(
+            "toggle_agent_status",
+            glyph_editor::Invocation::new(Instant::now()),
+        )
+        .expect("toggled");
+    apply_settings(&mut editor, &config, &Host::of_process());
+    assert!(editor.agent_status_on());
+}
+
+#[test]
 fn inlay_hints_come_from_the_config_and_a_new_value_ends_the_toggle() {
     let mut editor = Editor::with_builtin_commands();
     let mut config = Config::defaults();
@@ -403,6 +422,7 @@ fn each_color_maps_to_its_theme_field() {
         agent_command_background: Color::rgba(98, 0, 0, 98),
         agent_done: Color::rgba(99, 0, 0, 99),
         agent_muted: Color::rgba(100, 0, 0, 100),
+        agent_status_background: Color::rgba(102, 0, 0, 102),
         jump_label: Color::rgba(61, 0, 0, 61),
         jump_label_background: Color::rgba(62, 0, 0, 62),
         jump_label_preview: Color::rgba(63, 0, 0, 63),
@@ -497,6 +517,7 @@ fn each_color_maps_to_its_theme_field() {
             agent_command_background: Rgba::new(98, 0, 0, 98),
             agent_done: Rgba::new(99, 0, 0, 99),
             agent_muted: Rgba::new(100, 0, 0, 100),
+            agent_status_background: Rgba::new(102, 0, 0, 102),
             jump_label: Rgba::new(61, 0, 0, 61),
             jump_label_background: Rgba::new(62, 0, 0, 62),
             jump_label_preview: Rgba::new(63, 0, 0, 63),

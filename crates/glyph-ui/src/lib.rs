@@ -1,3 +1,4 @@
+mod agent_status;
 mod breadcrumbs;
 mod code_block;
 mod comment_box;
@@ -24,6 +25,7 @@ mod status_bar;
 mod tab_bar;
 mod theme;
 
+pub use agent_status::AgentStatusBox;
 pub use comment_box::CommentBox;
 pub use component::{
     BreadcrumbsMode, Component, Frame, LineNumbers, Options, Places, Size, TabBarMode, Viewport,

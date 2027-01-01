@@ -665,7 +665,7 @@ impl Agents {
         ask: u64,
         account: Option<PathBuf>,
         first: Vec<Vec<u8>>,
-        last: Vec<u8>,
+        last: Option<Vec<u8>>,
     ) where
         T: From<AgentDone> + Send + 'static,
     {

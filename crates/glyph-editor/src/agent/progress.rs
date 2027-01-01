@@ -724,6 +724,29 @@ impl Progress {
         (summary(over, took, calls_made), changed)
     }
 
+    pub(super) const fn last(&self) -> Option<(Over, Duration)> {
+        self.last
+    }
+
+    /// When the turn would have begun without waiting for the user; `None`
+    /// without a turn and while the user is waited for.
+    fn turn_since(&self) -> Option<Instant> {
+        let turn = self.turn.as_ref().filter(|turn| turn.waits.is_none())?;
+        Some(turn.since + turn.waited)
+    }
+
+    pub(super) fn turn_time(&self, now: Instant) -> Option<Duration> {
+        self.turn_since()
+            .map(|since| now.saturating_duration_since(since))
+    }
+
+    /// When `turn_time` in whole seconds changes next.
+    pub(super) fn turn_second(&self, now: Instant) -> Option<Instant> {
+        let since = self.turn_since()?;
+        let seconds = now.saturating_duration_since(since).as_secs();
+        Some(since + Duration::from_secs(seconds) + SECOND)
+    }
+
     /// How the last turn ended, in a few words.
     pub(super) fn ended(&self) -> Option<String> {
         let (over, took) = self.last?;
@@ -1121,10 +1144,12 @@ impl Editor {
             (steps, editor.tasks_as_shown())
         };
         let before = shown(self);
-        if before.0.is_empty() && before.1.is_empty() {
+        let boxes = self.has_status_boxes();
+        if before.0.is_empty() && before.1.is_empty() && !boxes {
             return false;
         }
         self.agents.tell_time(now);
+        let box_changed = boxes && self.status_boxes_changed();
         let changed = shown(self) != before;
         if changed {
             self.refresh_agent_list();
@@ -1132,7 +1157,7 @@ impl Editor {
             self.sync_talk_rows();
             self.sync_step_rows();
         }
-        changed
+        changed || box_changed
     }
 
     /// When `tick_agents` next has something to do.
@@ -1141,6 +1166,7 @@ impl Editor {
             .into_iter()
             .filter_map(|open| open.progress.next_second(now))
             .chain(self.tasks_second(now))
+            .chain(self.status_boxes_second(now))
             .min()
     }
 }

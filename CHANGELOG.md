@@ -4,6 +4,27 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.5] - 2027-01-01 (untagged)
+
+### Added
+
+- A small box in the top right corner of a conversation with Claude says
+  whether it works, waits for you or ended and how, its account, model and
+  mode, and shows in bars how much of the limits and of the context is used,
+  with the time until each limit resets. A click on it opens the usage page.
+  `space t s` (`toggle_agent_status`) hides it, `agent-status = false` in
+  `config.toml` for good.
+- The status line of the prompt to Claude ends with the price and the tokens
+  of the conversation so far.
+- Color key `agent-status-background`.
+
+### Changed
+
+- While the whole box is shown, the status line of the prompt leaves out what
+  the box says.
+- Limits are asked for after each turn and when a conversation is shown, not
+  only for the usage page. Asking uses nothing of the plan.
+
 ## [0.14.4] - 2027-01-01 (untagged)
 
 ### Added

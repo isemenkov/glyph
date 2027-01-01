@@ -46,7 +46,7 @@ impl Editor {
         });
     }
 
-    fn conversation(&self, id: u64) -> Option<&Conversation> {
+    pub(super) fn conversation(&self, id: u64) -> Option<&Conversation> {
         self.agents.all().find(|open| open.id == id)
     }
 

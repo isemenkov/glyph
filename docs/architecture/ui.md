@@ -317,7 +317,13 @@ left and the right text of the focused view, cut at its end to the room
 there is (`StatusBar::waiting`). The box a comment is
 written in ([agents.md](agents.md#comments)) is a component of its own,
 `CommentBox`, over rows the pane keeps free: `Panes` tells where they are
-(`Component::comment_place`), the editor scrolls them into view. The
+(`Component::comment_place`), the editor scrolls them into view. The status
+of an agent ([agents.md](agents.md#the-status-box)) is the component
+`AgentStatusBox` right over the panes, a box half a row below the top of each
+conversation's text and left of its scrollbar. It lays its boxes out with its
+lines and keeps them for the rest of the frame. Its background lets the text
+under it shine through, so its frame is drawn as an outline, not as a box
+under the background; the dot and the bars are `RoundedBox`es to the pixel. The
 picker overlay is
 centered over the whole fill area, status lines included. Each pane
 shapes its own visible lines.

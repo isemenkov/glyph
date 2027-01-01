@@ -16,8 +16,8 @@ use glyph_render::{
     CornerAt, ImageId, Quad, Rect, Rgba, Scene, Shape, ShapedLine, TextSettings, TextSystem,
 };
 use glyph_ui::{
-    CommentBox, Compositor, DashboardBox, DockPane, FrameInput, Hit, Minibuffer, Options, Panes,
-    Picker, Popup, TabBar, Theme, Viewport,
+    AgentStatusBox, CommentBox, Compositor, DashboardBox, DockPane, FrameInput, Hit, Minibuffer,
+    Options, Panes, Picker, Popup, TabBar, Theme, Viewport,
 };
 
 #[allow(dead_code)]
@@ -619,6 +619,17 @@ impl Case {
     /// Adds the box of a comment over the panes.
     pub(crate) fn with_comment_box(mut self) -> Self {
         self.compositor.push(Box::new(CommentBox::new()));
+        self
+    }
+}
+
+/// Only the tests of the agent use these.
+#[allow(dead_code)]
+impl Case {
+    /// Adds the box with the status of the agent over the panes.
+    pub(crate) fn with_agent_status(mut self) -> Self {
+        self.editor.set_agent_status(true);
+        self.compositor.push(Box::new(AgentStatusBox::new()));
         self
     }
 }

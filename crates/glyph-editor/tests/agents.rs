@@ -30,6 +30,7 @@ mod review;
 mod rules;
 mod several;
 mod slash;
+mod status_box;
 mod step_row;
 mod stop;
 mod talk;

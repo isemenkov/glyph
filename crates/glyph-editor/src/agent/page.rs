@@ -287,11 +287,7 @@ fn conversation_part(out: &mut String, shown: &Shown<'_>) {
     let price = taken.price.map_or_else(
         || UNSAID.to_owned(),
         |price| {
-            let price = if price > 0.0 && price < 0.005 {
-                "less than $0.01".to_owned()
-            } else {
-                format!("about ${price:.2}")
-            };
+            let price = about(price);
             if shown.by_plan {
                 format!("{price}, not billed: your plan pays")
             } else {
@@ -301,6 +297,25 @@ fn conversation_part(out: &mut String, shown: &Shown<'_>) {
     );
     row(out, "at API prices", &price);
     models(out, &taken.models);
+}
+
+fn about(price: f64) -> String {
+    if price > 0.0 && price < 0.005 {
+        "less than $0.01".to_owned()
+    } else {
+        format!("about ${price:.2}")
+    }
+}
+
+/// `about $0.42` and `128k tokens`, each unless it was not told.
+pub(super) fn taken(taken: &Taken) -> Vec<String> {
+    let tokens = taken
+        .models
+        .iter()
+        .flat_map(|of| [of.read, of.cached, of.written])
+        .fold(0, u64::saturating_add);
+    let tokens = (tokens > 0).then(|| format!("{} tokens", short(tokens)));
+    taken.price.map(about).into_iter().chain(tokens).collect()
 }
 
 fn context(out: &mut String, context: Option<&Fill>) {
@@ -358,7 +373,7 @@ fn models(out: &mut String, models: &[ModelTokens]) {
 }
 
 /// `Opus 5.6` for `claude-opus-5-6`; other names as they are.
-fn model_name(id: &str) -> String {
+pub(super) fn model_name(id: &str) -> String {
     let known = || {
         let mut parts = id.strip_prefix("claude-")?.split('-');
         let family = parts.next()?;

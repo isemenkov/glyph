@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use glyph_editor::DockSide;
+use glyph_editor::{DockSide, PromptKind};
 use glyph_ui::{Bar, HBar, Hit};
 use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, MouseButton, MouseScrollDelta};
@@ -425,4 +425,66 @@ fn the_status_line_and_the_breadcrumbs_are_clicked() {
     bench.click(crumb);
     bench.event(notch(-1.0));
     assert!(bench.app.editor.picker().is_some() || bench.app.editor.explorer().is_some());
+}
+
+#[test]
+fn the_status_box_lets_the_wheel_through_and_opens_the_usage_page() {
+    let init = r#"{"type":"system","subtype":"init","cwd":"/w","session_id":"s","model":"m","permissionMode":"default","claude_code_version":"2.1.358"}"#;
+    let lines = r"line\n\n".repeat(80);
+    let text = format!(
+        r#"{{"type":"assistant","message":{{"id":"m","model":"m","role":"assistant","content":[{{"type":"text","text":"{lines}"}}]}},"parent_tool_use_id":null}}"#
+    );
+    let done = r#"{"type":"result","subtype":"success","is_error":false,"result":""}"#;
+    let mut bench = Setup::new()
+        .program(
+            "claude",
+            &format!("read -r line\nread -r line\ncat <<'EOF'\n{init}\n{text}\n{done}\nEOF\ncat > /dev/null\n"),
+        )
+        .file("a.txt")
+        .opened("a.txt");
+    bench.keys("space i n");
+    bench.until("the trust question", |bench| {
+        bench.prompts(|kind| *kind == PromptKind::AgentTrust)
+    });
+    bench.keys("y i");
+    bench.text("hi");
+    bench.keys("ret");
+    let name = |bench: &Bench, wanted: &str| {
+        let mut docs = bench.app.editor.documents();
+        docs.find(|(_, doc)| doc.name().starts_with(wanted))
+            .map(|(id, _)| id)
+    };
+    bench.until("the answer", |bench| {
+        let mut docs = bench.app.editor.documents();
+        docs.any(|(_, doc)| doc.text().len_lines() > 100)
+    });
+    bench.keys("esc");
+    let at = bench.find(|hit| matches!(hit, Hit::AgentStatus { .. }));
+    let Hit::AgentStatus { view } = bench.app.compositor.hit(
+        &bench.app.editor,
+        bench.app.text.as_ref().unwrap_or_else(|| panic!("no text")),
+        at,
+    ) else {
+        panic!("no box");
+    };
+    let top = |bench: &Bench| {
+        bench
+            .app
+            .editor
+            .view(view)
+            .map_or(0, glyph_editor::View::top)
+    };
+    bench.point(at);
+    let before = top(&bench);
+    bench.event(notch(3.0));
+    assert!(top(&bench) < before, "{before}");
+    bench.click(at);
+    let page = name(&bench, "Claude usage");
+    assert!(page.is_some());
+    let shown = bench
+        .app
+        .editor
+        .view(view)
+        .map(glyph_editor::View::document);
+    assert_eq!(shown.ok(), page);
 }

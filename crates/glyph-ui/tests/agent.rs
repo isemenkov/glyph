@@ -14,8 +14,9 @@ use glyph_config::{AgentAccount, Key, KeyCode, Modifiers};
 use glyph_core::Rope;
 use glyph_editor::{
     AgentAccounts, AgentRequest, Changes, FileFacts, FileText, Found, GitRequest, Invocation,
-    KeyPress, OnDisk, Place, Request,
+    KeyPress, OnDisk, Place, Request, ViewId,
 };
+use glyph_ui::Hit;
 use insta::assert_snapshot;
 
 const CHOICE: &str = concat!(
@@ -1034,4 +1035,117 @@ fn the_row_stands_below_a_rendered_answer() {
         }),
     ];
     assert_snapshot!(at_work(SIZE, told, 2).snapshot(true));
+}
+
+fn conversation_view(case: &Case) -> ViewId {
+    let (prompt, mut views) = (case.editor.focused(), case.editor.views());
+    let found = views.find(|(id, _)| *id != prompt);
+    found.unwrap_or_else(|| panic!("no conversation")).0
+}
+
+fn seconds_from_now(seconds: u64) -> u64 {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    now.as_secs() + seconds
+}
+
+/// A conversation with the box, its account and limits known, and an answer
+/// whose lines go under the box.
+fn with_status(size: (f32, f32)) -> Case {
+    let mut case = conversation_in(size).with_agent_status();
+    let account = |name: &str| AgentAccount {
+        name: name.to_owned(),
+        folder: PathBuf::from("/h").join(name),
+    };
+    case.editor.set_agent_accounts(AgentAccounts {
+        named: vec![account("work"), account("home")],
+        own: Some(PathBuf::from("/h/work")),
+        default: None,
+        login: None,
+    });
+    type_text(&mut case, "Go.");
+    let mut case = case.keys("ret");
+    let window = |span, used, resets, state| Window {
+        span,
+        used: Some(used),
+        resets: Some(resets),
+        state,
+    };
+    let week = seconds_from_now(29 * 3600 + 1800);
+    let told = vec![
+        Event::Started(Session {
+            id: "s".to_owned(),
+            model: "claude-opus-5-6".to_owned(),
+            folder: "/w/net".to_owned(),
+            version: String::new(),
+            mode: Mode::Ask,
+        }),
+        Event::Limits(Limits {
+            state: LimitState::Allowed,
+            windows: vec![
+                window(Span::FiveHours, 0.95, 5, None),
+                window(Span::Week, 0.78, week, None),
+                window(Span::WeekOf("Opus".to_owned()), 0.92, week, None),
+            ],
+            extra: false,
+        }),
+        context(),
+        Event::Text(Text {
+            block: 1,
+            part: Part::Whole("The count comes from the settings now. ".repeat(30)),
+            parent: None,
+        }),
+        Event::End(End::Stopped),
+    ];
+    events(&mut case, told);
+    let view = conversation_view(&case);
+    case.editor
+        .scroll_view_to(view, 0)
+        .unwrap_or_else(|err| panic!("{err}"));
+    case
+}
+
+#[test]
+fn the_status_box() {
+    assert_snapshot!(with_status((700.0, 560.0)).snapshot(true));
+}
+
+#[test]
+fn the_status_box_in_less_and_less_room() {
+    let mut boxes = Vec::new();
+    for size in [
+        (700.0, 400.0),
+        (500.0, 560.0),
+        (500.0, 300.0),
+        (200.0, 560.0),
+    ] {
+        let mut case = with_status(size);
+        boxes.push(format!("{size:?}\n{}", case.layer(3)));
+    }
+    assert_snapshot!(boxes.join("\n"));
+}
+
+#[test]
+fn the_pointer_finds_the_status_box_and_what_is_beside_it() {
+    let mut case = with_status((700.0, 560.0));
+    case.scene(true);
+    let view = conversation_view(&case);
+    let area = case.text_area(view);
+    let (right, top) = (area.x + area.width, area.y);
+    assert_eq!(
+        case.hit((right - 60.0, top + 40.0)),
+        Hit::AgentStatus { view }
+    );
+    for point in [
+        (right - 60.0, top + 4.0),
+        (area.x + 20.0, top + 40.0),
+        (right - 60.0, area.y + area.height - 30.0),
+    ] {
+        assert!(matches!(case.hit(point), Hit::Text { .. }), "{point:?}");
+    }
+    assert!(matches!(
+        case.hit((right - 4.0, top + 40.0)),
+        Hit::Scrollbar { .. }
+    ));
 }

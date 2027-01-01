@@ -84,6 +84,11 @@ const KEYS: &[(&str, SettingValues, &str)] = &[
         Switch,
         "Show a swatch before colors written in a file",
     ),
+    (
+        "agent-status",
+        Switch,
+        "Show how Claude stands and its limits in a box over a conversation",
+    ),
     ("mouse", Switch, "Pointer buttons and the wheel work"),
     (
         "scroll-lines",
@@ -310,6 +315,10 @@ const COLORS: &[(&str, &str)] = &[
     (
         "agent-muted",
         "Outputs, notes and side details in a conversation with Claude",
+    ),
+    (
+        "agent-status-background",
+        "The box with the status over a conversation with Claude",
     ),
     ("jump-label", "The text of jump labels"),
     ("jump-label-background", "The cell under a jump label"),

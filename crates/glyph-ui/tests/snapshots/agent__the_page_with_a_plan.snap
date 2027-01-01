@@ -79,7 +79,7 @@ layer 1
   text 50..51 at 70.80 487.00 clip 70.80 483.00 629.20 89.00 #bcbec4ff
     0 ""
   text 51..52 at 8.00 574.00 clip 0.00 572.00 700.00 24.00 #6f737aff
-    0 "Claude · manual · ready · 5h 42% · week 18% · context 31%"
+    0 "Claude · manual · ready · 5h 42% · week 18% · context 31% · about $1.84"
   text 52..53 at 666.80 574.00 clip 0.00 572.00 700.00 24.00 #6f737aff
     1 "1:1"
   over 692.00 24.00 6.00 304.50 #ffffff4d

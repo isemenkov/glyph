@@ -1,0 +1,104 @@
+---
+source: crates/glyph-ui/tests/agent.rs
+expression: "boxes.join(\"\\n\")"
+---
+(700.0, 400.0)
+background #1e1f22ff
+layer 0
+  under 481.00 10.00 202.00 1.00 #43454aff
+  under 481.00 39.00 202.00 1.00 #43454aff
+  under 473.00 18.00 1.00 14.00 #43454aff
+  under 690.00 18.00 1.00 14.00 #43454aff
+  under 473.00 10.00 8.00 8.00 #43454aff corner tl square 473.00 10.00 8.00 8.00 outside #00000000
+  under 683.00 10.00 8.00 8.00 #43454aff corner tr square 683.00 10.00 8.00 8.00 outside #00000000
+  under 473.00 32.00 8.00 8.00 #43454aff corner bl square 473.00 32.00 8.00 8.00 outside #00000000
+  under 683.00 32.00 8.00 8.00 #43454aff corner br square 683.00 32.00 8.00 8.00 outside #00000000
+  under 481.00 11.00 202.00 28.00 #2b2d30ed
+  under 474.00 18.00 7.00 14.00 #2b2d30ed
+  under 683.00 18.00 7.00 14.00 #2b2d30ed
+  under 474.00 11.00 7.00 7.00 #2b2d30ed corner tl square 474.00 11.00 7.00 7.00 outside #00000000
+  under 683.00 11.00 7.00 7.00 #2b2d30ed corner tr square 683.00 11.00 7.00 7.00 outside #00000000
+  under 474.00 32.00 7.00 7.00 #2b2d30ed corner bl square 474.00 32.00 7.00 7.00 outside #00000000
+  under 683.00 32.00 7.00 7.00 #2b2d30ed corner br square 683.00 32.00 7.00 7.00 outside #00000000
+  under 482.00 21.00 4.00 4.00 #969aa2ff corner tl square 482.00 21.00 4.00 4.00 outside #00000000
+  under 486.00 21.00 4.00 4.00 #969aa2ff corner tr square 486.00 21.00 4.00 4.00 outside #00000000
+  under 482.00 25.00 4.00 4.00 #969aa2ff corner bl square 482.00 25.00 4.00 4.00 outside #00000000
+  under 486.00 25.00 4.00 4.00 #969aa2ff corner br square 486.00 25.00 4.00 4.00 outside #00000000
+  text 20..21 at 481.40 15.00 clip 473.00 10.00 218.00 30.00 #969aa2ff
+    0 "  stopped"
+  text 21..22 at 573.80 15.00 clip 473.00 10.00 218.00 30.00 #f75464ff
+    1 "week Opus 92%"
+
+(500.0, 560.0)
+background #1e1f22ff
+layer 0
+  under 298.00 10.00 186.00 1.00 #43454aff
+  under 298.00 119.00 186.00 1.00 #43454aff
+  under 290.00 18.00 1.00 94.00 #43454aff
+  under 491.00 18.00 1.00 94.00 #43454aff
+  under 290.00 10.00 8.00 8.00 #43454aff corner tl square 290.00 10.00 8.00 8.00 outside #00000000
+  under 484.00 10.00 8.00 8.00 #43454aff corner tr square 484.00 10.00 8.00 8.00 outside #00000000
+  under 290.00 112.00 8.00 8.00 #43454aff corner bl square 290.00 112.00 8.00 8.00 outside #00000000
+  under 484.00 112.00 8.00 8.00 #43454aff corner br square 484.00 112.00 8.00 8.00 outside #00000000
+  under 298.00 11.00 186.00 108.00 #2b2d30ed
+  under 291.00 18.00 7.00 94.00 #2b2d30ed
+  under 484.00 18.00 7.00 94.00 #2b2d30ed
+  under 291.00 11.00 7.00 7.00 #2b2d30ed corner tl square 291.00 11.00 7.00 7.00 outside #00000000
+  under 484.00 11.00 7.00 7.00 #2b2d30ed corner tr square 484.00 11.00 7.00 7.00 outside #00000000
+  under 291.00 112.00 7.00 7.00 #2b2d30ed corner bl square 291.00 112.00 7.00 7.00 outside #00000000
+  under 484.00 112.00 7.00 7.00 #2b2d30ed corner br square 484.00 112.00 7.00 7.00 outside #00000000
+  under 299.00 21.00 4.00 4.00 #969aa2ff corner tl square 299.00 21.00 4.00 4.00 outside #00000000
+  under 303.00 21.00 4.00 4.00 #969aa2ff corner tr square 303.00 21.00 4.00 4.00 outside #00000000
+  under 299.00 25.00 4.00 4.00 #969aa2ff corner bl square 299.00 25.00 4.00 4.00 outside #00000000
+  under 303.00 25.00 4.00 4.00 #969aa2ff corner br square 303.00 25.00 4.00 4.00 outside #00000000
+  text 28..29 at 298.40 15.00 clip 290.00 10.00 202.00 110.00 #969aa2ff
+    0 "  stopped"
+  text 29..30 at 483.20 15.00 clip 290.00 10.00 202.00 110.00 #bcbec4ff
+    1 ""
+  text 30..31 at 298.40 35.00 clip 290.00 10.00 202.00 110.00 #bcbec4ff
+    2 "5h            "
+  text 31..32 at 441.20 35.00 clip 290.00 10.00 202.00 110.00 #969aa2ff
+    3 "reset"
+  text 32..33 at 298.40 55.00 clip 290.00 10.00 202.00 110.00 #bcbec4ff
+    4 "week       78%"
+  text 33..34 at 441.20 55.00 clip 290.00 10.00 202.00 110.00 #969aa2ff
+    5 "1d 5h"
+  text 34..35 at 298.40 75.00 clip 290.00 10.00 202.00 110.00 #bcbec4ff
+    6 "week Opus  92%"
+  text 35..36 at 441.20 75.00 clip 290.00 10.00 202.00 110.00 #969aa2ff
+    7 "1d 5h"
+  text 36..37 at 298.40 95.00 clip 290.00 10.00 202.00 110.00 #bcbec4ff
+    8 "context    31%"
+  text 37..38 at 483.20 95.00 clip 290.00 10.00 202.00 110.00 #969aa2ff
+    9 ""
+
+(500.0, 300.0)
+background #1e1f22ff
+layer 0
+  under 281.00 10.00 202.00 1.00 #43454aff
+  under 281.00 39.00 202.00 1.00 #43454aff
+  under 273.00 18.00 1.00 14.00 #43454aff
+  under 490.00 18.00 1.00 14.00 #43454aff
+  under 273.00 10.00 8.00 8.00 #43454aff corner tl square 273.00 10.00 8.00 8.00 outside #00000000
+  under 483.00 10.00 8.00 8.00 #43454aff corner tr square 483.00 10.00 8.00 8.00 outside #00000000
+  under 273.00 32.00 8.00 8.00 #43454aff corner bl square 273.00 32.00 8.00 8.00 outside #00000000
+  under 483.00 32.00 8.00 8.00 #43454aff corner br square 483.00 32.00 8.00 8.00 outside #00000000
+  under 281.00 11.00 202.00 28.00 #2b2d30ed
+  under 274.00 18.00 7.00 14.00 #2b2d30ed
+  under 483.00 18.00 7.00 14.00 #2b2d30ed
+  under 274.00 11.00 7.00 7.00 #2b2d30ed corner tl square 274.00 11.00 7.00 7.00 outside #00000000
+  under 483.00 11.00 7.00 7.00 #2b2d30ed corner tr square 483.00 11.00 7.00 7.00 outside #00000000
+  under 274.00 32.00 7.00 7.00 #2b2d30ed corner bl square 274.00 32.00 7.00 7.00 outside #00000000
+  under 483.00 32.00 7.00 7.00 #2b2d30ed corner br square 483.00 32.00 7.00 7.00 outside #00000000
+  under 282.00 21.00 4.00 4.00 #969aa2ff corner tl square 282.00 21.00 4.00 4.00 outside #00000000
+  under 286.00 21.00 4.00 4.00 #969aa2ff corner tr square 286.00 21.00 4.00 4.00 outside #00000000
+  under 282.00 25.00 4.00 4.00 #969aa2ff corner bl square 282.00 25.00 4.00 4.00 outside #00000000
+  under 286.00 25.00 4.00 4.00 #969aa2ff corner br square 286.00 25.00 4.00 4.00 outside #00000000
+  text 16..17 at 281.40 15.00 clip 273.00 10.00 218.00 30.00 #969aa2ff
+    0 "  stopped"
+  text 17..18 at 373.80 15.00 clip 273.00 10.00 218.00 30.00 #f75464ff
+    1 "week Opus 92%"
+
+(200.0, 560.0)
+background #1e1f22ff
+layer 0

@@ -331,10 +331,14 @@ impl Progress {
             .collect()
     }
 
+    pub(in crate::agent) fn working_tasks(&self) -> usize {
+        let live = self.tasks.live.values();
+        live.filter(|live| !live.ambient).count()
+    }
+
     /// `state`, and after it how many tasks do work in the background.
     pub(in crate::agent) fn with_tasks(&self, state: String) -> String {
-        let working = self.tasks.live.values().filter(|live| !live.ambient);
-        match working.count() {
+        match self.working_tasks() {
             0 => state,
             count => format!("{state} · {count} in background"),
         }

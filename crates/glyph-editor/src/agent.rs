@@ -7,7 +7,9 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use glyph_agent::{Action, End, Event, FailureKind, Fill, LimitState, Part, Question, Taken, Text};
+use glyph_agent::{
+    Action, End, Event, FailureKind, Fill, LimitState, Part, Question, Session, Taken, Text,
+};
 use glyph_core::grapheme::next_grapheme_boundary;
 use glyph_core::{Assoc, ChangeSet, Edit, Rope, Selection};
 
@@ -43,6 +45,7 @@ mod prompt;
 pub(crate) mod review;
 mod rules;
 mod slash;
+pub(crate) mod status_box;
 mod step_row;
 pub(crate) mod talk;
 mod tasks;
@@ -63,6 +66,7 @@ use progress::{Over, Progress, STATUS_CHARS};
 use review::Review;
 use rules::{Offer, Rules};
 use slash::Slash;
+use status_box::Boxes;
 use talk::Talks;
 use usage::Usages;
 
@@ -79,7 +83,7 @@ const MODE_ID: &str = "glyph-mode-";
 /// What the agent reads when its request cannot be shown.
 const UNREADABLE: &str = "Glyph cannot read this request, so it was refused.";
 
-pub(crate) const BUILTIN: [Command; 30] = [
+pub(crate) const BUILTIN: [Command; 31] = [
     Command {
         name: "agent_new",
         doc: "Start a conversation with Claude in the project.",
@@ -156,6 +160,12 @@ pub(crate) const BUILTIN: [Command; 30] = [
         name: "agent_usage",
         doc: "Show how much of the limits of each Claude account is used, when they reset, and what the conversation took.",
         run: usage::show,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "toggle_agent_status",
+        doc: "Show in a box over conversations with Claude how it stands and what is left of the limits, or hide it.",
+        run: status_box::toggle,
         scope: Scope::Global,
     },
     Command {
@@ -290,10 +300,11 @@ pub enum AgentEnd {
 /// What the status line of the prompt, or of a plan, says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentStatus {
-    /// The agent, what it may do and what it does now.
+    /// The agent, what it may do and what it does now; empty while the box
+    /// over the conversation says it.
     pub text: String,
-    /// The limits and the context, each part to stand after `text`; what
-    /// does not fit is left out from the end.
+    /// The limits, the context, the price and the tokens, each part to stand
+    /// after `text`; what does not fit is left out from the end.
     pub usage: Vec<String>,
     /// The keys that do something now.
     pub hints: String,
@@ -440,6 +451,10 @@ struct Conversation {
     rules: Rules,
     unreadable: usize,
     stops: u64,
+    /// The model of the last turn, by the agent's id of it.
+    model: Option<String>,
+    /// Why the last turn failed, if it did.
+    failure: Option<FailureKind>,
     /// When the usage limit reached ends, in seconds since 1970.
     resets: Option<u64>,
     /// The saving of the project's state the messages in `held` wait for.
@@ -460,6 +475,7 @@ pub(crate) struct Agents {
     checking: Option<Checking>,
     accounts: AgentAccounts,
     usages: Usages,
+    boxes: Boxes,
     /// The folder of the account chosen, until it is known to be there.
     choosing: Option<PathBuf>,
     /// The current one: the one last looked at or written to. `review` is
@@ -590,13 +606,19 @@ impl Editor {
         let account = self
             .account_shown(open.account.as_deref())
             .map_or_default(|account| format!(" {account}"));
+        let taken = open.taken.as_ref().map_or_default(page::taken);
+        let (text, mut usage) = if self.whole_box_is_shown(open.document) {
+            (String::new(), Vec::new())
+        } else {
+            let mode = open.mode_shown();
+            let state = open.progress.with_tasks(state);
+            let text = format!("{NAME}{account} · {mode} · {state}");
+            (text, self.usage_status(open))
+        };
+        usage.extend(taken);
         Some(AgentStatus {
-            text: format!(
-                "{NAME}{account} · {} · {}",
-                open.mode_shown(),
-                open.progress.with_tasks(state)
-            ),
-            usage: self.usage_status(open),
+            text,
+            usage,
             hints: if works {
                 format!("C-c stop · {hints}")
             } else {
@@ -769,6 +791,8 @@ impl Editor {
             rules: Rules::default(),
             unreadable: 0,
             stops: 0,
+            model: None,
+            failure: None,
             resets: None,
             waits: None,
             held: Vec::new(),
@@ -941,11 +965,7 @@ impl Editor {
 
     fn agent_event(&mut self, event: Event, now: Instant) {
         match event {
-            Event::Started(session) => {
-                self.agent_works();
-                self.agent_has_session(session.id);
-                self.agent_mode(session.mode);
-            }
+            Event::Started(session) => self.agent_begins(session),
             Event::Mode(mode) => self.agent_mode(mode),
             Event::Text(text) => self.agent_text(&text),
             Event::ToolCall(call) => {
@@ -1028,7 +1048,7 @@ impl Editor {
                     open.context = Some(context);
                 }
             }
-            Event::Login { .. } => {}
+            Event::Login { login, .. } => self.agent_login(login.ok()),
             Event::Commands(commands) => self.agent_commands(commands),
             Event::Reset => self.agent_forgot(),
             Event::End(end) => self.agent_turn_ended(end),
@@ -1041,6 +1061,15 @@ impl Editor {
                 self.agent_unreadable(request);
             }
         }
+    }
+
+    fn agent_begins(&mut self, session: Session) {
+        self.agent_works();
+        if let Some(open) = &mut self.agents.open {
+            open.model = Some(session.model).filter(|model| !model.is_empty());
+        }
+        self.agent_has_session(session.id);
+        self.agent_mode(session.mode);
     }
 
     fn agent_question(&mut self, question: &Question, now: Instant) {
@@ -1192,6 +1221,10 @@ impl Editor {
             } else {
                 State::Ready
             };
+            open.failure = match &end {
+                End::Failed { kind, .. } => Some(*kind),
+                End::Done | End::Stopped => None,
+            };
             open.calls.clear();
             open.used = list::seconds();
             open.unkept = true;
@@ -1283,6 +1316,7 @@ impl Editor {
             Block::Note
         };
         open.state = state;
+        open.failure = None;
         open.waits = None;
         open.held.clear();
         open.unkept = true;
