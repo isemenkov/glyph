@@ -6,9 +6,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use common::Case;
 use glyph_agent::{
-    Action, ChangedFile, ChangedLine, Changes as FileChanges, End, Event, Fate, Fill, Keep,
-    LimitState, Limits, Login, Mode, Part, Piece, Plan, PlanUse, Question, Reader, Rule, Session,
-    Span, Step, Task, Text, Tool, ToolCall, ToolResult, Usage, Window,
+    Action, ChangedFile, ChangedLine, Changes as FileChanges, End, Event, FailureKind, Fate, Fill,
+    Keep, LimitState, Limits, Login, Mode, Part, Piece, Plan, PlanUse, Question, Reader, Rule,
+    Session, Span, Step, Task, Text, Tool, ToolCall, ToolResult, Usage, Window,
 };
 use glyph_config::{AgentAccount, Key, KeyCode, Modifiers};
 use glyph_core::Rope;
@@ -855,5 +855,114 @@ fn an_answer_in_markdown_as_written() {
     case.editor
         .run("toggle_markdown_view", Invocation::new(Instant::now()))
         .unwrap_or_else(|err| panic!("{err}"));
+    assert_snapshot!(case.snapshot(true));
+}
+
+/// A conversation with every kind of block, a question waiting at its end.
+fn every_block(size: (f32, f32)) -> Case {
+    let mut case = conversation_in(size);
+    type_text(&mut case, "Make the **retry** count a setting.");
+    let mut case = case.keys("ret");
+    let said = |block, text: &str| {
+        Event::Text(Text {
+            block,
+            part: Part::Whole(text.to_owned()),
+            parent: None,
+        })
+    };
+    let run = |id: &str, command: &str, note: &str| {
+        Event::ToolCall(ToolCall {
+            id: id.to_owned(),
+            action: shell(command, note),
+            parent: None,
+        })
+    };
+    let gave = |call: &str, text: &str, failed, changes| {
+        Event::ToolResult(ToolResult {
+            call: call.to_owned(),
+            text: text.to_owned(),
+            failed,
+            changes,
+            parent: None,
+        })
+    };
+    let changes = FileChanges {
+        files: vec![ChangedFile {
+            path: "/w/net/src/net.rs".to_owned(),
+            fate: Fate::Changed,
+            pieces: vec![Piece {
+                old: 9,
+                new: 9,
+                lines: vec![
+                    ChangedLine::Removed("let tries = 3;".to_owned()),
+                    ChangedLine::Added("let tries = config.retry;".to_owned()),
+                ],
+            }],
+        }],
+        more: 0,
+        shown: true,
+    };
+    events(
+        &mut case,
+        vec![
+            said(1, "I **change** it in `net.rs`."),
+            run("a", "sed -i s/3/config.retry/ src/net.rs", "Set the count"),
+            gave("a", "", false, Some(changes)),
+            run("b", "cargo test", "Run the tests"),
+            gave("b", "# 1 failed\n- **retry** · done", true, None),
+            Event::End(End::Failed {
+                kind: FailureKind::Other,
+                message: "overloaded".to_owned(),
+            }),
+            run("c", "cargo test --lib", "Run them again"),
+            Event::Question(Question {
+                id: "q".to_owned(),
+                call: "d".to_owned(),
+                action: shell("git push", "Push it"),
+                reason: None,
+                path: None,
+                careful: false,
+                rules: Vec::new(),
+                keeps: None,
+            }),
+        ],
+    );
+    case.parsed()
+}
+
+fn shell(command: &str, note: &str) -> Action {
+    Action::Command {
+        command: command.to_owned(),
+        note: Some(note.to_owned()),
+        background: false,
+        unsandboxed: false,
+        more: Vec::new(),
+    }
+}
+
+const TALL: (f32, f32) = (560.0, 760.0);
+
+#[test]
+fn every_block_has_its_look() {
+    assert_snapshot!(every_block(TALL).snapshot(true));
+}
+
+#[test]
+fn every_block_in_a_narrow_window() {
+    assert_snapshot!(every_block((300.0, 1000.0)).snapshot(true));
+}
+
+#[test]
+fn a_block_that_starts_above_the_view() {
+    assert_snapshot!(every_block((300.0, 260.0)).snapshot(true));
+}
+
+#[test]
+fn what_is_marked_shows_on_the_tints() {
+    let mut case = every_block(TALL)
+        .keys("esc esc C-w k g g")
+        .search("retry")
+        .keys("g g l v l l l");
+    case.editor.take_requests();
     assert_snapshot!(case.snapshot(true));
 }

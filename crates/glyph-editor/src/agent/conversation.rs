@@ -8,8 +8,7 @@ use std::path::Path;
 use glyph_agent::{Action, Purpose};
 use glyph_core::{Rope, diff};
 
-use super::changes::Marked;
-use crate::git::diff::DiffMark;
+use super::look::{AgentLine, AgentLook, AgentTone, Block, Marked, Marks};
 
 /// Chars of a command or an input a row shows.
 const ROW_CHARS: usize = 120;
@@ -39,13 +38,13 @@ pub(crate) enum Key {
 #[derive(Debug)]
 struct Item {
     key: Key,
+    block: Block,
     /// A line of a list, without a blank line between it and the next.
     row: bool,
     content: String,
     /// Chars of the content and the break before it.
     chars: usize,
-    /// The lines of the content that are those of a diff.
-    marks: Vec<(usize, DiffMark)>,
+    marks: Marks,
 }
 
 /// `removed` chars at `at` give way to `text`.
@@ -78,6 +77,16 @@ impl Transcript {
 
     /// Adds an item at the end.
     pub(crate) fn push(&mut self, key: Key, row: bool, content: String) -> Change {
+        let block = Block::of(&key);
+        self.add(key, block, row, content)
+    }
+
+    /// Adds an item no later event finds.
+    pub(crate) fn note(&mut self, block: Block, content: String) -> Change {
+        self.add(Key::Note, block, false, content)
+    }
+
+    fn add(&mut self, key: Key, block: Block, row: bool, content: String) -> Change {
         self.version += 1;
         let gap = gap(self.items.last().map(|last| last.row), row);
         let text = format!("{gap}{content}");
@@ -86,10 +95,11 @@ impl Transcript {
         self.chars += chars;
         self.items.push(Item {
             key,
+            block,
             row,
             content,
             chars,
-            marks: Vec::new(),
+            marks: Marks::default(),
         });
         Change {
             at,
@@ -142,16 +152,21 @@ impl Transcript {
         Some(Change { at, removed, text })
     }
 
-    /// Marks lines of the item of `key` as those of a diff, and no others.
-    pub(crate) fn mark(&mut self, key: &Key, marks: Vec<(usize, DiffMark)>) {
+    /// Gives the item of `key` the looks `marks`, and no others.
+    pub(crate) fn mark(&mut self, key: &Key, marks: Marks) {
         if let Some((n, _)) = self.find(key) {
             self.items[n].marks = marks;
         }
     }
 
-    /// The marked ones among `lines` of `text`, which shows the
-    /// conversation, in order.
-    pub(crate) fn marks_in(&self, text: &Rope, lines: &Range<usize>) -> Vec<(usize, DiffMark)> {
+    /// The looks of `lines` of `text`, which shows the conversation, in
+    /// order; `waits` says whether the question of a key does.
+    pub(crate) fn looks_in(
+        &self,
+        text: &Rope,
+        lines: &Range<usize>,
+        waits: impl Fn(&Key) -> bool,
+    ) -> Vec<AgentLine> {
         let mut found = Vec::new();
         if text.len_chars() != self.chars || lines.start >= text.len_lines() {
             return found;
@@ -163,15 +178,29 @@ impl Transcript {
             if end < from {
                 break;
             }
+            let last = end;
             end -= item.chars;
-            if item.marks.is_empty() || end >= to {
+            if end > to {
                 continue;
             }
-            let last = n.checked_sub(1).map(|before| self.items[before].row);
-            let first = text.char_to_line(end + gap(last, item.row).len());
-            let marks = item.marks.iter().rev();
-            let marks = marks.map(|&(line, mark)| (first + line, mark));
-            found.extend(marks.filter(|(line, _)| lines.contains(line)));
+            let Some(look) = item.block.look(waits(&item.key)) else {
+                continue;
+            };
+            let before = n.checked_sub(1).map(|before| self.items[before].row);
+            let first = text.char_to_line(end + gap(before, item.row).len());
+            let shown = first.max(lines.start)..(text.char_to_line(last) + 1).min(lines.end);
+            for line in shown.rev() {
+                let mut tones = item.marks.tones(line - first);
+                if item.block == Block::Question && line == first {
+                    let chars = text.line(line).chars().take_while(|&c| c != '\n').count();
+                    tones.push((0..chars, AgentTone::Strong));
+                }
+                found.push(AgentLine {
+                    line,
+                    look: item.marks.look(line - first).unwrap_or(look),
+                    tones,
+                });
+            }
         }
         found.reverse();
         found
@@ -193,11 +222,12 @@ impl Transcript {
     ) -> Option<Change> {
         let (n, end) = self.find(key)?;
         let item = Item {
+            block: Block::of(&into),
             key: into,
             row,
             content,
             chars: 0,
-            marks: Vec::new(),
+            marks: Marks::default(),
         };
         Some(self.swap(n, end, Some(item)))
     }
@@ -265,7 +295,7 @@ impl Transcript {
     pub(crate) fn last_note(&self) -> Option<&str> {
         self.items
             .last()
-            .filter(|item| item.key == Key::Note)
+            .filter(|item| item.key == Key::Note && !item.block.is_said())
             .map(|item| item.content.as_str())
     }
 
@@ -301,12 +331,23 @@ impl Transcript {
 
     /// The item the char is in, and its chars.
     pub(crate) fn at(&self, char: usize) -> Option<(&Key, Range<usize>)> {
+        let (item, end) = self.item_at(char)?;
+        Some((&item.key, end - item.content.chars().count()..end))
+    }
+
+    /// Whether the char is in prose of the user or the agent.
+    pub(crate) fn is_said(&self, char: usize) -> bool {
+        self.item_at(char)
+            .is_some_and(|(item, _)| item.block.is_said())
+    }
+
+    /// The item the char is in, and the char it ends before.
+    fn item_at(&self, char: usize) -> Option<(&Item, usize)> {
         let mut end = self.chars;
         for item in self.items.iter().rev() {
             let start = end - item.chars;
             if start < char || start == 0 {
-                let content = item.content.chars().count();
-                return Some((&item.key, end - content..end));
+                return Some((item, end));
             }
             end = start;
         }
@@ -557,16 +598,28 @@ pub(crate) fn verbatim(text: &str) -> String {
 /// What a call is for, on one line; paths and code set as such with
 /// `code`.
 pub(crate) fn label(action: &Action, root: &Path, marks: bool) -> String {
+    let (label, counts) = label_parts(action, root, marks);
+    label + &counts
+}
+
+/// As `label`, with the counts of the lines that change after it.
+pub(crate) fn label_parts(action: &Action, root: &Path, marks: bool) -> (String, String) {
     let set = |text: String| if marks { code(&text) } else { text };
     let file = |path: &str| set(one_line(&shown_path(path, root)));
-    match action {
+    let label = match action {
         Action::Read { path } => format!("read {}", file(path)),
         Action::Edit { path, old, new, .. } => {
             let (added, deleted) = counts(old, new);
-            format!("edit {} +{added} -{deleted}", file(path))
+            return (
+                format!("edit {}", file(path)),
+                format!(" +{added} -{deleted}"),
+            );
         }
         Action::Write { path, text } => {
-            format!("write {} +{}", file(path), text.lines().count())
+            return (
+                format!("write {}", file(path)),
+                format!(" +{}", text.lines().count()),
+            );
         }
         Action::Command { command, .. } => match purpose(action) {
             Some(purpose) => clipped(&purpose),
@@ -587,27 +640,18 @@ pub(crate) fn label(action: &Action, root: &Path, marks: bool) -> String {
             Some(Purpose::Tools) => "look up its tools".to_owned(),
             None => format!("use {}", one_line(name)),
         },
-    }
+    };
+    (label, String::new())
 }
 
-/// The label of a call that changed the file it names, with the lines
-/// `added` and `deleted` in it; `None` for any other.
-pub(crate) fn changed_label(
-    action: &Action,
-    root: &Path,
-    (added, deleted): (usize, usize),
-) -> Option<String> {
-    let (deed, path) = match action {
-        Action::Edit { path, .. } => ("edit", path),
-        Action::Write { path, .. } => ("write", path),
-        _ => return None,
-    };
-    let file = code(&one_line(&shown_path(path, root)));
-    let gone = match (action, deleted) {
-        (Action::Write { .. }, 0) => String::new(),
-        _ => format!(" -{deleted}"),
-    };
-    Some(format!("{deed} {file} +{added}{gone}"))
+/// The counts after the label of a call that changed the file it names,
+/// with the lines `added` and `deleted` in it; `None` for any other.
+pub(crate) fn changed_counts(action: &Action, (added, deleted): (usize, usize)) -> Option<String> {
+    match (action, deleted) {
+        (Action::Write { .. }, 0) => Some(format!(" +{added}")),
+        (Action::Edit { .. } | Action::Write { .. }, _) => Some(format!(" +{added} -{deleted}")),
+        _ => None,
+    }
 }
 
 /// All a call was given, each part under its name, and what it changed.
@@ -654,7 +698,8 @@ pub(crate) fn given(
             unsandboxed,
             more,
         } => {
-            parts.add(&format!("Command:\n{}", set(command)));
+            parts.add("Command:");
+            parts.add_as(&set(command), AgentLook::Command);
             if let Some(note) = note {
                 parts.add(&format!("It says: {}", one_line(note)));
             }

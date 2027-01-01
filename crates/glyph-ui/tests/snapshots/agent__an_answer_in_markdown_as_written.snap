@@ -9,6 +9,7 @@ layer 1
   base #1e1f22ff
   base 70.80 322.00 489.20 20.00 #26282eff
   under 0.00 0.00 70.80 294.00 #1e1f22ff
+  under 70.80 264.00 489.20 1.00 #393b40ff
   under 171.60 264.00 8.40 20.00 #43454aff
   under 0.00 294.00 560.00 24.00 #2b2d30ff
   under 0.00 318.00 70.80 94.00 #1e1f22ff
@@ -43,6 +44,7 @@ layer 1
     15 "| `retry` | *how often* |"
     16 ""
     17 "Done in 0:05"
+      0..12 #969aa2ff
   text 27..28 at 8.00 296.00 clip 0.00 294.00 560.00 24.00 #6f737aff
     0 "Claude: Why does **send** fail? [RO]"
   text 28..29 at 510.00 296.00 clip 0.00 294.00 560.00 24.00 #6f737aff

@@ -5,10 +5,10 @@ use glyph_core::grapheme::next_grapheme_boundary;
 use glyph_core::line_table::{LineSpan, LineTable};
 use glyph_core::{Range, RopeSlice};
 use glyph_editor::{
-    Conflict, Document, DocumentId, Editor, EndOfLine, Focus, FollowX, Inlay, InlayContent,
-    JumpMark, LineInfo, LineMap, LogView, Marker, Mode, PLAIN_ROW, Piece, ROW_UNITS, Role, RowMap,
-    Severity, Span, StandIn, Top, View, ViewId, ViewRow, ViewRows, VirtualRow, conflicts_in,
-    cursor_position, inlay_on_row,
+    AgentLine, AgentLook, Conflict, Document, DocumentId, Editor, EndOfLine, Focus, FollowX, Inlay,
+    InlayContent, JumpMark, LineInfo, LineMap, LogView, Marker, Mode, PLAIN_ROW, Piece, ROW_UNITS,
+    Role, RowMap, Severity, Span, StandIn, Top, View, ViewId, ViewRow, ViewRows, VirtualRow,
+    conflicts_in, cursor_position, inlay_on_row,
 };
 use glyph_render::{Carets, ColorSpan, Face, Layer, Quad, Rect, Rgba, Shape, TextRun};
 
@@ -24,6 +24,9 @@ use crate::lines::{Lines, Shaped};
 pub(crate) const TOP_PADDING: f32 = 4.0;
 const BAR_WIDTH: f32 = 2.0;
 const UNDERLINE: f32 = 2.0;
+/// Beside a block of a conversation, and above the end of a turn.
+const AGENT_BAR_WIDTH: f32 = 3.0;
+const TURN_LINE: f32 = 1.0;
 
 /// How an underline is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -560,6 +563,7 @@ impl EditorPane {
         }
         let grammar = grammar_colors(&editor.highlights(self.view, screen.lines()), frame);
         let semantic = semantic_colors(editor, self.view, screen.lines(), frame);
+        let looks = editor.agent_looks(self.view, &screen.lines());
         let mut next_semantic = 0;
         let markers = markers(editor, view.document(), screen.lines());
         let labels = shown_labels(&editor.jump_marks(self.view), table.chars());
@@ -592,11 +596,15 @@ impl EditorPane {
                 continue;
             }
             let (from, to) = (span.byte + b0, span.byte + b1);
-            let colors = overlay(
-                row_spans(&grammar, &mut next, from..to),
-                &row_spans(&semantic, &mut next_semantic, from..to),
-            )
-            .into_iter();
+            let colors =
+                match look_of(&looks, line).filter(|look| look.look != AgentLook::Prompt) {
+                    Some(look) => agent_colors(look, content, b0..b1, frame),
+                    None => overlay(
+                        row_spans(&grammar, &mut next, from..to),
+                        &row_spans(&semantic, &mut next_semantic, from..to),
+                    ),
+                }
+                .into_iter();
             let row_end = if last {
                 span.content_end
             } else {
@@ -654,6 +662,8 @@ impl EditorPane {
         let rows = Rows::new(view, text, shaped, screen, &table, area, frame);
         layer.base.color = frame.theme.background;
         rows.backgrounds(frame, &mut layer.base.quads);
+        let looks = editor.agent_looks(self.view, &screen.lines());
+        rows.agent_backgrounds(&looks, frame, &mut layer.base.quads);
         let selection = view.selection();
         let primary_line = rows
             .table
@@ -665,6 +675,7 @@ impl EditorPane {
             }
         }
         rows.code_blocks(editor, self.view, self.focused, frame, layer);
+        rows.agent_marks(editor, self.view, &looks, frame, &mut layer.under);
         rows.changes(editor, self.view, frame, &mut layer.under);
         rows.conflicts(editor, view.document(), frame, layer);
         if let Some(hits) = editor
@@ -858,6 +869,45 @@ fn semantic_colors(
             })
         })
         .collect()
+}
+
+/// The look of `line` among `looks`, which are in order.
+fn look_of(looks: &[AgentLine], line: usize) -> Option<&AgentLine> {
+    let at = looks.binary_search_by_key(&line, |look| look.line).ok()?;
+    looks.get(at)
+}
+
+/// The colors of the `bytes` of a line of a conversation, from their start,
+/// without those of a grammar: what it marks means nothing there.
+fn agent_colors(
+    look: &AgentLine,
+    content: RopeSlice<'_>,
+    bytes: ops::Range<usize>,
+    frame: &Frame<'_>,
+) -> Vec<ColorSpan> {
+    let text = frame.theme.agent_text(look.look);
+    let chars = content.len_chars();
+    let mut colors = Vec::new();
+    let mut add = |from: usize, to: usize, (color, face): (Rgba, Face)| {
+        let (from, to) = (from.max(bytes.start), to.min(bytes.end));
+        if from < to && (color, face) != (frame.theme.foreground, Face::Regular) {
+            colors.push(ColorSpan {
+                bytes: from - bytes.start..to - bytes.start,
+                color,
+                face,
+            });
+        }
+    };
+    let mut at = 0;
+    for (part, tone) in &look.tones {
+        let from = content.char_to_byte(part.start.min(chars));
+        let to = content.char_to_byte(part.end.min(chars));
+        add(at, from, (text, Face::Regular));
+        add(from, to, frame.theme.agent_tone(*tone, text));
+        at = to;
+    }
+    add(at, content.len_bytes(), (text, Face::Regular));
+    colors
 }
 
 /// The parts of `spans` within `bytes`, from the bytes' start, moving
@@ -1353,17 +1403,62 @@ impl<'a> Rows<'a> {
         }
     }
 
-    /// The changed lines the view shows, inline, in a side-by-side diff or
-    /// under the calls of an agent, on their background across the pane,
-    /// their changed words marked.
-    fn changes(&self, editor: &Editor, view: ViewId, frame: &Frame<'_>, quads: &mut Vec<Quad>) {
-        for (line, mark) in editor.agent_changes(view, &self.lines) {
-            let color = frame.theme.diff_mark(mark, false);
-            for row in self.rows_of(line) {
+    /// The tints of the blocks of a conversation across the pane, under the
+    /// cursor's line and all that is marked in the text.
+    fn agent_backgrounds(&self, looks: &[AgentLine], frame: &Frame<'_>, quads: &mut Vec<Quad>) {
+        for look in looks {
+            let Some(color) = frame.theme.agent_background(look.look) else {
+                continue;
+            };
+            for row in self.rows_of(look.line) {
                 let rect = Rect::new(self.clip.x, row.y, self.clip.width, self.line_height);
                 push_clipped(quads, rect, color, self.clip);
             }
         }
+    }
+
+    /// The changed lines under the calls of an agent, the bars beside the
+    /// blocks of its conversation, in the gap before the text, and the line
+    /// above the end of a turn.
+    fn agent_marks(
+        &self,
+        editor: &Editor,
+        view: ViewId,
+        looks: &[AgentLine],
+        frame: &Frame<'_>,
+        quads: &mut Vec<Quad>,
+    ) {
+        let gap = crate::gutter::Gutter::gap_for(editor, view, frame);
+        let beside = Rect::new(self.clip.x - gap, self.clip.y, gap, self.clip.height);
+        for look in looks {
+            let bar = frame.theme.agent_bar(look.look);
+            for (n, row) in self.rows_of(look.line).into_iter().enumerate() {
+                if let AgentLook::Changed(mark) = look.look {
+                    let rect = Rect::new(self.clip.x, row.y, self.clip.width, self.line_height);
+                    push_clipped(quads, rect, frame.theme.diff_mark(mark, false), self.clip);
+                }
+                if let Some(color) = bar {
+                    let x = self.clip.x - AGENT_BAR_WIDTH;
+                    let rect = Rect::new(x, row.y, AGENT_BAR_WIDTH, self.line_height);
+                    push_clipped(quads, rect, color, beside);
+                }
+                if look.look == AgentLook::TurnEnd && n == 0 && self.starts_line(look.line, &row) {
+                    let rect = Rect::new(self.clip.x, row.y, self.clip.width, TURN_LINE);
+                    push_clipped(quads, rect, frame.theme.separator, self.clip);
+                }
+            }
+        }
+    }
+
+    fn starts_line(&self, line: usize, row: &Row) -> bool {
+        self.table
+            .get(line)
+            .is_some_and(|span| span.start == row.start)
+    }
+
+    /// The changed lines the view shows, inline or in a side-by-side diff,
+    /// on their background across the pane, their changed words marked.
+    fn changes(&self, editor: &Editor, view: ViewId, frame: &Frame<'_>, quads: &mut Vec<Quad>) {
         for change in editor.shown_changes(view, &self.lines) {
             let line_color = frame.theme.diff_mark(change.line_mark, change.staged);
             let word_color = frame.theme.diff_mark(change.word_mark, change.staged);

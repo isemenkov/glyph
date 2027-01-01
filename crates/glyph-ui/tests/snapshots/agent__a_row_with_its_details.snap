@@ -7,6 +7,7 @@ background #1e1f22ff
 layer 0
 layer 1
   base #1e1f22ff
+  base 70.80 44.00 489.20 20.00 #a8adb80b
   base 70.80 4.00 489.20 20.00 #26282eff
   under 0.00 0.00 70.80 294.00 #1e1f22ff
   under 0.00 4.00 70.80 20.00 #26282eff
@@ -26,12 +27,17 @@ layer 1
     6 "  7"
   text 7..14 at 70.80 4.00 clip 70.80 0.00 489.20 294.00 #bcbec4ff
     0 "- Run the tests again · done"
+      21..25 #969aa2ff
+      25..29 #73bd79ff
     1 "    Command:"
     2 "      cargo nextest run -p net"
     3 "    It says: Run the tests again"
     4 "    Output:"
+      0..11 #969aa2ff
     5 "      12 passed"
+      0..15 #969aa2ff
     6 "      0 failed"
+      0..14 #969aa2ff
   text 14..15 at 8.00 296.00 clip 0.00 294.00 560.00 24.00 #9da0a8ff
     0 "NOR  net  Claude [RO]"
   text 15..16 at 350.40 296.00 clip 0.00 294.00 560.00 24.00 #9da0a8ff

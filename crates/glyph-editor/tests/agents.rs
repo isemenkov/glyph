@@ -19,6 +19,7 @@ mod background;
 mod changes;
 mod comments;
 mod files;
+mod looks;
 mod modes;
 mod page;
 mod plans;

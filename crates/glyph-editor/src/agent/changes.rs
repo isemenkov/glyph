@@ -7,6 +7,7 @@ use std::path::Path;
 use glyph_agent::{ChangedFile, ChangedLine, Changes, Fate};
 
 use super::conversation::{cut, shown_path, unbroken};
+use super::look::{AgentLook, AgentTone, Marked};
 use crate::git::diff::DiffMark;
 
 /// Lines shown of the changes of a call without asking.
@@ -18,47 +19,23 @@ const NAMES: usize = 5;
 /// Chars shown of such a line.
 const CHARS: usize = 400;
 
-/// Text of a call, the lines of a diff in it marked.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct Marked {
-    pub(crate) text: String,
-    /// By the line in the text, in order.
-    pub(crate) marks: Vec<(usize, DiffMark)>,
-    lines: usize,
-}
-
-impl Marked {
-    /// Adds `text` below what there is.
-    pub(super) fn add(&mut self, text: &str) {
-        if self.lines > 0 {
-            self.text.push('\n');
-        }
-        self.text.push_str(text);
-        self.lines += text.matches('\n').count() + 1;
-    }
-
-    /// Adds `below`, `prefix` before each of its lines.
-    pub(super) fn add_all(&mut self, below: &Self, prefix: &str) {
-        if below.lines == 0 {
-            return;
-        }
-        let first = self.lines;
-        self.add(&super::conversation::prefixed(&below.text, prefix));
-        let marks = below.marks.iter().map(|&(line, mark)| (first + line, mark));
-        self.marks.extend(marks);
-    }
-
-    fn add_row(&mut self, row: &Row) {
-        self.marks.extend(row.mark.map(|mark| (self.lines, mark)));
-        self.add(&row.text);
-    }
-}
-
 struct Row {
     text: String,
     mark: Option<DiffMark>,
     /// A line of the file, not what stands between its lines.
     line: bool,
+}
+
+fn add_row(out: &mut Marked, row: &Row) {
+    match row.mark {
+        Some(mark) => out.add_as(&row.text, AgentLook::Changed(mark)),
+        None => out.add(&row.text),
+    }
+}
+
+/// Adds a line of Glyph's own between those of the files.
+fn add_aside(out: &mut Marked, text: &str) {
+    out.add_toned([(text, Some(AgentTone::Muted))]);
 }
 
 /// The lines added and removed in `file`.
@@ -130,7 +107,7 @@ pub(super) fn short(changes: &Changes, root: &Path, named: bool) -> Marked {
         }
         free -= shown;
         if !named {
-            out.add(&head(file, root, changes.shown));
+            add_head(&mut out, file, root, changes.shown);
         }
         out.add_all(&first(file, shown, lines), if named { "" } else { "  " });
     }
@@ -151,12 +128,12 @@ fn first(file: &ChangedFile, shown: usize, lines: usize) -> Marked {
             break;
         }
         so_far += usize::from(row.line);
-        out.add_row(&row);
+        add_row(&mut out, &row);
     }
     match lines - shown {
         0 => {}
-        1 => out.add("… 1 more line, ret shows all"),
-        more => out.add(&format!("… {more} more lines, ret shows all")),
+        1 => add_aside(&mut out, "… 1 more line, ret shows all"),
+        more => add_aside(&mut out, &format!("… {more} more lines, ret shows all")),
     }
     out
 }
@@ -166,17 +143,17 @@ pub(super) fn whole(changes: &Changes, root: &Path, named: bool) -> Marked {
     let mut out = Marked::default();
     for file in &changes.files {
         if !named {
-            out.add(&head(file, root, changes.shown));
+            add_head(&mut out, file, root, changes.shown);
         }
         let mut all = Marked::default();
         for row in rows(file, usize::MAX) {
-            all.add_row(&row);
+            add_row(&mut all, &row);
         }
         out.add_all(&all, if named { "" } else { "  " });
     }
     add_left(&mut out, changes.more);
     if !changes.shown {
-        out.add("The agent does not let the lines be shown.");
+        add_aside(&mut out, "The agent does not let the lines be shown.");
     }
     out
 }
@@ -184,24 +161,28 @@ pub(super) fn whole(changes: &Changes, root: &Path, named: bool) -> Marked {
 fn add_left(out: &mut Marked, left: usize) {
     match left {
         0 => {}
-        1 => out.add("… 1 more file"),
-        left => out.add(&format!("… {left} more files")),
+        1 => add_aside(out, "… 1 more file"),
+        left => add_aside(out, &format!("… {left} more files")),
     }
 }
 
-/// The name of `file`, the counts only with its lines known.
-fn head(file: &ChangedFile, root: &Path, known: bool) -> String {
-    let mut head = unbroken(&shown_path(&file.path, root));
+/// Adds the name of `file`, the counts only with its lines known.
+fn add_head(out: &mut Marked, file: &ChangedFile, root: &Path, known: bool) {
+    let name = unbroken(&shown_path(&file.path, root));
+    let mut rest = String::new();
     let (added, removed) = counts_of(file);
     if known && added + removed > 0 {
-        let _ = write!(head, " +{added} -{removed}");
+        let _ = write!(rest, " +{added} -{removed}");
     }
     match file.fate {
         Fate::Changed => {}
-        Fate::Created => head.push_str(" · created"),
-        Fate::Deleted => head.push_str(" · deleted"),
+        Fate::Created => rest.push_str(" · created"),
+        Fate::Deleted => rest.push_str(" · deleted"),
     }
-    head
+    out.add_toned([
+        (name.as_str(), Some(AgentTone::Strong)),
+        (rest.as_str(), Some(AgentTone::Muted)),
+    ]);
 }
 
 fn lines_of(file: &ChangedFile) -> usize {

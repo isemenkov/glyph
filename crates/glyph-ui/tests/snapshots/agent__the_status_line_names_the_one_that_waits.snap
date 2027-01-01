@@ -15,9 +15,11 @@ layer 0
     1 "Claude: Write the docs."
 layer 1
   base #1e1f22ff
+  base 70.80 28.00 489.20 20.00 #548af712
   base 70.80 28.00 489.20 20.00 #26282eff
   under 0.00 24.00 70.80 277.00 #1e1f22ff
   under 0.00 28.00 70.80 20.00 #26282eff
+  under 67.80 28.00 3.00 20.00 #548af7ff
   under 205.20 28.00 8.40 20.00 #5a5d63ff
   under 0.00 301.00 560.00 24.00 #2b2d30ff
   under 0.00 325.00 70.80 87.00 #1e1f22ff

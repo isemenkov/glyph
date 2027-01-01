@@ -17,7 +17,6 @@ use crate::edit::history::clock_text;
 use crate::edit::motion::last_line;
 use crate::editor::Editor;
 use crate::error::EditorError;
-use crate::git::diff::DiffMark;
 use crate::mode::Mode;
 use crate::request::{AgentRequest, Request};
 use crate::rows::Top;
@@ -32,6 +31,7 @@ pub(crate) mod comments;
 pub(crate) mod conversation;
 pub(crate) mod files;
 pub(crate) mod list;
+pub(crate) mod look;
 mod message;
 mod mode;
 mod page;
@@ -53,6 +53,7 @@ use comments::{CommentOn, Comments};
 use conversation::{Change, Key, Transcript};
 use files::{Adding, Attachments, Naming};
 use list::{Checking, Found, Listed, Parked};
+use look::{AgentLine, Block};
 use mode::Modes;
 use plan::Plans;
 use progress::{Over, Progress, STATUS_CHARS};
@@ -658,7 +659,7 @@ impl Editor {
         if trusted {
             self.agent_is_trusted();
         } else {
-            self.say(self.trust_text(root));
+            self.say_as(Block::Question, self.trust_text(root));
             self.ask_agent_trust();
         }
     }
@@ -829,15 +830,22 @@ impl Editor {
             .map(|open| &open.transcript)
     }
 
-    /// The lines of a diff among `lines` of the conversation the view
-    /// shows, in order.
+    /// How `lines` of the conversation the view shows look, in order;
+    /// those of answers are left out.
     #[must_use]
-    pub fn agent_changes(&self, view: ViewId, lines: &Range<usize>) -> Vec<(usize, DiffMark)> {
+    pub fn agent_looks(&self, view: ViewId, lines: &Range<usize>) -> Vec<AgentLine> {
         let document = self.views.get(&view).map(|view| view.document);
         document
             .and_then(|document| {
                 let doc = self.documents.get(&document)?;
-                Some(self.transcript_of(document)?.marks_in(&doc.rope, lines))
+                let open = self.agents.all().find(|open| open.document == document)?;
+                let waits = |key: &Key| match key {
+                    Key::Question(id) => open.questions.iter().any(|asked| asked.id == *id),
+                    // The question whether to trust the folder goes with its
+                    // answer.
+                    _ => true,
+                };
+                Some(open.transcript.looks_in(&doc.rope, lines, waits))
             })
             .unwrap_or_default()
     }
@@ -1101,11 +1109,11 @@ impl Editor {
             {
                 open.state = State::Working;
             }
-            self.say(format!("{NAME} could not be stopped: {error}"));
+            self.say_failure(format!("{NAME} could not be stopped: {error}"));
         } else if let Some(asked) = id.strip_prefix(tasks::TASK_ID) {
             self.agent_task_not_stopped(asked, &error);
         } else {
-            self.say(format!("{NAME} did not take an answer: {error}"));
+            self.say_failure(format!("{NAME} did not take an answer: {error}"));
         }
     }
 
@@ -1114,7 +1122,7 @@ impl Editor {
     fn agent_unreadable(&mut self, request: Option<String>) {
         if let Some(id) = request {
             self.tell_agent(glyph_agent::refuse(&id, UNREADABLE));
-            self.say(format!(
+            self.say_failure(format!(
                 "{NAME} asked something Glyph cannot read; it was refused."
             ));
             return;
@@ -1168,7 +1176,7 @@ impl Editor {
                     }
                     FailureKind::Other => format!("**{NAME} failed.**\n\n{said}"),
                 };
-                self.say(text);
+                self.say_failure(text);
             }
         }
     }
@@ -1184,7 +1192,7 @@ impl Editor {
             self.write_call(&call);
         }
         if let Some(line) = line {
-            self.say(line);
+            self.say_as(Block::TurnEnd, line);
         }
     }
 
@@ -1228,6 +1236,11 @@ impl Editor {
             return;
         };
         let worked = matches!(open.state, State::Working | State::Stopping);
+        let block = if state == State::Failed {
+            Block::Failure
+        } else {
+            Block::Note
+        };
         open.state = state;
         open.waits = None;
         open.held.clear();
@@ -1241,7 +1254,7 @@ impl Editor {
         self.withdraw_questions();
         self.end_agent_turn(Over::Gone);
         self.agent_process_gone();
-        self.say(text);
+        self.say_as(block, text);
         if unknown {
             self.ask_since();
         }
@@ -1262,7 +1275,16 @@ impl Editor {
 
     /// Adds a note of Glyph's own to the conversation.
     fn say(&mut self, text: String) {
-        self.with_transcript(|open| Some(open.transcript.push(Key::Note, false, text)));
+        self.say_as(Block::Note, text);
+    }
+
+    /// As `say`, for something that went wrong.
+    fn say_failure(&mut self, text: String) {
+        self.say_as(Block::Failure, text);
+    }
+
+    fn say_as(&mut self, block: Block, text: String) {
+        self.with_transcript(|open| Some(open.transcript.note(block, text)));
     }
 
     fn with_transcript(&mut self, change: impl FnOnce(&mut Conversation) -> Option<Change>) {

@@ -430,10 +430,39 @@ the result. Glyph compares nothing itself.
   background: Claude Code 2.1.358 reports none.
 - **Lines held back** by Claude Code (`Changes::shown`) leave the names of
   the files.
-- **Colors**: the row's text comes with marks (`Marked`), which the
-  transcript keeps by the line in its item (`Transcript::mark`), so they
-  move and go with it. Signs are never read out of the text: an output that
-  looks like a diff has no colors.
+- **Colors** are [looks](#looks-of-blocks) of the lines. Signs are never
+  read out of the text: an output that looks like a diff has no colors.
+
+### Looks of blocks
+
+`agent/look.rs`, change
+[382](../plans/changes/382-blocks-told-apart.md). Each kind of block has
+its own look, in [colors](config.md#colors) that can be set:
+
+| Block | Look |
+|---|---|
+| Prompt | a tint and a bar at the left edge |
+| Answer | none of its own: rendered on the plain background |
+| Row of a call | what it does in the text color, the rest muted; `running`, `done`, `failed` with its reason and `asks` each in its color |
+| Command | a tint |
+| Output | muted; a red bar when the call failed |
+| Changes | red and green, the file's name bold |
+| Question | its first line bold; while it waits a yellow bar and a tint. The one whether to trust the folder too |
+| Note of Glyph | muted, a failure red |
+| End of a turn | muted, a thin line above it |
+
+- **Where they come from**: what Glyph knows when it writes the block,
+  never its text, so nothing an agent or an output writes takes the look of
+  another block. Each item has a `Block` beside its key, which also says
+  who speaks. The text of a call comes with looks of lines and tones of
+  parts of them (`Marked`), which the transcript keeps by the line in its
+  item (`Transcript::mark`), so they move and go with it. Whether a question
+  waits is asked of the open ones.
+- **Drawing** ([ui.md](ui.md)): the pane asks for the lines in view on each
+  frame (`Editor::agent_looks`). The colors of the Markdown grammar are
+  drawn on prompts and answers only.
+- **No meaning by color alone**: each state keeps its word. What a yes
+  allows is never muted.
 
 ## Plans
 
@@ -531,7 +560,7 @@ as `claude … --resume <id>`.
   writes it. The last 2 000 items are shown. Without the file the
   conversation takes no prompt, its review still works; with one that
   cannot be understood it goes on and says that the earlier text cannot be
-  shown.
+  shown. It is rendered and [looks](#looks-of-blocks) as it did live.
 - **From a terminal**: the newest 200 begun at the project's root in the
   interactive `claude` are listed too, those begun by `claude -p` outside
   Glyph are not.

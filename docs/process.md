@@ -224,6 +224,21 @@ Never commit or push unless explicitly asked to commit the current
 changes. "yes", "go ahead" or approving a plan is not a request to
 commit; ask first. The default branch is `master`.
 
+Every commit leaves the project correct and able to build, so that
+`make pkg` works from any of them. Before a commit that touches more
+than Markdown or configuration values:
+
+- `make lint` passes: it compiles every crate with its tests.
+- The tests of the touched crates and of the crates that use what
+  changed pass.
+- Both ran on exactly what goes in. When only part of the working tree
+  is committed, check that part in a clean checkout: the rest may hold
+  what it needs.
+- `Cargo.lock` matches the manifests.
+
+A change that does not compile yet is not committed, not even in part.
+When a commit turns out broken, fixing it comes before any other work.
+
 `make hooks` turns on a pre-commit scan for secrets in a clone. When it
 or `CI` finds a real one: replace the secret where it was issued first,
 then fix the commit. A value that only looks like one goes to

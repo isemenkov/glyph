@@ -12,8 +12,9 @@ use glyph_core::Selection;
 
 pub(super) use self::tasks::RunningTask;
 use self::tasks::{Ended, Tasks};
-use super::changes::{self, Marked};
+use super::changes;
 use super::conversation::{self, Key};
+use super::look::{AgentLook, AgentTone, Marked};
 use super::tasks::ListedTasks;
 use super::{Asked, Conversation, Follows, State};
 use crate::cursor::cursor_position;
@@ -87,8 +88,10 @@ struct Call {
     id: String,
     /// `None` once it was given up for newer ones.
     action: Option<Action>,
-    /// What it is for, as its row and as the status line say it.
+    /// What it is for, as its row says it, and the lines it changes there.
     label: String,
+    counts: String,
+    /// What it is for, as the status line says it.
     name: String,
     /// The call of the helper agent it is one of.
     parent: Option<String>,
@@ -127,9 +130,11 @@ impl Call {
                 ..
             }
         );
+        let (label, counts) = conversation::label_parts(&action, root, true);
         Self {
             id,
-            label: conversation::label(&action, root, true),
+            label,
+            counts,
             name: conversation::label(&action, root, false),
             action: Some(action),
             parent: parent.map(ToOwned::to_owned),
@@ -187,10 +192,9 @@ impl Call {
         if command {
             self.changed = Some(changes::summary(&changes));
         } else if changes.shown
-            && let Some(label) =
-                conversation::changed_label(action, root, changes::counts(&changes))
+            && let Some(counts) = conversation::changed_counts(action, changes::counts(&changes))
         {
-            self.label = label;
+            self.counts = counts;
         }
         self.few = changes::short(&changes, root, !command);
         self.changes = Held::Kept(changes);
@@ -246,37 +250,45 @@ impl Call {
 
     /// Its row, and under it what is shown of it.
     fn row(&self, root: &Path) -> Marked {
-        let mut parts = vec![self.label.clone()];
+        let muted = |text: &str| (text.to_owned(), AgentTone::Muted);
+        let mut parts: Vec<Vec<(String, AgentTone)>> = Vec::new();
         if self.calls > 0 {
-            parts.push(calls(self.calls));
+            parts.push(vec![muted(&calls(self.calls))]);
         }
         match &self.verdict {
             None => {}
-            Some(Verdict::Allowed) => parts.push("allowed".to_owned()),
-            Some(Verdict::Refused(None)) => parts.push("refused".to_owned()),
+            Some(Verdict::Allowed) => parts.push(vec![muted("allowed")]),
+            Some(Verdict::Refused(None)) => parts.push(vec![muted("refused")]),
             Some(Verdict::Refused(Some(why))) => {
-                parts.push(format!("refused: {}", conversation::one_line(why)));
+                let why = conversation::one_line(why);
+                parts.push(vec![muted(&format!("refused: {why}"))]);
             }
-            Some(Verdict::Unanswered) => parts.push("not answered".to_owned()),
+            Some(Verdict::Unanswered) => parts.push(vec![muted("not answered")]),
         }
-        let took = after_space(self.took);
+        let took = muted(&after_space(self.took));
+        let state = |word: &str, tone| (word.to_owned(), tone);
         match self.stand {
-            Stand::Asks => parts.push("asks".to_owned()),
-            Stand::Runs => parts.push("running".to_owned()),
-            Stand::Done => parts.push(format!("done{took}")),
-            Stand::Failed if self.why.is_empty() => parts.push(format!("failed{took}")),
-            Stand::Failed => parts.push(format!("failed{took}: {}", self.why)),
-            Stand::Stopped => parts.push("stopped".to_owned()),
+            Stand::Asks => parts.push(vec![state("asks", AgentTone::Asks)]),
+            Stand::Runs => parts.push(vec![state("running", AgentTone::Runs)]),
+            Stand::Done => parts.push(vec![state("done", AgentTone::Done), took]),
+            Stand::Failed => {
+                let mut failed = vec![state("failed", AgentTone::Failed), took];
+                if !self.why.is_empty() {
+                    failed.push((format!(": {}", self.why), AgentTone::Failed));
+                }
+                parts.push(failed);
+            }
+            Stand::Stopped => parts.push(vec![muted("stopped")]),
             Stand::Background => parts.push(self.in_background()),
-            Stand::Unknown => parts.push("may have run".to_owned()),
+            Stand::Unknown => parts.push(vec![muted("may have run")]),
             Stand::Unsaid => {}
         }
-        parts.extend(self.changed.clone());
+        parts.extend(self.changed.as_deref().map(|changed| vec![muted(changed)]));
         if self.back == Back::Marked {
-            parts.push("taken back".to_owned());
+            parts.push(vec![muted("taken back")]);
         }
         if self.output == Held::GivenUp {
-            parts.push("output no longer kept".to_owned());
+            parts.push(vec![muted("output no longer kept")]);
         }
         let under = if self.shown {
             self.details(root)
@@ -287,9 +299,25 @@ impl Call {
         };
         let set = if self.parent.is_some() { "  " } else { "" };
         let mut row = Marked::default();
-        row.add(&format!("{set}- {}", parts.join(" · ")));
+        let named = [
+            (set, None),
+            ("- ", None),
+            (self.label.as_str(), None),
+            (self.counts.as_str(), Some(AgentTone::Muted)),
+        ];
+        let rest = parts.iter().flat_map(|part| {
+            let part = part.iter().map(|(text, tone)| (text.as_str(), Some(*tone)));
+            std::iter::once((" · ", Some(AgentTone::Muted))).chain(part)
+        });
+        row.add_toned(named.into_iter().chain(rest));
         row.add_all(&under, &format!("{set}    "));
         row
+    }
+
+    fn output_look(&self) -> AgentLook {
+        AgentLook::Output {
+            failed: self.stand == Stand::Failed,
+        }
     }
 
     /// What is shown of it without asking: what ran, what changed and how
@@ -299,14 +327,14 @@ impl Call {
         if !matches!(self.stand, Stand::Asks | Stand::Unsaid)
             && let Some(command) = self.action.as_ref().and_then(conversation::ran)
         {
-            out.add(&command);
+            out.add_as(&command, AgentLook::Command);
         }
         out.add_all(&self.few, "");
         // One that went on in the background gave back only that it does.
         if let Some(tail) = &self.tail
             && (!self.background || self.stand == Stand::Failed)
         {
-            out.add(tail);
+            out.add_as(tail, self.output_look());
         }
         out
     }
@@ -339,7 +367,7 @@ impl Call {
             Held::Nothing if self.stand == Stand::Runs => "Output: comes when it ends".to_owned(),
             Held::Nothing => return out,
         };
-        out.add(&given_back);
+        out.add_as(&given_back, self.output_look());
         out
     }
 }

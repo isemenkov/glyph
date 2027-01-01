@@ -1,7 +1,7 @@
 use glyph_agent::{
     ChangedFile, ChangedLine, Changes, Fate, History, Past, Piece, Reader, TakenBack,
 };
-use glyph_editor::{DiffMark, Resumed};
+use glyph_editor::{AgentLook, DiffMark, Resumed};
 
 use super::progress::{asked, bash, call, helper_call, result};
 use super::*;
@@ -67,10 +67,13 @@ impl Talk {
         let said = self.said();
         let lines: Vec<&str> = said.split('\n').collect();
         let view = self.view("Claude");
-        let marks = self.editor.agent_changes(view, &(0..lines.len()));
-        marks
+        let looks = self.editor.agent_looks(view, &(0..lines.len()));
+        looks
             .into_iter()
-            .map(|(line, mark)| (lines[line].trim_start().to_owned(), mark))
+            .filter_map(|look| match look.look {
+                AgentLook::Changed(mark) => Some((lines[look.line].trim_start().to_owned(), mark)),
+                _ => None,
+            })
             .collect()
     }
 
@@ -344,9 +347,15 @@ fn colors_move_and_go_with_their_call() {
     }));
     assert_eq!(talk.colored(), old_and_new());
     let view = talk.view("Claude");
-    let marks = |talk: &Talk, lines| talk.editor.agent_changes(view, &lines);
-    assert_eq!(marks(&talk, 1..2), [(1, DiffMark::Old)]);
-    assert_eq!(marks(&talk, 3..9), []);
+    let looks = |talk: &Talk, lines| {
+        let looks = talk.editor.agent_looks(view, &lines).into_iter();
+        looks.map(|look| (look.line, look.look)).collect::<Vec<_>>()
+    };
+    assert_eq!(looks(&talk, 1..2), [(1, AgentLook::Changed(DiffMark::Old))]);
+    assert_eq!(
+        looks(&talk, 3..9),
+        [(3, AgentLook::Call), (4, AgentLook::Command)]
+    );
 }
 
 #[test]

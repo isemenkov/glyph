@@ -166,6 +166,9 @@ Docs, changelog, version, `make lint`, incremental cache cleared.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| A field of the item for who spoke: user, Claude, Glyph | `Block` beside the key: prompt, answer, call, question, note, failure, end of a turn | It says who spoke and gives the look of the whole item; notes, failures and ends of turns share one key |
+| `in the background` muted | `done` and `failed` in `done in the background`, `failed in the background` have the colors of those states, the rest is muted | One sees which call failed there too |
+| Notes of Glyph muted | The question whether to trust the folder looks like a question that waits | It says what a yes allows, which is never muted |
 
 ## Status
 

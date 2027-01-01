@@ -7,6 +7,7 @@ background #1e1f22ff
 layer 0
 layer 1
   base #1e1f22ff
+  base 70.80 4.00 229.20 20.00 #a8adb80b
   base 70.80 322.00 229.20 20.00 #26282eff
   under 0.00 0.00 70.80 294.00 #1e1f22ff
   under 70.80 64.00 229.20 20.00 #f754641f
@@ -36,6 +37,8 @@ layer 1
   text 9..23 at 70.80 4.00 clip 70.80 0.00 229.20 294.00 #bcbec4ff
     1 "net"
     2 "    src/net.rs +1 -1"
+      4..14 #bcbec4ff bold
+      14..20 #969aa2ff
     3 "       9  fn send() {"
     4 "      10 -    let tries = "
     4 "3;"
@@ -44,10 +47,15 @@ layer 1
     5 "unwrap_or(DEFAULT_TRIES);"
     6 "      11  }"
     7 "    old.txt +0 -1 · "
+      4..11 #bcbec4ff bold
+      11..21 #969aa2ff
     7 "deleted"
+      0..7 #969aa2ff
     8 "      1 -gone"
     9 "    1 -not a diff"
+      0..17 #969aa2ff
     10 "    12 passed"
+      0..13 #969aa2ff
   text 23..24 at 8.00 296.00 clip 0.00 294.00 300.00 24.00 #6f737aff
     0 "Claude [RO]"
   text 24..25 at 250.00 296.00 clip 0.00 294.00 300.00 24.00 #6f737aff

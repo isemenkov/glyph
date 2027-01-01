@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use glyph_agent::{Event, Task, TaskEnd};
 
 use super::{Call, Progress, SECOND, Stand, after_space};
+use crate::agent::look::AgentTone;
 use crate::agent::{Conversation, Process, conversation};
 use crate::editor::Editor;
 
@@ -113,17 +114,19 @@ impl Call {
         }
     }
 
-    pub(super) fn in_background(&self) -> String {
+    /// What its row says of it in the background, each part with its tone.
+    pub(super) fn in_background(&self) -> Vec<(String, AgentTone)> {
+        let muted = |text: &str| (text.to_owned(), AgentTone::Muted);
         let Some(Ended { how, took }) = self.ended else {
-            return "started in the background".to_owned();
+            return vec![muted("started in the background")];
         };
-        let took = after_space(took);
+        let after = || muted(&format!(" in the background{}", after_space(took)));
         match how {
-            Some(TaskEnd::Done) => format!("done in the background{took}"),
-            Some(TaskEnd::Failed) => format!("failed in the background{took}"),
-            Some(TaskEnd::Stopped) => "stopped".to_owned(),
-            Some(TaskEnd::Paused) => "paused in the background".to_owned(),
-            None => "ended in the background".to_owned(),
+            Some(TaskEnd::Done) => vec![("done".to_owned(), AgentTone::Done), after()],
+            Some(TaskEnd::Failed) => vec![("failed".to_owned(), AgentTone::Failed), after()],
+            Some(TaskEnd::Stopped) => vec![muted("stopped")],
+            Some(TaskEnd::Paused) => vec![muted("paused in the background")],
+            None => vec![muted("ended in the background")],
         }
     }
 }

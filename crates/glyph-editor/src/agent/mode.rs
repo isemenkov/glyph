@@ -270,7 +270,7 @@ impl Editor {
             name(&modes.holds),
             conversation::one_line(error)
         );
-        self.say(text);
+        self.say_failure(text);
     }
 
     /// The agent said which mode it is in.

@@ -295,6 +295,21 @@ const COLORS: &[(&str, &str)] = &[
     ("code-block-3", "Code blocks at the 3rd depth"),
     ("code-block-4", "Code blocks at the 4th depth"),
     ("code-block-scope", "The rule beside the cursor's block"),
+    ("agent-prompt", "The bar beside your prompts to Claude"),
+    (
+        "agent-prompt-background",
+        "The lines of your prompts to Claude",
+    ),
+    (
+        "agent-question-background",
+        "The lines of a question of Claude that waits",
+    ),
+    ("agent-command-background", "The commands Claude ran"),
+    ("agent-done", "Calls of Claude that are done"),
+    (
+        "agent-muted",
+        "Outputs, notes and side details in a conversation with Claude",
+    ),
     ("jump-label", "The text of jump labels"),
     ("jump-label-background", "The cell under a jump label"),
     (

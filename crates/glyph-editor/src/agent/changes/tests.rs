@@ -1,6 +1,7 @@
 use glyph_agent::Piece;
 
 use super::*;
+use crate::git::diff::DiffMark;
 
 fn piece(old: usize, new: usize, lines: &[&str]) -> Piece {
     let line = |line: &&str| match line.split_at(1) {
@@ -44,8 +45,13 @@ fn shown(changes: &Changes) -> String {
 fn marked(shown: &Marked) -> Vec<(&str, DiffMark)> {
     let lines: Vec<&str> = shown.text.lines().collect();
     assert_eq!(shown.lines, lines.len(), "{}", shown.text);
-    let marks = shown.marks.iter();
-    marks.map(|&(line, mark)| (lines[line], mark)).collect()
+    let looks = shown.marks.looks.iter();
+    looks
+        .map(|(at, look)| match look {
+            AgentLook::Changed(mark) if at.len() == 1 => (lines[at.start], *mark),
+            look => panic!("{at:?}: {look:?}"),
+        })
+        .collect()
 }
 
 #[test]
@@ -109,7 +115,7 @@ fn a_long_diff_is_cut_and_shown_whole_when_asked() {
     assert!(shown(&of(63)).ends_with("\n  24 +x\n  … 39 more lines, ret shows all"));
     let all = whole(&of(63), Path::new("/w"), false);
     assert!(all.text.ends_with("\n  63 +x"), "{}", all.text);
-    assert_eq!(all.marks.len(), 63);
+    assert_eq!(all.marks.looks.len(), 63);
 }
 
 #[test]

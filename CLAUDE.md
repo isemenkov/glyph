@@ -48,6 +48,10 @@ a recommendation. A request for a minimal change wins.
 
 Never commit or push unless explicitly asked to commit the current
 changes. "yes", "go ahead" or plan approval are not enough; ask first.
+Every commit must leave a correct project that builds: before it, `make
+lint` and the tests of the touched crates pass on exactly what goes in
+(Rust changes; part of the working tree: check that part in a clean
+checkout). Never commit half a change that does not compile.
 `make hooks` turns on a pre-commit secret scan; never bypass it
 (`--no-verify`). A real secret found: report it for rotation at once.
 

@@ -1,4 +1,5 @@
 use super::*;
+use crate::git::diff::DiffMark;
 
 /// The text the changes make one after the other.
 fn text(changes: &[Change]) -> String {
@@ -383,25 +384,40 @@ fn marks_stay_on_their_lines() {
         transcript.push(Key::Call("b".to_owned()), true, "- b".to_owned()),
         transcript.push(key.clone(), true, "- a\n+x\n-y".to_owned()),
     ];
-    let marks = vec![(1, DiffMark::New), (2, DiffMark::Old)];
+    let (new, old) = (
+        AgentLook::Changed(DiffMark::New),
+        AgentLook::Changed(DiffMark::Old),
+    );
+    let marks = Marks {
+        looks: vec![(1..2, new), (2..3, old)],
+        tones: vec![(0, 2..3, AgentTone::Done)],
+    };
     transcript.mark(&key, marks);
     let found = |transcript: &Transcript, changes: &[Change], lines: Range<usize>| {
-        transcript.marks_in(&Rope::from_str(&text(changes)), &lines)
+        let text = Rope::from_str(&text(changes));
+        let looks = transcript.looks_in(&text, &lines, |_| false);
+        looks
+            .into_iter()
+            .map(|line| (line.line, line.look, line.tones))
+            .collect::<Vec<_>>()
     };
-    assert_eq!(
-        found(&transcript, &changes, 0..9),
-        [(4, DiffMark::New), (5, DiffMark::Old)]
-    );
-    assert_eq!(found(&transcript, &changes, 4..5), [(4, DiffMark::New)]);
-    assert_eq!(found(&transcript, &changes, 5..6), [(5, DiffMark::Old)]);
-    assert_eq!(found(&transcript, &changes, 0..4), []);
+    let done = || vec![(2..3, AgentTone::Done)];
+    let all = |first: usize| {
+        vec![
+            (first, AgentLook::Call, Vec::new()),
+            (first + 1, AgentLook::Call, done()),
+            (first + 2, new, Vec::new()),
+            (first + 3, old, Vec::new()),
+        ]
+    };
+    assert_eq!(found(&transcript, &changes, 0..9), all(2));
+    assert_eq!(found(&transcript, &changes, 4..5), all(2)[2..3]);
+    assert_eq!(found(&transcript, &changes, 5..6), all(2)[3..]);
+    assert_eq!(found(&transcript, &changes, 0..2), []);
     assert_eq!(found(&transcript, &changes, 9..12), []);
     changes.extend(transcript.extend(&Key::Text(1), " more\nand more"));
     changes.push(transcript.push(Key::Text(2), false, "after".to_owned()));
-    assert_eq!(
-        found(&transcript, &changes, 0..99),
-        [(5, DiffMark::New), (6, DiffMark::Old)]
-    );
+    assert_eq!(found(&transcript, &changes, 0..99), all(3));
     changes.extend(transcript.remove(&key));
-    assert_eq!(found(&transcript, &changes, 0..99), []);
+    assert_eq!(found(&transcript, &changes, 0..99), all(3)[..1]);
 }

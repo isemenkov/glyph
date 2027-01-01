@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use std::ops::Range;
 
-use glyph_editor::{DiffMark, FileColor, HunkKind, Severity, TokenKind};
+use glyph_editor::{AgentLook, AgentTone, DiffMark, FileColor, HunkKind, Severity, TokenKind};
 use glyph_render::{ColorSpan, Face, Rgba};
 
 /// The colors panes draw with. The default is the built-in Dark theme,
@@ -71,6 +71,15 @@ pub struct Theme {
     /// fourth, and the rule beside the cursor's block.
     pub code_blocks: [Rgba; 4],
     pub code_block_scope: Rgba,
+    /// A conversation with the coding agent: the bar and the background of
+    /// the user's prompts, the backgrounds of a question that waits and of
+    /// commands, calls that are done, and what is set back.
+    pub agent_prompt: Rgba,
+    pub agent_prompt_background: Rgba,
+    pub agent_question_background: Rgba,
+    pub agent_command_background: Rgba,
+    pub agent_done: Rgba,
+    pub agent_muted: Rgba,
     /// A label jump's label text, the cell under it, a label shown before
     /// the second character, and the pairs it marks.
     pub jump_label: Rgba,
@@ -155,6 +164,57 @@ impl Theme {
             }
         };
         Rgba([r, g, b, if staged { a / 2 } else { a }])
+    }
+
+    /// The text of a line of a conversation with the coding agent.
+    #[must_use]
+    pub const fn agent_text(&self, look: AgentLook) -> Rgba {
+        match look {
+            AgentLook::Output { .. } | AgentLook::Note { failed: false } | AgentLook::TurnEnd => {
+                self.agent_muted
+            }
+            AgentLook::Note { failed: true } => self.error,
+            AgentLook::Prompt
+            | AgentLook::Call
+            | AgentLook::Command
+            | AgentLook::Changed(_)
+            | AgentLook::Question { .. } => self.foreground,
+        }
+    }
+
+    /// A part of such a line, whose text is `text`.
+    #[must_use]
+    pub const fn agent_tone(&self, tone: AgentTone, text: Rgba) -> (Rgba, Face) {
+        match tone {
+            AgentTone::Strong => (text, Face::Bold),
+            AgentTone::Muted => (self.agent_muted, Face::Regular),
+            AgentTone::Runs => (self.info, Face::Regular),
+            AgentTone::Done => (self.agent_done, Face::Regular),
+            AgentTone::Failed => (self.error, Face::Regular),
+            AgentTone::Asks => (self.warning, Face::Regular),
+        }
+    }
+
+    /// What lies under such a line across the pane.
+    #[must_use]
+    pub const fn agent_background(&self, look: AgentLook) -> Option<Rgba> {
+        match look {
+            AgentLook::Prompt => Some(self.agent_prompt_background),
+            AgentLook::Command => Some(self.agent_command_background),
+            AgentLook::Question { waits: true } => Some(self.agent_question_background),
+            _ => None,
+        }
+    }
+
+    /// The bar at its left edge.
+    #[must_use]
+    pub const fn agent_bar(&self, look: AgentLook) -> Option<Rgba> {
+        match look {
+            AgentLook::Prompt => Some(self.agent_prompt),
+            AgentLook::Output { failed: true } => Some(self.error),
+            AgentLook::Question { waits: true } => Some(self.warning),
+            _ => None,
+        }
     }
 
     /// A file type icon's color.
@@ -269,6 +329,12 @@ impl Default for Theme {
                 Rgba::new(0xa8, 0xad, 0xb8, 0x38),
             ],
             code_block_scope: Rgba::rgb(0x86, 0x8a, 0x91),
+            agent_prompt: Rgba::rgb(0x54, 0x8a, 0xf7),
+            agent_prompt_background: Rgba::new(0x54, 0x8a, 0xf7, 0x12),
+            agent_question_background: Rgba::new(0xf2, 0xc5, 0x5c, 0x07),
+            agent_command_background: Rgba::new(0xa8, 0xad, 0xb8, 0x0b),
+            agent_done: Rgba::rgb(0x73, 0xbd, 0x79),
+            agent_muted: Rgba::rgb(0x96, 0x9a, 0xa2),
             jump_label: Rgba::rgb(0x1e, 0x1f, 0x22),
             jump_label_background: Rgba::rgb(0xcf, 0x8e, 0x6d),
             jump_label_preview: Rgba::rgb(0x86, 0x8a, 0x91),
@@ -389,6 +455,45 @@ mod tests {
             None
         );
         assert_eq!(span("markup"), None);
+    }
+
+    fn linear(Rgba([r, g, b, _]): Rgba) -> [f64; 3] {
+        [r, g, b].map(|channel| {
+            let channel = f64::from(channel) / 255.0;
+            if channel <= 0.040_45 {
+                channel / 12.92
+            } else {
+                ((channel + 0.055) / 1.055).powf(2.4)
+            }
+        })
+    }
+
+    /// The relative luminance of WCAG 2.
+    fn luminance([r, g, b]: [f64; 3]) -> f64 {
+        0.2126f64.mul_add(r, 0.7152f64.mul_add(g, 0.0722 * b))
+    }
+
+    #[test]
+    fn text_of_a_conversation_reads_on_every_tint() {
+        let theme = Theme::default();
+        let tints = [
+            Rgba::new(0, 0, 0, 0),
+            theme.agent_prompt_background,
+            theme.agent_question_background,
+            theme.agent_command_background,
+        ];
+        for tint in tints {
+            // Colors are blended in linear light, as the window does.
+            let part = f64::from(tint.0[3]) / 255.0;
+            let [above, below] = [tint, theme.background].map(linear);
+            let ground = luminance(std::array::from_fn(|n| {
+                above[n].mul_add(part, below[n] * (1.0 - part))
+            }));
+            for text in [theme.foreground, theme.agent_muted] {
+                let contrast = (luminance(linear(text)) + 0.05) / (ground + 0.05);
+                assert!(contrast >= 4.5, "{text:?} on {tint:?}: {contrast}");
+            }
+        }
     }
 
     #[test]

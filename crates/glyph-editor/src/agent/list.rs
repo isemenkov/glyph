@@ -8,6 +8,7 @@ use std::time::Instant;
 use glyph_agent::{Action, Event, Past, ToolCall};
 
 use super::conversation::{self, Key, Transcript};
+use super::look::Block;
 use super::progress::Progress;
 use super::review::Review;
 use super::review::saved::{SavedConversation, SavedReview};
@@ -697,7 +698,7 @@ impl Editor {
         }
         let Some(past) = resumed.past else {
             open.lost = true;
-            self.say(format!(
+            self.say_failure(format!(
                 "**This conversation cannot be resumed: {NAME} no longer has its text.** \
                  What changed in it can still be reviewed."
             ));
@@ -726,15 +727,15 @@ impl Editor {
         let (transcript, progress) = (&mut open.transcript, &mut open.progress);
         if cut {
             let note = "The start of the conversation is left out.".to_owned();
-            transcript.push(Key::Note, false, note);
+            transcript.note(Block::Note, note);
         }
         for said in past {
             match said {
                 Past::Prompt(text) => {
-                    transcript.push(Key::Note, false, conversation::quoted(&text));
+                    transcript.note(Block::Prompt, conversation::quoted(&text));
                 }
                 Past::Stopped => {
-                    transcript.push(Key::Note, false, "Stopped.".to_owned());
+                    transcript.note(Block::TurnEnd, "Stopped.".to_owned());
                 }
                 Past::Lost(call) => {
                     if transcript.holds(&Key::Call(call.clone())) {
@@ -743,7 +744,7 @@ impl Editor {
                 }
                 Past::Said(Event::Text(text)) => {
                     if let glyph_agent::Part::Whole(whole) = &text.part {
-                        transcript.push(Key::Note, false, conversation::prose(whole));
+                        transcript.note(Block::Answer, conversation::prose(whole));
                     }
                 }
                 Past::Said(Event::ToolCall(call)) => {
@@ -751,7 +752,9 @@ impl Editor {
                     let id = call.id.clone();
                     progress.earlier_call(call, &open.root);
                     let row = progress.row(&id, &open.root).unwrap_or_default();
-                    transcript.push(Key::Call(id.clone()), true, row.text);
+                    let key = Key::Call(id.clone());
+                    transcript.push(key.clone(), true, row.text);
+                    transcript.mark(&key, row.marks);
                     if acts {
                         unknown.insert(id);
                     }

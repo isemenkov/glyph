@@ -17,7 +17,7 @@ use glyph_syntax::{
 };
 
 use crate::agent::AgentPart;
-use crate::agent::conversation::{Key, Transcript};
+use crate::agent::conversation::Transcript;
 use crate::command::{Command, Context, Scope};
 use crate::cursor;
 use crate::document::{Document, DocumentId};
@@ -419,9 +419,7 @@ impl Within<'_> {
     fn holds(&self, text: &Rope, line: usize) -> bool {
         match self {
             Self::All => true,
-            Self::Conversation(transcript) => transcript
-                .at(text.line_to_char(line))
-                .is_some_and(|(key, _)| matches!(key, Key::Text(_) | Key::Said | Key::Asked)),
+            Self::Conversation(transcript) => transcript.is_said(text.line_to_char(line)),
             Self::Plan(end) => line < *end,
         }
     }
