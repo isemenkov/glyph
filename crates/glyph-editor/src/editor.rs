@@ -224,7 +224,7 @@ pub struct Editor {
     pub(crate) colors_shown: bool,
     /// What `toggle_inlay_hints` chose over the setting.
     pub(crate) hints_toggled: Option<bool>,
-    pub(crate) languages: Languages,
+    pub(crate) languages: Arc<Languages>,
     /// What `languages` calls the languages injected into a document.
     language_names: LanguageNames,
     /// The user's own snippets, for completion.
@@ -289,7 +289,7 @@ impl Editor {
             inline_shown: true,
             colors_shown: true,
             hints_toggled: None,
-            languages: Languages::builtin(),
+            languages: Arc::new(Languages::builtin()),
             snippets: Vec::new(),
             language_names: language_names(&Languages::builtin()),
             restoring: Restoring::default(),

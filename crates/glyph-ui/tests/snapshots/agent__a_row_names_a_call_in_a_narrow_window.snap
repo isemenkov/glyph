@@ -7,7 +7,7 @@ background #1e1f22ff
 layer 0
 layer 1
   base #1e1f22ff
-  base 70.80 64.00 229.20 20.00 #a8adb80b
+  base 70.80 64.00 229.20 20.00 #00000066
   base 70.80 322.00 229.20 20.00 #26282eff
   under 0.00 0.00 70.80 294.00 #1e1f22ff
   under 154.80 64.00 8.40 20.00 #43454aff
@@ -21,12 +21,14 @@ layer 1
   text 1..2 at 24.80 64.00 clip 0.00 0.00 70.80 294.00 #4b5059ff
     1 "  2"
   text 2..8 at 70.80 4.00 clip 70.80 0.00 229.20 294.00 #bcbec4ff
-    0 "- Run all the tests of the "
+    0 "● Run all the tests of the "
+      0..3 #56a8f5ff
     0 "project once again · "
       18..22 #969aa2ff
     0 "running"
       0..7 #56a8f5ff
     1 "    $ make"
+      4..5 #969aa2ff
     2 ""
     2 "  ○ Run all the tests… 1:15"
       2..5 #56a8f5ff

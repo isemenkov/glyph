@@ -156,6 +156,7 @@ impl Fixture {
         BlockEdges {
             edges: &self.edges,
             syntax: self.syntax.as_ref(),
+            given: None,
             text: &self.text,
             tab_width: 4,
             version: self.version,
@@ -647,6 +648,7 @@ fn a_grammar_without_blocks_gets_them_by_indentation() {
     let edges = BlockEdges {
         edges: &cache,
         syntax: Some(&syntax),
+        given: None,
         text: &text,
         tab_width: 4,
         version: 0,
@@ -1022,4 +1024,19 @@ fn a_scan_starts_at_the_nearest_kept_state() {
     assert_eq!(resume(&mut reader, 1100).0, 0);
     indent_blocks(&mut reader, 1100..1110);
     assert_eq!(resume(&mut reader, 1100).0, 1024);
+}
+
+#[test]
+fn blocks_of_one_line_end_with_the_block_they_are_last_in() {
+    let chunk = Chunk::new(0..6, vec![0..=2, 1..=1, 2..=2, 3..=4, 4..=4, 5..=5]);
+    assert_eq!(chunk.starts, [0, 1, 2, 3, 4, 5]);
+    assert_eq!(chunk.ends, [1, 2, 2, 4, 4, 5]);
+    assert_eq!(chunk.siblings, [2, 3, 5]);
+}
+
+#[test]
+fn a_block_of_one_line_and_one_that_starts_there_lie_in_each_other() {
+    let chunk = Chunk::new(0..4, vec![0..=3, 0..=0]);
+    assert_eq!(chunk.starts, [0, 0]);
+    assert_eq!(chunk.ends, [0, 3]);
 }

@@ -1,6 +1,8 @@
 //! Code blocks: the multi-line blocks around a view's lines, from the
 //! grammar's `blocks.scm` or, without one, from indentation, each with
-//! its nesting depth and the indentation of its first line.
+//! its nesting depth and the indentation of its first line. Those of a
+//! conversation with an agent come from what it says and does, of one line
+//! too, and from the grammar only inside its prose.
 
 use std::cell::{RefCell, RefMut};
 use std::collections::BTreeMap;
@@ -10,6 +12,8 @@ use std::sync::Arc;
 use glyph_core::{ChangeSet, Operation, Rope, RopeSlice};
 use glyph_syntax::{Grammar, Syntax, Tree};
 
+use crate::agent::Given;
+use crate::agent::look::{AgentBox, Boxed};
 use crate::cursor::cursor_position;
 use crate::document::{Document, DocumentId};
 use crate::editor::Editor;
@@ -24,6 +28,7 @@ pub(crate) struct Blocked {
     version: u64,
     grammar: Option<Grammar>,
     tree: Option<u64>,
+    given: Option<(u64, u64, usize)>,
     lines: Range<usize>,
     tab_width: usize,
     /// The cursor's line when it is outside `lines`, with its block.
@@ -31,14 +36,17 @@ pub(crate) struct Blocked {
     blocks: Arc<[CodeBlock]>,
 }
 
-/// A block of two or more lines.
+/// A block of two or more lines, in a conversation of one or more.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CodeBlock {
     pub lines: RangeInclusive<usize>,
     /// 1 for the outermost; blocks on the same lines are one level.
     pub depth: usize,
-    /// The first line's leading whitespace in cells, tabs expanded.
+    /// The first line's leading whitespace in cells, tabs expanded; 0 for
+    /// a box of a conversation.
     pub indent: usize,
+    /// What a box of a conversation is around; `None` for one of code.
+    pub of: Option<AgentBox>,
 }
 
 impl CodeBlock {
@@ -113,12 +121,14 @@ impl Editor {
         let syntax = doc.syntax.as_ref();
         let grammar = syntax.map(Syntax::grammar);
         let tree = syntax.and_then(|syntax| syntax.tree().map(Tree::id));
+        let given = edges.given.map(Given::state);
         let mut blocked = self.caches.blocked().borrow_mut();
         let kept = blocked.get(&view).filter(|last| {
             last.document == v.document
                 && last.version == doc.version
                 && last.grammar == grammar
                 && last.tree == tree
+                && last.given == given
                 && last.lines == lines
                 && last.tab_width == self.settings.tab_width()
                 && last.away.as_ref().map(|(at, _)| *at) == away
@@ -147,6 +157,7 @@ impl Editor {
                 version: doc.version,
                 grammar,
                 tree,
+                given,
                 lines,
                 tab_width: self.settings.tab_width(),
                 away,
@@ -167,35 +178,48 @@ impl Editor {
             return None;
         }
         let doc = self.documents.get(&view.document)?;
-        self.edges_of(doc, &doc.block_edges)
+        self.edges_of(view.document, doc, &doc.block_edges)
     }
 
-    /// `None` before a grammar's first tree.
-    fn edges_of<'a>(&self, doc: &'a Document, edges: &'a RefCell<Edges>) -> Option<BlockEdges<'a>> {
+    /// `None` before a grammar's first tree, but for a conversation.
+    fn edges_of<'a>(
+        &'a self,
+        id: DocumentId,
+        doc: &'a Document,
+        edges: &'a RefCell<Edges>,
+    ) -> Option<BlockEdges<'a>> {
         let syntax = doc.syntax.as_ref();
-        if syntax.is_some_and(|syntax| syntax.grammar().has_blocks() && syntax.tree().is_none()) {
+        let given = doc.agent.and_then(|_| self.given_boxes(id));
+        if given.is_none()
+            && syntax.is_some_and(|syntax| syntax.grammar().has_blocks() && syntax.tree().is_none())
+        {
             return None;
         }
         Some(BlockEdges {
             edges,
             syntax,
+            given,
             text: &doc.rope,
             tab_width: self.settings.tab_width(),
             version: doc.version,
         })
     }
 
-    /// The innermost block holding each of `lines` of `doc`, drawn or
-    /// not.
+    /// The innermost block holding each of `lines` of the document, drawn
+    /// or not.
     ///
     /// # Errors
     ///
     /// `SyntaxNotReady` before a grammar's first tree.
     pub(crate) fn blocks_at(
         &self,
-        doc: &Document,
+        document: DocumentId,
         lines: &[usize],
     ) -> Result<Vec<Option<CodeBlock>>, EditorError> {
+        let doc = self
+            .documents
+            .get(&document)
+            .ok_or(EditorError::UnknownDocument(document))?;
         let unkept = RefCell::default();
         let kept = if self.settings.code_blocks() {
             &doc.block_edges
@@ -203,7 +227,7 @@ impl Editor {
             &unkept
         };
         let edges = self
-            .edges_of(doc, kept)
+            .edges_of(document, doc, kept)
             .ok_or(EditorError::SyntaxNotReady)?;
         Ok(lines
             .iter()
@@ -228,26 +252,35 @@ const MAPPED_REGIONS: usize = 16;
 /// comparison would cost more than the rebuild.
 const COMPARED_LINES: usize = EDGE_CHUNK * EDGE_CHUNKS_KEPT;
 
-/// What block edges are found from besides the text: grammar and tab
-/// width.
-type EdgesKey = (Option<Grammar>, usize);
+/// What block edges are found from besides the text: grammar, tab width
+/// and the state of a conversation. An edit knows nothing of that state,
+/// so it drops all edges of a conversation.
+type EdgesKey = (Option<Grammar>, usize, Option<(u64, u64, usize)>);
 
 /// A document's text, tree and tab width as its block edges read them.
 #[derive(Clone, Copy)]
 struct Source<'a> {
     syntax: Option<&'a Syntax>,
+    given: Option<Given<'a>>,
     text: &'a Rope,
     tab_width: usize,
 }
 
 impl Source<'_> {
+    /// Whether the blocks are those of a tree, not of indentation.
     fn by_tree(self) -> bool {
-        self.syntax
-            .is_some_and(|syntax| syntax.grammar().has_blocks())
+        self.given.is_some()
+            || self
+                .syntax
+                .is_some_and(|syntax| syntax.grammar().has_blocks())
     }
 
     fn key(self) -> EdgesKey {
-        (self.syntax.map(Syntax::grammar), self.tab_width)
+        (
+            self.syntax.map(Syntax::grammar),
+            self.tab_width,
+            self.given.map(Given::state),
+        )
     }
 
     /// The tree the blocks come from; `None` by indentation.
@@ -317,11 +350,20 @@ impl Chunk {
                 .filter(|&&(start, _)| start == line)
                 .map(|&(_, depth)| depth)
         };
+        // One that is on this line alone lies in the blocks ending on it.
+        let reaches_on = |line: usize| {
+            let at = ranges.partition_point(|range| *range.start() < line);
+            ranges
+                .get(at)
+                .is_some_and(|range| *range.start() == line && *range.end() > line)
+        };
         let mut closing: Vec<(usize, usize)> = ranges
             .iter()
             .zip(&depths)
             .filter_map(|(lines, &depth)| {
-                drawn_end(lines, depth, outermost(*lines.end())).map(|end| (end, depth))
+                let end = *lines.end();
+                let starting = outermost(end).filter(|_| reaches_on(end));
+                drawn_end(lines, depth, starting).map(|end| (end, depth))
             })
             .collect();
         closing.sort_unstable();
@@ -362,6 +404,8 @@ impl Chunk {
 pub struct BlockEdges<'a> {
     pub(crate) edges: &'a RefCell<Edges>,
     pub(crate) syntax: Option<&'a Syntax>,
+    /// The conversation the text is, which has the blocks then.
+    pub(crate) given: Option<Given<'a>>,
     pub(crate) text: &'a Rope,
     pub(crate) tab_width: usize,
     pub(crate) version: u64,
@@ -371,6 +415,7 @@ impl<'a> BlockEdges<'a> {
     const fn source(&self) -> Source<'a> {
         Source {
             syntax: self.syntax,
+            given: self.given,
             text: self.text,
             tab_width: self.tab_width,
         }
@@ -395,7 +440,20 @@ impl<'a> BlockEdges<'a> {
     /// those do not depend on the lines asked, from a scan of the lines
     /// by indentation.
     pub(crate) fn blocks(&self, lines: Range<usize>) -> Vec<CodeBlock> {
-        self.edges().blocks(self.source(), lines)
+        let mut blocks = self.edges().blocks(self.source(), lines.clone());
+        if let Some(given) = self.given {
+            let boxes = given.shape_in(self.text, &lines).boxes;
+            for block in &mut blocks {
+                let same = |boxed: &&Boxed| block.lines == inclusive(&boxed.lines);
+                if let Some(boxed) = boxes.iter().find(same) {
+                    // Its wrapped lines go on at the edge of the text, so
+                    // its own edge is as near to that as it can be.
+                    block.indent = 0;
+                    block.of = Some(boxed.of);
+                }
+            }
+        }
+        blocks
     }
 }
 
@@ -551,6 +609,7 @@ impl Edges {
         };
         let source = Source {
             syntax,
+            given: None,
             text: after,
             tab_width: key.1,
         };
@@ -739,6 +798,7 @@ impl Edges {
     ) {
         let source = Source {
             syntax: Some(syntax),
+            given: None,
             text,
             tab_width,
         };
@@ -1125,8 +1185,67 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// The line ranges of the blocks overlapping `window`: from the tree
-/// when the grammar has a blocks query, else from indentation.
+const fn inclusive(lines: &Range<usize>) -> RangeInclusive<usize> {
+    lines.start..=lines.end.saturating_sub(1)
+}
+
+/// The line ranges of the blocks of `syntax` overlapping `window`.
+fn blocks_of_tree(
+    syntax: &Syntax,
+    text: &Rope,
+    window: &Range<usize>,
+) -> Vec<RangeInclusive<usize>> {
+    let bytes = text.line_to_byte(window.start)..text.line_to_byte(window.end);
+    let mut lines: Vec<RangeInclusive<usize>> = glyph_syntax::code_blocks(syntax, text, bytes)
+        .into_iter()
+        .map(|range| text.byte_to_line(range.start)..=text.byte_to_line(range.end - 1))
+        .collect();
+    lines.dedup();
+    lines
+}
+
+/// The line ranges of the boxes of a conversation overlapping `window`, and
+/// of the blocks inside its prose. The grammar takes the whole for one
+/// text, so a block that runs out of a prompt or an answer is cut there,
+/// and one that runs into it leaves it without blocks: no output opens or
+/// closes one.
+fn scan_given(
+    given: Given<'_>,
+    syntax: Option<&Syntax>,
+    text: &Rope,
+    window: &Range<usize>,
+) -> Vec<RangeInclusive<usize>> {
+    let shape = given.shape_in(text, window);
+    let mut out: Vec<RangeInclusive<usize>> = shape
+        .boxes
+        .iter()
+        .map(|boxed| inclusive(&boxed.lines))
+        .collect();
+    let Some(syntax) = syntax.filter(|_| !shape.said.is_empty()) else {
+        return out;
+    };
+    let blocks = blocks_of_tree(syntax, text, window);
+    for said in &shape.said {
+        let first = said.start..said.start + 1;
+        let runs_in = blocks_of_tree(syntax, text, &first)
+            .iter()
+            .any(|lines| *lines.start() < said.start);
+        if runs_in {
+            continue;
+        }
+        let inside = blocks.iter().filter(|lines| said.contains(lines.start()));
+        out.extend(
+            inside
+                .map(|lines| *lines.start()..=*lines.end().min(&(said.end - 1)))
+                .filter(|lines| lines.start() < lines.end()),
+        );
+    }
+    out
+}
+
+/// The line ranges of the blocks overlapping `window`: those of a
+/// conversation, else from the tree when the grammar has a blocks query,
+/// else from indentation.
 fn scan(
     source: Source<'_>,
     reader: &mut Reader<'_>,
@@ -1135,17 +1254,11 @@ fn scan(
     let text = source.text;
     let end = window.end.min(text.len_lines());
     let window = window.start.min(end)..end;
+    if let Some(given) = source.given {
+        return scan_given(given, source.syntax, text, &window);
+    }
     match source.syntax {
-        Some(syntax) if syntax.grammar().has_blocks() => {
-            let bytes = text.line_to_byte(window.start)..text.line_to_byte(window.end);
-            let mut lines: Vec<RangeInclusive<usize>> =
-                glyph_syntax::code_blocks(syntax, text, bytes)
-                    .into_iter()
-                    .map(|range| text.byte_to_line(range.start)..=text.byte_to_line(range.end - 1))
-                    .collect();
-            lines.dedup();
-            lines
-        }
+        Some(syntax) if syntax.grammar().has_blocks() => blocks_of_tree(syntax, text, &window),
         _ => indent_blocks(reader, window),
     }
 }
@@ -1207,6 +1320,7 @@ pub(crate) fn levels(
             indent: reader.sig(*lines.start()).indent.unwrap_or(0),
             depth,
             lines,
+            of: None,
         })
         .collect()
 }

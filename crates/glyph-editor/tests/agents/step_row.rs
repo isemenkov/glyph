@@ -235,7 +235,8 @@ fn a_question_as_high_as_the_view_is_shown_whole() {
     let view = talk.view(CLAUDE);
     assert!(talk.last_row_is_shown(view));
     let first = talk.said().split('\n').count() - asked;
-    assert!(talk.top_of(view) <= Top::line(first));
+    // The empty line above it may be out of sight.
+    assert!(talk.top_of(view) <= Top::line(first + 1), "{asked}");
 }
 
 #[test]

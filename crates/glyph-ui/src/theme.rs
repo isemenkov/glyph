@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 
 use std::ops::Range;
 
-use glyph_editor::{AgentLook, AgentTone, DiffMark, FileColor, HunkKind, Severity, TokenKind};
+use glyph_editor::{
+    AgentBox, AgentLook, AgentTone, CodeBlock, DiffMark, FileColor, HunkKind, Severity, TokenKind,
+};
 use glyph_render::{ColorSpan, Face, Rgba};
 
 /// The colors panes draw with. The default is the built-in Dark theme,
@@ -72,10 +74,11 @@ pub struct Theme {
     pub code_blocks: [Rgba; 4],
     pub code_block_scope: Rgba,
     /// A conversation with the coding agent: the bar and the background of
-    /// the user's prompts, the backgrounds of a question that waits and of
-    /// commands, calls that are done, and what is set back.
+    /// the user's prompts, the backgrounds of calls, of a question that
+    /// waits and of commands, calls that are done, and what is set back.
     pub agent_prompt: Rgba,
     pub agent_prompt_background: Rgba,
+    pub agent_call_background: Rgba,
     pub agent_question_background: Rgba,
     pub agent_command_background: Rgba,
     pub agent_done: Rgba,
@@ -127,6 +130,30 @@ impl From<Rgba> for SyntaxStyle {
 /// diff.
 const FILLER_ALPHA: u8 = 0x0d;
 
+/// The least contrast of code on a changed line. What is set back, as
+/// comments are, stays so.
+const CODE_CONTRAST: f32 = 3.5;
+const MIX_STEPS: u16 = 16;
+
+/// The relative luminance of WCAG 2 of a linear color.
+fn luminance([r, g, b, _]: [f32; 4]) -> f32 {
+    0.2126f32.mul_add(r, 0.7152f32.mul_add(g, 0.0722 * b))
+}
+
+/// The contrast of WCAG 2 between two luminances.
+fn contrast(one: f32, other: f32) -> f32 {
+    (one.max(other) + 0.05) / (one.min(other) + 0.05)
+}
+
+/// `from` with `step` of `MIX_STEPS` parts of `to` in it.
+fn mixed(from: Rgba, to: Rgba, step: u16) -> Rgba {
+    let part = |n: usize| {
+        let sum = u16::from(from.0[n]) * (MIX_STEPS - step) + u16::from(to.0[n]) * step;
+        u8::try_from((sum + MIX_STEPS / 2) / MIX_STEPS).unwrap_or(u8::MAX)
+    };
+    Rgba(std::array::from_fn(part))
+}
+
 impl Theme {
     /// Underlines, gutter signs and scrollbar ticks of diagnostics.
     #[must_use]
@@ -166,6 +193,21 @@ impl Theme {
         Rgba([r, g, b, if staged { a / 2 } else { a }])
     }
 
+    /// `color` for code on the background of `mark`, moved towards the text
+    /// color only as far as it takes to be read there.
+    #[must_use]
+    pub fn code_on_change(&self, color: Rgba, mark: DiffMark) -> Rgba {
+        let tint = self.diff_mark(mark, false).to_linear();
+        let below = self.background.to_linear();
+        let ground = luminance(std::array::from_fn(|n| {
+            tint[n].mul_add(tint[3], below[n] * (1.0 - tint[3]))
+        }));
+        (0..=MIX_STEPS)
+            .map(|step| mixed(color, self.foreground, step))
+            .find(|&mixed| contrast(luminance(mixed.to_linear()), ground) >= CODE_CONTRAST)
+            .unwrap_or(self.foreground)
+    }
+
     /// The text of a line of a conversation with the coding agent.
     #[must_use]
     pub const fn agent_text(&self, look: AgentLook) -> Rgba {
@@ -203,6 +245,28 @@ impl Theme {
             AgentLook::Command => Some(self.agent_command_background),
             AgentLook::Question { waits: true } => Some(self.agent_question_background),
             _ => None,
+        }
+    }
+
+    /// The tint of a code block, by its depth, or of a box of a
+    /// conversation, by what it is around.
+    #[must_use]
+    pub fn box_background(&self, block: &CodeBlock) -> Rgba {
+        match block.of {
+            Some(AgentBox::Prompt) => self.agent_prompt_background,
+            Some(AgentBox::Call | AgentBox::Question { waits: false }) => {
+                self.agent_call_background
+            }
+            Some(AgentBox::Command) => self.agent_command_background,
+            Some(AgentBox::Question { waits: true }) => self.agent_question_background,
+            // The plain background, which reads best under muted text and
+            // the red and green of changes.
+            Some(AgentBox::File | AgentBox::Output) => Rgba::TRANSPARENT,
+            None => {
+                let n = self.code_blocks.len();
+                let i = (block.depth.max(1) - 1) % (2 * n - 2);
+                self.code_blocks[if i < n { i } else { 2 * n - 2 - i }]
+            }
         }
     }
 
@@ -330,9 +394,10 @@ impl Default for Theme {
             ],
             code_block_scope: Rgba::rgb(0x86, 0x8a, 0x91),
             agent_prompt: Rgba::rgb(0x54, 0x8a, 0xf7),
-            agent_prompt_background: Rgba::new(0x54, 0x8a, 0xf7, 0x12),
-            agent_question_background: Rgba::new(0xf2, 0xc5, 0x5c, 0x07),
-            agent_command_background: Rgba::new(0xa8, 0xad, 0xb8, 0x0b),
+            agent_prompt_background: Rgba::new(0x54, 0x8a, 0xf7, 0x13),
+            agent_call_background: Rgba::new(0xa8, 0xad, 0xb8, 0x0b),
+            agent_question_background: Rgba::new(0xf2, 0xc5, 0x5c, 0x08),
+            agent_command_background: Rgba::new(0x00, 0x00, 0x00, 0x66),
             agent_done: Rgba::rgb(0x73, 0xbd, 0x79),
             agent_muted: Rgba::rgb(0x96, 0x9a, 0xa2),
             jump_label: Rgba::rgb(0x1e, 0x1f, 0x22),
@@ -457,43 +522,65 @@ mod tests {
         assert_eq!(span("markup"), None);
     }
 
-    fn linear(Rgba([r, g, b, _]): Rgba) -> [f64; 3] {
-        [r, g, b].map(|channel| {
-            let channel = f64::from(channel) / 255.0;
-            if channel <= 0.040_45 {
-                channel / 12.92
-            } else {
-                ((channel + 0.055) / 1.055).powf(2.4)
-            }
-        })
-    }
-
-    /// The relative luminance of WCAG 2.
-    fn luminance([r, g, b]: [f64; 3]) -> f64 {
-        0.2126f64.mul_add(r, 0.7152f64.mul_add(g, 0.0722 * b))
-    }
-
     #[test]
     fn text_of_a_conversation_reads_on_every_tint() {
         let theme = Theme::default();
-        let tints = [
-            Rgba::new(0, 0, 0, 0),
-            theme.agent_prompt_background,
-            theme.agent_question_background,
-            theme.agent_command_background,
+        // Colors are blended in linear light, as the window does.
+        let over = |tint: Rgba, below: [f32; 4]| {
+            let above = tint.to_linear();
+            std::array::from_fn(|n| above[n].mul_add(above[3], below[n] * (1.0 - above[3])))
+        };
+        let clear = Rgba::TRANSPARENT;
+        let changed = [DiffMark::Old, DiffMark::New].map(|mark| theme.diff_mark(mark, false));
+        let grounds = [
+            (clear, clear),
+            (theme.agent_prompt_background, clear),
+            (theme.agent_call_background, clear),
+            (theme.agent_question_background, clear),
+            (theme.agent_command_background, clear),
+            (clear, changed[0]),
+            (clear, changed[1]),
         ];
-        for tint in tints {
-            // Colors are blended in linear light, as the window does.
-            let part = f64::from(tint.0[3]) / 255.0;
-            let [above, below] = [tint, theme.background].map(linear);
-            let ground = luminance(std::array::from_fn(|n| {
-                above[n].mul_add(part, below[n] * (1.0 - part))
-            }));
-            for text in [theme.foreground, theme.agent_muted] {
-                let contrast = (luminance(linear(text)) + 0.05) / (ground + 0.05);
-                assert!(contrast >= 4.5, "{text:?} on {tint:?}: {contrast}");
+        for (tint, mark) in grounds {
+            let ground = luminance(over(mark, over(tint, theme.background.to_linear())));
+            // Nothing on a changed line is muted.
+            let muted = (mark == clear).then_some(theme.agent_muted);
+            for text in std::iter::once(theme.foreground).chain(muted) {
+                let contrast = contrast(luminance(text.to_linear()), ground);
+                assert!(
+                    contrast >= 4.5,
+                    "{text:?} on {tint:?}, {mark:?}: {contrast}"
+                );
             }
         }
+    }
+
+    #[test]
+    fn code_on_a_changed_line_moves_only_as_far_as_it_must() {
+        let theme = Theme::default();
+        let (comment, keyword) = (Rgba::rgb(0x7a, 0x7e, 0x85), Rgba::rgb(0xcf, 0x8e, 0x6d));
+        for (mark, moved) in [
+            (DiffMark::Old, Rgba::rgb(0x8f, 0x92, 0x99)),
+            (DiffMark::New, Rgba::rgb(0x97, 0x9a, 0xa1)),
+        ] {
+            assert_eq!(theme.code_on_change(comment, mark), moved);
+            assert_eq!(theme.code_on_change(keyword, mark), keyword);
+        }
+        let light = Theme {
+            background: Rgba::rgb(0xff, 0xff, 0xff),
+            foreground: Rgba::rgb(0, 0, 0),
+            ..theme
+        };
+        let pale = light.code_on_change(Rgba::rgb(0xdd, 0xdd, 0xdd), DiffMark::New);
+        assert!(pale.0[0] < 0x99, "{pale:?}");
+        let unreadable = Theme {
+            foreground: light.background,
+            ..light
+        };
+        assert_eq!(
+            unreadable.code_on_change(unreadable.background, DiffMark::New),
+            unreadable.foreground
+        );
     }
 
     #[test]

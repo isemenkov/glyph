@@ -8,6 +8,7 @@ use glyph_config::KeyCode;
 use glyph_core::{ChangeSet, Edit, Rope, diff};
 
 use super::conversation;
+use super::look::Marks;
 use super::prompt::{DEAF, Reply};
 use super::{AgentPart, AgentStatus, Asked, Asks, Conversation, NAME, PLAN_NAME};
 use crate::command::Context;
@@ -207,7 +208,7 @@ impl Editor {
         );
         self.write_plan();
         let asked = Asked::new(&plan.id, &plan.call, "carry out this plan", Asks::Plan);
-        self.agent_asks(asked, text, now);
+        self.agent_asks(asked, text, Marks::default(), now);
     }
 
     /// Brings the plan's document to the last version, compared with the

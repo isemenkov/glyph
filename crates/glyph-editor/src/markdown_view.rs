@@ -32,6 +32,8 @@ use crate::view::{View, ViewId};
 use table::{TABLE_ROWS, TableLayout};
 
 const BULLET: &str = "•";
+/// Before the row of a call, in the color of its state.
+const CALL: &str = "●";
 const UNCHECKED: &str = "□";
 const CHECKED: &str = "✓";
 const QUOTE: &str = "│";
@@ -494,6 +496,13 @@ impl Rendered<'_> {
         let text = &self.doc.rope;
         if line >= text.len_lines() {
             return None;
+        }
+        if let Within::Conversation(transcript) = self.within
+            && let Some(at) = transcript.dot(text.line_to_char(line))
+        {
+            let chars = at..at + 1;
+            let text = CALL.into();
+            return Some([StandIn { chars, text }].into());
         }
         let rendered = |line: usize| self.within.holds(text, line);
         let marker = conflicts_in(self.doc.git_conflicts(), line..line + 1)

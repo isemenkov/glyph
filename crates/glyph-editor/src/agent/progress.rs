@@ -5,16 +5,19 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use glyph_agent::{Action, Changes, Question, Step, TakenBack, Tool, ToolCall, ToolResult};
+use glyph_config::Languages;
 use glyph_core::Selection;
 
 pub(super) use self::tasks::RunningTask;
 use self::tasks::{Ended, Tasks};
 use super::changes;
+use super::code::Around;
 use super::conversation::{self, Key};
-use super::look::{AgentLook, AgentTone, Marked};
+use super::look::{AgentBox, AgentLook, AgentTone, Marked};
 use super::tasks::ListedTasks;
 use super::{Asked, Conversation, Follows, State};
 use crate::cursor::cursor_position;
@@ -182,7 +185,7 @@ impl Call {
     }
 
     /// Notes what it changed in files.
-    fn changes_are(&mut self, changes: Changes, root: &Path) {
+    fn changes_are(&mut self, changes: Changes, around: Around<'_>) {
         let Some(action) = &self.action else {
             return;
         };
@@ -197,7 +200,7 @@ impl Call {
         {
             self.counts = counts;
         }
-        self.few = changes::short(&changes, root, !command);
+        self.few = changes::short(&changes, around, !command);
         self.changes = Held::Kept(changes);
     }
 
@@ -250,7 +253,7 @@ impl Call {
     }
 
     /// Its row, and under it what is shown of it.
-    fn row(&self, root: &Path) -> Marked {
+    fn row(&self, around: Around<'_>) -> Marked {
         let muted = |text: &str| (text.to_owned(), AgentTone::Muted);
         let mut parts: Vec<Vec<(String, AgentTone)>> = Vec::new();
         if self.calls > 0 {
@@ -292,7 +295,7 @@ impl Call {
             parts.push(vec![muted("output no longer kept")]);
         }
         let under = if self.shown {
-            self.details(root)
+            self.details(around)
         } else if self.parent.is_some() {
             Marked::default()
         } else {
@@ -302,7 +305,8 @@ impl Call {
         let mut row = Marked::default();
         let named = [
             (set, None),
-            ("- ", None),
+            ("-", Some(self.tone())),
+            (" ", None),
             (self.label.as_str(), None),
             (self.counts.as_str(), Some(AgentTone::Muted)),
         ];
@@ -312,7 +316,23 @@ impl Call {
         });
         row.add_toned(named.into_iter().chain(rest));
         row.add_all(&under, &format!("{set}    "));
+        if row.lines > 1 {
+            row.boxed(0, AgentBox::Call);
+        }
+        row.marks.failed = self.tone() == AgentTone::Failed;
         row
+    }
+
+    /// The tone of the mark before its row.
+    fn tone(&self) -> AgentTone {
+        match self.stand {
+            Stand::Asks => AgentTone::Asks,
+            Stand::Runs => AgentTone::Runs,
+            Stand::Done => AgentTone::Done,
+            Stand::Failed => AgentTone::Failed,
+            Stand::Background => self.background_tone(),
+            Stand::Stopped | Stand::Unknown | Stand::Unsaid => AgentTone::Muted,
+        }
     }
 
     fn output_look(&self) -> AgentLook {
@@ -328,29 +348,33 @@ impl Call {
         if !matches!(self.stand, Stand::Asks | Stand::Unsaid)
             && let Some(command) = self.action.as_ref().and_then(conversation::ran)
         {
+            out.marks.tones.push((out.lines, 0..1, AgentTone::Muted));
             out.add_as(&command, AgentLook::Command);
+            out.boxed(0, AgentBox::Command);
         }
         out.add_all(&self.few, "");
         // One that went on in the background gave back only that it does.
         if let Some(tail) = &self.tail
             && (!self.background || self.stand == Stand::Failed)
         {
+            let first = out.lines;
             out.add_as(tail, self.output_look());
+            out.boxed(first, AgentBox::Output);
         }
         out
     }
 
     /// All it was given, what it changed and what it gave back.
-    fn details(&self, root: &Path) -> Marked {
+    fn details(&self, around: Around<'_>) -> Marked {
         let changes = match &self.changes {
             Held::Kept(changes) if changes.shown || !self.names_file() => {
-                Some(changes::whole(changes, root, self.names_file()))
+                Some(changes::whole(changes, around, self.names_file()))
             }
             _ => None,
         };
         let mut out = if let Some(action) = &self.action {
             let (reason, about) = (self.reason.as_deref(), self.about.as_deref());
-            conversation::given(action, root, reason, about, changes.as_ref())
+            conversation::given(action, around, reason, about, changes.as_ref())
         } else {
             let mut out = Marked::default();
             out.add("What it was given is no longer kept.");
@@ -368,7 +392,11 @@ impl Call {
             Held::Nothing if self.stand == Stand::Runs => "Output: comes when it ends".to_owned(),
             Held::Nothing => return out,
         };
+        let first = out.lines;
         out.add_as(&given_back, self.output_look());
+        if matches!(&self.output, Held::Kept(output) if !output.is_empty()) {
+            out.boxed(first, AgentBox::Output);
+        }
         out
     }
 }
@@ -551,7 +579,13 @@ impl Progress {
     }
 
     /// Notes what came of a call; `stopping` when the user stops the turn.
-    pub(super) fn result(&mut self, result: ToolResult, root: &Path, stopping: bool, now: Instant) {
+    pub(super) fn result(
+        &mut self,
+        result: ToolResult,
+        around: Around<'_>,
+        stopping: bool,
+        now: Instant,
+    ) {
         let (text, failed) = (result.text.as_str(), result.failed);
         let Some(&n) = self.index.get(&result.call) else {
             return;
@@ -571,7 +605,7 @@ impl Progress {
             return;
         }
         if let Some(changes) = result.changes {
-            call.changes_are(changes, root);
+            call.changes_are(changes, around);
         }
         if failed && stopping && !aside {
             call.stand = Stand::Stopped;
@@ -594,14 +628,14 @@ impl Progress {
     }
 
     /// Notes what came of such a call.
-    pub(super) fn earlier_result(&mut self, result: ToolResult, root: &Path) {
+    pub(super) fn earlier_result(&mut self, result: ToolResult, around: Around<'_>) {
         let Some(&n) = self.index.get(&result.call) else {
             return;
         };
         let call = &mut self.calls[n];
         let before = call.weight();
         if let Some(changes) = result.changes {
-            call.changes_are(changes, root);
+            call.changes_are(changes, around);
         }
         call.ends(&result.text, result.failed);
         call.lose_background();
@@ -737,9 +771,9 @@ impl Progress {
         Some(since + Duration::from_secs(seconds) + SECOND)
     }
 
-    pub(super) fn row(&self, id: &str, root: &Path) -> Option<Marked> {
+    pub(super) fn row(&self, id: &str, around: Around<'_>) -> Option<Marked> {
         let call = self.calls.get(*self.index.get(id)?)?;
-        (call.back != Back::Dropped).then(|| call.row(root))
+        (call.back != Back::Dropped).then(|| call.row(around))
     }
 
     /// Shows what is kept of the call under its row, or hides it; false
@@ -844,6 +878,13 @@ impl Doing {
 }
 
 impl Conversation {
+    pub(super) fn around<'a>(&'a self, languages: &'a Languages) -> Around<'a> {
+        Around {
+            root: &self.root,
+            languages,
+        }
+    }
+
     /// What it works on, the words cut to `chars`.
     pub(super) fn step(&self, chars: usize, now: Option<Instant>) -> String {
         if self.waits.is_some() {
@@ -876,9 +917,10 @@ impl Conversation {
 impl Editor {
     /// Writes the row of the call again where it stands.
     pub(super) fn write_call(&mut self, id: &str) {
+        let languages = Arc::clone(&self.languages);
         self.with_transcript(|open| {
             let key = Key::Call(id.to_owned());
-            let row = open.progress.row(id, &open.root)?;
+            let row = open.progress.row(id, open.around(&languages))?;
             open.transcript.mark(&key, row.marks);
             open.transcript.replace(&key, &row.text)
         });
@@ -886,9 +928,10 @@ impl Editor {
 
     /// As `write_call`, a call without a row getting one at the end.
     pub(super) fn place_call(&mut self, id: &str) {
+        let languages = Arc::clone(&self.languages);
         self.with_transcript(|open| {
             let key = Key::Call(id.to_owned());
-            let row = open.progress.row(id, &open.root)?;
+            let row = open.progress.row(id, open.around(&languages))?;
             let change = if open.transcript.holds(&key) {
                 open.transcript.replace(&key, &row.text)
             } else {
@@ -956,11 +999,12 @@ impl Editor {
             .map(|(&id, _)| id)
             .collect();
         let call = Key::Call(asked.call.clone());
+        let languages = Arc::clone(&self.languages);
         self.with_transcript(|open| {
             if open.transcript.holds(&call) {
                 open.transcript.remove(&key)
             } else {
-                let row = open.progress.row(&asked.call, &open.root)?;
+                let row = open.progress.row(&asked.call, open.around(&languages))?;
                 let change = open.transcript.turn(&key, call.clone(), true, row.text);
                 open.transcript.mark(&call, row.marks);
                 change
@@ -1018,13 +1062,14 @@ impl Editor {
             self.set_message("comments are on these lines, delete them first");
             return true;
         }
+        self.sync_steps_before_change();
         let Some(open) = &mut self.agents.open else {
             return false;
         };
         if !open.progress.toggle(&id) {
             return false;
         }
-        let row = open.progress.row(&id, &open.root);
+        let row = open.progress.row(&id, open.around(&self.languages));
         let change = row.and_then(|row| {
             let key = Key::Call(id);
             open.transcript.mark(&key, row.marks);

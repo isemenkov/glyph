@@ -16,7 +16,7 @@ use crate::view::ViewId;
 
 impl Editor {
     #[must_use]
-    pub const fn languages(&self) -> &Languages {
+    pub fn languages(&self) -> &Languages {
         &self.languages
     }
 
@@ -31,7 +31,7 @@ impl Editor {
     /// open document takes its language again.
     pub fn set_languages(&mut self, languages: Languages) {
         self.language_names = language_names(&languages);
-        self.languages = languages;
+        self.languages = Arc::new(languages);
         let ids: Vec<DocumentId> = self.documents.keys().copied().collect();
         for id in ids {
             self.pick_language(id);

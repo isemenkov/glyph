@@ -446,22 +446,35 @@ the result. Glyph compares nothing itself.
   the files.
 - **Colors** are [looks](#looks-of-blocks) of the lines. Signs are never
   read out of the text: an output that looks like a diff has no colors.
+- **Colors of code** (`agent/code.rs`, change
+  [385](../plans/changes/385-conversation-in-blocks.md)): those of the
+  language the file's name has, as for opened files. Each piece of a file is
+  read on its own, its lines before and after the change apart, without
+  numbers and signs, as far as it is shown and up to 64 KiB for a call. Past
+  that, or without a known language, the lines have one color. A piece that
+  starts inside a string or a comment may have a few wrong ones. Commands
+  have none: there is no shell grammar. On red and green a color under
+  3.5 : 1, as that of comments, moves towards the text color until it has
+  that much (`Theme::code_on_change` in `glyph-ui`).
 
 ### Looks of blocks
 
-`agent/look.rs`, change
-[382](../plans/changes/382-blocks-told-apart.md). Each kind of block has
-its own look, in [colors](config.md#colors) that can be set:
+`agent/look.rs`, changes
+[382](../plans/changes/382-blocks-told-apart.md) and
+[385](../plans/changes/385-conversation-in-blocks.md). Each kind of block has
+its own look, in [colors](config.md#colors) that can be set, and most lie in
+a box as the code blocks of source files do:
 
 | Block | Look |
 |---|---|
-| Prompt | a tint and a bar at the left edge |
-| Answer | none of its own: rendered on the plain background |
-| Row of a call | what it does in the text color, the rest muted; `running`, `done`, `failed` with its reason and `asks` each in its color |
-| Command | a tint |
-| Output | muted; a red bar when the call failed |
-| Changes | red and green, the file's name bold |
-| Question | its first line bold; while it waits a yellow bar and a tint. The one whether to trust the folder too |
+| Prompt | a box in its tint and a bar at the left edge |
+| Answer | none of its own: rendered on the plain background, its code fences, quotes and tables in boxes |
+| Call | a box around its row and all under it; calls of one line that follow each other share one. A red bar along the box of one that failed, or only beside its row in a shared box |
+| Row of a call | a dot in the color of its state in place of the `-`, what it does in the text color, the rest muted; `running`, `done`, `failed` with its reason and `asks` each in its color |
+| Command | a darker box inside that of the call, its `$` muted |
+| Output | a box inside that of the call, muted |
+| Changes | a box for each file, red and green with the colors of its language, the file's name bold |
+| Question | its first line bold; in a box, while it waits with a yellow bar and a tint. The one whether to trust the folder too |
 | Note of Glyph | muted, a failure red |
 | End of a turn | muted, a thin line above it |
 
@@ -472,11 +485,22 @@ its own look, in [colors](config.md#colors) that can be set:
   parts of them (`Marked`), which the transcript keeps by the line in its
   item (`Transcript::mark`), so they move and go with it. Whether a question
   waits is asked of the open ones.
+- **Boxes** (`AgentBox`) come the same way: `Transcript::shape_in` gives
+  those over some lines and the lines of prose, in which alone the Markdown
+  grammar adds its own. One of its blocks that runs out of an answer is cut
+  there, and an answer that begins inside one of them has none, so an open
+  fence in an output changes nothing. They are
+  [code blocks](editing-model.md#editor-state) then: gaps, the rule beside
+  the cursor's and `[ i` / `] i` work as in source files, and no row or char
+  is added. With `code-blocks` off the tints go across the view and only the
+  output of a failed call has the bar.
 - **Drawing** ([ui.md](ui.md)): the pane asks for the lines in view on each
   frame (`Editor::agent_looks`). The colors of the Markdown grammar are
-  drawn on prompts and answers only.
+  drawn on prompts and answers only. The dot is a stand-in as those of
+  rendered Markdown: the text keeps its `-`, in search and copy too.
 - **No meaning by color alone**: each state keeps its word. What a yes
-  allows is never muted.
+  allows is never muted: comments and markup in the code of a question have
+  the text color.
 
 ## Plans
 

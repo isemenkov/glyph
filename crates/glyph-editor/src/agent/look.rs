@@ -88,6 +88,21 @@ pub enum AgentTone {
     Asks,
 }
 
+/// What a box of a conversation is drawn around.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AgentBox {
+    Prompt,
+    /// A call with all under it, or calls of one line each.
+    Call,
+    Command,
+    /// What changed in a file.
+    File,
+    Output,
+    Question {
+        waits: bool,
+    },
+}
+
 /// A line of a conversation that is none of an answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentLine {
@@ -95,14 +110,42 @@ pub struct AgentLine {
     pub look: AgentLook,
     /// The chars of the line drawn in another way, in order and apart.
     pub tones: Vec<(Range<usize>, AgentTone)>,
+    /// The chars of code in it with their highlight names, in order and
+    /// apart, none of them in `tones`.
+    pub code: Vec<(Range<usize>, &'static str)>,
+    /// Whether it is the first line of what was said or done.
+    pub first: bool,
+    /// Whether it is of a call that failed.
+    pub failed: bool,
 }
 
-/// The looks of lines and of parts of them, by the line in a text, in
-/// order.
+/// A box around lines of an item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Boxed {
+    pub(crate) lines: Range<usize>,
+    pub(crate) of: AgentBox,
+}
+
+/// The looks of lines and of parts of them and the boxes around lines, by
+/// the line in a text, the looks in order.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Marks {
     pub(crate) looks: Vec<(Range<usize>, AgentLook)>,
     pub(crate) tones: Vec<(usize, Range<usize>, AgentTone)>,
+    pub(crate) code: Vec<(usize, Range<usize>, &'static str)>,
+    pub(crate) boxes: Vec<Boxed>,
+    /// Whether they are of a call that failed.
+    pub(crate) failed: bool,
+}
+
+/// The parts of `marked` on `line`.
+fn on_line<T: Copy>(marked: &[(usize, Range<usize>, T)], line: usize) -> Vec<(Range<usize>, T)> {
+    let first = marked.partition_point(|&(at, ..)| at < line);
+    marked[first..]
+        .iter()
+        .take_while(|&&(at, ..)| at == line)
+        .map(|(_, chars, of)| (chars.clone(), *of))
+        .collect()
 }
 
 impl Marks {
@@ -113,12 +156,11 @@ impl Marks {
     }
 
     pub(super) fn tones(&self, line: usize) -> Vec<(Range<usize>, AgentTone)> {
-        let first = self.tones.partition_point(|&(at, ..)| at < line);
-        self.tones[first..]
-            .iter()
-            .take_while(|&&(at, ..)| at == line)
-            .map(|(_, chars, tone)| (chars.clone(), *tone))
-            .collect()
+        on_line(&self.tones, line)
+    }
+
+    pub(super) fn code(&self, line: usize) -> Vec<(Range<usize>, &'static str)> {
+        on_line(&self.code, line)
     }
 }
 
@@ -147,7 +189,30 @@ impl Marked {
     pub(super) fn add_as(&mut self, text: &str, look: AgentLook) {
         let first = self.lines;
         self.add(text);
+        self.look(first, look);
+    }
+
+    /// Gives the lines from `first` on the look.
+    pub(super) fn look(&mut self, first: usize, look: AgentLook) {
         self.marks.looks.push((first..self.lines, look));
+    }
+
+    /// Puts a box around the lines from `first` on, if there are any.
+    pub(super) fn boxed(&mut self, first: usize, of: AgentBox) {
+        if first < self.lines {
+            self.marks.boxes.push(Boxed {
+                lines: first..self.lines,
+                of,
+            });
+        }
+    }
+
+    /// As `add`, one line with code in it.
+    pub(super) fn add_code(&mut self, text: &str, code: Vec<(Range<usize>, &'static str)>) {
+        let line = self.lines;
+        let code = code.into_iter().map(|(chars, name)| (line, chars, name));
+        self.marks.code.extend(code);
+        self.add(text);
     }
 
     /// Adds one line made of `parts`.
@@ -175,10 +240,17 @@ impl Marked {
         let looks = below.marks.looks.iter();
         let looks = looks.map(|(lines, look)| (first + lines.start..first + lines.end, *look));
         self.marks.looks.extend(looks);
-        let tones = below.marks.tones.iter().map(|(line, chars, tone)| {
-            let chars = set_in + chars.start..set_in + chars.end;
-            (first + line, chars, *tone)
-        });
+        let moved = |chars: &Range<usize>| set_in + chars.start..set_in + chars.end;
+        let tones = below.marks.tones.iter();
+        let tones = tones.map(|(line, chars, tone)| (first + line, moved(chars), *tone));
         self.marks.tones.extend(tones);
+        let code = below.marks.code.iter();
+        let code = code.map(|(line, chars, name)| (first + line, moved(chars), *name));
+        self.marks.code.extend(code);
+        let boxes = below.marks.boxes.iter().map(|inner| Boxed {
+            lines: first + inner.lines.start..first + inner.lines.end,
+            of: inner.of,
+        });
+        self.marks.boxes.extend(boxes);
     }
 }

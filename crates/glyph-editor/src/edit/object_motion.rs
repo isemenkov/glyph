@@ -245,7 +245,8 @@ fn goto_block_edge(ctx: &mut Context<'_>, end: bool) -> Result<(), EditorError> 
         .iter()
         .map(|&range| cursor::line_of(text, cursor::cursor_position(text, range)))
         .collect();
-    let blocks = ctx.editor().blocks_at(ctx.document(), &lines)?;
+    let document = ctx.editor().view(ctx.view_id())?.document();
+    let blocks = ctx.editor().blocks_at(document, &lines)?;
     if blocks.iter().all(Option::is_none) {
         ctx.editor_mut().set_message("no code block here");
         return Ok(());

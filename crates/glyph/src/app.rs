@@ -335,6 +335,7 @@ pub(crate) fn theme(
         code_block_scope: rgba(colors.code_block_scope),
         agent_prompt: rgba(colors.agent_prompt),
         agent_prompt_background: rgba(colors.agent_prompt_background),
+        agent_call_background: rgba(colors.agent_call_background),
         agent_question_background: rgba(colors.agent_question_background),
         agent_command_background: rgba(colors.agent_command_background),
         agent_done: rgba(colors.agent_done),

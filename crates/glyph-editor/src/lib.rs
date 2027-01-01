@@ -67,7 +67,7 @@ pub use agent::comment_box::CommentBox;
 pub use agent::comments::{CommentKind, CommentOn, SavedComment, SavedPlace};
 pub use agent::files::{FileFacts, FileQuestion, OnDisk};
 pub use agent::list::{AgentRow, Found, Resumed};
-pub use agent::look::{AgentLine, AgentLook, AgentTone};
+pub use agent::look::{AgentBox, AgentLine, AgentLook, AgentTone};
 pub use agent::review::saved::{SavedConversation, SavedReview};
 pub use agent::review::{ChangedBy, ReviewAsk, ReviewFile, ReviewList, ReviewRange, Snapshot};
 pub use agent::{AgentEnd, AgentStatus};

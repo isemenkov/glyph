@@ -1,3 +1,7 @@
+use std::sync::LazyLock;
+
+use glyph_config::Languages;
+
 use super::*;
 use crate::git::diff::DiffMark;
 
@@ -29,8 +33,17 @@ fn edit(old: &str, new: &str) -> Action {
     }
 }
 
+static LANGUAGES: LazyLock<Languages> = LazyLock::new(Languages::builtin);
+
+fn around() -> Around<'static> {
+    Around {
+        root: Path::new("/w"),
+        languages: &LANGUAGES,
+    }
+}
+
 fn question(action: &Action) -> String {
-    asked(action, Path::new("/w"), None, None)
+    asked(action, around(), None, None).text
 }
 
 #[test]
@@ -89,7 +102,7 @@ fn a_question_names_all_a_yes_allows() {
         more: vec![("timeout".to_owned(), "600000".to_owned())],
     };
     assert_eq!(
-        asked(&action, Path::new("/w"), Some("a\u{1b}rule"), Some("/etc")),
+        asked(&action, around(), Some("a\u{1b}rule"), Some("/etc")).text,
         "**Claude asks to run a command in the background outside its sandbox**\n\n    make\n\n\
          It says: Build\\nit\n\ntimeout:\n\n    600000\n\nWhy it asks: a\\u{1b}rule\n\nPath: /etc"
     );
@@ -275,15 +288,14 @@ fn what_a_call_was_given_is_shown_whole() {
         unsandboxed: true,
         more: vec![("timeout".to_owned(), "600".to_owned())],
     };
-    let root = Path::new("/w");
     assert_eq!(
-        given(&action, root, Some("a rule"), Some("/etc"), None).text,
+        given(&action, around(), Some("a rule"), Some("/etc"), None).text,
         "Command:\n  make\n  make\\u{202e} test\nIt says: Build\\nit\n\
          It asks to: run a command in the background outside its sandbox\n\
          timeout:\n  600\nWhy it asked: a rule\nPath: /etc"
     );
     assert_eq!(
-        given(&edit("a\nb", "a\nc"), root, None, None, None).text,
+        given(&edit("a\nb", "a\nc"), around(), None, None, None).text,
         "File: src/net.rs\nChange:\n    a\n  - b\n  + c"
     );
     let write = Action::Write {
@@ -291,7 +303,7 @@ fn what_a_call_was_given_is_shown_whole() {
         text: "x\n".to_owned(),
     };
     assert_eq!(
-        given(&write, root, None, None, None).text,
+        given(&write, around(), None, None, None).text,
         "File: a\nText:\n  + x"
     );
     let other = Action::Other {
@@ -299,7 +311,7 @@ fn what_a_call_was_given_is_shown_whole() {
         input: "{}".to_owned(),
     };
     assert_eq!(
-        given(&other, root, None, None, None).text,
+        given(&other, around(), None, None, None).text,
         "Tool: X\nInput:\n  {}"
     );
 }
@@ -391,6 +403,7 @@ fn marks_stay_on_their_lines() {
     let marks = Marks {
         looks: vec![(1..2, new), (2..3, old)],
         tones: vec![(0, 2..3, AgentTone::Done)],
+        ..Marks::default()
     };
     transcript.mark(&key, marks);
     let found = |transcript: &Transcript, changes: &[Change], lines: Range<usize>| {

@@ -8,7 +8,8 @@ use std::path::Path;
 use glyph_agent::{Action, Purpose};
 use glyph_core::{Rope, diff};
 
-use super::look::{AgentLine, AgentLook, AgentTone, Block, Marked, Marks};
+use super::code::{Around, Painter, Side, is_quiet};
+use super::look::{AgentBox, AgentLine, AgentLook, AgentTone, Block, Boxed, Marked, Marks};
 
 /// Chars of a command or an input a row shows.
 const ROW_CHARS: usize = 120;
@@ -61,6 +62,17 @@ pub(crate) struct Transcript {
     chars: usize,
     /// Raised by every change.
     version: u64,
+    /// Raised by every change of the text or of its marks.
+    shape: u64,
+}
+
+/// The prose and the boxes of a conversation over some lines.
+#[derive(Debug, Default)]
+pub(crate) struct Shape {
+    /// Each box whole, in no order.
+    pub(crate) boxes: Vec<Boxed>,
+    /// The lines of each prompt and answer.
+    pub(crate) said: Vec<Range<usize>>,
 }
 
 impl Transcript {
@@ -154,9 +166,102 @@ impl Transcript {
 
     /// Gives the item of `key` the looks `marks`, and no others.
     pub(crate) fn mark(&mut self, key: &Key, marks: Marks) {
-        if let Some((n, _)) = self.find(key) {
+        if let Some((n, _)) = self.find(key)
+            && self.items[n].marks != marks
+        {
             self.items[n].marks = marks;
+            self.shape += 1;
         }
+    }
+
+    /// Another number whenever the boxes may be others.
+    pub(crate) const fn shape(&self) -> (u64, u64) {
+        (self.version, self.shape)
+    }
+
+    /// What `lines` of `text`, which shows the conversation, are boxed in;
+    /// `waits` as for `looks_in`.
+    pub(crate) fn shape_in(
+        &self,
+        text: &Rope,
+        lines: &Range<usize>,
+        waits: impl Fn(&Key) -> bool,
+    ) -> Shape {
+        let mut shape = Shape::default();
+        if text.len_chars() != self.chars || lines.start >= text.len_lines() {
+            return shape;
+        }
+        let from = text.line_to_char(lines.start);
+        let to = text.line_to_char(lines.end.min(text.len_lines()));
+        let whole =
+            |chars: &Range<usize>| text.char_to_line(chars.start)..text.char_to_line(chars.end) + 1;
+        // The calls of one line in a row that end with the last one met.
+        let mut row: Option<Range<usize>> = None;
+        let mut end = self.chars;
+        for (n, item) in self.items.iter().enumerate().rev() {
+            let lone = item.block == Block::Call && item.marks.boxes.is_empty();
+            if !lone && let Some(chars) = row.take_if(|row| row.start <= to && row.end >= from) {
+                shape.boxes.push(Boxed {
+                    lines: whole(&chars),
+                    of: AgentBox::Call,
+                });
+            }
+            if end < from && !lone {
+                row = None;
+                break;
+            }
+            let before = n.checked_sub(1).map(|before| self.items[before].row);
+            let start = end - item.chars;
+            let chars = start + gap(before, item.row).len()..end;
+            end = start;
+            if lone {
+                row = Some(chars.start..row.map_or(chars.end, |row| row.end));
+                continue;
+            }
+            row = None;
+            if chars.start > to || chars.end < from {
+                continue;
+            }
+            let lines = whole(&chars);
+            let of = match item.block {
+                Block::Prompt => Some(AgentBox::Prompt),
+                Block::Question => Some(AgentBox::Question {
+                    waits: waits(&item.key),
+                }),
+                _ => None,
+            };
+            shape.boxes.extend(of.map(|of| Boxed {
+                lines: lines.clone(),
+                of,
+            }));
+            shape
+                .boxes
+                .extend(item.marks.boxes.iter().map(|inner| Boxed {
+                    lines: lines.start + inner.lines.start..lines.start + inner.lines.end,
+                    of: inner.of,
+                }));
+            if item.block.is_said() {
+                shape.said.push(lines);
+            }
+        }
+        if let Some(chars) = row.filter(|row| row.start <= to && row.end >= from) {
+            shape.boxes.push(Boxed {
+                lines: whole(&chars),
+                of: AgentBox::Call,
+            });
+        }
+        shape
+    }
+
+    /// Where on the line that starts at `char` the mark of a call stands,
+    /// in chars from there; `None` on a line that is no row of a call.
+    pub(crate) fn dot(&self, char: usize) -> Option<usize> {
+        let (item, end) = self.item_at(char)?;
+        if item.block != Block::Call || end - item.content.chars().count() != char {
+            return None;
+        }
+        let set_in = item.content.chars().take_while(|&c| c == ' ').count();
+        item.content[set_in..].starts_with("- ").then_some(set_in)
     }
 
     /// The looks of `lines` of `text`, which shows the conversation, in
@@ -199,6 +304,9 @@ impl Transcript {
                     line,
                     look: item.marks.look(line - first).unwrap_or(look),
                     tones,
+                    code: item.marks.code(line - first),
+                    first: line == first,
+                    failed: item.marks.failed,
                 });
             }
         }
@@ -400,6 +508,16 @@ pub(crate) fn plain(text: &str) -> String {
         push_plain(&mut out, c);
     }
     out
+}
+
+/// The chars `plain` writes for `c`, which breaks no line.
+pub(super) fn plain_chars(c: char) -> usize {
+    if c == ' ' || c.is_ascii_graphic() {
+        return 1;
+    }
+    let mut out = String::new();
+    push_plain(&mut out, c);
+    out.chars().count()
 }
 
 fn push_plain(out: &mut String, c: char) {
@@ -655,13 +773,14 @@ pub(crate) fn changed_counts(action: &Action, (added, deleted): (usize, usize)) 
 }
 
 /// All a call was given, each part under its name, and what it changed.
-pub(crate) fn given(
+pub(super) fn given(
     action: &Action,
-    root: &Path,
+    around: Around<'_>,
     reason: Option<&str>,
     about: Option<&str>,
     changes: Option<&Marked>,
 ) -> Marked {
+    let root = around.root;
     let mut parts = Marked::default();
     let set = |text: &str| prefixed(&plain(text), "  ");
     let file = |path: &str| format!("File: {}", one_line(&shown_path(path, root)));
@@ -678,7 +797,7 @@ pub(crate) fn given(
             parts.add(&format!("Change{every}:"));
             match changes {
                 Some(changes) => parts.add_all(changes, "  "),
-                None => parts.add(&prefixed(&change(old, new).join("\n"), "  ")),
+                None => parts.add_all(&boxed_change(old, new, path, around), "  "),
             }
         }
         Action::Write { path, text } => {
@@ -687,8 +806,8 @@ pub(crate) fn given(
                 parts.add("Change:");
                 parts.add_all(changes, "  ");
             } else {
-                let lines = change("", text).join("\n");
-                parts.add(&format!("Text:\n{}", prefixed(&lines, "  ")));
+                parts.add("Text:");
+                parts.add_all(&boxed_change("", text, path, around), "  ");
             }
         }
         Action::Command {
@@ -699,7 +818,10 @@ pub(crate) fn given(
             more,
         } => {
             parts.add("Command:");
-            parts.add_as(&set(command), AgentLook::Command);
+            let mut shown = Marked::default();
+            shown.add_as(&plain(command), AgentLook::Command);
+            shown.boxed(0, AgentBox::Command);
+            parts.add_all(&shown, "  ");
             if let Some(note) = note {
                 parts.add(&format!("It says: {}", one_line(note)));
             }
@@ -729,30 +851,29 @@ pub(crate) fn given(
 }
 
 /// All a yes to the action allows, under a line that says what it is.
-pub(crate) fn asked(
+pub(super) fn asked(
     action: &Action,
-    root: &Path,
+    around: Around<'_>,
     reason: Option<&str>,
     about: Option<&str>,
-) -> String {
-    let mut out = format!("**Claude asks to {}**\n\n", deed(action));
+) -> Marked {
+    let mut out = Marked::default();
+    out.add(&format!("**Claude asks to {}**\n", deed(action)));
+    let file = |path: &str| verbatim(&shown_path(path, around.root)) + "\n";
+    let changed = |path: &str, old: &str, new: &str| {
+        let mut change = change(old, new, path, around);
+        change.marks.code.retain(|(.., name)| !is_quiet(name));
+        change
+    };
     match action {
-        Action::Read { path } => out.push_str(&verbatim(&shown_path(path, root))),
+        Action::Read { path } => out.add(&verbatim(&shown_path(path, around.root))),
         Action::Edit { path, old, new, .. } => {
-            let _ = write!(
-                out,
-                "{}\n\n{}",
-                verbatim(&shown_path(path, root)),
-                prefixed(&change(old, new).join("\n"), "    ")
-            );
+            out.add(&file(path));
+            out.add_all(&changed(path, old, new), "    ");
         }
         Action::Write { path, text } => {
-            let _ = write!(
-                out,
-                "{}\n\n{}",
-                verbatim(&shown_path(path, root)),
-                prefixed(&change("", text).join("\n"), "    ")
-            );
+            out.add(&file(path));
+            out.add_all(&changed(path, "", text), "    ");
         }
         Action::Command {
             command,
@@ -760,21 +881,21 @@ pub(crate) fn asked(
             more,
             ..
         } => {
-            out.push_str(&verbatim(command));
+            out.add(&verbatim(command));
             if let Some(note) = note {
-                let _ = write!(out, "\n\nIt says: {}", one_line(note));
+                out.add(&format!("\nIt says: {}", one_line(note)));
             }
             for (name, value) in more {
-                let _ = write!(out, "\n\n{}:\n\n{}", one_line(name), verbatim(value));
+                out.add(&format!("\n{}:\n\n{}", one_line(name), verbatim(value)));
             }
         }
-        Action::Other { input, .. } => out.push_str(&verbatim(input)),
+        Action::Other { input, .. } => out.add(&verbatim(input)),
     }
     if let Some(reason) = reason {
-        let _ = write!(out, "\n\nWhy it asks: {}", one_line(reason));
+        out.add(&format!("\nWhy it asks: {}", one_line(reason)));
     }
     if let Some(about) = about {
-        let _ = write!(out, "\n\nPath: {}", one_line(about));
+        out.add(&format!("\nPath: {}", one_line(about)));
     }
     out
 }
@@ -822,15 +943,17 @@ fn counts(old: &str, new: &str) -> (usize, usize) {
 }
 
 /// The lines of both texts, `-` before those that go, `+` before those
-/// that come.
-fn change(old: &str, new: &str) -> Vec<String> {
+/// that come, with the colors of the file at `path`.
+fn change(old: &str, new: &str, path: &str, around: Around<'_>) -> Marked {
     let (old, new) = (Rope::from_str(old), Rope::from_str(new));
     let mut rows = Vec::new();
-    let mut add = |text: &Rope, lines: std::ops::Range<usize>, mark: char| {
+    let mut add = |text: &Rope, lines: Range<usize>, mark: char| {
         for n in lines {
-            let line = text.line(n).to_string();
-            let line = line.strip_suffix('\n').unwrap_or(&line);
-            rows.push(format!("{mark} {}", plain(line)));
+            let mut line = text.line(n).to_string();
+            if line.ends_with('\n') {
+                line.pop();
+            }
+            rows.push((mark, line));
         }
     };
     let mut at = 0;
@@ -841,7 +964,32 @@ fn change(old: &str, new: &str) -> Vec<String> {
         at = hunk.base.end;
     }
     add(&old, at..diff::line_count(old.slice(..)), ' ');
-    rows
+    let lines = rows.iter().map(|(mark, line)| {
+        let side = match mark {
+            '-' => Side::Old,
+            '+' => Side::New,
+            _ => Side::Both,
+        };
+        (side, line.as_str())
+    });
+    let lines: Vec<(Side, &str)> = lines.collect();
+    let colors = Painter::new(around.languages).paint(path, &lines);
+    let mut out = Marked::default();
+    for ((mark, line), code) in rows.iter().zip(colors) {
+        let code = code.into_iter();
+        let code = code.map(|(chars, name)| (chars.start + 2..chars.end + 2, name));
+        out.add_code(&format!("{mark} {}", plain(line)), code.collect());
+    }
+    if rows.is_empty() {
+        out.add("");
+    }
+    out
+}
+
+fn boxed_change(old: &str, new: &str, path: &str, around: Around<'_>) -> Marked {
+    let mut out = change(old, new, path, around);
+    out.boxed(0, AgentBox::File);
+    out
 }
 
 /// `text` on one line, its breaks named.

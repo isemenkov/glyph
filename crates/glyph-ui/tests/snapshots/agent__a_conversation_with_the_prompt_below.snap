@@ -7,7 +7,7 @@ background #1e1f22ff
 layer 0
 layer 1
   base #1e1f22ff
-  base 70.80 4.00 489.20 20.00 #548af712
+  base 70.80 4.00 489.20 20.00 #548af713
   base 70.80 322.00 489.20 20.00 #26282eff
   under 0.00 0.00 70.80 294.00 #1e1f22ff
   under 67.80 4.00 3.00 20.00 #548af7ff
@@ -31,9 +31,11 @@ layer 1
     0 "> Read the retry count from the settings."
     1 ""
     2 "- read `src/net.rs` · done"
+      0..1 #73bd79ff
       19..23 #969aa2ff
       23..27 #73bd79ff
     3 "- edit `src/net.rs` +1 -1 · done"
+      0..1 #73bd79ff
       19..29 #969aa2ff
       29..33 #73bd79ff
     4 ""

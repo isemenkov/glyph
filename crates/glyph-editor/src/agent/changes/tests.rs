@@ -1,7 +1,20 @@
 use glyph_agent::Piece;
 
+use std::sync::LazyLock;
+
+use glyph_config::Languages;
+
 use super::*;
 use crate::git::diff::DiffMark;
+
+static LANGUAGES: LazyLock<Languages> = LazyLock::new(Languages::builtin);
+
+fn around() -> Around<'static> {
+    Around {
+        root: Path::new("/w"),
+        languages: &LANGUAGES,
+    }
+}
 
 fn piece(old: usize, new: usize, lines: &[&str]) -> Piece {
     let line = |line: &&str| match line.split_at(1) {
@@ -38,7 +51,7 @@ fn changes(files: Vec<ChangedFile>) -> Changes {
 }
 
 fn shown(changes: &Changes) -> String {
-    short(changes, Path::new("/w"), false).text
+    short(changes, around(), false).text
 }
 
 /// The lines marked, by their text.
@@ -61,7 +74,7 @@ fn lines_have_the_number_after_the_change_or_before_it_when_gone() {
         piece(99_998, 99_997, &["-f", "+g", "+", " "]),
     ];
     let changes = changes(vec![file("/w/src/x", Fate::Changed, pieces)]);
-    let few = short(&changes, Path::new("/w"), false);
+    let few = short(&changes, around(), false);
     assert_eq!(
         few.text,
         "src/x +3 -3\n\
@@ -87,8 +100,8 @@ fn lines_have_the_number_after_the_change_or_before_it_when_gone() {
             ("  99998 +", DiffMark::New),
         ]
     );
-    assert_eq!(whole(&changes, Path::new("/w"), false), few);
-    let named = short(&changes, Path::new("/w"), true);
+    assert_eq!(whole(&changes, around(), false), few);
+    let named = short(&changes, around(), true);
     assert!(
         named.text.starts_with("    8  a\n    9 -b\n"),
         "{}",
@@ -113,7 +126,7 @@ fn a_long_diff_is_cut_and_shown_whole_when_asked() {
     assert!(shown(&of(24)).ends_with("\n  24 +x"), "{}", shown(&of(24)));
     assert!(shown(&of(25)).ends_with("\n  24 +x\n  … 1 more line, ret shows all"));
     assert!(shown(&of(63)).ends_with("\n  24 +x\n  … 39 more lines, ret shows all"));
-    let all = whole(&of(63), Path::new("/w"), false);
+    let all = whole(&of(63), around(), false);
     assert!(all.text.ends_with("\n  63 +x"), "{}", all.text);
     assert_eq!(all.marks.looks.len(), 63);
 }
@@ -154,7 +167,7 @@ fn a_long_line_is_cut_until_all_is_shown() {
     let most = "é".repeat(400);
     assert!(shown(&of(400)).ends_with(&format!("1 +{most}")));
     assert!(shown(&of(401)).ends_with(&format!("1 +{most}…")));
-    let all = whole(&of(401), Path::new("/w"), false).text;
+    let all = whole(&of(401), around(), false).text;
     assert!(all.ends_with(&format!("1 +{most}é")));
 }
 
@@ -174,7 +187,7 @@ fn files_without_room_are_named() {
     assert!(shown(&changes).ends_with("\n4 +2 -0\n… 1 more file"));
     changes.more = 2;
     assert!(shown(&changes).ends_with("\n4 +2 -0\n… 3 more files"));
-    let all = whole(&changes, Path::new("/w"), false).text;
+    let all = whole(&changes, around(), false).text;
     assert!(all.ends_with("\n5 +1 -0\n  1 +x\n… 2 more files"), "{all}");
 }
 
@@ -187,17 +200,16 @@ fn a_new_file_shows_its_start() {
             vec![piece(0, 1, &vec!["+x"; count])],
         )])
     };
-    let root = Path::new("/w");
-    let lines = |changes: &Changes, named| short(changes, root, named).lines;
+    let lines = |changes: &Changes, named| short(changes, around(), named).lines;
     assert_eq!(lines(&of(10, Fate::Created), true), 10);
-    let text = short(&of(12, Fate::Created), root, true).text;
+    let text = short(&of(12, Fate::Created), around(), true).text;
     assert!(
         text.ends_with("\n10 +x\n… 2 more lines, ret shows all"),
         "{text}"
     );
     assert_eq!(lines(&of(12, Fate::Changed), true), 12);
     assert_eq!(lines(&of(12, Fate::Created), false), 13);
-    assert_eq!(whole(&of(12, Fate::Created), root, true).lines, 12);
+    assert_eq!(whole(&of(12, Fate::Created), around(), true).lines, 12);
 }
 
 #[test]
@@ -239,7 +251,7 @@ fn lines_held_back_leave_the_names() {
     assert_eq!(shown(&held), "a\nb · deleted");
     assert_eq!(summary(&held), "2 files");
     assert_eq!(
-        whole(&held, Path::new("/w"), false).text,
+        whole(&held, around(), false).text,
         "a\nb · deleted\nThe agent does not let the lines be shown."
     );
 }

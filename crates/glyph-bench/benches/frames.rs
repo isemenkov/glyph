@@ -14,14 +14,19 @@
 //! same text indented throughout: a typed key and a one-line scroll,
 //! each with a 4K frame. Then this repository's changelog as written
 //! against rendered: a screen as it is, one line scrolled down then up,
-//! and a char typed then deleted.
+//! and a char typed then deleted. Then a conversation with an agent of
+//! many calls: a screen of it at its end and at its start, and a piece of
+//! an answer that comes in at its end, each with a 4K frame.
 
 #![allow(clippy::expect_used)]
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use divan::{Bencher, black_box};
+use glyph_agent::{
+    Action, ChangedFile, ChangedLine, Changes, Event, Fate, Part, Piece, Text, ToolCall, ToolResult,
+};
 use glyph_core::{ChangeSet, Edit, Range, Rope, Selection, Transaction};
 use glyph_editor::{
     ActivityId, Axis, Editor, Invocation, LOADER_SECONDS, Measure, Mode, Request, SyntaxRequest,
@@ -74,6 +79,11 @@ fn editor_at(text: &str, path: &str) -> Editor {
     let document = editor.open_document(Rope::from_str(text), Some(PathBuf::from(path)));
     editor.open_view(document).expect("a view");
     editor.close_document(empty).expect("closed scratch");
+    parse_trees(&mut editor);
+    editor
+}
+
+fn parse_trees(editor: &mut Editor) {
     for request in editor.take_requests() {
         if let Request::Syntax(SyntaxRequest::Parse {
             document,
@@ -93,7 +103,6 @@ fn editor_at(text: &str, path: &str) -> Editor {
             );
         }
     }
-    editor
 }
 
 fn text_system() -> TextSystem {
@@ -775,5 +784,106 @@ fn indent_scan_scroll(bencher: Bencher, case: &str) {
         black_box(compositor.frame(&editor, &mut text, INPUT));
         assert!(editor.scroll_view(view, -1).expect("scrolled"));
         black_box(compositor.frame(&editor, &mut text, INPUT));
+    });
+}
+
+/// What a call of a command that changed a file tells.
+fn told(n: usize) -> [Event; 3] {
+    let file = ChangedFile {
+        path: "/p/src/net.rs".to_owned(),
+        fate: Fate::Changed,
+        pieces: vec![Piece {
+            old: n + 1,
+            new: n + 1,
+            lines: vec![
+                ChangedLine::Same("fn send(&self) -> Result<(), Error> {".to_owned()),
+                ChangedLine::Removed("    let tries = 3;".to_owned()),
+                ChangedLine::Added("    let tries = self.config.retry;".to_owned()),
+            ],
+        }],
+    };
+    [
+        Event::ToolCall(ToolCall {
+            id: n.to_string(),
+            action: Action::Command {
+                command: "cargo fmt && cargo test".to_owned(),
+                note: Some("Run the tests".to_owned()),
+                background: false,
+                unsandboxed: false,
+                more: Vec::new(),
+            },
+            parent: None,
+        }),
+        Event::ToolResult(ToolResult {
+            call: n.to_string(),
+            text: "running 12 tests\n12 passed".to_owned(),
+            failed: false,
+            changes: Some(Changes {
+                files: vec![file],
+                more: 0,
+                shown: true,
+            }),
+            parent: None,
+        }),
+        Event::Text(Text {
+            block: n as u64,
+            part: Part::Whole("The **limit** is set:\n\n```rust\nlet a = 1;\n```".to_owned()),
+            parent: None,
+        }),
+    ]
+}
+
+/// A conversation with `calls` in the only view.
+fn conversation(calls: usize) -> Editor {
+    let mut editor = Editor::with_builtin_commands();
+    let root = PathBuf::from("/p");
+    editor.set_directories(root.clone(), root);
+    let now = Instant::now();
+    editor
+        .run("agent_new", Invocation::new(now))
+        .expect("a conversation");
+    editor.agent_trust(Path::new("/p"), true);
+    editor.agent_events(1, (0..calls).flat_map(told).collect(), now);
+    parse_trees(&mut editor);
+    editor
+}
+
+fn conversation_view(editor: &Editor) -> glyph_editor::ViewId {
+    let of_conversation = |document| {
+        let doc = editor.document(document).expect("a document");
+        doc.name().starts_with("Claude")
+    };
+    let mut views = editor.views();
+    let found = views.find(|(_, view)| of_conversation(view.document()));
+    found.expect("its view").0
+}
+
+/// A screen of a conversation at its end, then at its start.
+#[divan::bench(args = [(20, false), (2_000, false), (2_000, true)])]
+fn conversation_4k(bencher: Bencher, (calls, at_start): (usize, bool)) {
+    let mut editor = conversation(calls);
+    if at_start {
+        let view = conversation_view(&editor);
+        editor.scroll_view_to(view, 0).expect("scrolled");
+    }
+    bench_frames(bencher, editor);
+}
+
+/// A piece of an answer that comes in at the end of a conversation, with
+/// code blocks off or on.
+#[divan::bench(args = [(20, false), (20, true), (2_000, false), (2_000, true)], sample_count = 50)]
+fn conversation_piece_4k(bencher: Bencher, (calls, blocks): (usize, bool)) {
+    let mut editor = conversation(calls);
+    editor.set_code_blocks(blocks);
+    let mut text = text_system();
+    let mut compositor = compositor();
+    bencher.bench_local(|| {
+        let piece = Event::Text(Text {
+            block: u64::MAX,
+            part: Part::Piece("so it is ".to_owned()),
+            parent: None,
+        });
+        editor.agent_events(1, vec![piece], Instant::now());
+        black_box(compositor.frame(&editor, &mut text, INPUT))
     });
 }

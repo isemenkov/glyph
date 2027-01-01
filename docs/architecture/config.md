@@ -320,9 +320,10 @@ either case; alpha `ff` when left out). Anything else is an error:
 | `code-block-1` … `code-block-4` | the tint of a code block by depth (change [132](../plans/changes/132-code-blocks.md)), going back and forth past the fourth, 1 2 3 4 3 2 1 2 …, so neighbouring depths always differ by one step (change [156](../plans/changes/156-code-block-tint-bounce.md)); a ramp of cool grays, lighter per depth, so nesting reads as elevation without competing with syntax colors; (change [154](../plans/changes/154-gray-code-blocks.md)); even steps of ΔE 6 to 8 between neighbouring depths, text keeping 4.5 : 1 through depth 3 and 3.7 : 1 on the rare depth 4 (change [155](../plans/changes/155-code-block-gray-steps.md)) | `#a8adb80a` (4 %), `#a8adb817` (9 %), `#a8adb826` (15 %), `#a8adb838` (22 %) |
 | `code-block-scope` | the dashed 2 px rule beside the cursor's block in the focused view | `#868a91` |
 | `agent-prompt` | the bar beside your prompts in a [conversation with an agent](agents.md#looks-of-blocks) (change [382](../plans/changes/382-blocks-told-apart.md)) | `#548af7` |
-| `agent-prompt-background` | the lines of those prompts | `#548af712` (7 %) |
-| `agent-question-background` | a question that waits; its bar is `warning` | `#f2c55c07` (3 %) |
-| `agent-command-background` | the commands under the calls | `#a8adb80b` (4 %) |
+| `agent-prompt-background` | the boxes around those prompts | `#548af713` (7 %) |
+| `agent-call-background` | the boxes around calls (change [385](../plans/changes/385-conversation-in-blocks.md)); those of files and outputs in them show `background` | `#a8adb80b` (4 %) |
+| `agent-question-background` | the box around a question that waits; its bar is `warning` | `#f2c55c08` (3 %) |
+| `agent-command-background` | the boxes around the commands under the calls | `#00000066` (40 %) |
 | `agent-done` | `done` in the row of a call; `running` is `info`, `failed` and failures `error`, `asks` `warning` | `#73bd79` |
 | `agent-muted` | outputs, notes, times and counts, the end of a turn | `#969aa2` |
 | `jump-label` | a [label jump](editing-model.md#label-jump)'s label text (change [126](../plans/changes/126-label-jump.md)) | `#1e1f22` |

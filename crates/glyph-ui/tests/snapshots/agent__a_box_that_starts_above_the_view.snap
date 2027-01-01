@@ -1,0 +1,47 @@
+---
+source: crates/glyph-ui/tests/agent.rs
+expression: "every_block((300.0, 260.0)).code_blocks().snapshot(true)"
+---
+view top 0
+background #1e1f22ff
+layer 0
+layer 1
+  base #1e1f22ff
+  base 70.80 4.00 220.80 20.00 #f2c55c08
+  base 70.80 24.00 220.80 12.00 #f2c55c08
+  base 70.80 36.00 8.00 8.00 #f2c55c08 corner bl square 70.80 36.00 8.00 8.00 outside #00000000
+  base 78.80 36.00 204.80 8.00 #f2c55c08
+  base 283.60 36.00 8.00 8.00 #f2c55c08 corner br square 283.60 36.00 8.00 8.00 outside #00000000
+  base 70.80 122.00 229.20 20.00 #26282eff
+  under 0.00 0.00 70.80 94.00 #1e1f22ff
+  under 67.80 0.00 3.00 24.00 #f2c55cff
+  under 67.80 24.00 3.00 20.00 #f2c55cff
+  under 205.20 24.00 8.40 20.00 #43454aff
+  under 0.00 94.00 300.00 24.00 #2b2d30ff
+  under 0.00 118.00 70.80 94.00 #1e1f22ff
+  under 0.00 122.00 70.80 20.00 #26282eff
+  under 0.00 212.00 300.00 24.00 #2b2d30ff
+  text 0..2 at 24.80 4.00 clip 0.00 0.00 70.80 94.00 #4b5059ff
+    26 " 27"
+    27 " 28"
+  text 2..4 at 70.80 4.00 clip 70.80 0.00 229.20 94.00 #bcbec4ff
+    26 ""
+    27 "It says: Push it"
+  text 4..5 at 8.00 96.00 clip 0.00 94.00 300.00 24.00 #6f737aff
+    0 "Claude: Make the **retry** count a setti… [RO]"
+  text 5..6 at 250.00 96.00 clip 0.00 94.00 300.00 24.00 #6f737aff
+    1 "28:17"
+  text 6..7 at 24.80 122.00 clip 0.00 118.00 70.80 94.00 #a1a3abff
+    0 "  1"
+  text 7..8 at 70.80 122.00 clip 70.80 118.00 229.20 94.00 #bcbec4ff
+    0 ""
+  text 8..9 at 8.00 214.00 clip 0.00 212.00 300.00 24.00 #9da0a8ff
+    0 "INS  net  Claude · manual · asks"
+  text 9..10 at 266.80 214.00 clip 0.00 212.00 300.00 24.00 #9da0a8ff
+    1 "1:1"
+  over 292.00 54.00 6.00 40.00 #ffffff26
+  over 70.80 122.00 2.00 20.00 #5a5d63ff
+layer 2
+  text 10..11 at -281.20 238.00 clip 0.00 236.00 300.00 24.00 #bcbec4ff
+    0 "run a command? 5 lines, read them all above; y yes, n no, esc later "
+  over 290.00 238.00 2.00 20.00 #5a5d63ff

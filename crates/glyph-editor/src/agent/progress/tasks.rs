@@ -115,6 +115,14 @@ impl Call {
     }
 
     /// What its row says of it in the background, each part with its tone.
+    pub(super) fn background_tone(&self) -> AgentTone {
+        match self.ended.and_then(|ended| ended.how) {
+            Some(TaskEnd::Done) => AgentTone::Done,
+            Some(TaskEnd::Failed) => AgentTone::Failed,
+            Some(TaskEnd::Stopped | TaskEnd::Paused) | None => AgentTone::Muted,
+        }
+    }
+
     pub(super) fn in_background(&self) -> Vec<(String, AgentTone)> {
         let muted = |text: &str| (text.to_owned(), AgentTone::Muted);
         let Some(Ended { how, took }) = self.ended else {

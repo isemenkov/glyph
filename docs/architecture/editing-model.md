@@ -344,6 +344,14 @@ commands. It builds on `glyph-core` for text and transactions,
   grammar's `blocks.scm` ([syntax.md](syntax.md#code-blocks)) once its
   first tree is there, else by indentation. None with it off or in
   the git log.
+  - A conversation with an agent gives its own blocks, of one line too,
+    each with what it is around (`CodeBlock::of`) and no indent; the
+    grammar adds those inside its prose
+    ([agents.md](agents.md#looks-of-blocks), change
+    [385](../plans/changes/385-conversation-in-blocks.md)). An edit cannot
+    tell how they move, so the kept edges are dropped when the
+    conversation changes, and only those of the lines asked for are found
+    again.
   - Blocks on the same lines are one level (`foo(|x| { … })` is one
     box); depth 1 is the outermost, top-level code has none. `indent`
     is the first line's leading whitespace in cells, tabs to the next

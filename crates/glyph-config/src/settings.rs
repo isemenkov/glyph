@@ -300,6 +300,7 @@ const COLORS: &[(&str, &str)] = &[
         "agent-prompt-background",
         "The lines of your prompts to Claude",
     ),
+    ("agent-call-background", "The boxes around what Claude does"),
     (
         "agent-question-background",
         "The lines of a question of Claude that waits",

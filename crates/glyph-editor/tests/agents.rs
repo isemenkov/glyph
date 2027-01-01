@@ -16,6 +16,7 @@ use crate::common::{EditorBuilder, run};
 
 mod accounts;
 mod background;
+mod boxes;
 mod changes;
 mod comments;
 mod files;

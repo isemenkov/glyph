@@ -766,6 +766,7 @@ pub struct Colors {
     /// commands, calls that are done, and what is set back.
     pub agent_prompt: Color,
     pub agent_prompt_background: Color,
+    pub agent_call_background: Color,
     pub agent_question_background: Color,
     pub agent_command_background: Color,
     pub agent_done: Color,
@@ -877,9 +878,10 @@ impl Default for Colors {
             code_block_4: Color::rgba(0xa8, 0xad, 0xb8, 0x38),
             code_block_scope: Color::rgb(0x86, 0x8a, 0x91),
             agent_prompt: Color::rgb(0x54, 0x8a, 0xf7),
-            agent_prompt_background: Color::rgba(0x54, 0x8a, 0xf7, 0x12),
-            agent_question_background: Color::rgba(0xf2, 0xc5, 0x5c, 0x07),
-            agent_command_background: Color::rgba(0xa8, 0xad, 0xb8, 0x0b),
+            agent_prompt_background: Color::rgba(0x54, 0x8a, 0xf7, 0x13),
+            agent_call_background: Color::rgba(0xa8, 0xad, 0xb8, 0x0b),
+            agent_question_background: Color::rgba(0xf2, 0xc5, 0x5c, 0x08),
+            agent_command_background: Color::rgba(0x00, 0x00, 0x00, 0x66),
             agent_done: Color::rgb(0x73, 0xbd, 0x79),
             agent_muted: Color::rgb(0x96, 0x9a, 0xa2),
             jump_label: Color::rgb(0x1e, 0x1f, 0x22),
@@ -1188,6 +1190,7 @@ pub struct UserColors {
     pub code_block_scope: Option<Color>,
     pub agent_prompt: Option<Color>,
     pub agent_prompt_background: Option<Color>,
+    pub agent_call_background: Option<Color>,
     pub agent_question_background: Option<Color>,
     pub agent_command_background: Option<Color>,
     pub agent_done: Option<Color>,
@@ -1310,6 +1313,9 @@ impl UserColors {
             agent_prompt_background: self
                 .agent_prompt_background
                 .unwrap_or(below.agent_prompt_background),
+            agent_call_background: self
+                .agent_call_background
+                .unwrap_or(below.agent_call_background),
             agent_question_background: self
                 .agent_question_background
                 .unwrap_or(below.agent_question_background),
@@ -1523,7 +1529,7 @@ mod tests {
 
     const FILE: &str = "/c/glyph/config.toml";
     const KEYS: &str = "`log-level`, `font-family`, `font-size`, `line-height`, `tab-width`, `ligatures`, `primary-selection`, `auto-pairs`, `soft-wrap`, `code-blocks`, `color-preview`, `mouse`, `scroll-lines`, `jump-labels`, `search-labels`, `auto-completion`, `completion-trigger-len`, `completion-delay`, `word-completion`, `path-completion`, `syntax-completion`, `restore-session`, `undo-history`, `dashboard-on-last-close`, `auto-format`, `shell`, `line-numbers`, `tab-bar`, `breadcrumbs`, `picker-preview`, `picker-hints`, `icons`, `theme`, `colors`, `panels`, `diagnostics`, `lsp`, `experimental`, `agent-accounts`";
-    const COLOR_KEYS: &str = "`background`, `foreground`, `current-line`, `selection`, `search-hit`, `cursor`, `secondary-cursor`, `status-background`, `status-foreground`, `status-inactive-foreground`, `separator`, `border`, `error`, `warning`, `info`, `hint`, `picker-background`, `picker-group`, `picker-match`, `tree-guide`, `gutter-background`, `line-number`, `line-number-current`, `mark`, `scrollbar`, `scrollbar-focused`, `scrollbar-hit`, `popup-background`, `markup-heading`, `markup-code`, `markup-link`, `signature-active`, `explorer-dir`, `explorer-error`, `panel-background`, `git-lane-1`, `git-lane-2`, `git-lane-3`, `git-lane-4`, `git-lane-5`, `git-lane-6`, `git-lane-7`, `git-lane-8`, `git-head`, `git-branch`, `git-remote`, `git-tag`, `diff-added`, `diff-changed`, `diff-deleted`, `diff-added-background`, `diff-added-word`, `diff-deleted-background`, `diff-deleted-word`, `conflict`, `conflict-ours-background`, `conflict-theirs-background`, `conflict-base-background`, `code-block-1`, `code-block-2`, `code-block-3`, `code-block-4`, `code-block-scope`, `agent-prompt`, `agent-prompt-background`, `agent-question-background`, `agent-command-background`, `agent-done`, `agent-muted`, `jump-label`, `jump-label-background`, `jump-label-preview`, `jump-target`, `snippet-tabstop`, `inlay-foreground`, `inlay-background`, `file-icon`, `file-icon-rust`, `file-icon-config`, `file-icon-json`, `file-icon-markdown`, `file-icon-shell`, `file-icon-python`, `file-icon-javascript`, `file-icon-typescript`, `file-icon-vue`, `file-icon-html`, `file-icon-css`, `file-icon-c`, `file-icon-go`, `file-icon-lua`, `file-icon-php`, `file-icon-git`, `file-icon-docker`, `file-icon-make`, `file-icon-image`, `file-icon-archive`, `file-icon-lock`, `file-icon-license`";
+    const COLOR_KEYS: &str = "`background`, `foreground`, `current-line`, `selection`, `search-hit`, `cursor`, `secondary-cursor`, `status-background`, `status-foreground`, `status-inactive-foreground`, `separator`, `border`, `error`, `warning`, `info`, `hint`, `picker-background`, `picker-group`, `picker-match`, `tree-guide`, `gutter-background`, `line-number`, `line-number-current`, `mark`, `scrollbar`, `scrollbar-focused`, `scrollbar-hit`, `popup-background`, `markup-heading`, `markup-code`, `markup-link`, `signature-active`, `explorer-dir`, `explorer-error`, `panel-background`, `git-lane-1`, `git-lane-2`, `git-lane-3`, `git-lane-4`, `git-lane-5`, `git-lane-6`, `git-lane-7`, `git-lane-8`, `git-head`, `git-branch`, `git-remote`, `git-tag`, `diff-added`, `diff-changed`, `diff-deleted`, `diff-added-background`, `diff-added-word`, `diff-deleted-background`, `diff-deleted-word`, `conflict`, `conflict-ours-background`, `conflict-theirs-background`, `conflict-base-background`, `code-block-1`, `code-block-2`, `code-block-3`, `code-block-4`, `code-block-scope`, `agent-prompt`, `agent-prompt-background`, `agent-call-background`, `agent-question-background`, `agent-command-background`, `agent-done`, `agent-muted`, `jump-label`, `jump-label-background`, `jump-label-preview`, `jump-target`, `snippet-tabstop`, `inlay-foreground`, `inlay-background`, `file-icon`, `file-icon-rust`, `file-icon-config`, `file-icon-json`, `file-icon-markdown`, `file-icon-shell`, `file-icon-python`, `file-icon-javascript`, `file-icon-typescript`, `file-icon-vue`, `file-icon-html`, `file-icon-css`, `file-icon-c`, `file-icon-go`, `file-icon-lua`, `file-icon-php`, `file-icon-git`, `file-icon-docker`, `file-icon-make`, `file-icon-image`, `file-icon-archive`, `file-icon-lock`, `file-icon-license`";
 
     fn parse(source: &str) -> Result<UserConfig, String> {
         match UserConfig::parse(source, Path::new(FILE)) {
@@ -2635,9 +2641,13 @@ mod tests {
     fn agent_colors_take_colors_overrides() {
         let set = |source: &str| parse(source).map(|user| user.apply(&Config::defaults()).colors);
         assert_eq!(
-            set("[colors]\nagent-prompt-background = \"#10203040\"\nagent-muted = \"#ffffff\"\n"),
+            set(concat!(
+                "[colors]\nagent-prompt-background = \"#10203040\"\n",
+                "agent-call-background = \"#50607080\"\nagent-muted = \"#ffffff\"\n"
+            )),
             Ok(Colors {
                 agent_prompt_background: Color::rgba(0x10, 0x20, 0x30, 0x40),
+                agent_call_background: Color::rgba(0x50, 0x60, 0x70, 0x80),
                 agent_muted: Color::rgb(0xff, 0xff, 0xff),
                 ..Colors::default()
             })

@@ -967,6 +967,33 @@ fn what_is_marked_shows_on_the_tints() {
     assert_snapshot!(case.snapshot(true));
 }
 
+#[test]
+fn every_block_in_boxes() {
+    assert_snapshot!(every_block(TALL).code_blocks().snapshot(true));
+}
+
+#[test]
+fn every_block_in_boxes_in_a_narrow_window() {
+    let case = every_block((300.0, 1000.0)).wrapped();
+    assert_snapshot!(case.code_blocks().snapshot(true));
+}
+
+#[test]
+fn a_box_that_starts_above_the_view() {
+    assert_snapshot!(every_block((300.0, 260.0)).code_blocks().snapshot(true));
+}
+
+#[test]
+fn what_is_marked_shows_on_the_boxes() {
+    let mut case = every_block(TALL)
+        .code_blocks()
+        .keys("esc esc C-w k g g")
+        .search("retry")
+        .keys("g g l v l l l");
+    case.editor.take_requests();
+    assert_snapshot!(case.snapshot(true));
+}
+
 /// A turn with `told`, `seconds` after the last of it.
 fn at_work(size: (f32, f32), told: Vec<Event>, seconds: u64) -> Case {
     let mut case = conversation_in(size);

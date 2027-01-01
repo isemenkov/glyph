@@ -5,10 +5,10 @@ use glyph_core::grapheme::next_grapheme_boundary;
 use glyph_core::line_table::{LineSpan, LineTable};
 use glyph_core::{Range, RopeSlice};
 use glyph_editor::{
-    AgentLine, AgentLook, Conflict, Document, DocumentId, Editor, EndOfLine, Focus, FollowX, Inlay,
-    InlayContent, JumpMark, LineInfo, LineMap, LogView, Marker, Mode, PLAIN_ROW, Piece, ROW_UNITS,
-    Role, RowMap, Severity, Span, StandIn, Top, View, ViewId, ViewRow, ViewRows, VirtualRow,
-    conflicts_in, cursor_position, inlay_on_row,
+    AgentLine, AgentLook, CodeBlock, Conflict, Document, DocumentId, Editor, EndOfLine, Focus,
+    FollowX, Inlay, InlayContent, JumpMark, LineInfo, LineMap, LogView, Marker, Mode, PLAIN_ROW,
+    Piece, ROW_UNITS, Role, RowMap, Severity, Span, StandIn, Top, View, ViewId, ViewRow, ViewRows,
+    VirtualRow, conflicts_in, cursor_position, inlay_on_row,
 };
 use glyph_render::{Carets, ColorSpan, Face, Layer, Quad, Rect, Rgba, Shape, TextRun};
 
@@ -27,6 +27,9 @@ const UNDERLINE: f32 = 2.0;
 /// Beside a block of a conversation, and above the end of a turn.
 const AGENT_BAR_WIDTH: f32 = 3.0;
 const TURN_LINE: f32 = 1.0;
+/// Between a changed line of a conversation and the sides of its box, whose
+/// corners are round.
+const CHANGE_INSET: f32 = 3.0;
 
 /// How an underline is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -663,7 +666,9 @@ impl EditorPane {
         layer.base.color = frame.theme.background;
         rows.backgrounds(frame, &mut layer.base.quads);
         let looks = editor.agent_looks(self.view, &screen.lines());
-        rows.agent_backgrounds(&looks, frame, &mut layer.base.quads);
+        if !editor.code_blocks_on() {
+            rows.agent_backgrounds(&looks, frame, &mut layer.base.quads);
+        }
         let selection = view.selection();
         let primary_line = rows
             .table
@@ -674,8 +679,9 @@ impl EditorPane {
                 push_clipped(&mut layer.base.quads, rect, frame.theme.current_line, area);
             }
         }
-        rows.code_blocks(editor, self.view, self.focused, frame, layer);
-        rows.agent_marks(editor, self.view, &looks, frame, &mut layer.under);
+        let blocks = rows.code_blocks(editor, self.view, self.focused, frame, layer);
+        let boxes = editor.code_blocks_on().then_some(&*blocks);
+        rows.agent_marks(editor, self.view, (&looks, boxes), frame, &mut layer.under);
         rows.changes(editor, self.view, frame, &mut layer.under);
         rows.conflicts(editor, view.document(), frame, layer);
         if let Some(hits) = editor
@@ -878,19 +884,35 @@ fn look_of(looks: &[AgentLine], line: usize) -> Option<&AgentLine> {
 }
 
 /// The colors of the `bytes` of a line of a conversation, from their start,
-/// without those of a grammar: what it marks means nothing there.
+/// without those of its grammar: what it marks means nothing there.
 fn agent_colors(
     look: &AgentLine,
     content: RopeSlice<'_>,
     bytes: ops::Range<usize>,
     frame: &Frame<'_>,
 ) -> Vec<ColorSpan> {
-    let text = frame.theme.agent_text(look.look);
+    let theme = frame.theme;
+    let text = theme.agent_text(look.look);
     let chars = content.len_chars();
+    let tones = look.tones.iter().map(|(part, tone)| {
+        let style = theme.agent_tone(*tone, text);
+        (part, style)
+    });
+    let code = look.code.iter().filter_map(|(part, name)| {
+        let style = theme.syntax_style(name)?;
+        let color = style.color.unwrap_or(text);
+        let color = match look.look {
+            AgentLook::Changed(mark) => theme.code_on_change(color, mark),
+            _ => color,
+        };
+        Some((part, (color, style.face())))
+    });
+    let mut parts: Vec<(&ops::Range<usize>, (Rgba, Face))> = tones.chain(code).collect();
+    parts.sort_by_key(|(part, _)| part.start);
     let mut colors = Vec::new();
     let mut add = |from: usize, to: usize, (color, face): (Rgba, Face)| {
         let (from, to) = (from.max(bytes.start), to.min(bytes.end));
-        if from < to && (color, face) != (frame.theme.foreground, Face::Regular) {
+        if from < to && (color, face) != (theme.foreground, Face::Regular) {
             colors.push(ColorSpan {
                 bytes: from - bytes.start..to - bytes.start,
                 color,
@@ -899,11 +921,11 @@ fn agent_colors(
         }
     };
     let mut at = 0;
-    for (part, tone) in &look.tones {
+    for (part, style) in parts {
         let from = content.char_to_byte(part.start.min(chars));
         let to = content.char_to_byte(part.end.min(chars));
         add(at, from, (text, Face::Regular));
-        add(from, to, frame.theme.agent_tone(*tone, text));
+        add(from, to, style);
         at = to;
     }
     add(at, content.len_bytes(), (text, Face::Regular));
@@ -1366,29 +1388,17 @@ impl<'a> Rows<'a> {
         focused: bool,
         frame: &Frame<'_>,
         layer: &mut Layer,
-    ) {
+    ) -> Arc<[CodeBlock]> {
         let above = match self.screen.above {
             Some(ViewRow::Line { line, .. }) => line,
             Some(ViewRow::Virtual { line, .. }) => line.saturating_sub(1),
             None => self.lines.start,
         };
         let found = editor.code_blocks(view, above.min(self.lines.start)..self.lines.end);
-        let place = crate::code_block::Place {
-            rows: &self.screen.rows[..self.count],
-            ys: &self.screen.ys[..self.count],
-            gaps: &self.screen.gaps[..self.count],
-            line_height: self.line_height,
-            clip: self.clip,
-            origin: self.origin.0,
-            cell: frame.cell_width,
-            end: self.screen.end && self.count == self.screen.rows.len(),
-        };
-        crate::code_block::tints(
-            &found.blocks,
-            &place,
-            &frame.theme.code_blocks,
-            &mut layer.base.quads,
-        );
+        let place = self.place(frame);
+        let colors = found.blocks.iter();
+        let colors: Vec<Rgba> = colors.map(|b| frame.theme.box_background(b)).collect();
+        crate::code_block::tints(&found.blocks, &place, &colors, &mut layer.base.quads);
         if focused && let Some(cursor) = &found.cursor {
             let gap = crate::gutter::Gutter::gap_for(editor, view, frame);
             let clip = Rect::new(
@@ -1400,6 +1410,20 @@ impl<'a> Rows<'a> {
             for rect in crate::code_block::rule(&found.blocks, cursor, &place) {
                 push_clipped(&mut layer.under, rect, frame.theme.code_block_scope, clip);
             }
+        }
+        found.blocks
+    }
+
+    fn place(&self, frame: &Frame<'_>) -> crate::code_block::Place<'_> {
+        crate::code_block::Place {
+            rows: &self.screen.rows[..self.count],
+            ys: &self.screen.ys[..self.count],
+            gaps: &self.screen.gaps[..self.count],
+            line_height: self.line_height,
+            clip: self.clip,
+            origin: self.origin.0,
+            cell: frame.cell_width,
+            end: self.screen.end && self.count == self.screen.rows.len(),
         }
     }
 
@@ -1419,29 +1443,53 @@ impl<'a> Rows<'a> {
 
     /// The changed lines under the calls of an agent, the bars beside the
     /// blocks of its conversation, in the gap before the text, and the line
-    /// above the end of a turn.
+    /// above the end of a turn. With `boxes`, a changed line stays inside
+    /// its box, and a bar runs along the whole of one, its gaps too.
     fn agent_marks(
         &self,
         editor: &Editor,
         view: ViewId,
-        looks: &[AgentLine],
+        (looks, boxes): (&[AgentLine], Option<&[CodeBlock]>),
         frame: &Frame<'_>,
         quads: &mut Vec<Quad>,
     ) {
+        let place = self.place(frame);
         let gap = crate::gutter::Gutter::gap_for(editor, view, frame);
         let beside = Rect::new(self.clip.x - gap, self.clip.y, gap, self.clip.height);
+        let mut above = self.clip.y;
         for look in looks {
-            let bar = frame.theme.agent_bar(look.look);
+            let bar = if boxes.is_some() && look.failed {
+                Some(frame.theme.error)
+            } else {
+                frame.theme.agent_bar(look.look)
+            };
+            let inside = boxes
+                .and_then(|boxes| crate::code_block::inside(boxes, look.line, &place))
+                .map(|(left, right)| (left + CHANGE_INSET, right - CHANGE_INSET));
             for (n, row) in self.rows_of(look.line).into_iter().enumerate() {
                 if let AgentLook::Changed(mark) = look.look {
-                    let rect = Rect::new(self.clip.x, row.y, self.clip.width, self.line_height);
+                    let (left, right) =
+                        inside.unwrap_or((self.clip.x, self.clip.x + self.clip.width));
+                    let rect = Rect::new(left, row.y, right - left, self.line_height);
                     push_clipped(quads, rect, frame.theme.diff_mark(mark, false), self.clip);
                 }
                 if let Some(color) = bar {
                     let x = self.clip.x - AGENT_BAR_WIDTH;
-                    let rect = Rect::new(x, row.y, AGENT_BAR_WIDTH, self.line_height);
+                    let begins = look.first && self.starts_line(look.line, &row);
+                    let (before, after) = match boxes {
+                        Some(_) => place.gaps_around(row.y),
+                        None => (0.0, 0.0),
+                    };
+                    let top = if boxes.is_none() || begins {
+                        row.y - before
+                    } else {
+                        above
+                    };
+                    let height = row.y + self.line_height + after - top;
+                    let rect = Rect::new(x, top, AGENT_BAR_WIDTH, height);
                     push_clipped(quads, rect, color, beside);
                 }
+                above = row.y + self.line_height;
                 if look.look == AgentLook::TurnEnd && n == 0 && self.starts_line(look.line, &row) {
                     let rect = Rect::new(self.clip.x, row.y, self.clip.width, TURN_LINE);
                     push_clipped(quads, rect, frame.theme.separator, self.clip);

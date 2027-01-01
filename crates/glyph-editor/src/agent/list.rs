@@ -2,11 +2,12 @@
 //! that wait for the user, and taking up an earlier one.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Instant;
 
 use glyph_agent::{Action, Event, Past, ToolCall};
 
+use super::code::Around;
 use super::conversation::{self, Key, Transcript};
 use super::look::Block;
 use super::progress::Progress;
@@ -239,8 +240,8 @@ pub(super) fn next_waiting(ctx: &mut Context<'_>) -> Result<(), EditorError> {
     Ok(())
 }
 
-fn write_row(transcript: &mut Transcript, progress: &Progress, id: String, root: &Path) {
-    if let Some(row) = progress.row(&id, root) {
+fn write_row(transcript: &mut Transcript, progress: &Progress, id: String, around: Around<'_>) {
+    if let Some(row) = progress.row(&id, around) {
         let key = Key::Call(id);
         transcript.mark(&key, row.marks);
         transcript.replace(&key, &row.text);
@@ -721,11 +722,16 @@ impl Editor {
     /// Writes what was said earlier; the calls without a known end.
     fn show_past(&mut self, past: Vec<Past>, cut: bool) -> BTreeSet<String> {
         let mut unknown = BTreeSet::new();
+        self.sync_steps_before_change();
         let Some(open) = &mut self.agents.open else {
             return unknown;
         };
         let written = open.transcript.chars();
         let (transcript, progress) = (&mut open.transcript, &mut open.progress);
+        let around = Around {
+            root: &open.root,
+            languages: &self.languages,
+        };
         if cut {
             let note = "The start of the conversation is left out.".to_owned();
             transcript.note(Block::Note, note);
@@ -752,7 +758,7 @@ impl Editor {
                     let acts = !matches!(call.action, Action::Read { .. });
                     let id = call.id.clone();
                     progress.earlier_call(call, &open.root);
-                    let row = progress.row(&id, &open.root).unwrap_or_default();
+                    let row = progress.row(&id, around).unwrap_or_default();
                     let key = Key::Call(id.clone());
                     transcript.push(key.clone(), true, row.text);
                     transcript.mark(&key, row.marks);
@@ -763,14 +769,14 @@ impl Editor {
                 Past::Said(Event::ToolResult(result)) => {
                     unknown.remove(&result.call);
                     let id = result.call.clone();
-                    progress.earlier_result(result, &open.root);
-                    write_row(transcript, progress, id, &open.root);
+                    progress.earlier_result(result, around);
+                    write_row(transcript, progress, id, around);
                 }
                 Past::Said(_) => {}
             }
         }
         for id in progress.make_room() {
-            write_row(transcript, progress, id, &open.root);
+            write_row(transcript, progress, id, around);
         }
         let change = transcript.whole(written);
         self.write_conversation(Some(change), Follows::All);

@@ -6,8 +6,9 @@ use std::path::Path;
 
 use glyph_agent::{ChangedFile, ChangedLine, Changes, Fate};
 
+use super::code::{Around, Painter, Side};
 use super::conversation::{cut, shown_path, unbroken};
-use super::look::{AgentLook, AgentTone, Marked};
+use super::look::{AgentBox, AgentLook, AgentTone, Marked};
 use crate::git::diff::DiffMark;
 
 /// Lines shown of the changes of a call without asking.
@@ -19,17 +20,63 @@ const NAMES: usize = 5;
 /// Chars shown of such a line.
 const CHARS: usize = 400;
 
-struct Row {
+struct Row<'a> {
     text: String,
     mark: Option<DiffMark>,
-    /// A line of the file, not what stands between its lines.
-    line: bool,
+    kind: RowKind<'a>,
 }
 
-fn add_row(out: &mut Marked, row: &Row) {
-    match row.mark {
-        Some(mark) => out.add_as(&row.text, AgentLook::Changed(mark)),
-        None => out.add(&row.text),
+enum RowKind<'a> {
+    /// A line of the file, as much of it as is shown, after `lead` chars.
+    Line { source: &'a str, lead: usize },
+    /// Glyph's own word about the line before it.
+    Aside,
+    /// What stands between two pieces of the file.
+    Gap,
+}
+
+impl Row<'_> {
+    const fn is_line(&self) -> bool {
+        matches!(self.kind, RowKind::Line { .. })
+    }
+}
+
+/// Adds rows of `file` with the colors of its language, each piece of it
+/// read on its own.
+fn add_rows(out: &mut Marked, file: &ChangedFile, rows: &[Row<'_>], painter: &mut Painter<'_>) {
+    for piece in rows.split_inclusive(|row| matches!(row.kind, RowKind::Gap)) {
+        let lines = piece.iter().filter_map(|row| match row.kind {
+            RowKind::Line { source, .. } => Some((
+                match row.mark {
+                    Some(DiffMark::Old) => Side::Old,
+                    Some(DiffMark::New) => Side::New,
+                    _ => Side::Both,
+                },
+                source,
+            )),
+            RowKind::Aside | RowKind::Gap => None,
+        });
+        let lines: Vec<(Side, &str)> = lines.collect();
+        let mut colors = painter.paint(&file.path, &lines).into_iter();
+        for row in piece {
+            let first = out.lines;
+            match row.kind {
+                RowKind::Line { lead, .. } => {
+                    let end = row.text.chars().count();
+                    let code = colors.next().unwrap_or_default().into_iter();
+                    let code = code
+                        .map(|(chars, name)| {
+                            (lead + chars.start..(lead + chars.end).min(end), name)
+                        })
+                        .filter(|(chars, _)| !chars.is_empty());
+                    out.add_code(&row.text, code.collect());
+                }
+                RowKind::Aside | RowKind::Gap => out.add(&row.text),
+            }
+            if let Some(mark) = row.mark {
+                out.look(first, AgentLook::Changed(mark));
+            }
+        }
     }
 }
 
@@ -87,8 +134,9 @@ pub(super) fn weight(changes: &Changes) -> usize {
 }
 
 /// What is shown without asking; `named` when the row names the one file.
-pub(super) fn short(changes: &Changes, root: &Path, named: bool) -> Marked {
+pub(super) fn short(changes: &Changes, around: Around<'_>, named: bool) -> Marked {
     let mut out = Marked::default();
+    let mut painter = Painter::new(around.languages);
     let (mut free, mut bare, mut left) = (LINES, 0, changes.more);
     for file in &changes.files {
         let lines = lines_of(file);
@@ -106,30 +154,35 @@ pub(super) fn short(changes: &Changes, root: &Path, named: bool) -> Marked {
             bare += 1;
         }
         free -= shown;
+        let top = out.lines;
         if !named {
-            add_head(&mut out, file, root, changes.shown);
+            add_head(&mut out, file, around.root, changes.shown);
         }
-        out.add_all(&first(file, shown, lines), if named { "" } else { "  " });
+        let lines = first(file, shown, lines, &mut painter);
+        out.add_all(&lines, if named { "" } else { "  " });
+        out.boxed(top, AgentBox::File);
     }
     add_left(&mut out, left);
     out
 }
 
 /// The first `shown` of the `lines` of `file`, and how many follow.
-fn first(file: &ChangedFile, shown: usize, lines: usize) -> Marked {
+fn first(file: &ChangedFile, shown: usize, lines: usize, painter: &mut Painter<'_>) -> Marked {
     let mut out = Marked::default();
     if shown == 0 {
         return out;
     }
     let mut so_far = 0;
+    let mut taken = Vec::new();
     for row in rows(file, CHARS) {
         // What stands after the last line shown belongs to the next one.
-        if so_far == shown && (row.line || shown < lines) {
+        if so_far == shown && (row.is_line() || shown < lines) {
             break;
         }
-        so_far += usize::from(row.line);
-        add_row(&mut out, &row);
+        so_far += usize::from(row.is_line());
+        taken.push(row);
     }
+    add_rows(&mut out, file, &taken, painter);
     match lines - shown {
         0 => {}
         1 => add_aside(&mut out, "… 1 more line, ret shows all"),
@@ -139,17 +192,19 @@ fn first(file: &ChangedFile, shown: usize, lines: usize) -> Marked {
 }
 
 /// All of it.
-pub(super) fn whole(changes: &Changes, root: &Path, named: bool) -> Marked {
+pub(super) fn whole(changes: &Changes, around: Around<'_>, named: bool) -> Marked {
     let mut out = Marked::default();
+    let mut painter = Painter::new(around.languages);
     for file in &changes.files {
+        let top = out.lines;
         if !named {
-            add_head(&mut out, file, root, changes.shown);
+            add_head(&mut out, file, around.root, changes.shown);
         }
         let mut all = Marked::default();
-        for row in rows(file, usize::MAX) {
-            add_row(&mut all, &row);
-        }
+        let rows: Vec<Row<'_>> = rows(file, usize::MAX).collect();
+        add_rows(&mut all, file, &rows, &mut painter);
         out.add_all(&all, if named { "" } else { "  " });
+        out.boxed(top, AgentBox::File);
     }
     add_left(&mut out, changes.more);
     if !changes.shown {
@@ -194,7 +249,7 @@ fn lines_of(file: &ChangedFile) -> usize {
 
 /// The lines of `file` with their numbers, each cut to `chars`: the number
 /// after the change, or before it for a line that is gone.
-fn rows(file: &ChangedFile, chars: usize) -> impl Iterator<Item = Row> {
+fn rows(file: &ChangedFile, chars: usize) -> impl Iterator<Item = Row<'_>> {
     let last = file.pieces.iter().map(|piece| {
         let of = |removed: bool| {
             let lines = piece.lines.iter();
@@ -216,7 +271,7 @@ fn rows(file: &ChangedFile, chars: usize) -> impl Iterator<Item = Row> {
     let between = move |text: &str| Row {
         text: format!("{text:>width$}"),
         mark: None,
-        line: false,
+        kind: RowKind::Gap,
     };
     file.pieces.iter().enumerate().flat_map(move |(n, piece)| {
         let gap = (n > 0).then(|| between("⋯"));
@@ -230,7 +285,7 @@ fn rows(file: &ChangedFile, chars: usize) -> impl Iterator<Item = Row> {
                     return Row {
                         text: format!("{:width$} (no line break at the end)", ""),
                         mark: None,
-                        line: false,
+                        kind: RowKind::Aside,
                     };
                 }
             };
@@ -240,11 +295,16 @@ fn rows(file: &ChangedFile, chars: usize) -> impl Iterator<Item = Row> {
             if mark != Some(DiffMark::Old) {
                 new = new.saturating_add(1);
             }
+            let end = text.char_indices().nth(chars);
+            let source = &text[..end.map_or(text.len(), |(at, _)| at)];
             let text = format!("{number:>width$} {sign}{}", cut(text, chars, unbroken));
             Row {
                 text: text.trim_end_matches(' ').to_owned(),
                 mark,
-                line: true,
+                kind: RowKind::Line {
+                    source,
+                    lead: width + 2,
+                },
             }
         });
         gap.into_iter().chain(lines)

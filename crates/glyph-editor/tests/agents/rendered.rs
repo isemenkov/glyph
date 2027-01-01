@@ -114,7 +114,8 @@ fn a_call_and_its_output_show_char_by_char() {
     let call = said[..at].rfind("ls\n").unwrap_or_default() + 3;
     assert!(said[call..at].contains(COMMAND), "{said}");
     assert!(said[call..at].contains("**out** [a](b)"), "{said}");
-    assert!(read.contains(&said[call..at]), "{read}");
+    let shown = said[call..at].replacen("- run", "● run", 1);
+    assert!(read.contains(&shown), "{read}");
 }
 
 #[test]

@@ -16,7 +16,7 @@ use crate::git::diff::DiffMark;
 use crate::lsp::diagnostic::Severity;
 
 /// Fenced code larger than this is shown without highlighting.
-const HIGHLIGHT_LIMIT: usize = 64 * 1024;
+pub(crate) const HIGHLIGHT_LIMIT: usize = 64 * 1024;
 const QUOTE: &str = "│ ";
 const BULLET: &str = "• ";
 const INDENT: usize = 2;

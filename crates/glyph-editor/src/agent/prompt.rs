@@ -9,6 +9,7 @@ use glyph_config::{Key as Pressed, KeyCode, Modifiers};
 use glyph_core::{ChangeSet, Edit, Selection, Transaction};
 
 use super::conversation::{self, Key};
+use super::look::Marks;
 use super::{Asked, Asks, Conversation, Follows, NAME, State, Writes};
 use crate::command::Invocation;
 use crate::editor::Editor;
@@ -193,6 +194,10 @@ impl Editor {
             open.writes = Writes::Nothing;
         }
         shown.clone_into(&mut open.asked);
+        self.sync_steps_before_change();
+        let Some(open) = &mut self.agents.open else {
+            return;
+        };
         let change = open
             .transcript
             .push(Key::Asked, false, conversation::quoted(shown));
@@ -213,7 +218,7 @@ impl Editor {
 
     /// A question came: it opens when the user is at the conversation and
     /// not typing, else a message says so.
-    pub(super) fn agent_asks(&mut self, asked: Asked, text: String, now: Instant) {
+    pub(super) fn agent_asks(&mut self, asked: Asked, text: String, marks: Marks, now: Instant) {
         self.agent_works_on(&asked.call);
         let id = asked.id.clone();
         let plan = matches!(asked.kind, Asks::Plan);
@@ -223,7 +228,10 @@ impl Editor {
         };
         self.with_transcript(|open| {
             open.questions.push_back(asked);
-            Some(open.transcript.push(Key::Question(id), false, text))
+            let key = Key::Question(id);
+            let change = open.transcript.push(key.clone(), false, text);
+            open.transcript.mark(&key, marks);
+            Some(change)
         });
         self.count_agent_wait();
         if self.may_open_question(now) {
@@ -357,6 +365,7 @@ impl Editor {
         match answer_of(press) {
             Some(Answer::Yes) => {
                 self.window.prompt = None;
+                self.sync_steps_before_change();
                 let Some(open) = &mut self.agents.open else {
                     return;
                 };

@@ -42,10 +42,15 @@ impl Talk {
     }
 
     /// The parts with a tone of the first line holding `text`, without the
-    /// muted ones.
+    /// muted ones and the mark of a call, which has the tone of its state.
     fn tones(&self, text: &str) -> Vec<(String, AgentTone)> {
         let mut tones = self.all_tones(text);
-        tones.retain(|(_, tone)| *tone != AgentTone::Muted);
+        let mark = tones.first().filter(|(part, _)| part == "-").cloned();
+        tones.retain(|(part, tone)| part != "-" && *tone != AgentTone::Muted);
+        if let Some((_, mark)) = mark {
+            let state = tones.first().map_or(AgentTone::Muted, |(_, tone)| *tone);
+            assert_eq!(mark, state, "the mark of {text}");
+        }
         tones
     }
 
@@ -153,6 +158,7 @@ fn a_row_tells_the_state_of_its_call() {
     assert_eq!(
         talk.all_tones("- Test it"),
         [
+            ("-", AgentTone::Done),
             (" · ", AgentTone::Muted),
             ("allowed", AgentTone::Muted),
             (" · ", AgentTone::Muted),
@@ -194,7 +200,7 @@ fn counts_after_a_label_are_set_back() {
         all: false,
     };
     talk.event(call("a", edit));
-    let muted = |talk: &Talk| talk.all_tones("edit").first().cloned();
+    let muted = |talk: &Talk| talk.all_tones("edit").get(1).cloned();
     let counts = Some((" +1 -1".to_owned(), AgentTone::Muted));
     assert_eq!(muted(&talk), counts);
     talk.event(changed("a", "", "/w/a` +9 -9"));

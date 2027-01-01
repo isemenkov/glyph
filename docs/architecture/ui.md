@@ -343,11 +343,17 @@ the one before.
 
 In a conversation with an agent (change
 [382](../plans/changes/382-blocks-told-apart.md),
-[agents.md](agents.md#looks-of-blocks)) prompts, commands and a question
-that waits lie on a tint across the pane, in the layer's base below the
-current line, so that the line, search hits and selections show on it. Their
-bars, 3 px wide, stand in the gutter's gap; the line above the end of a turn
-is the top pixel of its first row, so no row is added.
+[agents.md](agents.md#looks-of-blocks)) the boxes of its blocks are drawn as
+code blocks are, in the color of their kind (`Theme::box_background`)
+instead of that of their depth (change
+[385](../plans/changes/385-conversation-in-blocks.md)). Inner boxes do not
+follow the indent of the text, since its wrapped lines do not. Red and green
+of changed lines lie inside the box of their file. With `code-blocks` off,
+prompts, commands and a question that waits lie on a tint across the pane, in
+the layer's base below the current line, so that the line, search hits and
+selections show on it. Bars, 3 px wide, stand in the gutter's gap, along the
+gaps of a box too; the line above the end of a turn is the top pixel of its
+first row, so no row is added.
 
 With the inline changes shown (change
 [065](../plans/changes/065-inline-changes.md),

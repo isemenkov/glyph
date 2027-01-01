@@ -7,15 +7,15 @@ background #1e1f22ff
 layer 0
 layer 1
   base #1e1f22ff
-  base 70.80 4.00 489.20 20.00 #548af712
-  base 70.80 104.00 489.20 20.00 #a8adb80b
-  base 70.80 204.00 489.20 20.00 #a8adb80b
-  base 70.80 424.00 489.20 20.00 #a8adb80b
-  base 70.80 464.00 489.20 20.00 #f2c55c07
-  base 70.80 484.00 489.20 20.00 #f2c55c07
-  base 70.80 504.00 489.20 20.00 #f2c55c07
-  base 70.80 524.00 489.20 20.00 #f2c55c07
-  base 70.80 544.00 489.20 20.00 #f2c55c07
+  base 70.80 4.00 489.20 20.00 #548af713
+  base 70.80 104.00 489.20 20.00 #00000066
+  base 70.80 204.00 489.20 20.00 #00000066
+  base 70.80 424.00 489.20 20.00 #00000066
+  base 70.80 464.00 489.20 20.00 #f2c55c08
+  base 70.80 484.00 489.20 20.00 #f2c55c08
+  base 70.80 504.00 489.20 20.00 #f2c55c08
+  base 70.80 524.00 489.20 20.00 #f2c55c08
+  base 70.80 544.00 489.20 20.00 #f2c55c08
   base 70.80 4.00 489.20 20.00 #26282eff
   under 0.00 0.00 70.80 584.00 #1e1f22ff
   under 0.00 4.00 70.80 20.00 #26282eff
@@ -75,20 +75,24 @@ layer 1
     1 ""
     2 "I change it in net.rs."
     3 ""
-    4 "- Set the count · done · +1 -1"
-      15..19 #969aa2ff
-      19..23 #73bd79ff
-      23..32 #969aa2ff
+    4 "● Set the count · done · +1 -1"
+      0..3 #73bd79ff
+      17..21 #969aa2ff
+      21..25 #73bd79ff
+      25..34 #969aa2ff
     5 "    $ sed -i s/3/config.retry/ src/net.rs"
+      4..5 #969aa2ff
     6 "    src/net.rs +1 -1"
       4..14 #bcbec4ff bold
       14..20 #969aa2ff
     7 "      9 -let tries = 3;"
     8 "      9 +let tries = config.retry;"
-    9 "- Run the tests · failed"
-      15..19 #969aa2ff
-      19..25 #f75464ff
+    9 "● Run the tests · failed"
+      0..3 #f75464ff
+      17..21 #969aa2ff
+      21..27 #f75464ff
     10 "    $ cargo test"
+      4..5 #969aa2ff
     11 "    # 1 failed"
       0..14 #969aa2ff
     12 "    - **retry** · done"
@@ -103,10 +107,12 @@ layer 1
     18 "    overloaded"
       0..14 #f75464ff
     19 ""
-    20 "- Run them again · running"
-      16..20 #969aa2ff
-      20..27 #56a8f5ff
+    20 "● Run them again · running"
+      0..3 #56a8f5ff
+      18..22 #969aa2ff
+      22..29 #56a8f5ff
     21 "    $ cargo test --lib"
+      4..5 #969aa2ff
     22 ""
     23 "**Claude asks to run a command**"
       0..32 #bcbec4ff bold

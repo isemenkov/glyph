@@ -425,7 +425,7 @@ fn a_view_at_the_end_follows_and_one_above_holds_still() {
         talk.first_shown()
     );
     talk.editor
-        .scroll_view(view, -17)
+        .scroll_view(view, -18)
         .unwrap_or_else(|err| panic!("{err}"));
     let read = talk.first_shown();
     assert_eq!(read, "- b · running", "{}", talk.said());

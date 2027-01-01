@@ -26,6 +26,7 @@ pub(crate) mod account;
 mod box_text;
 mod changes;
 pub(crate) mod choice;
+mod code;
 pub(crate) mod comment_box;
 pub(crate) mod comments;
 pub(crate) mod conversation;
@@ -50,8 +51,9 @@ pub(crate) mod views;
 
 use account::AgentAccounts;
 use choice::Choosing;
+use code::Around;
 use comments::{CommentOn, Comments};
-use conversation::{Change, Key, Transcript};
+use conversation::{Change, Key, Shape, Transcript};
 use files::{Adding, Attachments, Naming};
 use list::{Checking, Found, Listed, Parked};
 use look::{AgentLine, Block};
@@ -504,6 +506,35 @@ pub(crate) struct Stand {
     selects: bool,
 }
 
+/// A conversation as what its boxes come from.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Given<'a>(&'a Conversation);
+
+impl Given<'_> {
+    /// Another one whenever the boxes may be others, or what they are of.
+    pub(crate) fn state(self) -> (u64, u64, usize) {
+        let (version, shape) = self.0.transcript.shape();
+        (version, shape, self.0.questions.len())
+    }
+
+    /// Those over `lines` of `text`, which shows the conversation.
+    pub(crate) fn shape_in(self, text: &Rope, lines: &Range<usize>) -> Shape {
+        let waits = |key: &Key| self.0.waits_for(key);
+        self.0.transcript.shape_in(text, lines, waits)
+    }
+}
+
+impl Conversation {
+    /// Whether the question of `key` has no answer yet.
+    fn waits_for(&self, key: &Key) -> bool {
+        match key {
+            Key::Question(id) => self.questions.iter().any(|asked| asked.id == *id),
+            // The question whether to trust the folder goes with its answer.
+            _ => true,
+        }
+    }
+}
+
 impl Agents {
     fn tell_time(&mut self, now: Instant) {
         self.clock = self.clock.max(Some(now));
@@ -840,15 +871,16 @@ impl Editor {
             .and_then(|document| {
                 let doc = self.documents.get(&document)?;
                 let open = self.agents.all().find(|open| open.document == document)?;
-                let waits = |key: &Key| match key {
-                    Key::Question(id) => open.questions.iter().any(|asked| asked.id == *id),
-                    // The question whether to trust the folder goes with its
-                    // answer.
-                    _ => true,
-                };
+                let waits = |key: &Key| open.waits_for(key);
                 Some(open.transcript.looks_in(&doc.rope, lines, waits))
             })
             .unwrap_or_default()
+    }
+
+    /// What the document's boxes come from when it is a conversation.
+    pub(crate) fn given_boxes(&self, document: DocumentId) -> Option<Given<'_>> {
+        let open = self.agents.all().find(|open| open.document == document)?;
+        Some(Given(open))
     }
 
     /// The view of the active window on the document.
@@ -938,7 +970,11 @@ impl Editor {
                 if let Some(open) = &mut self.agents.open {
                     open.calls.remove(&call);
                     let stopping = open.state == State::Stopping;
-                    open.progress.result(result, &open.root, stopping, now);
+                    let around = Around {
+                        root: &open.root,
+                        languages: &self.languages,
+                    };
+                    open.progress.result(result, around, stopping, now);
                     changed = open.progress.make_room();
                 }
                 changed.push(call);
@@ -1025,10 +1061,14 @@ impl Editor {
                 | Action::Write { path: of, .. } if of == path
             )
         });
-        let mut text =
-            conversation::asked(&question.action, &root, question.reason.as_deref(), about);
+        let around = Around {
+            root: &root,
+            languages: &self.languages,
+        };
+        let reason = question.reason.as_deref();
+        let mut shown = conversation::asked(&question.action, around, reason, about);
         if let Some(open) = &mut self.agents.open {
-            text.push_str(&open.rules.not_enough(&question.rules));
+            shown.text.push_str(&open.rules.not_enough(&question.rules));
             open.progress.ask(question, about, &root);
         }
         self.write_call(&question.call);
@@ -1036,7 +1076,7 @@ impl Editor {
             offer: Offer::new(question),
             ..Asked::new(&question.id, &question.call, deed, Asks::Leave)
         };
-        self.agent_asks(asked, text, now);
+        self.agent_asks(asked, shown.text, shown.marks, now);
     }
 
     fn agent_root(&self) -> PathBuf {
@@ -1289,8 +1329,18 @@ impl Editor {
     }
 
     fn with_transcript(&mut self, change: impl FnOnce(&mut Conversation) -> Option<Change>) {
+        self.sync_steps_before_change();
         let change = self.agents.open.as_mut().and_then(change);
         self.write_conversation(change, Follows::AtEnd);
+    }
+
+    /// To be called before the transcript changes: what the views show is
+    /// measured by its boxes, which until `write_conversation` are not
+    /// those of the document.
+    fn sync_steps_before_change(&mut self) {
+        if let Some((document, _)) = self.agent_documents() {
+            self.sync_step_rows_of(document);
+        }
     }
 
     /// Makes the change in the conversation's document. The views that do
@@ -1299,7 +1349,6 @@ impl Editor {
         let (Some(change), Some((document, _))) = (change, self.agent_documents()) else {
             return;
         };
-        self.sync_step_rows_of(document);
         let Some(doc) = self.documents.get(&document) else {
             return;
         };

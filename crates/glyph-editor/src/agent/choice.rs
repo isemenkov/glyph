@@ -8,6 +8,7 @@ use glyph_agent::{Choice, ChoiceQuestion};
 use glyph_config::{KeyCode, Modifiers};
 
 use super::conversation::{self, Key};
+use super::look::Marks;
 use super::prompt::DEAF;
 use super::{Asked, Asks, NAME};
 use crate::editor::Editor;
@@ -97,7 +98,7 @@ impl Editor {
             marked: Vec::new(),
         };
         let asked = Asked::new(&id, &call, "choose", Asks::Choice(Box::new(choosing)));
-        self.agent_asks(asked, text, now);
+        self.agent_asks(asked, text, Marks::default(), now);
     }
 
     fn choosing(&self, id: &str) -> Option<&Choosing> {

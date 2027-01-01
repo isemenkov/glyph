@@ -4,6 +4,25 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.4] - 2027-01-01 (untagged)
+
+### Added
+
+- A conversation with Claude is shown in boxes, as source code is: one for
+  each prompt, call and question, with the command, each changed file and the
+  output in boxes inside, and gaps between them. `[ i` and `] i` go to their
+  edges. With `code-blocks` off there are no boxes.
+- The code of changes and of questions about them has the colors of its
+  language.
+- The row of a call begins with a dot in the color of its state, and a red bar
+  goes along all of a call that failed.
+- Color key `agent-call-background`.
+
+### Changed
+
+- The default colors `agent-prompt-background`, `agent-question-background`
+  and `agent-command-background`; commands lie on a darker ground.
+
 ## [0.14.3] - 2027-01-01 (untagged)
 
 ### Added

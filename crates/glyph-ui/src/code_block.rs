@@ -79,6 +79,19 @@ impl Place<'_> {
         edges
     }
 
+    /// The heights the boxes starting on the drawn row at `y` reach up from
+    /// it, and those ending on it down.
+    #[allow(clippy::cast_precision_loss)]
+    pub(crate) fn gaps_around(&self, y: f32) -> (f32, f32) {
+        let unit = self.line_height / ROW_UNITS as f32;
+        let gap = |n: usize| self.gaps.get(n).copied().unwrap_or_default();
+        let Some(n) = self.ys.iter().position(|&at| (at - y).abs() < EPSILON) else {
+            return (0.0, 0.0);
+        };
+        let ((.., starts), (ends, ..)) = (gap(n), gap(n + 1));
+        (starts as f32 * unit, ends as f32 * unit)
+    }
+
     /// The corner radius: [`CORNER`], at most half a line, as a box is
     /// at least a row high, and at most what keeps a box's corner inside
     /// the arc of the box around it: a box lies at least `step` (half a
@@ -187,8 +200,8 @@ fn starts(block: &CodeBlock, row: ViewRow) -> bool {
 /// unit the blocks covering the rows on both sides, and of the blocks
 /// ending above it or starting below it, the outermost as many as the
 /// units of their kind reach it; the separator shows no more. A block
-/// whose last line is a deeper one's first does not end there, that
-/// block is drawn on its last row.
+/// whose last line is a deeper one's first does not end there when that
+/// one goes on, as it is drawn on its last row.
 fn shown(
     blocks: &[CodeBlock],
     last: &[usize],
@@ -212,9 +225,11 @@ fn shown(
         if up && down {
             out.push(n);
         } else if up
-            && !blocks
-                .iter()
-                .any(|other| other.lines.start() == block.lines.end() && other.depth > block.depth)
+            && !blocks.iter().any(|other| {
+                other.lines.start() == block.lines.end()
+                    && other.lines.end() > block.lines.end()
+                    && other.depth > block.depth
+            })
         {
             ending.push(n);
         } else if down && starts(block, row) {
@@ -280,20 +295,14 @@ fn chain(blocks: &[CodeBlock], edges: &[Edge], shown: &[usize], chain: &mut Chai
     }
 }
 
-fn color_of(blocks: &[CodeBlock], colors: &[Rgba; 4], at: usize) -> Rgba {
-    let n = colors.len();
-    let i = (blocks[at].depth.max(1) - 1) % (2 * n - 2);
-    colors[if i < n { i } else { 2 * n - 2 - i }]
-}
-
 /// The disjoint spans of a chain: each block's color from its left edge
 /// to the next one's and from the next one's right edge to its own.
-fn spans(blocks: &[CodeBlock], colors: &[Rgba; 4], chain: &Chain, out: &mut Vec<Span>) {
+fn spans(colors: &[Rgba], chain: &Chain, out: &mut Vec<Span>) {
     out.clear();
     let span = |from, to, block| Span {
         from,
         to,
-        color: color_of(blocks, colors, block),
+        color: colors[block],
         block,
     };
     for pair in chain.windows(2) {
@@ -341,7 +350,7 @@ impl Square {
 fn squares(
     blocks: &[CodeBlock],
     edges: &[Edge],
-    colors: &[Rgba; 4],
+    colors: &[Rgba],
     place: &Place<'_>,
     (slices, chains): (&[Slice], &[Chain]),
     radius: f32,
@@ -353,9 +362,9 @@ fn squares(
         if right - left < 2.0 * radius - EPSILON {
             return;
         }
-        let outside = k.checked_sub(1).map_or(Rgba::TRANSPARENT, |outer| {
-            color_of(blocks, colors, chain[outer].0)
-        });
+        let outside = k
+            .checked_sub(1)
+            .map_or(Rgba::TRANSPARENT, |outer| colors[chain[outer].0]);
         let square = |x, at| Square {
             block,
             at,
@@ -488,11 +497,11 @@ fn rounded(
 
 /// The blocks' tints over the drawn rows and the gaps between them,
 /// slices with the same spans that no corner crosses in one quad per
-/// span.
+/// span; `colors` has one for each block.
 pub(crate) fn tints(
     blocks: &[CodeBlock],
     place: &Place<'_>,
-    colors: &[Rgba; 4],
+    colors: &[Rgba],
     quads: &mut Vec<Quad>,
 ) {
     if blocks.is_empty() || place.rows.is_empty() {
@@ -522,7 +531,7 @@ pub(crate) fn tints(
     let (mut slice_spans, mut crossing) = (Vec::new(), Vec::new());
     for (n, slice) in slices.iter().enumerate() {
         let bottom = slice.y + slice.height;
-        spans(blocks, colors, &chains[n], &mut slice_spans);
+        spans(colors, &chains[n], &mut slice_spans);
         crossing.clear();
         crossing.extend(
             squares
@@ -554,6 +563,14 @@ pub(crate) fn tints(
     if let Some((from, spans)) = run {
         flush(from, slices.len(), &spans, quads);
     }
+}
+
+/// The left and right edge of the innermost of `blocks` on `line`.
+pub(crate) fn inside(blocks: &[CodeBlock], line: usize, place: &Place<'_>) -> Option<(f32, f32)> {
+    let edges = place.edges(blocks);
+    let holds = blocks.iter().zip(edges).filter(|(b, _)| b.contains(line));
+    let (_, edge) = holds.max_by_key(|(block, _)| block.depth)?;
+    Some((edge.left, edge.right))
 }
 
 /// A dashed rule [`RULE_WIDTH`] wide ending one pixel left of the left
@@ -600,7 +617,16 @@ mod tests {
             lines,
             depth,
             indent,
+            of: None,
         }
+    }
+
+    fn color_of(block: &CodeBlock) -> Rgba {
+        let theme = crate::Theme {
+            code_blocks: COLORS,
+            ..crate::Theme::default()
+        };
+        theme.box_background(block)
     }
 
     fn lines(n: usize) -> Vec<ViewRow> {
@@ -650,7 +676,8 @@ mod tests {
 
     fn quads(blocks: &[CodeBlock], place: &Place<'_>) -> Vec<Quad> {
         let mut quads = Vec::new();
-        tints(blocks, place, &COLORS, &mut quads);
+        let colors: Vec<Rgba> = blocks.iter().map(color_of).collect();
+        tints(blocks, place, &colors, &mut quads);
         quads
     }
 
@@ -1090,9 +1117,7 @@ mod tests {
         let blocks: Vec<CodeBlock> = (1..=10)
             .map(|depth| block(0..=1, depth, depth * 2))
             .collect();
-        let by_depth: Vec<Rgba> = (0..blocks.len())
-            .map(|at| color_of(&blocks, &COLORS, at))
-            .collect();
+        let by_depth: Vec<Rgba> = (0..blocks.len()).map(|at| color_of(&blocks[at])).collect();
         let tints = [0, 1, 2, 3, 2, 1, 0, 1, 2, 3].map(|i| COLORS[i]);
         assert_eq!(by_depth, tints);
     }

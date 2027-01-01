@@ -7,7 +7,7 @@ background #1e1f22ff
 layer 0
 layer 1
   base #1e1f22ff
-  base 70.80 24.00 489.20 20.00 #a8adb80b
+  base 70.80 24.00 489.20 20.00 #00000066
   base 70.80 322.00 489.20 20.00 #26282eff
   under 0.00 0.00 70.80 294.00 #1e1f22ff
   under 70.80 84.00 489.20 20.00 #f754641f
@@ -35,10 +35,12 @@ layer 1
     10 " 11"
   text 11..25 at 70.80 4.00 clip 70.80 0.00 489.20 294.00 #bcbec4ff
     0 "- Run the tests again · done · 2 files +1 -2"
+      0..1 #73bd79ff
       21..25 #969aa2ff
       25..29 #73bd79ff
       29..46 #969aa2ff
     1 "    $ cargo nextest run -p net"
+      4..5 #969aa2ff
     2 "    src/net.rs +1 -1"
       4..14 #bcbec4ff bold
       14..20 #969aa2ff
