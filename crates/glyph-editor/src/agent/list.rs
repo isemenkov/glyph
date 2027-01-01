@@ -2,13 +2,13 @@
 //! that wait for the user, and taking up an earlier one.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use glyph_agent::{Action, Event, Past, ToolCall};
 
-use super::conversation::{self, Key};
-use super::progress::{Call, Earlier};
+use super::conversation::{self, Key, Transcript};
+use super::progress::Progress;
 use super::review::Review;
 use super::review::saved::{SavedConversation, SavedReview};
 use super::{
@@ -236,6 +236,14 @@ pub(super) fn next_waiting(ctx: &mut Context<'_>) -> Result<(), EditorError> {
     let now = ctx.now();
     ctx.editor_mut().go_to_waiting_agent(now);
     Ok(())
+}
+
+fn write_row(transcript: &mut Transcript, progress: &Progress, id: String, root: &Path) {
+    if let Some(row) = progress.row(&id, root) {
+        let key = Key::Call(id);
+        transcript.mark(&key, row.marks);
+        transcript.replace(&key, &row.text);
+    }
 }
 
 impl Editor {
@@ -715,8 +723,7 @@ impl Editor {
             return unknown;
         };
         let written = open.transcript.chars();
-        let transcript = &mut open.transcript;
-        let mut calls = Earlier::new();
+        let (transcript, progress) = (&mut open.transcript, &mut open.progress);
         if cut {
             let note = "The start of the conversation is left out.".to_owned();
             transcript.push(Key::Note, false, note);
@@ -741,24 +748,25 @@ impl Editor {
                 }
                 Past::Said(Event::ToolCall(call)) => {
                     let acts = !matches!(call.action, Action::Read { .. });
-                    let mut row = Call::new(call.id.clone(), call.action, &open.root, None);
-                    row.lose();
-                    transcript.push(Key::Call(call.id.clone()), true, row.row(&open.root));
-                    calls.insert(call.id.clone(), row);
+                    let id = call.id.clone();
+                    progress.earlier_call(call, &open.root);
+                    let row = progress.row(&id, &open.root).unwrap_or_default();
+                    transcript.push(Key::Call(id.clone()), true, row.text);
                     if acts {
-                        unknown.insert(call.id);
+                        unknown.insert(id);
                     }
                 }
                 Past::Said(Event::ToolResult(result)) => {
                     unknown.remove(&result.call);
-                    if let Some(mut call) = calls.remove(&result.call) {
-                        call.ends(&result.text, result.failed, false);
-                        call.lose_background();
-                        transcript.replace(&Key::Call(result.call), &call.row(&open.root));
-                    }
+                    let id = result.call.clone();
+                    progress.earlier_result(result, &open.root);
+                    write_row(transcript, progress, id, &open.root);
                 }
                 Past::Said(_) => {}
             }
+        }
+        for id in progress.make_room() {
+            write_row(transcript, progress, id, &open.root);
         }
         let change = transcript.whole(written);
         self.write_conversation(Some(change), Follows::All);

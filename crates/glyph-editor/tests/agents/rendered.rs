@@ -104,6 +104,7 @@ fn a_call_and_its_output_show_char_by_char() {
         call: "a".to_owned(),
         text: "- **out** [a](b)\n# c".to_owned(),
         failed: true,
+        changes: None,
         parent: None,
     }));
     talk.event(whole(2, "**d**"));

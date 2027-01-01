@@ -7,6 +7,7 @@ use serde::{Deserialize, Deserializer as _};
 use serde_json::value::RawValue;
 use serde_json::{Map, Value};
 
+use crate::changes;
 use crate::commands::{self, COMMANDS_ID};
 use crate::event::{
     Action, Choice, ChoiceOption, ChoiceQuestion, End, Event, FailureKind, Keep, LimitState,
@@ -17,6 +18,8 @@ use crate::lines::{Lines, TooLong};
 use crate::outgoing::{OWN_RULES, SHARED_RULES};
 use crate::usage;
 
+/// What Claude Code gives back for a command that printed nothing.
+const NO_OUTPUT: &str = "(Bash completed with no output)";
 const PLAN: &str = "ExitPlanMode";
 /// The argument of `PLAN` naming the file Claude Code keeps the plan in.
 const PLAN_FILE: &str = "planFilePath";
@@ -291,7 +294,7 @@ impl Reader {
         let wire: User = serde_json::from_str(raw)?;
         let id = wire.uuid.clone();
         let said = out.len();
-        let read = results(&wire, out);
+        let read = results(&wire, raw, out);
         if let Some(id) = id.filter(|_| out.len() > said) {
             self.given.insert(id, Given::new(None, out[said..].iter()));
         }
@@ -650,25 +653,41 @@ fn mode(name: String) -> Mode {
 
 /// Results of tools; other texts of this kind are the user's own prompts
 /// and notes for the model.
-fn results(wire: &User, out: &mut Vec<Event>) -> Read {
+fn results(wire: &User, raw: &str, out: &mut Vec<Event>) -> Read {
     if is_string(wire.message.content) {
         return Ok(());
     }
+    let said = out.len();
     for block in serde_json::from_str::<Vec<&RawValue>>(wire.message.content.get())? {
         let kind = serde_json::from_str::<Kind>(block.get())?.kind;
         match kind.as_str() {
             "tool_result" => {
                 let result: ResultBlock = serde_json::from_str(block.get())?;
+                let text = result.content.map_or(Ok(String::new()), result_text)?;
                 out.push(Event::ToolResult(ToolResult {
                     call: result.tool_use_id,
-                    text: result.content.map_or(Ok(String::new()), result_text)?,
+                    text: if text == NO_OUTPUT {
+                        String::new()
+                    } else {
+                        text
+                    },
                     failed: result.is_error.unwrap_or_default(),
+                    changes: None,
                     parent: wire.parent_tool_use_id.clone(),
                 }));
             }
             "text" | "image" | "document" => {}
             _ => out.push(unknown_block("user", &kind, block)),
         }
+    }
+    // The report does not say which result it belongs to.
+    let mut results = out[said..].iter_mut().filter_map(|event| match event {
+        Event::ToolResult(result) => Some(result),
+        _ => None,
+    });
+    if let (Some(result), None) = (results.next(), results.next()) {
+        let report = wire.report.or(wire.kept_report);
+        result.changes = report.and_then(|report| changes::read(report, raw));
     }
     Ok(())
 }
@@ -1127,6 +1146,12 @@ struct User<'a> {
     message: UserMessage<'a>,
     parent_tool_use_id: Option<String>,
     uuid: Option<String>,
+    /// What a tool tells the program beside its text, and its name in the
+    /// files of conversations.
+    #[serde(borrow, rename = "tool_use_result")]
+    report: Option<&'a RawValue>,
+    #[serde(borrow, rename = "toolUseResult")]
+    kept_report: Option<&'a RawValue>,
 }
 
 #[derive(Deserialize)]

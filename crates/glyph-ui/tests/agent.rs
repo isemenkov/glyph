@@ -6,8 +6,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use common::Case;
 use glyph_agent::{
-    Action, End, Event, Fill, Keep, LimitState, Limits, Login, Mode, Part, Plan, PlanUse, Question,
-    Reader, Rule, Session, Span, Step, Task, Text, Tool, ToolCall, ToolResult, Usage, Window,
+    Action, ChangedFile, ChangedLine, Changes as FileChanges, End, Event, Fate, Fill, Keep,
+    LimitState, Limits, Login, Mode, Part, Piece, Plan, PlanUse, Question, Reader, Rule, Session,
+    Span, Step, Task, Text, Tool, ToolCall, ToolResult, Usage, Window,
 };
 use glyph_config::{AgentAccount, Key, KeyCode, Modifiers};
 use glyph_core::Rope;
@@ -83,12 +84,14 @@ fn answered() -> Vec<Event> {
             call: "a".to_owned(),
             text: String::new(),
             failed: false,
+            changes: None,
             parent: None,
         }),
         Event::ToolResult(ToolResult {
             call: "b".to_owned(),
             text: String::new(),
             failed: false,
+            changes: None,
             parent: None,
         }),
         Event::Text(Text {
@@ -564,12 +567,65 @@ fn a_row_with_its_details() {
         call: "c".to_owned(),
         text: "\u{1b}[32m12 passed\u{1b}[0m\n0 failed".to_owned(),
         failed: false,
+        changes: None,
         parent: None,
     });
     events(&mut case, vec![command(), result]);
     let mut case = case.keys("esc C-w k g g ret");
     case.editor.take_requests();
     assert_snapshot!(case.snapshot(true));
+}
+
+/// A command that changed two files, in a window of the size.
+fn with_changes(size: (f32, f32)) -> Case {
+    let mut case = conversation_in(size);
+    let lines = vec![
+        ChangedLine::Same("fn send() {".to_owned()),
+        ChangedLine::Removed("    let tries = 3;".to_owned()),
+        ChangedLine::Added(
+            "    let tries = config.network.retry.count.unwrap_or(DEFAULT_TRIES);".to_owned(),
+        ),
+        ChangedLine::Same("}".to_owned()),
+    ];
+    let file = |path: &str, fate, old, new, lines| ChangedFile {
+        path: path.to_owned(),
+        fate,
+        pieces: vec![Piece { old, new, lines }],
+    };
+    let changes = FileChanges {
+        files: vec![
+            file("/w/net/src/net.rs", Fate::Changed, 9, 9, lines),
+            file(
+                "/w/net/old.txt",
+                Fate::Deleted,
+                1,
+                0,
+                vec![ChangedLine::Removed("gone".to_owned())],
+            ),
+        ],
+        more: 0,
+        shown: true,
+    };
+    let result = Event::ToolResult(ToolResult {
+        call: "c".to_owned(),
+        text: "1 -not a diff\n12 passed".to_owned(),
+        failed: false,
+        changes: Some(changes),
+        parent: None,
+    });
+    events(&mut case, vec![command(), result]);
+    case.editor.take_requests();
+    case
+}
+
+#[test]
+fn what_a_command_changed() {
+    assert_snapshot!(with_changes(SIZE).snapshot(true));
+}
+
+#[test]
+fn what_a_command_changed_in_a_narrow_window() {
+    assert_snapshot!(with_changes((300.0, 460.0)).snapshot(true));
 }
 
 #[test]

@@ -2,16 +2,17 @@
 //! rows of the conversation and what is kept to show under them. Nothing
 //! here reads the clock.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use glyph_agent::{Action, Question, Step, TakenBack, Tool, ToolCall};
+use glyph_agent::{Action, Changes, Question, Step, TakenBack, Tool, ToolCall, ToolResult};
 use glyph_core::Selection;
 
 pub(super) use self::tasks::RunningTask;
 use self::tasks::{Ended, Tasks};
+use super::changes::{self, Marked};
 use super::conversation::{self, Key};
 use super::tasks::ListedTasks;
 use super::{Asked, Conversation, Follows, State};
@@ -25,9 +26,11 @@ mod tasks;
 /// Bytes kept of what the calls of a conversation were given and gave
 /// back.
 const KEPT: usize = 16 << 20;
-/// Lines of a failed command's output shown without asking, and the chars
-/// of each.
-const TAIL: (usize, usize) = (10, 400);
+/// Lines shown without asking of what a command gave back, of one that
+/// failed, and the chars of each.
+const TAIL: usize = 5;
+const FAILED_TAIL: usize = 10;
+const TAIL_CHARS: usize = 400;
 /// Chars of what a call is for in the status line.
 pub(super) const STATUS_CHARS: usize = 40;
 const SECOND: Duration = Duration::from_secs(1);
@@ -67,20 +70,20 @@ enum Back {
     Dropped,
 }
 
-/// What a call gave back.
+/// Something a call gave back or did.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Output {
+enum Held<T> {
     /// Nothing yet, or nothing that is told.
-    None,
+    Nothing,
     /// Ready to be shown.
-    Kept(String),
+    Kept(T),
     /// It made room for newer ones.
     GivenUp,
 }
 
 /// A call, for its row and what is shown under it.
 #[derive(Debug)]
-pub(super) struct Call {
+struct Call {
     id: String,
     /// `None` once it was given up for newer ones.
     action: Option<Action>,
@@ -104,14 +107,19 @@ pub(super) struct Call {
     calls: usize,
     /// Why it failed, for a call other than a command.
     why: String,
-    output: Output,
-    /// The end of what a failed command gave back.
+    output: Held<String>,
+    /// The end of what a command gave back.
     tail: Option<String>,
+    changes: Held<Changes>,
+    /// How much it changed, unless its label says so.
+    changed: Option<String>,
+    /// What is shown of the changes without asking.
+    few: Marked,
     shown: bool,
 }
 
 impl Call {
-    pub(super) fn new(id: String, action: Action, root: &Path, parent: Option<&str>) -> Self {
+    fn new(id: String, action: Action, root: &Path, parent: Option<&str>) -> Self {
         let background = matches!(
             action,
             Action::Command {
@@ -136,8 +144,11 @@ impl Call {
             took: Duration::ZERO,
             calls: 0,
             why: String::new(),
-            output: Output::None,
+            output: Held::Nothing,
             tail: None,
+            changes: Held::Nothing,
+            changed: None,
+            few: Marked::default(),
             shown: false,
         }
     }
@@ -148,7 +159,7 @@ impl Call {
     }
 
     /// Marks an earlier call as one without a known end.
-    pub(super) fn lose(&mut self) {
+    fn lose(&mut self) {
         self.stand = if self.acts() {
             Stand::Unknown
         } else {
@@ -156,19 +167,47 @@ impl Call {
         };
     }
 
-    /// Notes how it ended. `keep` keeps what it gave back for its details.
-    pub(super) fn ends(&mut self, text: &str, failed: bool, keep: bool) {
+    /// Whether its label names the one file it changes.
+    const fn names_file(&self) -> bool {
+        matches!(
+            self.action,
+            Some(Action::Edit { .. } | Action::Write { .. })
+        )
+    }
+
+    /// Notes what it changed in files.
+    fn changes_are(&mut self, changes: Changes, root: &Path) {
+        let Some(action) = &self.action else {
+            return;
+        };
+        let command = matches!(action, Action::Command { .. });
+        if !command && !self.names_file() {
+            return;
+        }
+        if command {
+            self.changed = Some(changes::summary(&changes));
+        } else if changes.shown
+            && let Some(label) =
+                conversation::changed_label(action, root, changes::counts(&changes))
+        {
+            self.label = label;
+        }
+        self.few = changes::short(&changes, root, !command);
+        self.changes = Held::Kept(changes);
+    }
+
+    /// Notes how it ended and what it gave back.
+    fn ends(&mut self, text: &str, failed: bool) {
         let command = matches!(self.action, Some(Action::Command { .. }));
         self.stand = match (failed, self.background) {
             (true, _) => Stand::Failed,
             (false, true) => Stand::Background,
             (false, false) => Stand::Done,
         };
-        if keep {
-            self.output = Output::Kept(conversation::output(text));
-        }
-        if failed && command && keep {
-            self.tail = conversation::tail(text, TAIL.0, TAIL.1);
+        self.output = Held::Kept(conversation::output(text));
+        if command {
+            let lines = if failed { FAILED_TAIL } else { TAIL };
+            self.tail = conversation::tail(text, lines, TAIL_CHARS);
         } else if failed {
             self.why = conversation::clipped(text.trim());
         }
@@ -183,15 +222,22 @@ impl Call {
             Some(Action::Read { .. } | Action::Command { .. }) | None => 0,
         };
         let output = match &self.output {
-            Output::Kept(output) => output.len(),
-            Output::None | Output::GivenUp => 0,
+            Held::Kept(output) => output.len(),
+            Held::Nothing | Held::GivenUp => 0,
         };
-        given + output
+        let changes = match &self.changes {
+            Held::Kept(changes) => changes::weight(changes),
+            Held::Nothing | Held::GivenUp => 0,
+        };
+        given + output + changes
     }
 
     fn give_up(&mut self) {
-        if matches!(self.output, Output::Kept(_)) {
-            self.output = Output::GivenUp;
+        if matches!(self.output, Held::Kept(_)) {
+            self.output = Held::GivenUp;
+        }
+        if matches!(self.changes, Held::Kept(_)) {
+            self.changes = Held::GivenUp;
         }
         if !matches!(self.action, Some(Action::Command { .. })) {
             self.action = None;
@@ -199,7 +245,7 @@ impl Call {
     }
 
     /// Its row, and under it what is shown of it.
-    pub(super) fn row(&self, root: &Path) -> String {
+    fn row(&self, root: &Path) -> Marked {
         let mut parts = vec![self.label.clone()];
         if self.calls > 0 {
             parts.push(calls(self.calls));
@@ -225,49 +271,75 @@ impl Call {
             Stand::Unknown => parts.push("may have run".to_owned()),
             Stand::Unsaid => {}
         }
+        parts.extend(self.changed.clone());
         if self.back == Back::Marked {
             parts.push("taken back".to_owned());
         }
-        if self.output == Output::GivenUp {
+        if self.output == Held::GivenUp {
             parts.push("output no longer kept".to_owned());
         }
         let under = if self.shown {
-            Some(self.details(root))
+            self.details(root)
+        } else if self.parent.is_some() {
+            Marked::default()
         } else {
-            self.tail.clone()
+            self.in_short()
         };
-        let mut row = format!("- {}", parts.join(" · "));
-        if let Some(under) = under {
-            row.push('\n');
-            row.push_str(&conversation::prefixed(&under, "    "));
-        }
-        if self.parent.is_some() {
-            conversation::prefixed(&row, "  ")
-        } else {
-            row
-        }
+        let set = if self.parent.is_some() { "  " } else { "" };
+        let mut row = Marked::default();
+        row.add(&format!("{set}- {}", parts.join(" · ")));
+        row.add_all(&under, &format!("{set}    "));
+        row
     }
 
-    /// All it was given, and what it gave back.
-    fn details(&self, root: &Path) -> String {
-        let mut out = match &self.action {
-            Some(action) => {
-                let (reason, about) = (self.reason.as_deref(), self.about.as_deref());
-                conversation::given(action, root, reason, about)
+    /// What is shown of it without asking: what ran, what changed and how
+    /// the output ends.
+    fn in_short(&self) -> Marked {
+        let mut out = Marked::default();
+        if !matches!(self.stand, Stand::Asks | Stand::Unsaid)
+            && let Some(command) = self.action.as_ref().and_then(conversation::ran)
+        {
+            out.add(&command);
+        }
+        out.add_all(&self.few, "");
+        // One that went on in the background gave back only that it does.
+        if let Some(tail) = &self.tail
+            && (!self.background || self.stand == Stand::Failed)
+        {
+            out.add(tail);
+        }
+        out
+    }
+
+    /// All it was given, what it changed and what it gave back.
+    fn details(&self, root: &Path) -> Marked {
+        let changes = match &self.changes {
+            Held::Kept(changes) if changes.shown || !self.names_file() => {
+                Some(changes::whole(changes, root, self.names_file()))
             }
-            None => "What it was given is no longer kept.".to_owned(),
+            _ => None,
         };
+        let mut out = if let Some(action) = &self.action {
+            let (reason, about) = (self.reason.as_deref(), self.about.as_deref());
+            conversation::given(action, root, reason, about, changes.as_ref())
+        } else {
+            let mut out = Marked::default();
+            out.add("What it was given is no longer kept.");
+            out
+        };
+        if self.changes == Held::GivenUp {
+            out.add("Changes: no longer kept");
+        }
         let given_back = match &self.output {
-            Output::Kept(output) if output.is_empty() => "Output: none".to_owned(),
-            Output::Kept(output) => {
+            Held::Kept(output) if output.is_empty() => "Output: none".to_owned(),
+            Held::Kept(output) => {
                 format!("Output:\n{}", conversation::prefixed(output, "  "))
             }
-            Output::GivenUp => "Output: no longer kept".to_owned(),
-            Output::None if self.stand == Stand::Runs => "Output: comes when it ends".to_owned(),
-            Output::None => return out,
+            Held::GivenUp => "Output: no longer kept".to_owned(),
+            Held::Nothing if self.stand == Stand::Runs => "Output: comes when it ends".to_owned(),
+            Held::Nothing => return out,
         };
-        out.push('\n');
-        out.push_str(&given_back);
+        out.add(&given_back);
         out
     }
 }
@@ -450,15 +522,9 @@ impl Progress {
     }
 
     /// Notes what came of a call; `stopping` when the user stops the turn.
-    pub(super) fn result(
-        &mut self,
-        id: &str,
-        text: &str,
-        failed: bool,
-        stopping: bool,
-        now: Instant,
-    ) {
-        let Some(&n) = self.index.get(id) else {
+    pub(super) fn result(&mut self, result: ToolResult, root: &Path, stopping: bool, now: Instant) {
+        let (text, failed) = (result.text.as_str(), result.failed);
+        let Some(&n) = self.index.get(&result.call) else {
             return;
         };
         let aside = self.is_aside(&self.calls[n]);
@@ -475,16 +541,42 @@ impl Progress {
         if failed && call.stand == Stand::Unsaid && call.verdict == Some(Verdict::Unanswered) {
             return;
         }
+        if let Some(changes) = result.changes {
+            call.changes_are(changes, root);
+        }
         if failed && stopping && !aside {
             call.stand = Stand::Stopped;
-            call.output = Output::Kept(conversation::output(text));
+            call.output = Held::Kept(conversation::output(text));
         } else {
-            call.ends(text, failed, true);
+            call.ends(text, failed);
         }
         self.kept = self.kept - before + call.weight();
         if !aside && self.turn.is_some() && self.running().next().is_none() {
             self.waits_for_model(now);
         }
+    }
+
+    /// Notes a call of an earlier process, without a known end until its
+    /// result comes.
+    pub(super) fn earlier_call(&mut self, call: ToolCall, root: &Path) {
+        let mut call = Call::new(call.id, call.action, root, None);
+        call.lose();
+        self.add(call);
+    }
+
+    /// Notes what came of such a call.
+    pub(super) fn earlier_result(&mut self, result: ToolResult, root: &Path) {
+        let Some(&n) = self.index.get(&result.call) else {
+            return;
+        };
+        let call = &mut self.calls[n];
+        let before = call.weight();
+        if let Some(changes) = result.changes {
+            call.changes_are(changes, root);
+        }
+        call.ends(&result.text, result.failed);
+        call.lose_background();
+        self.kept = self.kept - before + call.weight();
     }
 
     /// The agent took the call back. Its row stays unless it surely
@@ -615,7 +707,7 @@ impl Progress {
         Some(since + Duration::from_secs(seconds) + SECOND)
     }
 
-    pub(super) fn row(&self, id: &str, root: &Path) -> Option<String> {
+    pub(super) fn row(&self, id: &str, root: &Path) -> Option<Marked> {
         let call = self.calls.get(*self.index.get(id)?)?;
         (call.back != Back::Dropped).then(|| call.row(root))
     }
@@ -696,9 +788,6 @@ fn summary(over: Over, took: Duration, made: usize) -> Option<String> {
     Some(line)
 }
 
-/// The calls of an earlier conversation, by id.
-pub(super) type Earlier = BTreeMap<String, Call>;
-
 impl Conversation {
     /// What it works on, the words cut to `chars`.
     pub(super) fn step(&self, chars: usize, now: Option<Instant>) -> String {
@@ -719,8 +808,10 @@ impl Editor {
     /// Writes the row of the call again where it stands.
     pub(super) fn write_call(&mut self, id: &str) {
         self.with_transcript(|open| {
+            let key = Key::Call(id.to_owned());
             let row = open.progress.row(id, &open.root)?;
-            open.transcript.replace(&Key::Call(id.to_owned()), &row)
+            open.transcript.mark(&key, row.marks);
+            open.transcript.replace(&key, &row.text)
         });
     }
 
@@ -729,11 +820,13 @@ impl Editor {
         self.with_transcript(|open| {
             let key = Key::Call(id.to_owned());
             let row = open.progress.row(id, &open.root)?;
-            if open.transcript.holds(&key) {
-                open.transcript.replace(&key, &row)
+            let change = if open.transcript.holds(&key) {
+                open.transcript.replace(&key, &row.text)
             } else {
-                Some(open.transcript.push(key, true, row))
-            }
+                Some(open.transcript.push(key.clone(), true, row.text))
+            };
+            open.transcript.mark(&key, row.marks);
+            change
         });
     }
 
@@ -799,7 +892,9 @@ impl Editor {
                 open.transcript.remove(&key)
             } else {
                 let row = open.progress.row(&asked.call, &open.root)?;
-                open.transcript.turn(&key, call.clone(), true, row)
+                let change = open.transcript.turn(&key, call.clone(), true, row.text);
+                open.transcript.mark(&call, row.marks);
+                change
             }
         });
         self.write_call(&asked.call);
@@ -860,10 +955,12 @@ impl Editor {
         if !open.progress.toggle(&id) {
             return false;
         }
-        let change = open
-            .progress
-            .row(&id, &open.root)
-            .and_then(|row| open.transcript.replace(&Key::Call(id), &row));
+        let row = open.progress.row(&id, &open.root);
+        let change = row.and_then(|row| {
+            let key = Key::Call(id);
+            open.transcript.mark(&key, row.marks);
+            open.transcript.replace(&key, &row.text)
+        });
         let on_row: Vec<(ViewId, Selection)> = self
             .views
             .iter()

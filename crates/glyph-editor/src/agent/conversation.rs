@@ -8,10 +8,15 @@ use std::path::Path;
 use glyph_agent::{Action, Purpose};
 use glyph_core::{Rope, diff};
 
+use super::changes::Marked;
+use crate::git::diff::DiffMark;
+
 /// Chars of a command or an input a row shows.
 const ROW_CHARS: usize = 120;
 /// Lines shown of an output, from its start and from its end.
 const OUTPUT_LINES: (usize, usize) = (100, 400);
+/// Lines of a command shown without asking, and the chars of each.
+const COMMAND: (usize, usize) = (3, 400);
 /// Bytes kept of an output, from its start and from its end.
 const OUTPUT_BYTES: (usize, usize) = (56 << 10, 200 << 10);
 
@@ -39,6 +44,8 @@ struct Item {
     content: String,
     /// Chars of the content and the break before it.
     chars: usize,
+    /// The lines of the content that are those of a diff.
+    marks: Vec<(usize, DiffMark)>,
 }
 
 /// `removed` chars at `at` give way to `text`.
@@ -82,6 +89,7 @@ impl Transcript {
             row,
             content,
             chars,
+            marks: Vec::new(),
         });
         Change {
             at,
@@ -134,6 +142,41 @@ impl Transcript {
         Some(Change { at, removed, text })
     }
 
+    /// Marks lines of the item of `key` as those of a diff, and no others.
+    pub(crate) fn mark(&mut self, key: &Key, marks: Vec<(usize, DiffMark)>) {
+        if let Some((n, _)) = self.find(key) {
+            self.items[n].marks = marks;
+        }
+    }
+
+    /// The marked ones among `lines` of `text`, which shows the
+    /// conversation, in order.
+    pub(crate) fn marks_in(&self, text: &Rope, lines: &Range<usize>) -> Vec<(usize, DiffMark)> {
+        let mut found = Vec::new();
+        if text.len_chars() != self.chars || lines.start >= text.len_lines() {
+            return found;
+        }
+        let from = text.line_to_char(lines.start);
+        let to = text.line_to_char(lines.end.min(text.len_lines()));
+        let mut end = self.chars;
+        for (n, item) in self.items.iter().enumerate().rev() {
+            if end < from {
+                break;
+            }
+            end -= item.chars;
+            if item.marks.is_empty() || end >= to {
+                continue;
+            }
+            let last = n.checked_sub(1).map(|before| self.items[before].row);
+            let first = text.char_to_line(end + gap(last, item.row).len());
+            let marks = item.marks.iter().rev();
+            let marks = marks.map(|&(line, mark)| (first + line, mark));
+            found.extend(marks.filter(|(line, _)| lines.contains(line)));
+        }
+        found.reverse();
+        found
+    }
+
     /// Takes the item of `key` out.
     pub(crate) fn remove(&mut self, key: &Key) -> Option<Change> {
         let (n, end) = self.find(key)?;
@@ -154,6 +197,7 @@ impl Transcript {
             row,
             content,
             chars: 0,
+            marks: Vec::new(),
         };
         Some(self.swap(n, end, Some(item)))
     }
@@ -407,12 +451,53 @@ pub(crate) fn tail(text: &str, lines: usize, chars: usize) -> Option<String> {
         1 => out.push("… 1 line before …".to_owned()),
         more => out.push(format!("… {more} lines before …")),
     }
-    out.extend(text.lines().skip(all.saturating_sub(lines)).map(|line| {
-        let cut: String = line.chars().take(chars).collect();
-        let more = if cut.len() < line.len() { "…" } else { "" };
-        output_text(&cut) + more
-    }));
+    let last = text.lines().skip(all.saturating_sub(lines));
+    out.extend(last.map(|line| cut(line, chars, output_text)));
     (!text.is_empty()).then(|| out.join("\n"))
+}
+
+/// The first `chars` of `text` as `shown` writes them, `…` after what is
+/// left out.
+pub(crate) fn cut(text: &str, chars: usize, shown: impl Fn(&str) -> String) -> String {
+    match text.char_indices().nth(chars) {
+        Some((end, _)) => shown(&text[..end]) + "…",
+        None => shown(text),
+    }
+}
+
+/// The start of `command` as it ran; `None` when its label shows all of it.
+pub(crate) fn ran(action: &Action) -> Option<String> {
+    let Action::Command { command, .. } = action else {
+        return None;
+    };
+    let command = command.trim_end();
+    if purpose(action).is_none() && clipped(command) == command {
+        return None;
+    }
+    let (lines, chars) = COMMAND;
+    let mut out = String::new();
+    for (n, line) in command.lines().take(lines).enumerate() {
+        out.push_str(if n == 0 { "$ " } else { "\n  " });
+        out.push_str(&cut(line, chars, plain));
+    }
+    match command.lines().count().saturating_sub(lines) {
+        0 => {}
+        1 => out.push_str("\n… 1 more line"),
+        more => {
+            let _ = write!(out, "\n… {more} more lines");
+        }
+    }
+    Some(out)
+}
+
+/// What a command is for in the agent's words, on one line.
+fn purpose(action: &Action) -> Option<String> {
+    let Action::Command { note, .. } = action else {
+        return None;
+    };
+    let lines = note.iter().flat_map(|note| note.lines()).map(str::trim);
+    let lines: Vec<&str> = lines.filter(|line| !line.is_empty()).collect();
+    (!lines.is_empty()).then(|| lines.join(" "))
 }
 
 fn name(out: &mut String, c: char) {
@@ -483,15 +568,10 @@ pub(crate) fn label(action: &Action, root: &Path, marks: bool) -> String {
         Action::Write { path, text } => {
             format!("write {} +{}", file(path), text.lines().count())
         }
-        Action::Command { command, note, .. } => {
-            let lines = note.iter().flat_map(|note| note.lines()).map(str::trim);
-            let purpose: Vec<&str> = lines.filter(|line| !line.is_empty()).collect();
-            if purpose.is_empty() {
-                format!("run {}", set(clipped(command)))
-            } else {
-                clipped(&purpose.join(" "))
-            }
-        }
+        Action::Command { command, .. } => match purpose(action) {
+            Some(purpose) => clipped(&purpose),
+            None => format!("run {}", set(clipped(command))),
+        },
         Action::Other { name, .. } => match action.purpose() {
             Some(Purpose::Search(pattern)) => {
                 format!("search for {}", set(clipped(&pattern)))
@@ -510,33 +590,62 @@ pub(crate) fn label(action: &Action, root: &Path, marks: bool) -> String {
     }
 }
 
-/// All a call was given, each part under its name.
+/// The label of a call that changed the file it names, with the lines
+/// `added` and `deleted` in it; `None` for any other.
+pub(crate) fn changed_label(
+    action: &Action,
+    root: &Path,
+    (added, deleted): (usize, usize),
+) -> Option<String> {
+    let (deed, path) = match action {
+        Action::Edit { path, .. } => ("edit", path),
+        Action::Write { path, .. } => ("write", path),
+        _ => return None,
+    };
+    let file = code(&one_line(&shown_path(path, root)));
+    let gone = match (action, deleted) {
+        (Action::Write { .. }, 0) => String::new(),
+        _ => format!(" -{deleted}"),
+    };
+    Some(format!("{deed} {file} +{added}{gone}"))
+}
+
+/// All a call was given, each part under its name, and what it changed.
 pub(crate) fn given(
     action: &Action,
     root: &Path,
     reason: Option<&str>,
     about: Option<&str>,
-) -> String {
-    let mut parts = Vec::new();
+    changes: Option<&Marked>,
+) -> Marked {
+    let mut parts = Marked::default();
     let set = |text: &str| prefixed(&plain(text), "  ");
     let file = |path: &str| format!("File: {}", one_line(&shown_path(path, root)));
     match action {
-        Action::Read { path } => parts.push(file(path)),
+        Action::Read { path } => parts.add(&file(path)),
         Action::Edit {
             path,
             old,
             new,
             all,
         } => {
-            parts.push(file(path));
+            parts.add(&file(path));
             let every = if *all { ", at every such place" } else { "" };
-            let lines = change(old, new).join("\n");
-            parts.push(format!("Change{every}:\n{}", prefixed(&lines, "  ")));
+            parts.add(&format!("Change{every}:"));
+            match changes {
+                Some(changes) => parts.add_all(changes, "  "),
+                None => parts.add(&prefixed(&change(old, new).join("\n"), "  ")),
+            }
         }
         Action::Write { path, text } => {
-            parts.push(file(path));
-            let lines = change("", text).join("\n");
-            parts.push(format!("Text:\n{}", prefixed(&lines, "  ")));
+            parts.add(&file(path));
+            if let Some(changes) = changes {
+                parts.add("Change:");
+                parts.add_all(changes, "  ");
+            } else {
+                let lines = change("", text).join("\n");
+                parts.add(&format!("Text:\n{}", prefixed(&lines, "  ")));
+            }
         }
         Action::Command {
             command,
@@ -545,29 +654,33 @@ pub(crate) fn given(
             unsandboxed,
             more,
         } => {
-            parts.push(format!("Command:\n{}", set(command)));
+            parts.add(&format!("Command:\n{}", set(command)));
             if let Some(note) = note {
-                parts.push(format!("It says: {}", one_line(note)));
+                parts.add(&format!("It says: {}", one_line(note)));
             }
             if *background || *unsandboxed {
-                parts.push(format!("It asks to: {}", deed(action)));
+                parts.add(&format!("It asks to: {}", deed(action)));
             }
             for (name, value) in more {
-                parts.push(format!("{}:\n{}", one_line(name), set(value)));
+                parts.add(&format!("{}:\n{}", one_line(name), set(value)));
+            }
+            if let Some(changes) = changes {
+                parts.add("Changed while it ran:");
+                parts.add_all(changes, "  ");
             }
         }
         Action::Other { name, input } => {
-            parts.push(format!("Tool: {}", one_line(name)));
-            parts.push(format!("Input:\n{}", set(input)));
+            parts.add(&format!("Tool: {}", one_line(name)));
+            parts.add(&format!("Input:\n{}", set(input)));
         }
     }
     if let Some(reason) = reason {
-        parts.push(format!("Why it asked: {}", one_line(reason)));
+        parts.add(&format!("Why it asked: {}", one_line(reason)));
     }
     if let Some(about) = about {
-        parts.push(format!("Path: {}", one_line(about)));
+        parts.add(&format!("Path: {}", one_line(about)));
     }
-    parts.join("\n")
+    parts
 }
 
 /// All a yes to the action allows, under a line that says what it is.
@@ -647,7 +760,7 @@ pub(crate) fn deed(action: &Action) -> String {
 }
 
 /// `path` from `root` when it is in there, else whole.
-fn shown_path(path: &str, root: &Path) -> String {
+pub(super) fn shown_path(path: &str, root: &Path) -> String {
     let inside = Path::new(path)
         .strip_prefix(root)
         .ok()
@@ -688,7 +801,12 @@ fn change(old: &str, new: &str) -> Vec<String> {
 
 /// `text` on one line, its breaks named.
 pub(crate) fn one_line(text: &str) -> String {
-    plain(text.trim()).replace('\n', "\\n")
+    unbroken(text.trim())
+}
+
+/// `text` with its breaks and all that is not drawn as itself named.
+pub(crate) fn unbroken(text: &str) -> String {
+    plain(text).replace('\n', "\\n")
 }
 
 /// The first line of `text`, `…` after what is left out.

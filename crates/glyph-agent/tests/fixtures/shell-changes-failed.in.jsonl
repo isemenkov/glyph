@@ -1,0 +1,1 @@
+{"type":"user","message":{"role":"user","content":"Use the Bash tool once, with exactly this command, and whatever it says, then say done: sed -i 's/blue/green/' colors.txt; echo broken >&2; exit 3"},"parent_tool_use_id":null}

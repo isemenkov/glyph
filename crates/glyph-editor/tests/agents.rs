@@ -15,6 +15,7 @@ use crate::common::{EditorBuilder, run};
 
 mod accounts;
 mod background;
+mod changes;
 mod comments;
 mod files;
 mod modes;
@@ -420,7 +421,10 @@ fn a_command_runs_only_after_a_yes() {
     assert_eq!(talk.sent(), Vec::<Vec<u8>>::new());
     talk.keys("y");
     assert_eq!(talk.sent(), [glyph_agent::allow("q", "call-q")]);
-    assert_eq!(talk.said(), "- run `make…` · allowed · running");
+    assert_eq!(
+        talk.said(),
+        "- run `make…` · allowed · running\n    $ make\n      make install"
+    );
     assert!(!talk.question_is_open());
 }
 
@@ -611,6 +615,7 @@ fn calls_are_rows_and_say_when_they_failed() {
             call: call.to_owned(),
             text: "no file".to_owned(),
             failed,
+            changes: None,
             parent: None,
         }));
     }
@@ -644,6 +649,7 @@ fn stopping_interrupts_the_turn_and_keeps_the_conversation() {
         call: "c".to_owned(),
         text: "The user doesn't want to proceed".to_owned(),
         failed: true,
+        changes: None,
         parent: None,
     }));
     assert!(

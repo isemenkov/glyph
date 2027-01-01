@@ -4,6 +4,20 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.133] - 2027-01-01 (untagged)
+
+### Added
+
+- Conversations with Claude Code show under each call the files it changed,
+  commands included, as a diff with line numbers and colors. `ret` on the row
+  shows all of a long one.
+- Conversations taken up again have the details of their calls too.
+
+### Changed
+
+- Under the row of a command stand the command as it ran and the last lines
+  of its output, without pressing `ret`.
+
 ## [0.13.132] - 2027-01-01 (untagged)
 
 ### Changed

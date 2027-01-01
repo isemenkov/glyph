@@ -83,11 +83,17 @@ fn a_command_in_the_background_is_not_done() {
     talk.event(call("a", bash("serve", "Serve it")));
     talk.event(goes_on("a"));
     talk.event(result("a", "id 1", false));
-    assert_eq!(talk.said(), "- Serve it · started in the background");
+    assert_eq!(
+        talk.said(),
+        "- Serve it · started in the background\n    $ serve"
+    );
     talk.event(call("b", bash("serve", "Again")));
     talk.event(result("b", "id 2", false));
     talk.event(goes_on("b"));
-    assert!(talk.said().ends_with("- Again · started in the background"));
+    assert!(
+        talk.said()
+            .ends_with("- Again · started in the background\n    $ serve")
+    );
 }
 
 #[test]
@@ -188,7 +194,10 @@ fn an_end_before_the_result_of_the_call_stays() {
     talk.after(0, goes_on("a"));
     talk.after(3, ended("a", TaskEnd::Failed));
     talk.after(1, result("a", "started", false));
-    assert_eq!(talk.said(), "- Be quick · failed in the background 0:03");
+    assert_eq!(
+        talk.said(),
+        "- Be quick · failed in the background 0:03\n    $ true"
+    );
 }
 
 #[test]
@@ -199,7 +208,10 @@ fn a_start_told_after_the_lists_is_known_to_be_over() {
     talk.after(0, tasks(&[]));
     talk.after(0, goes_on("a"));
     talk.after(0, result("a", "started", false));
-    assert_eq!(talk.said(), "- Be quick · ended in the background");
+    assert_eq!(
+        talk.said(),
+        "- Be quick · ended in the background\n    $ true"
+    );
 }
 
 #[test]

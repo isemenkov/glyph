@@ -34,6 +34,7 @@ pub(super) fn result(call: &str, text: &str, failed: bool) -> Event {
         call: call.to_owned(),
         text: text.to_owned(),
         failed,
+        changes: None,
         parent: None,
     })
 }
@@ -70,7 +71,7 @@ impl Talk {
     }
 
     /// Puts the cursor of the conversation on its line, in normal mode.
-    fn on_line(&mut self, line: usize) {
+    pub(super) fn on_line(&mut self, line: usize) {
         if self.editor.mode() == Mode::Insert {
             self.keys("esc");
         }
@@ -106,7 +107,7 @@ impl Talk {
 
     /// What the agent said in a recording, its questions answered and its
     /// turn stopped as they were there.
-    fn plays(&mut self, recording: &str) {
+    pub(super) fn plays(&mut self, recording: &str) {
         let mut reader = Reader::new();
         for event in reader.feed(recording.as_bytes()) {
             if matches!(event, Event::Answered { .. }) {
@@ -165,7 +166,7 @@ fn the_time_waiting_for_the_user_is_not_counted() {
     talk.keys("y");
     assert_eq!(talk.later(5), "Test it 0:05");
     talk.after(2, result("a", "", false));
-    assert_eq!(talk.said(), "- Test it · allowed · done 0:07");
+    assert_eq!(talk.said(), "- Test it · allowed · done 0:07\n    $ make");
     talk.after(1, Event::End(End::Done));
     assert!(talk.said().ends_with("\n\nDone in 0:08 · 1 call"));
 }
@@ -220,7 +221,7 @@ fn a_question_becomes_the_row_of_its_call() {
     talk.keys("y");
     assert_eq!(
         talk.said(),
-        "I build it.\n\n- Build it · allowed · running\n- Next · running"
+        "I build it.\n\n- Build it · allowed · running\n    $ make\n      make install\n- Next · running\n    $ true"
     );
     talk.on_line(2);
     talk.keys("ret");
@@ -257,9 +258,9 @@ fn a_call_run_without_the_answer_says_so() {
         call: "a".to_owned(),
         took: Duration::from_secs(3),
     });
-    assert_eq!(talk.said(), "- One · not answered · running");
+    assert_eq!(talk.said(), "- One · not answered · running\n    $ make");
     talk.after(2, result("a", "", false));
-    assert_eq!(talk.said(), "- One · not answered · done 0:05");
+    assert_eq!(talk.said(), "- One · not answered · done 0:05\n    $ make");
 }
 
 #[test]
@@ -276,7 +277,7 @@ fn a_question_with_a_comment_stays_whole() {
     talk.keys("y");
     let said = talk.said();
     assert!(
-        said.starts_with("- One · allowed · running\n\n**Claude asks"),
+        said.starts_with("- One · allowed · running\n    $ make\n\n**Claude asks"),
         "{said}"
     );
     assert!(said.ends_with("You allowed it."), "{said}");
@@ -308,7 +309,7 @@ fn a_failed_command_shows_the_end_of_its_output() {
     talk.event(result("a", &lines.join("\n"), true));
     let tail: Vec<String> = (3..=12).map(|n| format!("    {n}")).collect();
     let hidden = format!(
-        "- One · failed 0:02\n    … 2 lines before …\n{}",
+        "- One · failed 0:02\n    $ make\n    … 2 lines before …\n{}",
         tail.join("\n")
     );
     assert_eq!(talk.said(), hidden);
@@ -327,7 +328,7 @@ fn details_come_and_go_and_leave_the_rest_in_place() {
     talk.event(whole(1, "after"));
     talk.event(piece(2, "goes "));
     let before = talk.said();
-    talk.on_line(2);
+    talk.on_line(4);
     run(&mut talk.editor, "agent_comment", 1, talk.now);
     talk.keys("w h y ret");
     talk.on_line(0);
@@ -343,8 +344,8 @@ fn details_come_and_go_and_leave_the_rest_in_place() {
     assert_eq!(talk.cursor(), 0);
     talk.keys("ret");
     assert_eq!(talk.said(), format!("{before}on"));
-    assert_eq!(talk.comment_line(), Some(2));
-    talk.on_line(2);
+    assert_eq!(talk.comment_line(), Some(4));
+    talk.on_line(4);
     talk.keys("ret");
     assert_eq!(talk.said(), format!("{before}on"));
 }
@@ -426,7 +427,9 @@ fn no_row_runs_after_the_end_of_a_turn() {
         end(&mut talk);
         let text = talk.said();
         assert!(
-            text.starts_with(&format!("- One · {said}\n- Two · not answered\n")),
+            text.starts_with(&format!(
+                "- One · {said}\n    $ make\n- Two · not answered\n"
+            )),
             "{text}"
         );
         assert!(!text.contains("running"), "{text}");
@@ -440,24 +443,32 @@ fn recordings_leave_plain_rows() {
             SHELL,
             vec![
                 "- Append \"red\" to colors.txt · allowed · done 0:04",
+                "    $ echo red >> colors.txt",
                 "- Write \"pink\" to other.txt, overwriting it · refused: no",
             ],
         ),
         (
             INTERRUPT,
-            vec!["- Sleep 40 seconds then create late.txt · allowed · stopped"],
+            vec![
+                "- Sleep 40 seconds then create late.txt · allowed · stopped",
+                "    $ sleep 40 && touch late.txt",
+            ],
         ),
         (
             EDIT,
             vec![
                 "- read `/work/colors/colors.txt` · done 0:04",
                 "- edit `/work/colors/colors.txt` +1 -1 · allowed · done 0:04",
+                "    1 -blue",
+                "    1 +green",
+                "    2  white",
             ],
         ),
         (
             FAILURE,
             vec![
                 "- Run the specified ls and touch command once · allowed · failed 0:04",
+                "    $ ls missing.txt && touch never.txt",
                 "    Exit code 2",
                 "    ls: cannot access 'missing.txt': No such file or directory",
             ],
@@ -485,10 +496,11 @@ fn the_oldest_outputs_are_given_up() {
     }
     let said = talk.said();
     assert!(
-        said.starts_with("- Step 0 · done · output no longer kept\n"),
+        said.starts_with("- Step 0 · done · output no longer kept\n    $ make\n    xxx"),
         "{said}"
     );
-    assert!(said.ends_with("- Step 69 · done"), "{said}");
+    let last = said.lines().rev().nth(2);
+    assert_eq!(last, Some("- Step 69 · done"));
     let given_up = said.matches("output no longer kept").count();
     assert_eq!(given_up, 70 - (16 << 20) / (250 << 10));
     talk.on_line(0);
@@ -505,7 +517,7 @@ fn a_result_before_the_question_is_taken_back_stays() {
     talk.event(asked("q", "a", bash("make", "One")));
     talk.event(result("a", "", false));
     talk.event(Event::Withdrawn("q".to_owned()));
-    assert_eq!(talk.said(), "- One · not answered · done");
+    assert_eq!(talk.said(), "- One · not answered · done\n    $ make");
 }
 
 fn taken_back(texts: &[u64], calls: &[&str]) -> Event {
@@ -548,14 +560,14 @@ fn a_call_taken_back_keeps_its_row_when_it_may_have_changed_something() {
     talk.event(taken_back(&[], &["a", "b", "c"]));
     assert_eq!(
         talk.said(),
-        "- Make it · done · taken back\n- Touch it · may have run · taken back"
+        "- Make it · done · taken back\n    $ make\n- Touch it · may have run · taken back\n    $ touch x"
     );
     assert_eq!(talk.later(0), "waiting for the model");
     talk.after(0, result("c", "text", false));
     talk.after(0, result("b", "", false));
     assert_eq!(
         talk.said(),
-        "- Make it · done · taken back\n- Touch it · done · taken back"
+        "- Make it · done · taken back\n    $ make\n- Touch it · done · taken back\n    $ touch x"
     );
     talk.event(Event::End(End::Done));
     assert!(talk.said().ends_with(" · 2 calls"), "{}", talk.said());

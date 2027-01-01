@@ -1,3 +1,4 @@
+mod changes;
 mod commands;
 mod event;
 mod history;
@@ -6,6 +7,7 @@ mod lines;
 mod outgoing;
 mod usage;
 
+pub use changes::{ChangedFile, ChangedLine, Changes, Fate, Piece};
 pub use event::{
     Action, Cause, Causes, Choice, ChoiceOption, ChoiceQuestion, End, Event, Extra, FailureKind,
     Fill, Filled, Keep, LimitState, Limits, Login, Mode, ModelTokens, Part, Plan, PlanLimits,

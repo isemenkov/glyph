@@ -998,6 +998,20 @@ fn each_account_gets_its_folder_and_the_default_one_no_variable() {
 }
 
 #[test]
+fn only_the_agent_of_a_conversation_is_to_report_changes() {
+    let tell = "echo \"${CLAUDE_CODE_BASH_EDIT_DIFF-none}\" >> reports\n";
+    let mut fixture = Fixture::started(&format!("{tell}{}", telling()));
+    fixture.send("hi");
+    fixture.until("the variable", |f| f.file("reports") == "1\n");
+    fixture.agents.stop();
+
+    let mut fixture = Fixture::new(&format!("{tell}{TAKE}sleep 60"));
+    fixture.command("agent_usage");
+    fixture.until("the variable", |f| f.aside("reports") == "none\n");
+    fixture.agents.stop();
+}
+
+#[test]
 fn without_accounts_the_environment_of_glyph_is_passed_on() {
     let mut fixture = Fixture::new(&telling());
     let third = fixture.config("third");

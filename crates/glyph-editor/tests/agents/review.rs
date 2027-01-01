@@ -304,6 +304,7 @@ fn files_say_who_is_known_to_have_changed_them() {
             call: call.to_owned(),
             text: String::new(),
             failed,
+            changes: None,
             parent: None,
         }));
     }

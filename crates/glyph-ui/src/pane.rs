@@ -1353,10 +1353,17 @@ impl<'a> Rows<'a> {
         }
     }
 
-    /// The changed lines the view shows, inline or in a side-by-side
-    /// diff, on their background across the pane, their changed words
-    /// marked.
+    /// The changed lines the view shows, inline, in a side-by-side diff or
+    /// under the calls of an agent, on their background across the pane,
+    /// their changed words marked.
     fn changes(&self, editor: &Editor, view: ViewId, frame: &Frame<'_>, quads: &mut Vec<Quad>) {
+        for (line, mark) in editor.agent_changes(view, &self.lines) {
+            let color = frame.theme.diff_mark(mark, false);
+            for row in self.rows_of(line) {
+                let rect = Rect::new(self.clip.x, row.y, self.clip.width, self.line_height);
+                push_clipped(quads, rect, color, self.clip);
+            }
+        }
         for change in editor.shown_changes(view, &self.lines) {
             let line_color = frame.theme.diff_mark(change.line_mark, change.staged);
             let word_color = frame.theme.diff_mark(change.word_mark, change.staged);

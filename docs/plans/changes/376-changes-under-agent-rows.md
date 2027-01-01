@@ -212,13 +212,24 @@ Docs, changelog, version, `make lint`, incremental cache cleared.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| The diff of a failed command read from a field Phase A finds | None is read; its row has no changes | Claude Code 2.1.358 sent none in two runs, one with three commands. Its texts describe such a field for hosts that ask for it at the start, but neither the variable nor guessed options of `initialize` brought it. `shell-changes-failed` records it |
+| Two recordings | Also three runs without fixtures | They tried what others change meanwhile (it is in the diff), a command in the background (no diff) and the failed one again |
+| ` · +3 -2` in every row | `Edit` and `Write` have the reported counts in place of those in their label | The label had them already |
+| Names of files over every diff | Not for `Edit` and `Write` | Their row names the file |
+| The command under every row | Not when the row shows all of it, and not before it runs or when it was refused | The same said twice, or something that did not run |
+| The last lines of every output | Not for a command in the background | Its text only says that it goes on |
+| `tool_result_meta` read for the marks of a plugin | Their names are looked for in the whole message | Where a kept file has them is not known; inside a text their quotes are escaped |
+| | Words of Claude Code for a command without output are read as an empty text | They would be shown as output |
 
 ## Status
 
-Planned.
+Done, untagged. The checks by hand in the window, the cost of Claude Code's
+comparison in a large repository and the time of a frame in a long
+conversation are still to do.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
 | Syntax colors inside diffs | Needs a parse of each piece in its own language | A follow-up change |
 | Going from a line of a diff to the file | Needs the views for files of [374](374-agent-views-of-their-own.md) | A follow-up change after 374 |
+| Changes of a failed command | Claude Code does not send them in a way that is known | A follow-up change once it does |
 | A setting for the limits | Fixed ones are to be tried first | A follow-up change if they do not fit |

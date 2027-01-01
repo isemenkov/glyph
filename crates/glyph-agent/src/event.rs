@@ -3,6 +3,8 @@ use std::time::Duration;
 
 use serde_json::{Map, Value};
 
+use crate::changes::Changes;
+
 /// What an agent said, in Glyph's own words.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -264,6 +266,8 @@ pub struct ToolResult {
     pub text: String,
     /// Failed, refused or stopped.
     pub failed: bool,
+    /// `None` when the agent told of none.
+    pub changes: Option<Changes>,
     pub parent: Option<String>,
 }
 

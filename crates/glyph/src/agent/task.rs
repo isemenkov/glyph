@@ -1,3 +1,4 @@
+use std::ffi::OsString;
 use std::io;
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
@@ -41,6 +42,9 @@ pub(super) const EXIT_WAIT: Duration = Duration::from_secs(1);
 /// How long the rest of its stderr is waited for after it ended.
 pub(super) const STDERR_WAIT: Duration = Duration::from_millis(200);
 pub(super) const READ_CHUNK: usize = 64 * 1024;
+/// Has Claude Code report the changes commands make to files. It is not
+/// documented; without it the messages only lack them.
+const REPORTS_CHANGES: (&str, &str) = ("CLAUDE_CODE_BASH_EDIT_DIFF", "1");
 const LAST_STOP: &str = "glyph-end";
 
 /// What is said to an agent.
@@ -187,6 +191,7 @@ impl<T: From<AgentDone> + Send + 'static> Task<T> {
             command.arg(format!("--allowedTools={allowed}"));
         }
         self.folders.set(&mut command, self.account.as_deref());
+        command.envs(reports_changes(|name| std::env::var_os(name)));
         command.current_dir(&self.root).process_group(0);
         smol::process::Command::from(command)
             .stdin(Stdio::piped())
@@ -248,6 +253,11 @@ impl<T: From<AgentDone> + Send + 'static> Task<T> {
     }
 }
 
+/// The variable to set for the reports; a user who set it decides.
+fn reports_changes(env: impl Fn(&str) -> Option<OsString>) -> Option<(&'static str, &'static str)> {
+    Some(REPORTS_CHANGES).filter(|(name, _)| env(name).is_none())
+}
+
 pub(super) async fn write(stdin: &mut ChildStdin, message: &[u8]) -> io::Result<()> {
     stdin.write_all(message).await?;
     stdin.flush().await
@@ -294,5 +304,19 @@ fn reason(over: &Over, status: Option<io::Result<ExitStatus>>) -> String {
             format!("cannot write to it: {err}; {status}")
         }
         _ => status,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reports_are_asked_for_unless_the_environment_says() {
+        assert_eq!(reports_changes(|_| None), Some(REPORTS_CHANGES));
+        for value in ["0", "", "1"] {
+            let env = |name: &str| (name == REPORTS_CHANGES.0).then(|| OsString::from(value));
+            assert_eq!(reports_changes(env), None, "{value:?}");
+        }
     }
 }

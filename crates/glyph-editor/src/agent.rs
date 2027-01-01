@@ -17,6 +17,7 @@ use crate::edit::history::clock_text;
 use crate::edit::motion::last_line;
 use crate::editor::Editor;
 use crate::error::EditorError;
+use crate::git::diff::DiffMark;
 use crate::mode::Mode;
 use crate::request::{AgentRequest, Request};
 use crate::rows::Top;
@@ -24,6 +25,7 @@ use crate::view::{View, ViewId};
 
 pub(crate) mod account;
 mod box_text;
+mod changes;
 pub(crate) mod choice;
 pub(crate) mod comment_box;
 pub(crate) mod comments;
@@ -817,6 +819,19 @@ impl Editor {
             .map(|open| &open.transcript)
     }
 
+    /// The lines of a diff among `lines` of the conversation the view
+    /// shows, in order.
+    #[must_use]
+    pub fn agent_changes(&self, view: ViewId, lines: &Range<usize>) -> Vec<(usize, DiffMark)> {
+        let document = self.views.get(&view).map(|view| view.document);
+        document
+            .and_then(|document| {
+                let doc = self.documents.get(&document)?;
+                Some(self.transcript_of(document)?.marks_in(&doc.rope, lines))
+            })
+            .unwrap_or_default()
+    }
+
     /// The view of the active window on the document.
     pub(crate) fn view_here(&self, document: DocumentId) -> Option<ViewId> {
         self.window
@@ -899,15 +914,15 @@ impl Editor {
             }
             Event::ToolResult(result) => {
                 self.note_agent_result(&result.call, result.failed);
+                let call = result.call.clone();
                 let mut changed = Vec::new();
                 if let Some(open) = &mut self.agents.open {
-                    open.calls.remove(&result.call);
+                    open.calls.remove(&call);
                     let stopping = open.state == State::Stopping;
-                    open.progress
-                        .result(&result.call, &result.text, result.failed, stopping, now);
+                    open.progress.result(result, &open.root, stopping, now);
                     changed = open.progress.make_room();
                 }
-                changed.push(result.call);
+                changed.push(call);
                 for call in changed {
                     self.write_call(&call);
                 }

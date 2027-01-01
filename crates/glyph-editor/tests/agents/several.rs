@@ -125,7 +125,7 @@ impl Talk {
         self.editor.focused_document().name()
     }
 
-    fn resumes(resumed: Result<Resumed, String>) -> Self {
+    pub(super) fn resumes(resumed: Result<Resumed, String>) -> Self {
         let mut talk = Self::resuming();
         talk.editor.agent_resumed(1, resumed);
         talk
@@ -385,6 +385,7 @@ fn a_step_cut_off_may_have_run() {
         call: "d".to_owned(),
         text: String::new(),
         failed: false,
+        changes: None,
         parent: None,
     }));
     talk.editor.agent_ended(1, AgentEnd::Missing);
@@ -430,6 +431,7 @@ fn an_earlier_conversation_is_shown_and_goes_on() {
             call: "a".to_owned(),
             text: "exit 2".to_owned(),
             failed: true,
+            changes: None,
             parent: None,
         })),
         Past::Said(whole(0, "Done.")),
@@ -441,7 +443,7 @@ fn an_earlier_conversation_is_shown_and_goes_on() {
     }));
     assert_eq!(
         talk.said(),
-        "> fix it\n\n- run `make` · failed: exit 2\n\nDone.\n\nStopped."
+        "> fix it\n\n- run `make` · failed\n    exit 2\n\nDone.\n\nStopped."
     );
     assert_eq!(talk.at(), "prompt to Claude: fix it");
     assert_eq!(talk.typed(), "no");
@@ -469,6 +471,7 @@ fn what_is_kept_brings_the_review_back() {
         call: "e".to_owned(),
         text: String::new(),
         failed: false,
+        changes: None,
         parent: None,
     }));
     talk.answered(2);

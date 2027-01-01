@@ -276,25 +276,31 @@ fn what_a_call_was_given_is_shown_whole() {
     };
     let root = Path::new("/w");
     assert_eq!(
-        given(&action, root, Some("a rule"), Some("/etc")),
+        given(&action, root, Some("a rule"), Some("/etc"), None).text,
         "Command:\n  make\n  make\\u{202e} test\nIt says: Build\\nit\n\
          It asks to: run a command in the background outside its sandbox\n\
          timeout:\n  600\nWhy it asked: a rule\nPath: /etc"
     );
     assert_eq!(
-        given(&edit("a\nb", "a\nc"), root, None, None),
+        given(&edit("a\nb", "a\nc"), root, None, None, None).text,
         "File: src/net.rs\nChange:\n    a\n  - b\n  + c"
     );
     let write = Action::Write {
         path: "/w/a".to_owned(),
         text: "x\n".to_owned(),
     };
-    assert_eq!(given(&write, root, None, None), "File: a\nText:\n  + x");
+    assert_eq!(
+        given(&write, root, None, None, None).text,
+        "File: a\nText:\n  + x"
+    );
     let other = Action::Other {
         name: "X".to_owned(),
         input: "{}".to_owned(),
     };
-    assert_eq!(given(&other, root, None, None), "Tool: X\nInput:\n  {}");
+    assert_eq!(
+        given(&other, root, None, None, None).text,
+        "Tool: X\nInput:\n  {}"
+    );
 }
 
 #[test]
@@ -338,4 +344,64 @@ fn the_end_of_an_output_is_its_last_lines() {
         tail("a\nb\nc\nlong", 1, 3).as_deref(),
         Some("… 3 lines before …\nlon…")
     );
+}
+
+#[test]
+fn what_ran_is_shown_from_its_start() {
+    let noted = |text: &str| Action::Command {
+        command: text.to_owned(),
+        note: Some("Do it".to_owned()),
+        background: false,
+        unsandboxed: false,
+        more: Vec::new(),
+    };
+    for (action, shown) in [
+        (noted("make\n"), Some("$ make")),
+        (noted("a\nb\n\tc"), Some("$ a\n  b\n  \\tc")),
+        (noted("a\nb\nc\nd"), Some("$ a\n  b\n  c\n… 1 more line")),
+        (
+            noted("a\nb\nc\nd\ne"),
+            Some("$ a\n  b\n  c\n… 2 more lines"),
+        ),
+        (command("make"), None),
+        (command("make\ntest"), Some("$ make\n  test")),
+        (edit("a", "b"), None),
+    ] {
+        assert_eq!(ran(&action).as_deref(), shown, "{action:?}");
+    }
+    let most = "x".repeat(400);
+    assert_eq!(ran(&noted(&most)), Some(format!("$ {most}")));
+    assert_eq!(ran(&noted(&format!("{most}x"))), Some(format!("$ {most}…")));
+}
+
+#[test]
+fn marks_stay_on_their_lines() {
+    let mut transcript = Transcript::default();
+    let key = Key::Call("a".to_owned());
+    let mut changes = vec![
+        transcript.push(Key::Text(1), false, "said".to_owned()),
+        transcript.push(Key::Call("b".to_owned()), true, "- b".to_owned()),
+        transcript.push(key.clone(), true, "- a\n+x\n-y".to_owned()),
+    ];
+    let marks = vec![(1, DiffMark::New), (2, DiffMark::Old)];
+    transcript.mark(&key, marks);
+    let found = |transcript: &Transcript, changes: &[Change], lines: Range<usize>| {
+        transcript.marks_in(&Rope::from_str(&text(changes)), &lines)
+    };
+    assert_eq!(
+        found(&transcript, &changes, 0..9),
+        [(4, DiffMark::New), (5, DiffMark::Old)]
+    );
+    assert_eq!(found(&transcript, &changes, 4..5), [(4, DiffMark::New)]);
+    assert_eq!(found(&transcript, &changes, 5..6), [(5, DiffMark::Old)]);
+    assert_eq!(found(&transcript, &changes, 0..4), []);
+    assert_eq!(found(&transcript, &changes, 9..12), []);
+    changes.extend(transcript.extend(&Key::Text(1), " more\nand more"));
+    changes.push(transcript.push(Key::Text(2), false, "after".to_owned()));
+    assert_eq!(
+        found(&transcript, &changes, 0..99),
+        [(5, DiffMark::New), (6, DiffMark::Old)]
+    );
+    changes.extend(transcript.remove(&key));
+    assert_eq!(found(&transcript, &changes, 0..99), []);
 }

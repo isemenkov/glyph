@@ -107,7 +107,7 @@ impl Call {
 
     /// Marks one of an earlier process that started something in the
     /// background as one without a known end.
-    pub(in crate::agent) fn lose_background(&mut self) {
+    pub(super) fn lose_background(&mut self) {
         if self.stand == Stand::Background {
             self.lose();
         }

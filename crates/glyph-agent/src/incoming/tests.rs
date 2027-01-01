@@ -32,10 +32,16 @@ fn read_all(stream: &str) -> Vec<Event> {
     events
 }
 
-/// The events but for the steps.
+/// The events but for the steps and the changes of files, which have tests
+/// of their own.
 fn read(stream: &str) -> Vec<Event> {
     let mut events = read_all(stream);
     events.retain(|event| !matches!(event, Event::Step(_)));
+    for event in &mut events {
+        if let Event::ToolResult(result) = event {
+            result.changes = None;
+        }
+    }
     events
 }
 
@@ -98,6 +104,7 @@ fn result(call: &str, text: &str, failed: bool) -> Event {
         call: call.to_owned(),
         text: text.to_owned(),
         failed,
+        changes: None,
         parent: None,
     })
 }
@@ -259,7 +266,7 @@ fn a_session_with_a_command_run_and_one_refused() {
         call("toolu_1", red.clone()),
         question(4, "toolu_1", red, Some(FILE)),
         recorded_limits(),
-        result("toolu_1", "(Bash completed with no output)", false),
+        result("toolu_1", "", false),
         whole(
             0,
             "I ran `echo red >> colors.txt`. It completed with no output, so \"red\" should now be appended as a new line at the end of `colors.txt` in the working directory.",
@@ -493,7 +500,7 @@ fn a_mode_told_during_a_turn_holds_for_the_next_step() {
             &format!("Append {color} to colors.txt after 2 seconds"),
         )
     };
-    let done = |call| result(call, "(Bash completed with no output)", false);
+    let done = |call| result(call, "", false);
     assert_eq!(
         modes_of(include_str!("../../tests/fixtures/mode-during.out.jsonl")),
         [
@@ -520,7 +527,7 @@ fn a_question_waits_on_when_the_mode_changes() {
             question(4, "toolu_1", green, Some(FILE)),
             taken(1),
             Event::Mode(Mode::Edit),
-            result("toolu_1", "(Bash completed with no output)", false),
+            result("toolu_1", "", false),
             Event::End(End::Done),
         ]
     );
@@ -762,6 +769,7 @@ fn a_helper_agents_text_stays_apart() {
                 call: "toolu_10".to_owned(),
                 text: String::new(),
                 failed: false,
+                changes: None,
                 parent: Some("toolu_9".to_owned()),
             }),
         ]

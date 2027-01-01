@@ -364,18 +364,48 @@ login. Asking uses nothing of the plan.
   whole command first, and what it gave back; `ret` again hides them, not
   while a comment is on them. They are part of the text: searched, copied
   and commented on like the rest. Output comes when the call ended, the
-  messages have none before. Rows of conversations taken up again have no
-  details.
-- **A failed command** shows its last 10 lines unasked, each cut to 400
-  chars.
+  messages have none before. Rows of conversations taken up again have
+  the same, but for times.
+- **Shown unasked** under the row (change
+  [376](../plans/changes/376-changes-under-agent-rows.md)), each line cut to
+  400 chars: the first 3 lines of a command once it runs, unless the row
+  shows all of it; the [changes](#changes-to-files); the last 5 lines of a
+  command's output, 10 when it failed. Calls of helper agents, refused ones
+  and other tools keep to their row; one in the background shows no output.
 - **Limits**: an output keeps its first 100 and last 400 lines and at most
-  256 KiB; a conversation 16 MiB of outputs and arguments, commands not
-  counted. The oldest are given up first, but for those shown, and the row
-  says `output no longer kept`. The command itself is always kept.
+  256 KiB; a conversation 16 MiB of outputs, arguments and changes, commands
+  not counted. The oldest are given up first, but for those shown, and the
+  row says `output no longer kept`, its details `Changes: no longer kept`.
+  The command itself and what is shown unasked are always kept.
 - **Control characters**: color codes are taken out, tabs stay, all others
   are named as in a question.
 - **The end of a turn** is a line with its time and calls, those of helper
   agents not counted: `Done in 1:23 · 4 calls`.
+
+### Changes to files
+
+`agent/changes.rs`, change
+[376](../plans/changes/376-changes-under-agent-rows.md). What `Edit`,
+`Write` and commands changed, as Claude Code [reports](#reading) it with
+the result. Glyph compares nothing itself.
+
+- **In the row**: `+3 -2` of an edit in place of the lines it was asked to
+  change; of a command ` · 2 files +3 -2`, or only `7 files` when not all
+  were reported.
+- **Under it**: 24 lines over all files of a call, 10 of a file the agent
+  wrote anew, then how many more there are. Files without room stand there
+  by name, at most 5. The details show all. A number is that of the line
+  after the change, of a line that is gone the one before it.
+- **What a command changed** is all that changed while it ran, also by the
+  user or another agent: Claude Code compares the project before and after.
+- **No changes** are shown for a command that failed or goes on in the
+  background: Claude Code 2.1.358 reports none.
+- **Lines held back** by Claude Code (`Changes::shown`) leave the names of
+  the files.
+- **Colors**: the row's text comes with marks (`Marked`), which the
+  transcript keeps by the line in its item (`Transcript::mark`), so they
+  move and go with it. Signs are never read out of the text: an output that
+  looks like a diff has no colors.
 
 ## Plans
 
@@ -730,6 +760,11 @@ types of `@anthropic-ai/claude-agent-sdk` 0.3.355; any release can change
 them. So reading is lenient: only the fields Glyph uses are declared,
 others are ignored.
 
+The process of a conversation gets `CLAUDE_CODE_BASH_EDIT_DIFF=1`, unless
+the environment sets the variable, so that results of commands report
+changed files. It is not documented either; without the reports rows have
+no changes.
+
 ## Reading
 
 `Reader::feed` takes any split of the stream, `Reader::finish` a last line
@@ -744,6 +779,16 @@ another agent can give the same events.
 - **`Plan` and `Choice`** come from the question alone. Their tool call
   gives no `ToolCall`: it can hold an older plan than the one asked about.
   Their `ToolResult` names a call no `ToolCall` came for.
+- **`ToolResult::changes`** (`changes.rs`) come from `tool_use_result`
+  (`toolUseResult` in a kept file): `bashEditDiff` of a command,
+  `structuredPatch` of an edit, `content` of a new file. A report of
+  another shape, marked `unavailable` or beside several results is passed
+  over, never the result. Lines are dropped while reading unless `screened`
+  is false, and when a plugin changed or hid something
+  (`rewritten_by_plugin`, `screened_by_plugin`): Claude Code asks hosts to
+  show names only then.
+- **A command that printed nothing** gives an empty text, not the words
+  Claude Code has for it.
 - **A `Question`** about a command carries every argument, those without a
   name of their own in `more`, so that a view can show all that a yes
   allows. Its `reason` may hold control characters.
@@ -832,7 +877,10 @@ two commands and a helper agent (`background`), and a helper agent whose
 question waits through another turn (`background-asks`). Two more stop
 things: a command, a helper agent, a task that has ended and one that never
 was (`stop-task`), and a turn while tasks run in the background
-(`interrupt-spare`).
+(`interrupt-spare`). Commands that change, create and delete files
+(`shell-changes`), and one that fails after a change
+(`shell-changes-failed`), were recorded with the variable that asks for
+[reports](#the-format).
 Content is invented; ids and paths are replaced, usage and long lists cut.
 Recording again uses the maintainer's plan and needs their approval,
 except for the two failed logins and `commands`: they need no account, only an empty
