@@ -172,10 +172,13 @@ Docs, changelog, version, `make lint`, incremental cache cleared.
 
 ## Status
 
-Planned.
+Done as 0.14.2 (untagged), but for the try by hand. The maintainer was given the
+picture of Phase C and left the choice of the default colors open to the
+implementer: they stay as proposed. `CI` is still to run.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
 | Shell colors in commands | Need a shell grammar, a new dependency | A follow-up change |
 | Syntax colors inside diffs | Need a parse of each piece in its own language | A follow-up change |
 | The same looks in the boxes of talks at the lines | They draw their text in another way | A follow-up change if wanted |
+| Trying it in the window with the real `claude` | Needs the maintainer's screen and account | Before the next tag |

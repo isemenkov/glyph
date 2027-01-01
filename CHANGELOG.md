@@ -4,6 +4,24 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.2] - 2027-01-01 (untagged)
+
+### Added
+
+- In a conversation with Claude each kind of block has its own look: your
+  prompts, the calls and how they went, commands, outputs, changes, questions
+  that wait, notes and the ends of turns.
+- Color keys for them: `agent-prompt`, `agent-prompt-background`,
+  `agent-question-background`, `agent-command-background`, `agent-done` and
+  `agent-muted`.
+
+### Fixed
+
+- Earlier prompts and answers of a conversation taken up again show rendered,
+  as live ones do.
+- Commands and outputs in a conversation no longer take the colors of Markdown
+  headings, lists and emphasis.
+
 ## [0.14.1] - 2027-01-01 (untagged)
 
 ### Added
