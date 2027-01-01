@@ -282,8 +282,22 @@ says the step of a turn and its time: `Claude · manual · thinking 0:08 ·
   without a time, and neither the call nor the turn counts it.
 - **The clock**: keys, messages and `tick_activities` tell the time
   (`Agents::clock`); nothing in the editor reads it. A frame is asked for
-  once a second, only while a turn is under way and its prompt or the list
-  is on the screen, or the list of tasks is (`agents_second`).
+  once a second, only while a turn is under way and its conversation, its
+  prompt or the list is on the screen, or the list of tasks is
+  (`agents_second`).
+- **In the conversation** (`agent/step_row.rs`, change
+  [383](../plans/changes/383-live-row-of-a-turn.md)): while a turn is under
+  way the same words, time and tokens stand in a row after the text, below
+  an empty one, `● thinking 0:08 · 297 tokens`, in every view of it. The dot
+  is `●` in even and `○` in odd seconds. Both come from `Doing`, so the row
+  and the status line never differ; here the words are cut to the width of
+  the view. There is none while a question, a choice or a plan waits, which
+  has to stand out. The rows are
+  [virtual](editing-model.md#editor-state), so search and copies leave them
+  out. `goes_along` counts them: the end is in sight with them
+  (`Editor::end_top`), unless the view is too low to show them with the
+  cursor. They go before a question or the end of the turn is written,
+  which takes their place. A view that does not go along is not moved.
 
 ### In the background
 

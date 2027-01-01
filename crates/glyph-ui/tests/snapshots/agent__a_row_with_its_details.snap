@@ -2,7 +2,7 @@
 source: crates/glyph-ui/tests/agent.rs
 expression: case.snapshot(true)
 ---
-view top 0
+view top 0 skip 0
 background #1e1f22ff
 layer 0
 layer 1
@@ -16,6 +16,7 @@ layer 1
   under 0.00 318.00 70.80 94.00 #1e1f22ff
   under 70.80 322.00 8.40 20.00 #43454aff
   under 0.00 412.00 560.00 24.00 #2b2d30ff
+  shape line 75.50,164.50 75.50,183.50 w1.0 #56a8f5ff
   text 0..1 at 24.80 4.00 clip 0.00 0.00 70.80 294.00 #a1a3abff
     0 "  1"
   text 1..7 at 24.80 24.00 clip 0.00 0.00 70.80 294.00 #4b5059ff
@@ -25,7 +26,7 @@ layer 1
     4 "  5"
     5 "  6"
     6 "  7"
-  text 7..14 at 70.80 4.00 clip 70.80 0.00 489.20 294.00 #bcbec4ff
+  text 7..16 at 70.80 4.00 clip 70.80 0.00 489.20 294.00 #bcbec4ff
     0 "- Run the tests again · done"
       21..25 #969aa2ff
       25..29 #73bd79ff
@@ -38,16 +39,19 @@ layer 1
       0..15 #969aa2ff
     6 "      0 failed"
       0..14 #969aa2ff
-  text 14..15 at 8.00 296.00 clip 0.00 294.00 560.00 24.00 #9da0a8ff
+    7 ""
+    7 "  ● waiting for the model"
+      2..5 #56a8f5ff
+  text 16..17 at 8.00 296.00 clip 0.00 294.00 560.00 24.00 #9da0a8ff
     0 "NOR  net  Claude [RO]"
-  text 15..16 at 350.40 296.00 clip 0.00 294.00 560.00 24.00 #9da0a8ff
+  text 17..18 at 350.40 296.00 clip 0.00 294.00 560.00 24.00 #9da0a8ff
     1 "1:1  markdown  UTF-8  LF"
-  text 16..17 at 24.80 322.00 clip 0.00 318.00 70.80 94.00 #4b5059ff
+  text 18..19 at 24.80 322.00 clip 0.00 318.00 70.80 94.00 #4b5059ff
     0 "  1"
-  text 17..18 at 70.80 322.00 clip 70.80 318.00 489.20 94.00 #bcbec4ff
+  text 19..20 at 70.80 322.00 clip 70.80 318.00 489.20 94.00 #bcbec4ff
     0 ""
-  text 18..19 at 8.00 414.00 clip 0.00 412.00 560.00 24.00 #6f737aff
+  text 20..21 at 8.00 414.00 clip 0.00 412.00 560.00 24.00 #6f737aff
     0 "Claude · manual · waiting for the model"
-  text 19..20 at 526.80 414.00 clip 0.00 412.00 560.00 24.00 #6f737aff
+  text 21..22 at 526.80 414.00 clip 0.00 412.00 560.00 24.00 #6f737aff
     1 "1:1"
 layer 2

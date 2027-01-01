@@ -35,6 +35,7 @@ const TAIL_CHARS: usize = 400;
 /// Chars of what a call is for in the status line.
 pub(super) const STATUS_CHARS: usize = 40;
 const SECOND: Duration = Duration::from_secs(1);
+const SAVES: &str = "saves the project's state";
 
 /// How a call stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -701,8 +702,8 @@ impl Progress {
         Some(format!("{word}{}", time.unwrap_or_default()))
     }
 
-    /// What it does now and for how long, the words cut to `chars`.
-    pub(super) fn status(&self, chars: usize, now: Option<Instant>) -> String {
+    /// What it does now and for how long.
+    fn doing(&self, now: Option<Instant>) -> Doing {
         let mut running = self.running();
         let first = running.next();
         let others = running.count();
@@ -711,17 +712,18 @@ impl Progress {
             (None, Some(step)) => words(step),
             (None, None) => "working".to_owned(),
         };
-        let mut out = conversation::name_of(&words, chars);
-        if let (Some(since), Some(now)) = (self.shown_since(), now) {
-            out.push_str(&after_space(now.saturating_duration_since(since)));
-        }
+        let time = match (self.shown_since(), now) {
+            (Some(since), Some(now)) => now.saturating_duration_since(since),
+            _ => Duration::ZERO,
+        };
+        let mut rest = after_space(time);
         if others > 0 {
-            let _ = write!(out, " +{others}");
+            let _ = write!(rest, " +{others}");
         }
         if let (None, Some(Step::Thinks(Some(tokens)))) = (first, &self.step) {
-            let _ = write!(out, " · {tokens} tokens");
+            let _ = write!(rest, " · {tokens} tokens");
         }
-        out
+        Doing { words, rest, time }
     }
 
     fn shown_since(&self) -> Option<Instant> {
@@ -816,13 +818,52 @@ fn summary(over: Over, took: Duration, made: usize) -> Option<String> {
     Some(line)
 }
 
+/// What the agent does at a moment.
+#[derive(Debug)]
+pub(super) struct Doing {
+    words: String,
+    /// What follows the words: the time from a second on, how many other
+    /// calls run and the tokens of the thinking.
+    pub(super) rest: String,
+    pub(super) time: Duration,
+}
+
+impl Doing {
+    fn only(words: &str) -> Self {
+        Self {
+            words: words.to_owned(),
+            rest: String::new(),
+            time: Duration::ZERO,
+        }
+    }
+
+    /// The words in one line of at most `chars` and a `…`.
+    pub(super) fn words(&self, chars: usize) -> String {
+        conversation::name_of(&self.words, chars)
+    }
+}
+
 impl Conversation {
     /// What it works on, the words cut to `chars`.
     pub(super) fn step(&self, chars: usize, now: Option<Instant>) -> String {
         if self.waits.is_some() {
-            "saves the project's state".to_owned()
-        } else {
-            self.progress.status(chars, now)
+            return SAVES.to_owned();
+        }
+        let doing = self.progress.doing(now);
+        doing.words(chars) + &doing.rest
+    }
+
+    /// What its turn does now; `None` without one and while the user is
+    /// waited for.
+    pub(super) fn turn_step(&self, now: Option<Instant>) -> Option<Doing> {
+        if !self.questions.is_empty() || self.plans.waits.is_some() {
+            return None;
+        }
+        match self.state {
+            State::Working if self.waits.is_some() => Some(Doing::only(SAVES)),
+            State::Working => Some(self.progress.doing(now)),
+            State::Stopping => Some(Doing::only("stopping")),
+            State::Untrusted | State::Ready | State::Failed => None,
         }
     }
 
@@ -1020,7 +1061,7 @@ impl Editor {
             .filter(|open| open.is_timed())
             .filter(|open| {
                 listed
-                    || self.views.values().any(|view| view.document == open.prompt)
+                    || self.views.values().any(|view| open.shows(view.document))
                     || self.talk_of_is_in_view(open.id)
             })
             .collect()
@@ -1044,6 +1085,7 @@ impl Editor {
             self.refresh_agent_list();
             self.refresh_agent_tasks();
             self.sync_talk_rows();
+            self.sync_step_rows();
         }
         changed
     }

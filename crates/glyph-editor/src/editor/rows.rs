@@ -6,7 +6,7 @@ use crate::cursor;
 use crate::document::DocumentId;
 use crate::error::EditorError;
 use crate::lsp::inlays::{Inlay, InlaySource};
-use crate::rows::{Block, BlockSource, Top, ViewRows, Wrap};
+use crate::rows::{AFTER_TEXT, Block, BlockSource, Top, ViewRows, VirtualRow, Wrap};
 use crate::view::{View, ViewId};
 use crate::wrap::Measure;
 
@@ -165,6 +165,39 @@ impl Editor {
             self.hold(view, held);
         }
         Ok(())
+    }
+
+    /// Replaces the rows `source` shows after the text. Nothing scrolls,
+    /// but for a view that began in rows now gone.
+    pub(crate) fn set_rows_after_text(
+        &mut self,
+        view: ViewId,
+        source: BlockSource,
+        rows: Vec<VirtualRow>,
+    ) {
+        let blocks = if rows.is_empty() {
+            Vec::new()
+        } else {
+            vec![Block {
+                line: AFTER_TEXT,
+                rows: rows.into(),
+            }]
+        };
+        let generation = self.caches.next_blocks_generation();
+        let Some(v) = self.views.get_mut(&view) else {
+            return;
+        };
+        v.rows = Arc::new(v.rows.with(source, blocks, generation));
+        let Some(v) = self.views.get(&view) else {
+            return;
+        };
+        let top = self
+            .layout_of(v)
+            .filter(|layout| v.top.line >= layout.lines())
+            .map(|layout| layout.clamp(v.top));
+        if let (Some(top), Some(v)) = (top, self.views.get_mut(&view)) {
+            v.top = top;
+        }
     }
 
     /// The row of `v`'s primary cursor.

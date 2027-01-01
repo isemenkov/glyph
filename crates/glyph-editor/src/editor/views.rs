@@ -479,6 +479,7 @@ impl Editor {
         }
         if resized {
             self.sync_view_diagnostics(view);
+            self.sync_step_row(view);
         }
         if along {
             self.keep_at_end(view);
@@ -640,11 +641,34 @@ impl Editor {
         })
     }
 
-    /// Whether the last row of `v`'s text is on screen.
-    pub(crate) fn last_row_shown(&self, v: &View) -> bool {
+    /// The first top that shows the end of `v`'s text and, as far as they
+    /// fit with a cursor there, the rows after it; `None` without a height.
+    pub(crate) fn end_top(&self, v: &View) -> Option<Top> {
+        let text = self.documents.get(&v.document)?.rope.slice(..);
+        let layout = self.layout_of(v).filter(|_| v.height > 0)?;
+        let at = Scroll {
+            top: layout.backward_units(layout.last(), v.height * ROW_UNITS),
+            height: v.height,
+            block: true,
+        };
+        let end = Selection::point(text.len_chars());
+        Some(scrolled_top(text, &end, &layout, at))
+    }
+
+    /// Whether `v` is scrolled down to `end_top`.
+    pub(crate) fn end_shown(&self, v: &View) -> bool {
+        self.end_top(v)
+            .zip(self.layout_of(v))
+            .is_some_and(|(end, layout)| layout.clamp(v.top) >= end)
+    }
+
+    /// Whether the last row of `v`'s text is on screen, whatever is after
+    /// it.
+    pub(crate) fn text_end_shown(&self, v: &View) -> bool {
         self.layout_of(v).is_some_and(|layout| {
+            let end = layout.row_of_pos(layout.text().len_chars());
             let top = layout.clamp(v.top);
-            v.height > 0 && layout.last() <= layout.forward_units(top, v.height * ROW_UNITS)
+            v.height > 0 && end <= layout.forward_units(top, v.height * ROW_UNITS)
         })
     }
 }

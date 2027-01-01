@@ -19,6 +19,7 @@ layer 1
   under 0.00 318.00 70.80 94.00 #1e1f22ff
   under 0.00 322.00 70.80 20.00 #26282eff
   under 0.00 412.00 560.00 24.00 #2b2d30ff
+  shape line 75.50,264.50 75.50,283.50 w1.0 #56a8f5ff
   text 0..6 at 24.80 4.00 clip 0.00 0.00 70.80 294.00 #4b5059ff
     0 "  1"
     1 "  2"
@@ -32,7 +33,7 @@ layer 1
     8 "  9"
     9 " 10"
     10 " 11"
-  text 11..23 at 70.80 4.00 clip 70.80 0.00 489.20 294.00 #bcbec4ff
+  text 11..25 at 70.80 4.00 clip 70.80 0.00 489.20 294.00 #bcbec4ff
     0 "- Run the tests again · done · 2 files +1 -2"
       21..25 #969aa2ff
       25..29 #73bd79ff
@@ -54,17 +55,20 @@ layer 1
       0..17 #969aa2ff
     10 "    12 passed"
       0..13 #969aa2ff
-  text 23..24 at 8.00 296.00 clip 0.00 294.00 560.00 24.00 #6f737aff
+    11 ""
+    11 "  ● waiting for the model"
+      2..5 #56a8f5ff
+  text 25..26 at 8.00 296.00 clip 0.00 294.00 560.00 24.00 #6f737aff
     0 "Claude [RO]"
-  text 24..25 at 510.00 296.00 clip 0.00 294.00 560.00 24.00 #6f737aff
+  text 26..27 at 510.00 296.00 clip 0.00 294.00 560.00 24.00 #6f737aff
     1 "11:14"
-  text 25..26 at 24.80 322.00 clip 0.00 318.00 70.80 94.00 #a1a3abff
+  text 27..28 at 24.80 322.00 clip 0.00 318.00 70.80 94.00 #a1a3abff
     0 "  1"
-  text 26..27 at 70.80 322.00 clip 70.80 318.00 489.20 94.00 #bcbec4ff
+  text 28..29 at 70.80 322.00 clip 70.80 318.00 489.20 94.00 #bcbec4ff
     0 ""
-  text 27..28 at 8.00 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
+  text 29..30 at 8.00 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
     0 "INS  net  Claude · manual · waiting for the model"
-  text 28..29 at 442.80 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
+  text 30..31 at 442.80 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
     1 "1:1  C-c stop"
   over 70.80 322.00 2.00 20.00 #5a5d63ff
 layer 2

@@ -379,7 +379,9 @@ commands. It builds on `glyph-core` for text and transactions,
   asked about it and answered
   ([agents.md](agents.md#talk-at-the-lines)), `BlockSource::AgentFiles` for the
   files above an agent's prompt
-  ([agents.md](agents.md#files-for-the-agent)),
+  ([agents.md](agents.md#files-for-the-agent)), `BlockSource::AgentStep`
+  for what an agent does now, always after the text (`AFTER_TEXT`,
+  [agents.md](agents.md#what-it-does)),
   `BlockSource::GitDiff` for the inline changes (change
   [065](../plans/changes/065-inline-changes.md),
   [git.md](git.md#inline-changes)), `BlockSource::DiffSplit` for the

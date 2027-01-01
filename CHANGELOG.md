@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.3] - 2027-01-01 (untagged)
+
+### Added
+
+- While Claude works, a row at the end of the conversation says what it does
+  and for how long, with a dot that changes each second.
+
 ## [0.14.2] - 2027-01-01 (untagged)
 
 ### Added

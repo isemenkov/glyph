@@ -156,12 +156,18 @@ Docs, changelog, version, `make lint`, incremental cache cleared.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| The row updated where the state changes | Once per round of input, each second, when a view changes its width, and before the conversation's text is written | One place catches every change of state, view and window. Before the text, so that a question or the end of the turn takes the place of the row and nothing scrolls further than it has to |
+| `goes_along` true with the rows out of sight would stop following | `end_top` says how far down the end is; a view too low for the rows and the cursor counts as at its end without them | In a view of one to four rows they do not fit with the cursor, and it would never follow again |
+| A block at the line count | At `AFTER_TEXT`, the highest line there is | The row stays last while text is added, without being set again for each piece |
+| `progress.rs`, `agent.rs` and `rows.rs` only | Also `editor/{rows,views}.rs`, `agent/list.rs`; `cut` moved from `agent/talk/rows.rs` to `agent/box_text.rs` | Setting the rows and scrolling live there; both kinds of rows cut text to cells |
+| Tests of search and copy | The text of the document and a selection of all of it | Both read only that text |
 
 ## Status
 
-Planned.
+Done as 0.14.3 (untagged), but for the try by hand. `CI` is still to run.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
 | Time of the whole turn in the row | The line at the end of the turn says it | A follow-up change if wanted |
 | A setting to hide the row | Not known to be needed | A follow-up change if wanted |
+| Trying it in the window with the real `claude`, also for flicker between short steps | Uses the maintainer's plan and screen | Before the next tag |

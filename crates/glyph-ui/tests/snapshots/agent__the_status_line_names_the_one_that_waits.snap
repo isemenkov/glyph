@@ -2,7 +2,7 @@
 source: crates/glyph-ui/tests/agent.rs
 expression: "two().keys(\"esc C-w k\").snapshot(true)"
 ---
-view top 0
+view top 0 skip 0
 background #1e1f22ff
 layer 0
   under 0.00 0.00 560.00 24.00 #2b2d30ff
@@ -25,22 +25,26 @@ layer 1
   under 0.00 325.00 70.80 87.00 #1e1f22ff
   under 70.80 329.00 8.40 20.00 #43454aff
   under 0.00 412.00 560.00 24.00 #2b2d30ff
+  shape line 75.50,68.50 75.50,87.50 w1.0 #56a8f5ff
   text 3..4 at 24.80 28.00 clip 0.00 24.00 70.80 277.00 #a1a3abff
     0 "  1"
-  text 4..5 at 70.80 28.00 clip 70.80 24.00 489.20 277.00 #bcbec4ff
+  text 4..7 at 70.80 28.00 clip 70.80 24.00 489.20 277.00 #bcbec4ff
     0 "> Write the docs."
-  text 5..6 at 8.00 303.00 clip 0.00 301.00 560.00 24.00 #9da0a8ff
+    1 ""
+    1 "  ● waiting for the model"
+      2..5 #56a8f5ff
+  text 7..8 at 8.00 303.00 clip 0.00 301.00 560.00 24.00 #9da0a8ff
     0 "NOR  net  Claude: Write the docs. [RO]"
-  text 6..7 at 518.40 303.00 clip 0.00 301.00 560.00 24.00 #9da0a8ff
+  text 8..9 at 518.40 303.00 clip 0.00 301.00 560.00 24.00 #9da0a8ff
     1 "1:17"
-  text 7..8 at 344.00 303.00 clip 344.00 301.00 157.60 24.00 #f2c55cff
+  text 9..10 at 344.00 303.00 clip 344.00 301.00 157.60 24.00 #f2c55cff
     5 "waits for you: \"Read the retry count from the se…\""
-  text 8..9 at 24.80 329.00 clip 0.00 325.00 70.80 87.00 #4b5059ff
+  text 10..11 at 24.80 329.00 clip 0.00 325.00 70.80 87.00 #4b5059ff
     0 "  1"
-  text 9..10 at 70.80 329.00 clip 70.80 325.00 489.20 87.00 #bcbec4ff
+  text 11..12 at 70.80 329.00 clip 70.80 325.00 489.20 87.00 #bcbec4ff
     0 ""
-  text 10..11 at 8.00 414.00 clip 0.00 412.00 560.00 24.00 #6f737aff
+  text 12..13 at 8.00 414.00 clip 0.00 412.00 560.00 24.00 #6f737aff
     0 "Claude · manual · saves the project's state"
-  text 11..12 at 526.80 414.00 clip 0.00 412.00 560.00 24.00 #6f737aff
+  text 13..14 at 526.80 414.00 clip 0.00 412.00 560.00 24.00 #6f737aff
     1 "1:1"
 layer 2

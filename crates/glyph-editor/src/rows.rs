@@ -115,6 +115,10 @@ pub struct RowGuide {
     pub role: Role,
 }
 
+/// The line of blocks that stay after the last line however long the text
+/// gets.
+pub(crate) const AFTER_TEXT: usize = usize::MAX;
+
 /// Virtual rows shown above `line`; `line` at or past the text's line
 /// count shows them after the last line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -136,6 +140,8 @@ pub enum BlockSource {
     Talks,
     /// The files that go with an agent's prompt, above its first line.
     AgentFiles,
+    /// What an agent does now, after the text of its conversation.
+    AgentStep,
     /// The lines at `HEAD` of the changed hunks, with the inline changes
     /// shown.
     GitDiff,
@@ -231,7 +237,7 @@ impl RowMap {
         let mut rows = 0;
         for block in &blocks {
             before.push(rows);
-            starts.push(block.line + rows);
+            starts.push(block.line.saturating_add(rows));
             rows += block.rows.len();
         }
         before.push(rows);
@@ -1096,6 +1102,22 @@ mod tests {
             Some("v0")
         );
         assert_eq!(map.virtual_row(1, 0, lines), None);
+    }
+
+    #[test]
+    fn rows_after_the_text_stay_there_as_it_grows() {
+        let map = map(&[(2, 1), (AFTER_TEXT, 2)]);
+        for lines in [2, 3, 40] {
+            assert_eq!(map.total(lines), lines + 3);
+            for (row, index) in [(lines + 1, 0), (lines + 2, 1)] {
+                let after = if lines == 2 { index + 1 } else { index };
+                let shown = ViewRow::Virtual {
+                    line: lines,
+                    index: after,
+                };
+                assert_eq!(map.at(row, lines), Some(shown), "{lines}");
+            }
+        }
     }
 
     #[test]

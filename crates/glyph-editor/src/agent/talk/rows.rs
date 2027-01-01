@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use super::{Talk, Writing};
-use crate::agent::box_text::{BAR, FRAME, bar, laid, room, wrapped};
+use crate::agent::box_text::{BAR, FRAME, bar, cut, laid, room};
 use crate::agent::comment_box::{BESIDE, CommentBox};
 use crate::agent::progress::STATUS_CHARS;
 use crate::agent::{Conversation, NAME, State, conversation};
@@ -96,16 +96,6 @@ fn row(text: &str, dim: Option<usize>, role: Role) -> VirtualRow {
         });
     }
     bar(text, spans)
-}
-
-/// `text` in one row of at most `cells`, `…` for what does not fit.
-fn cut(text: &str, cells: usize) -> String {
-    let rows = wrapped(text, cells.max(1));
-    if rows.len() == 1 {
-        return text.to_owned();
-    }
-    let kept = wrapped(text, cells.saturating_sub(1).max(1));
-    format!("{}…", text[kept[0].clone()].trim_end())
 }
 
 fn answer_row(row: &MarkupRow) -> VirtualRow {

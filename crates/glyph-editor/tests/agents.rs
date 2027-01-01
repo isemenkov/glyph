@@ -29,6 +29,7 @@ mod review;
 mod rules;
 mod several;
 mod slash;
+mod step_row;
 mod stop;
 mod talk;
 mod usage;

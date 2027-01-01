@@ -228,6 +228,7 @@ fn comments_sit_under_the_same_line_in_both_views() {
     talk.editor
         .agent_comments(super::ROOT.as_ref(), Ok(Vec::new()));
     talk.event(whole(1, "**one**\n\n[two](three)\n\nfour"));
+    talk.event(Event::End(glyph_agent::End::Done));
     talk.read();
     let view = talk.view("Claude");
     assert_eq!(talk.editor.focus(view), Ok(()));

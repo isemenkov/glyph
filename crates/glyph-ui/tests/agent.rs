@@ -966,3 +966,45 @@ fn what_is_marked_shows_on_the_tints() {
     case.editor.take_requests();
     assert_snapshot!(case.snapshot(true));
 }
+
+/// A turn with `told`, `seconds` after the last of it.
+fn at_work(size: (f32, f32), told: Vec<Event>, seconds: u64) -> Case {
+    let mut case = conversation_in(size);
+    let now = Instant::now() + Duration::from_secs(5);
+    case.editor.agent_events(1, told, now);
+    case.editor
+        .tick_activities(now + Duration::from_secs(seconds));
+    case.parsed()
+}
+
+#[test]
+fn a_row_says_that_the_agent_thinks() {
+    let told = || vec![started(), Event::Step(Step::Thinks(Some(297)))];
+    assert_snapshot!(at_work(SIZE, told(), 8).snapshot(true));
+    assert_snapshot!(at_work(SIZE, told(), 9).snapshot(true));
+}
+
+#[test]
+fn a_row_names_a_call_in_a_narrow_window() {
+    let told = vec![Event::ToolCall(ToolCall {
+        id: "a".to_owned(),
+        action: shell("make", "Run all the tests of the project once again"),
+        parent: None,
+    })];
+    assert_snapshot!(at_work((300.0, 460.0), told, 75).snapshot(true));
+}
+
+#[test]
+fn the_row_stands_below_a_rendered_answer() {
+    let text = "## Why\n\nThe **limit** is fixed.\n\n```rust\nlet tries = 3;\n```";
+    let told = vec![
+        started(),
+        Event::Step(Step::Writes),
+        Event::Text(Text {
+            block: 1,
+            part: Part::Whole(text.to_owned()),
+            parent: None,
+        }),
+    ];
+    assert_snapshot!(at_work(SIZE, told, 2).snapshot(true));
+}

@@ -1,0 +1,51 @@
+---
+source: crates/glyph-ui/tests/agent.rs
+expression: "at_work(SIZE, told, 2).snapshot(true)"
+---
+view top 0
+background #1e1f22ff
+layer 0
+layer 1
+  base #1e1f22ff
+  base 70.80 322.00 489.20 20.00 #26282eff
+  under 0.00 0.00 70.80 294.00 #1e1f22ff
+  under 70.80 124.00 8.40 20.00 #43454aff
+  under 0.00 294.00 560.00 24.00 #2b2d30ff
+  under 0.00 318.00 70.80 94.00 #1e1f22ff
+  under 0.00 322.00 70.80 20.00 #26282eff
+  under 0.00 412.00 560.00 24.00 #2b2d30ff
+  shape line 75.50,164.50 75.50,183.50 w1.0 #56a8f5ff
+  text 0..7 at 24.80 4.00 clip 0.00 0.00 70.80 294.00 #4b5059ff
+    0 "  1"
+    1 "  2"
+    2 "  3"
+    3 "  4"
+    4 "  5"
+    5 "  6"
+    6 "  7"
+  text 7..16 at 70.80 4.00 clip 70.80 0.00 489.20 294.00 #bcbec4ff
+    0 "Why"
+    1 ""
+    2 "The limit is fixed."
+    3 ""
+    4 "rust"
+    5 "let tries = 3;"
+    6 ""
+    7 ""
+    7 "  ● writing 0:02"
+      2..5 #56a8f5ff
+      13..18 #6f737aff
+  text 16..17 at 8.00 296.00 clip 0.00 294.00 560.00 24.00 #6f737aff
+    0 "Claude [RO]"
+  text 17..18 at 526.80 296.00 clip 0.00 294.00 560.00 24.00 #6f737aff
+    1 "7:4"
+  text 18..19 at 24.80 322.00 clip 0.00 318.00 70.80 94.00 #a1a3abff
+    0 "  1"
+  text 19..20 at 70.80 322.00 clip 70.80 318.00 489.20 94.00 #bcbec4ff
+    0 ""
+  text 20..21 at 8.00 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
+    0 "INS  net  Claude · manual · writing 0:02"
+  text 21..22 at 442.80 414.00 clip 0.00 412.00 560.00 24.00 #9da0a8ff
+    1 "1:1  C-c stop"
+  over 70.80 322.00 2.00 20.00 #5a5d63ff
+layer 2

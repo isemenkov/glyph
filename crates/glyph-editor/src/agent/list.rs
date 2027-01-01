@@ -312,6 +312,7 @@ impl Editor {
         self.refresh_agent_list();
         self.refresh_agent_tasks();
         self.sync_usage_page();
+        self.sync_step_rows();
     }
 
     /// Has what changed of the current conversation kept, once it has

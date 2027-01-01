@@ -42,6 +42,7 @@ mod prompt;
 pub(crate) mod review;
 mod rules;
 mod slash;
+mod step_row;
 pub(crate) mod talk;
 mod tasks;
 mod usage;
@@ -1298,6 +1299,7 @@ impl Editor {
         let (Some(change), Some((document, _))) = (change, self.agent_documents()) else {
             return;
         };
+        self.sync_step_rows_of(document);
         let Some(doc) = self.documents.get(&document) else {
             return;
         };
@@ -1410,7 +1412,7 @@ impl Editor {
     fn end_is_in_sight(&self, id: ViewId) -> bool {
         self.views
             .get(&id)
-            .is_some_and(|view| view.height == 0 || self.last_row_shown(view))
+            .is_some_and(|view| view.height == 0 || self.end_shown(view))
     }
 
     /// Whether a new size is to keep the end in the view: one of a
@@ -1421,11 +1423,7 @@ impl Editor {
 
     /// Brings the end back into the view after its size changed.
     pub(crate) fn keep_at_end(&mut self, id: ViewId) {
-        if self
-            .views
-            .get(&id)
-            .is_none_or(|view| self.last_row_shown(view))
-        {
+        if self.views.get(&id).is_none_or(|view| self.end_shown(view)) {
             return;
         }
         if let Some(window) = self.window_of_view(id) {
@@ -1524,9 +1522,13 @@ impl Editor {
                 .get(&id)
                 .is_some_and(|view| self.has_lone_cursor(view));
             let in_sight = self.end_is_in_sight(id);
+            let text_ends = self
+                .views
+                .get(&id)
+                .is_some_and(|view| self.text_end_shown(view));
             if now.selects || !lone {
                 self.set_goes_along(id, false);
-            } else if in_sight && self.is_on_last_line(id) {
+            } else if (in_sight || text_ends) && self.is_on_last_line(id) {
                 self.set_goes_along(id, true);
             } else if now.version == was.version && (now.line < was.line || !in_sight) {
                 self.set_goes_along(id, false);
@@ -1534,6 +1536,7 @@ impl Editor {
         }
     }
 
+    /// Goes to the end of the text, with the rows after it in sight.
     fn go_to_end(&mut self, id: ViewId) {
         let end = self
             .views
@@ -1542,6 +1545,10 @@ impl Editor {
             .map(|doc| doc.rope.len_chars());
         if let Some(end) = end {
             self.go_to_char(id, end);
+            let top = self.views.get(&id).and_then(|view| self.end_top(view));
+            if let (Some(top), Some(view)) = (top, self.views.get_mut(&id)) {
+                view.top = view.top.max(top);
+            }
             self.set_goes_along(id, true);
         }
     }

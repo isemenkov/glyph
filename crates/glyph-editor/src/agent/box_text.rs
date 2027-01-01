@@ -77,6 +77,16 @@ pub(super) fn wrapped(text: &str, room: usize) -> Vec<Range<usize>> {
     rows
 }
 
+/// `text` in one row of at most `cells`, `…` for what does not fit.
+pub(super) fn cut(text: &str, cells: usize) -> String {
+    let rows = wrapped(text, cells.max(1));
+    if rows.len() == 1 {
+        return text.to_owned();
+    }
+    let kept = wrapped(text, cells.saturating_sub(1).max(1));
+    format!("{}…", text[kept[0].clone()].trim_end())
+}
+
 fn byte_of(text: &str, chars: usize) -> usize {
     text.char_indices()
         .nth(chars)

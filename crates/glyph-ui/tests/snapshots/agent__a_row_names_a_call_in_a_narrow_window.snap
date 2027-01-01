@@ -1,0 +1,47 @@
+---
+source: crates/glyph-ui/tests/agent.rs
+expression: "at_work((300.0, 460.0), told, 75).snapshot(true)"
+---
+view top 0
+background #1e1f22ff
+layer 0
+layer 1
+  base #1e1f22ff
+  base 70.80 64.00 229.20 20.00 #a8adb80b
+  base 70.80 322.00 229.20 20.00 #26282eff
+  under 0.00 0.00 70.80 294.00 #1e1f22ff
+  under 154.80 64.00 8.40 20.00 #43454aff
+  under 0.00 294.00 300.00 24.00 #2b2d30ff
+  under 0.00 318.00 70.80 94.00 #1e1f22ff
+  under 0.00 322.00 70.80 20.00 #26282eff
+  under 0.00 412.00 300.00 24.00 #2b2d30ff
+  shape line 75.50,104.50 75.50,123.50 w1.0 #56a8f5ff
+  text 0..1 at 24.80 4.00 clip 0.00 0.00 70.80 294.00 #4b5059ff
+    0 "  1"
+  text 1..2 at 24.80 64.00 clip 0.00 0.00 70.80 294.00 #4b5059ff
+    1 "  2"
+  text 2..8 at 70.80 4.00 clip 70.80 0.00 229.20 294.00 #bcbec4ff
+    0 "- Run all the tests of the "
+    0 "project once again · "
+      18..22 #969aa2ff
+    0 "running"
+      0..7 #56a8f5ff
+    1 "    $ make"
+    2 ""
+    2 "  ○ Run all the tests… 1:15"
+      2..5 #56a8f5ff
+      26..31 #6f737aff
+  text 8..9 at 8.00 296.00 clip 0.00 294.00 300.00 24.00 #6f737aff
+    0 "Claude [RO]"
+  text 9..10 at 258.40 296.00 clip 0.00 294.00 300.00 24.00 #6f737aff
+    1 "2:11"
+  text 10..11 at 24.80 322.00 clip 0.00 318.00 70.80 94.00 #a1a3abff
+    0 "  1"
+  text 11..12 at 70.80 322.00 clip 70.80 318.00 229.20 94.00 #bcbec4ff
+    0 ""
+  text 12..13 at 8.00 414.00 clip 0.00 412.00 300.00 24.00 #9da0a8ff
+    0 "INS  net  Claude · manual · Run all the tests of the project once ag… 1:15"
+  text 13..14 at 266.80 414.00 clip 0.00 412.00 300.00 24.00 #9da0a8ff
+    1 "1:1"
+  over 70.80 322.00 2.00 20.00 #5a5d63ff
+layer 2
