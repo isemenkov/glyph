@@ -16,6 +16,7 @@ use crate::common::{EditorBuilder, run};
 
 mod accounts;
 mod background;
+mod board;
 mod boxes;
 mod changes;
 mod comments;
@@ -398,7 +399,7 @@ fn a_remote_glyph_starts_none() {
         .registry()
         .iter()
         .map(|command| command.name)
-        .filter(|name| name.starts_with("agent_"))
+        .filter(|name| name.starts_with("agent_") && *name != "agent_dashboard")
         .collect();
     assert_eq!(commands.len(), 30);
     for command in commands {

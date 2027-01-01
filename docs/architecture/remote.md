@@ -150,7 +150,8 @@ system with a remote path:
 - **Refused with one line**: `Grep` (`project search is not available
   over ssh`), `FileOp` and `ResolveFileOps` (`file operations are not
   available over ssh`), `Format` (`formatting is not available over
-  ssh`), every agent request (`agents are not available over ssh`),
+  ssh`), every agent request (`agents are not available over ssh`) but
+  those of the [page of all editors](agents.md#of-all-running-editors),
   `OpenLog` (`the log is at <local path>`).
 - **Dropped**: `LanguageServer` (logged once at `info`: no language
   servers start over ssh), every git request, `ProjectHead` and

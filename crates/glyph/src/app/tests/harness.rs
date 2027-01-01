@@ -23,6 +23,7 @@ use super::super::{App, ConfigFiles, Host, Start, StateFiles, finish, text_setti
 use crate::agent::AgentFiles;
 use crate::clipboard::Clipboard;
 use crate::files::walk;
+use crate::instance::{self, Claim};
 use crate::lsp::Groups;
 use crate::mouse::Shape;
 use crate::outcome::{Outcome, UiOutcome};
@@ -206,6 +207,7 @@ pub(super) struct Setup {
     file: Option<PathBuf>,
     target: Option<String>,
     activation: Option<String>,
+    run: Option<PathBuf>,
     pub(super) desktop: FakeDesktop,
 }
 
@@ -227,6 +229,7 @@ impl Setup {
             file: None,
             target: None,
             activation: None,
+            run: None,
             desktop: FakeDesktop::default(),
         };
         setup.write("a.txt", "one\ntwo\nthree\n")
@@ -265,6 +268,13 @@ impl Setup {
         self
     }
 
+    /// Owns its project in the runtime dir `run`, which it may share with
+    /// others.
+    pub(super) fn running_in(mut self, run: &Path) -> Self {
+        self.run = Some(run.to_path_buf());
+        self
+    }
+
     pub(super) fn path(&self, name: &str) -> PathBuf {
         canonical(self.dir.path()).join(name)
     }
@@ -277,10 +287,13 @@ impl Setup {
             ("XDG_CACHE_HOME", "cache"),
             ("XDG_RUNTIME_DIR", "run"),
         ];
-        let variables: BTreeMap<&'static str, OsString> = variables
+        let mut variables: BTreeMap<&'static str, OsString> = variables
             .into_iter()
             .map(|(name, dir)| (name, self.path(dir).into_os_string()))
             .collect();
+        if let Some(run) = &self.run {
+            variables.insert("XDG_RUNTIME_DIR", run.clone().into_os_string());
+        }
         Host::fake(variables, &self.path("bin"))
     }
 
@@ -316,6 +329,12 @@ impl Setup {
         let files = session::Files::new(&paths, root.as_deref(), restore, self.file.is_some())
             .on_target(authority);
         let workspace = crate::load_session(Some(&files), &mut editor);
+        let instance = self.run.as_deref().zip(root.as_deref()).map(|(run, root)| {
+            match instance::claim(Some(run), root, &[], None) {
+                Claim::Own(listening) => listening,
+                other => panic!("{other:?}"),
+            }
+        });
         let start = Start {
             at: Instant::now(),
             config_files: ConfigFiles {
@@ -337,7 +356,7 @@ impl Setup {
                 session: Some(files),
                 workspace,
                 activation: self.activation.take(),
-                instance: None,
+                instance,
                 remote: target,
             },
         };

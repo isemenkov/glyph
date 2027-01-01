@@ -7,6 +7,7 @@ use glyph_core::Rope;
 use glyph_syntax::{Changed, Grammar, HIGHLIGHT_LINE_LIMIT, LanguageNames, Span, Syntax, Tree};
 
 use super::{Editor, Highlighted};
+use crate::agent::AgentPart;
 use crate::cursor;
 use crate::document::{DocumentId, ReadOnly};
 use crate::error::EditorError;
@@ -68,7 +69,8 @@ impl Editor {
                 .as_ref()
                 .map(|commit| commit.path.as_path())
         });
-        let said = doc.agent.and_then(|_| {
+        let said = doc.agent.filter(|part| *part != AgentPart::Board);
+        let said = said.and_then(|_| {
             self.languages
                 .iter()
                 .find(|language| language.name == "markdown")

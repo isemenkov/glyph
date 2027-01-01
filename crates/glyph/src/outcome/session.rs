@@ -1,3 +1,4 @@
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 
 use crate::config_files::Read;
@@ -26,6 +27,10 @@ pub(crate) enum SessionOutcome {
     ConfigWatched(Changed<ConfigKey>),
     /// Another start in the project handed over its files.
     Joined(instance::Joined),
+    /// Another Glyph asked for a window with a conversation.
+    Show(instance::Show),
+    /// Another Glyph wants to follow the conversations.
+    Watch(UnixStream),
     /// The socket of the project at `root` claimed for a switch; `None`
     /// when the claim failed.
     Claimed {

@@ -20,6 +20,7 @@ use crate::lsp::Groups;
 use crate::paths::Paths;
 use crate::workers::{self, Workers};
 use accounts::{Chosen, ConfigFolders};
+use peers::PeerDone;
 use records::Records;
 use store::CommentStore;
 use task::{Message, Task};
@@ -27,6 +28,7 @@ use usage::Asking;
 
 pub(crate) mod accounts;
 mod look;
+pub(crate) mod peers;
 pub(crate) mod processes;
 mod records;
 mod store;
@@ -118,6 +120,8 @@ pub(crate) enum AgentDone {
         ask: u64,
         result: Result<Vec<FileFacts>, String>,
     },
+    /// Of other running editors.
+    Peer(PeerDone),
 }
 
 /// An agent running. Dropping it ends the agent.
@@ -309,6 +313,10 @@ impl Agents {
             AgentRequest::KeepComments { root, comments } => {
                 self.keep_comments(editor, workers, root, comments);
             }
+            // The app carries these out.
+            AgentRequest::WatchEditors
+            | AgentRequest::LeaveEditors
+            | AgentRequest::OpenElsewhere { .. } => {}
         }
     }
 
@@ -743,7 +751,8 @@ impl Agents {
                     editor.set_message(format!("cannot remember the account: {message}"));
                 }
             }
-            AgentDone::Kept(Ok(()))
+            AgentDone::Peer(_)
+            | AgentDone::Kept(Ok(()))
             | AgentDone::CommentsKept(Ok(()))
             | AgentDone::ConversationKept(Ok(())) => {}
             AgentDone::Kept(Err(message)) => {

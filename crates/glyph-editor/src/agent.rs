@@ -25,6 +25,7 @@ use crate::rows::Top;
 use crate::view::{View, ViewId};
 
 pub(crate) mod account;
+mod board;
 mod box_text;
 mod changes;
 pub(crate) mod choice;
@@ -42,6 +43,7 @@ mod place;
 mod plan;
 mod progress;
 mod prompt;
+pub(crate) mod report;
 pub(crate) mod review;
 mod rules;
 mod slash;
@@ -53,6 +55,7 @@ mod usage;
 pub(crate) mod views;
 
 use account::AgentAccounts;
+use board::Board;
 use choice::Choosing;
 use code::Around;
 use comments::{CommentOn, Comments};
@@ -63,6 +66,7 @@ use look::{AgentLine, Block};
 use mode::Modes;
 use plan::Plans;
 use progress::{Over, Progress, STATUS_CHARS};
+use report::Anchor;
 use review::Review;
 use rules::{Offer, Rules};
 use slash::Slash;
@@ -83,7 +87,7 @@ const MODE_ID: &str = "glyph-mode-";
 /// What the agent reads when its request cannot be shown.
 const UNREADABLE: &str = "Glyph cannot read this request, so it was refused.";
 
-pub(crate) const BUILTIN: [Command; 31] = [
+pub(crate) const BUILTIN: [Command; 32] = [
     Command {
         name: "agent_new",
         doc: "Start a conversation with Claude in the project.",
@@ -160,6 +164,12 @@ pub(crate) const BUILTIN: [Command; 31] = [
         name: "agent_usage",
         doc: "Show how much of the limits of each Claude account is used, when they reset, and what the conversation took.",
         run: usage::show,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "agent_dashboard",
+        doc: "Show the conversations with Claude of all running editors: how each stands, what it does or asks, and the limits of their accounts.",
+        run: board::show,
         scope: Scope::Global,
     },
     Command {
@@ -282,6 +292,8 @@ pub(crate) enum AgentPart {
     Plan(DocumentId),
     /// The page with usage and limits, of no conversation.
     Usage,
+    /// The page with the conversations of all running editors.
+    Board,
 }
 
 /// How the agent's process ended by itself.
@@ -348,7 +360,7 @@ impl AgentPart {
         match self {
             Self::Conversation => Some(CommentOn::Answer),
             Self::Plan(_) => Some(CommentOn::Plan),
-            Self::Prompt(_) | Self::Usage => None,
+            Self::Prompt(_) | Self::Usage | Self::Board => None,
         }
     }
 }
@@ -476,6 +488,9 @@ pub(crate) struct Agents {
     accounts: AgentAccounts,
     usages: Usages,
     boxes: Boxes,
+    board: Board,
+    /// The clocks as last compared, for the points in time of reports.
+    anchor: Option<Anchor>,
     /// The folder of the account chosen, until it is known to be there.
     choosing: Option<PathBuf>,
     /// The current one: the one last looked at or written to. `review` is
@@ -886,14 +901,17 @@ impl Editor {
             .map(|open| &open.transcript)
     }
 
-    /// How `lines` of the conversation the view shows look, in order;
-    /// those of answers are left out.
+    /// How `lines` of the conversation the view shows look, in order, or of
+    /// the page with all; those of answers are left out.
     #[must_use]
     pub fn agent_looks(&self, view: ViewId, lines: &Range<usize>) -> Vec<AgentLine> {
         let document = self.views.get(&view).map(|view| view.document);
         document
             .and_then(|document| {
                 let doc = self.documents.get(&document)?;
+                if doc.agent == Some(AgentPart::Board) {
+                    return Some(self.agents.board.looks_in(lines));
+                }
                 let open = self.agents.all().find(|open| open.document == document)?;
                 let waits = |key: &Key| open.waits_for(key);
                 Some(open.transcript.looks_in(&doc.rope, lines, waits))
@@ -1701,6 +1719,7 @@ impl Editor {
     pub(crate) fn agent_document_closed(&mut self, document: DocumentId) {
         self.plan_closed(document);
         self.usage_page_closed(document);
+        self.board_closed(document);
         let closed = self
             .agents
             .all()

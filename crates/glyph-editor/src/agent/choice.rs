@@ -35,6 +35,11 @@ impl Choosing {
         self.choice.questions.get(self.answers.len())
     }
 
+    /// The text of the question to answer next.
+    pub(super) fn text(&self) -> Option<&str> {
+        self.question().map(|question| question.text.as_str())
+    }
+
     fn title(&self, question: &ChoiceQuestion) -> String {
         let text = conversation::name_of(&question.text, TITLE_CHARS);
         match self.choice.questions.len() {

@@ -109,6 +109,18 @@ pub enum AgentRequest {
     /// The conversation is closed: its saved states go, unless something
     /// of it was kept.
     Leave { conversation: u64 },
+    /// Follow what all other running editors say of their conversations: which
+    /// there are goes to `Editor::agent_editors`, what each says to
+    /// `Editor::agent_told`.
+    WatchEditors,
+    /// No longer follow them.
+    LeaveEditors,
+    /// Have the editor `editor` open a window with the focus, which shows its
+    /// conversation `conversation` if given.
+    OpenElsewhere {
+        editor: String,
+        conversation: Option<u64>,
+    },
     /// Say what the disk holds at `paths`, added in a conversation in
     /// `root`; the answer goes to `Editor::agent_files` with `ask`.
     LookAt {

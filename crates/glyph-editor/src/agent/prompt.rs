@@ -46,6 +46,9 @@ impl Editor {
         if let Some(result) = self.usage_key(press, document, now) {
             return Some(result);
         }
+        if let Some(result) = self.board_key(press, document) {
+            return Some(result);
+        }
         let open = self.agents.open.as_mut()?;
         if !open.shows(document) {
             return None;

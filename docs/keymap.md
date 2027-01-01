@@ -332,7 +332,7 @@ focused view of its document alone.
 
 Conversations with Claude Code, reviews and comments
 ([agents.md](architecture/agents.md)); `] m` / `[ m` go through the
-comments. None of them works over ssh. The keys inside the prompt, a plan
+comments. None but `space i L` works over ssh. The keys inside the prompt, a plan
 and the boxes are under
 [Conversation with an agent](#conversation-with-an-agent).
 
@@ -341,6 +341,7 @@ and the boxes are under
 | `space i n` | `agent_new` | Start a conversation with Claude in the project |
 | `space i N` | `agent_clear` | Go to a fresh conversation with Claude in place of this one, which closes and can be taken up again from the list; as /clear in the prompt |
 | `space i l` | `agent_list` | Pick a conversation with Claude in the project: an open one, an earlier one or one from the terminal |
+| `space i L` | `agent_dashboard` | Show the conversations with Claude of all running editors; `ret` goes to the one at the cursor, in its editor, or opens a window of the project at the cursor |
 | `space i w` | `agent_next_waiting` | Go to the next conversation with Claude that waits for you |
 | `space i x` | `agent_stop` | Stop what Claude is doing; the conversation goes on |
 | `space i b` | `agent_tasks` | Pick one of the commands and helper agents Claude runs in the background, to go to its row or to stop it |

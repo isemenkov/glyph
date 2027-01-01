@@ -17,12 +17,14 @@ use crate::config_watch::{self, ConfigKey, Reloads};
 use crate::files::file as file_io;
 use crate::files::walk;
 use crate::files::watch::{self, Changed, Watcher};
+use crate::instance::Arrival;
 use crate::outcome::{Outcome, SessionOutcome, UiOutcome};
 use crate::profile::JobKind;
 use crate::recovery::{self, OpenDoc, Recovered, Recovery, Restored, Shared};
 use crate::session::{self, Saver, SessionWrite};
 use crate::switch::{Claimed, Next, Switch};
 use crate::undo::UndoFiles;
+use crate::workers::Workers;
 use crate::{instance, laravel, log_file, project, workers};
 
 /// The settings in use and what reloads them.
@@ -429,6 +431,8 @@ impl App {
             SessionOutcome::ConfigRead { asked, read } => self.config_read(asked, read),
             SessionOutcome::ConfigWatched(changed) => domain!(self.session.config_watched(changed)),
             SessionOutcome::Joined(joined) => self.joined(joined),
+            SessionOutcome::Show(show) => self.show_asked(show),
+            SessionOutcome::Watch(stream) => domain!(self.agent.watched(stream)),
             SessionOutcome::Claimed { root, claim } => self.claimed(&root, claim),
         }
     }
@@ -928,6 +932,16 @@ impl App {
         }
     }
 
+    /// Answers on this socket from now on; who followed the project left is
+    /// let go.
+    pub(super) fn listen_on(&mut self, listening: Option<instance::Listening>) {
+        if let Some(listening) = &listening {
+            deliver(listening, &self.workers);
+        }
+        self.agent.is_now(listening.as_ref());
+        self.session.instance = listening;
+    }
+
     /// Makes this Glyph the one of `root`, in the focused window: the
     /// session left is written, the language servers stop, everything of
     /// it closes, and the new project's session is restored, or the
@@ -949,13 +963,7 @@ impl App {
         self.session.opening = false;
         self.requests();
         self.lsp.servers.stop_all(&mut self.editor);
-        if let Some(listening) = &listening {
-            let spawner = self.workers.spawner();
-            listening.deliver(move |joined| {
-                spawner.deliver(Outcome::Session(SessionOutcome::Joined(joined)));
-            });
-        }
-        self.session.instance = listening;
+        self.listen_on(listening);
         if let Err(err) = env::set_current_dir(root) {
             warn!("cannot change to {}: {err}", root.display());
         }
@@ -990,6 +998,18 @@ impl App {
     }
 }
 
+/// Has what comes over the socket go to the event loop.
+pub(super) fn deliver(listening: &instance::Listening, workers: &Workers<Outcome>) {
+    let spawner = workers.spawner();
+    listening.deliver(move |arrival| {
+        spawner.deliver(Outcome::Session(match arrival {
+            Arrival::Joined(joined) => SessionOutcome::Joined(joined),
+            Arrival::Show(show) => SessionOutcome::Show(show),
+            Arrival::Watch(stream) => SessionOutcome::Watch(stream),
+        }));
+    });
+}
+
 pub(super) const fn job_kind(outcome: &SessionOutcome) -> Option<JobKind> {
     Some(match outcome {
         SessionOutcome::RecoveryWritten(_) => JobKind::RecoveryWrite,
@@ -999,6 +1019,8 @@ pub(super) const fn job_kind(outcome: &SessionOutcome) -> Option<JobKind> {
         SessionOutcome::ConfigRead { .. } => JobKind::Config,
         SessionOutcome::ConfigWatched(_)
         | SessionOutcome::Joined(_)
+        | SessionOutcome::Show(_)
+        | SessionOutcome::Watch(_)
         | SessionOutcome::Claimed { .. } => return None,
     })
 }

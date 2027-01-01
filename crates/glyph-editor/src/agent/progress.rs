@@ -730,7 +730,7 @@ impl Progress {
 
     /// When the turn would have begun without waiting for the user; `None`
     /// without a turn and while the user is waited for.
-    fn turn_since(&self) -> Option<Instant> {
+    pub(super) fn turn_since(&self) -> Option<Instant> {
         let turn = self.turn.as_ref().filter(|turn| turn.waits.is_none())?;
         Some(turn.since + turn.waited)
     }
@@ -780,7 +780,12 @@ impl Progress {
         if let (None, Some(Step::Thinks(Some(tokens)))) = (first, &self.step) {
             let _ = write!(rest, " · {tokens} tokens");
         }
-        Doing { words, rest, time }
+        Doing {
+            words,
+            rest,
+            time,
+            others,
+        }
     }
 
     fn shown_since(&self) -> Option<Instant> {
@@ -792,6 +797,18 @@ impl Progress {
         let since = self.shown_since()?;
         let seconds = now.saturating_duration_since(since).as_secs();
         Some(since + Duration::from_secs(seconds) + SECOND)
+    }
+
+    /// What the call `id` would do if it is allowed.
+    pub(super) fn wanted(&self, id: &str) -> Option<String> {
+        let call = self.calls.get(*self.index.get(id)?)?;
+        Some(match &call.action {
+            Some(Action::Command { command, .. }) => {
+                let command = conversation::clipped(command);
+                format!("run {}", conversation::code(&command))
+            }
+            _ => format!("{}{}", call.label, call.counts),
+        })
     }
 
     pub(super) fn row(&self, id: &str, around: Around<'_>) -> Option<Marked> {
@@ -883,6 +900,8 @@ pub(super) struct Doing {
     /// calls run and the tokens of the thinking.
     pub(super) rest: String,
     pub(super) time: Duration,
+    /// How many other calls run.
+    others: usize,
 }
 
 impl Doing {
@@ -891,12 +910,22 @@ impl Doing {
             words: words.to_owned(),
             rest: String::new(),
             time: Duration::ZERO,
+            others: 0,
         }
     }
 
     /// The words in one line of at most `chars` and a `…`.
     pub(super) fn words(&self, chars: usize) -> String {
         conversation::name_of(&self.words, chars)
+    }
+
+    /// The words and how many other calls run.
+    pub(super) fn without_time(&self, chars: usize) -> String {
+        let words = self.words(chars);
+        match self.others {
+            0 => words,
+            others => format!("{words} +{others}"),
+        }
     }
 }
 
@@ -1145,11 +1174,13 @@ impl Editor {
         };
         let before = shown(self);
         let boxes = self.has_status_boxes();
-        if before.0.is_empty() && before.1.is_empty() && !boxes {
+        let board = self.board_is_in_view();
+        if before.0.is_empty() && before.1.is_empty() && !boxes && !board {
             return false;
         }
         self.agents.tell_time(now);
         let box_changed = boxes && self.status_boxes_changed();
+        let board_changed = board && self.write_board();
         let changed = shown(self) != before;
         if changed {
             self.refresh_agent_list();
@@ -1157,7 +1188,7 @@ impl Editor {
             self.sync_talk_rows();
             self.sync_step_rows();
         }
-        changed || box_changed
+        changed || box_changed || board_changed
     }
 
     /// When `tick_agents` next has something to do.
@@ -1167,6 +1198,7 @@ impl Editor {
             .filter_map(|open| open.progress.next_second(now))
             .chain(self.tasks_second(now))
             .chain(self.status_boxes_second(now))
+            .chain(self.board_second(now))
             .min()
     }
 }

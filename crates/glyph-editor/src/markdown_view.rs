@@ -777,7 +777,7 @@ impl Editor {
             None => Within::All,
             Some(AgentPart::Conversation) => Within::Conversation(self.transcript_of(v.document)?),
             Some(AgentPart::Plan(_)) => Within::Plan(self.plan_lines(v.document)?),
-            Some(AgentPart::Prompt(_) | AgentPart::Usage) => return None,
+            Some(AgentPart::Prompt(_) | AgentPart::Usage | AgentPart::Board) => return None,
         };
         let cells = self
             .caches
@@ -844,7 +844,11 @@ impl Editor {
             .syntax
             .as_ref()
             .is_some_and(|syntax| syntax.grammar().is_rendered());
-        if !markdown || matches!(doc.agent, Some(AgentPart::Usage | AgentPart::Prompt(_))) {
+        let written = matches!(
+            doc.agent,
+            Some(AgentPart::Usage | AgentPart::Board | AgentPart::Prompt(_))
+        );
+        if !markdown || written {
             return None;
         }
         let document = v.document;

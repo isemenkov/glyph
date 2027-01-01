@@ -361,6 +361,17 @@ The terminal blueprint's `tokio` is not used.
   window's picker never stops another's; ranking and preview keep
   their newest-wins slot (`Latest`), and a window asks again on its
   next activation for what it did not get.
+- **Editors that follow each other** (change
+  [387](../plans/changes/387-agents-of-all-editors.md),
+  `agent/peers.rs`): a `watch` on the socket becomes a task of its own, so
+  it keeps no start waiting. The UI thread makes a report after each event
+  while somebody follows and hands it over only if it changed; a channel of
+  one place keeps the newest. The task sends at most four a second and lets
+  go of a reader that takes over 500 ms. The other end, while its page is in
+  view, watches the dir of the sockets with inotify and has a task for each
+  editor, which connects again 1 s after it was cut off, gives an answer or
+  a line begun 2 s, and refuses lines over 1 MiB. Dropping the sender a task
+  holds the other end of ends it.
 - **Language servers** (change
   [034](../plans/changes/034-lsp-foundation.md),
   [lsp.md](lsp.md#servers-in-the-binary)): the

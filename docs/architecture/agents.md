@@ -652,6 +652,39 @@ as `claude … --resume <id>`.
   not noticed, both write to one file and neither knows what the other was
   told meanwhile.
 
+### Of all running editors
+
+`agent/report.rs`, `agent/board.rs`, and `agent/peers.rs` in `glyph`, change
+[387](../plans/changes/387-agents-of-all-editors.md). `agent_dashboard`
+(`space i L`) opens the page `Claude in all projects`, a read-only generated
+document, or goes to it. It follows every running Glyph of the user while it
+is in view.
+
+- **What it says**: how many work and need the user; the limits of each
+  account in use, as told last by any editor, with their time when older than
+  15 min or when the last question got no answer; for each project its
+  conversations with how they [stand](#the-status-box), first prompt, account
+  (with several), model, mode and context, and below the question, or the step
+  and the tasks in the background.
+- **Order**: projects with a conversation that needs the user first, then by
+  name; in each those that need the user, those that work, the last used. Two
+  projects of one name are shown with their folders.
+- **`ret`** goes to the conversation. One of another editor is shown there in
+  a [linked window](editing-model.md#windows), which takes the focus with a
+  token of this one: on Wayland an open window cannot be raised. On the name
+  of another project it opens a window of that project. A conversation closed
+  meanwhile is told, and no window opens.
+- **The cursor** stays on its conversation when rows move, or goes to the
+  nearest when it is gone.
+- **What an editor tells** is an `AgentReport`, whole each time: never answers
+  or what files hold. Times are points in time, so a timer needs no messages;
+  the page wakes only for a time it shows. Nobody is asked for limits, and no
+  report is made while nobody follows.
+- **How it is told**: over the socket of each editor ([files.md](files.md),
+  [concurrency.md](concurrency.md)). One without a socket is not seen.
+- **Over ssh** the page works too, the only agent command that does: it shows
+  the editors of this computer.
+
 ## Reviewing what changed
 
 `agent/review.rs`, change

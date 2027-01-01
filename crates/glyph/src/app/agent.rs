@@ -1,33 +1,132 @@
+use std::io;
+use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::time::Instant;
 
 use glyph_editor::AgentRequest;
+use log::{debug, info, warn};
 
 use super::host::Host;
 use super::ssh::Route;
-use super::{Ctx, Then};
+use super::window::TokenId;
+use super::{App, Ctx, Then};
 use crate::activity::Shown;
+use crate::agent::peers::{PeerDone, Peers, Watchers};
 use crate::agent::{AgentDone, AgentFiles, Agents};
+use crate::instance::{self, Listening, Show};
 use crate::lsp::Groups;
+use crate::outcome::Outcome;
+use crate::project;
 
-/// The coding agents running.
+/// The coding agents running, and what is said of them to other editors and
+/// by them.
 #[derive(Debug)]
 pub(super) struct AgentDomain {
     agents: Agents,
+    peers: Peers,
+    watchers: Watchers,
+    /// What names this editor to the others; `None` without a socket.
+    own: Option<String>,
+    /// Windows to ask other editors for, each once its token arrives.
+    going: Vec<Going>,
+}
+
+/// A window of another editor that waits for the activation token asked for
+/// it, until `deadline`.
+#[derive(Debug)]
+struct Going {
+    token: TokenId,
+    deadline: Instant,
+    to: Elsewhere,
+}
+
+#[derive(Debug)]
+struct Elsewhere {
+    editor: String,
+    conversation: Option<u64>,
+}
+
+/// Where the sockets of running editors are.
+fn sockets(host: &Host) -> io::Result<PathBuf> {
+    let runtime = host
+        .runtime()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .ok_or_else(|| io::Error::other("XDG_RUNTIME_DIR is not set"))?;
+    crate::askpass::socket_dir(Some(runtime.as_os_str()), rustix::process::getuid())
 }
 
 impl AgentDomain {
-    pub(super) fn new(groups: &Groups, files: AgentFiles, host: &Host) -> Self {
+    pub(super) fn new(
+        groups: &Groups,
+        files: AgentFiles,
+        host: &Host,
+        listening: Option<&Listening>,
+    ) -> Self {
         let mut agents = Agents::new(groups.clone(), files);
         agents.program.clone_from(&host.agent);
-        Self { agents }
+        Self {
+            agents,
+            peers: Peers::default(),
+            watchers: Watchers::default(),
+            own: listening.and_then(Listening::name),
+            going: Vec::new(),
+        }
+    }
+
+    /// This editor answers on another socket from now on, or on none.
+    pub(super) fn is_now(&mut self, listening: Option<&Listening>) {
+        self.watchers.clear();
+        self.own = listening.and_then(Listening::name);
     }
 
     pub(super) fn request(&mut self, ctx: &mut Ctx<'_>, request: AgentRequest) {
-        self.agents.request(ctx.editor, ctx.workers, request);
+        match request {
+            AgentRequest::WatchEditors => match sockets(ctx.host) {
+                Ok(dir) => self.peers.watch(ctx.workers, dir),
+                Err(err) => warn!("cannot look for running editors: {err}"),
+            },
+            AgentRequest::LeaveEditors => self.peers.leave(),
+            request => self.agents.request(ctx.editor, ctx.workers, request),
+        }
+    }
+
+    /// Another editor follows this one from now on.
+    pub(super) fn watched(&mut self, ctx: &mut Ctx<'_>, stream: UnixStream) {
+        debug!("another Glyph follows the conversations");
+        self.watchers.add(ctx.workers, stream);
+    }
+
+    pub(super) fn tell_watchers(&mut self, ctx: &mut Ctx<'_>, now: Instant) {
+        self.watchers.tell(ctx.editor, now);
+    }
+
+    pub(super) fn deadline(&self) -> Option<Instant> {
+        self.going.iter().map(|going| going.deadline).min()
+    }
+
+    pub(super) fn token_done(&mut self, ctx: &mut Ctx<'_>, id: TokenId, token: String) {
+        if let Some(at) = self.going.iter().position(|going| going.token == id) {
+            let going = self.going.remove(at);
+            go(ctx, going.to, Some(token));
+        }
+    }
+
+    pub(super) fn token_timed_out(&mut self, ctx: &mut Ctx<'_>, now: Instant) {
+        let late = self.going.extract_if(.., |going| going.deadline <= now);
+        for going in late {
+            debug!("no activation token in time");
+            go(ctx, going.to, None);
+        }
     }
 
     pub(super) fn finished(&mut self, ctx: &mut Ctx<'_>, done: AgentDone) {
-        self.agents.finished(ctx.editor, done, Instant::now());
+        match done {
+            AgentDone::Peer(done) => {
+                let own = self.own.as_deref();
+                self.peers.finished(ctx.editor, ctx.workers, own, done);
+            }
+            done => self.agents.finished(ctx.editor, done, Instant::now()),
+        }
         ctx.then(Then::Requests);
         ctx.then(Then::Redraw);
     }
@@ -35,6 +134,73 @@ impl AgentDomain {
     /// Ends every agent, for the quit.
     pub(super) fn stop(&mut self) {
         self.agents.stop();
+    }
+}
+
+/// Asks the other editor for the window on a worker.
+fn go(ctx: &mut Ctx<'_>, to: Elsewhere, token: Option<String>) {
+    let went = |result| Outcome::from(AgentDone::Peer(PeerDone::Went(result)));
+    let dir = match sockets(ctx.host) {
+        Ok(dir) => dir,
+        Err(err) => {
+            ctx.editor.set_message(format!("cannot go there: {err}"));
+            return;
+        }
+    };
+    let started = ctx.workers.blocking(
+        move || {
+            let path = instance::socket_of(&dir, &to.editor);
+            went(instance::go_to(&path, to.conversation, token.as_deref()))
+        },
+        move |message| went(Err(message)),
+    );
+    if let Err(message) = started {
+        ctx.editor.set_message(message);
+    }
+}
+
+impl App {
+    /// Has another editor open a window with the focus, once the compositor
+    /// gave a token for it.
+    pub(super) fn go_elsewhere(&mut self, editor: String, conversation: Option<u64>) {
+        let to = Elsewhere {
+            editor,
+            conversation,
+        };
+        if let Some(token) = self.ask_token() {
+            self.agent.going.push(Going {
+                token,
+                deadline: Instant::now() + project::TOKEN_WAIT,
+                to,
+            });
+        } else {
+            domain!(self, go(to, None));
+        }
+    }
+
+    /// Opens a window with the conversation another editor asked for; none
+    /// for one closed meanwhile, which it is told.
+    pub(super) fn show_asked(&mut self, show: Show) {
+        let Show {
+            conversation,
+            token,
+            asker,
+        } = show;
+        if !self.editor.has_agent(conversation) {
+            asker.answer(Err("that conversation is closed".to_owned()));
+            return;
+        }
+        info!("another Glyph asked for a conversation");
+        let window = self.editor.new_window();
+        if let Some(token) = token {
+            self.joined_tokens.insert(window, token);
+        }
+        self.in_window(window, false, |app| {
+            app.editor.show_agent_here(conversation);
+            app.requests();
+        });
+        self.requests();
+        asker.answer(Ok(()));
     }
 }
 
@@ -63,11 +229,20 @@ pub(crate) fn shown(request: &AgentRequest) -> Shown {
         | AgentRequest::Resume { .. }
         | AgentRequest::Keep { .. }
         | AgentRequest::LookAt { .. }
+        | AgentRequest::WatchEditors
+        | AgentRequest::LeaveEditors
+        | AgentRequest::OpenElsewhere { .. }
         | AgentRequest::ReadComments { .. }
         | AgentRequest::KeepComments { .. } => Shown::Nothing,
     }
 }
 
-pub(super) const fn route(_: &AgentRequest) -> Route {
-    Route::Refused("agents are not available over ssh")
+pub(super) const fn route(request: &AgentRequest) -> Route {
+    match request {
+        // Of the editors on this computer.
+        AgentRequest::WatchEditors
+        | AgentRequest::LeaveEditors
+        | AgentRequest::OpenElsewhere { .. } => Route::Here,
+        _ => Route::Refused("agents are not available over ssh"),
+    }
 }

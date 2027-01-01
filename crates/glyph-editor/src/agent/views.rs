@@ -305,7 +305,7 @@ impl Editor {
     }
 
     /// Where the active window shows a conversation or its plan, or, above a
-    /// prompt, the usage page: what another conversation takes the place of.
+    /// prompt, a page: what another conversation takes the place of.
     pub(super) fn place_of_agent(&self) -> Option<ViewId> {
         if let Some(pair) = self.window.layout.pair() {
             return Some(pair.upper);
@@ -397,17 +397,17 @@ impl Editor {
         let of_it = match self.part_in(pair.upper)? {
             AgentPart::Conversation => self.shows(pair.upper, conversation),
             AgentPart::Plan(of) => of == conversation,
-            AgentPart::Prompt(_) | AgentPart::Usage => false,
+            AgentPart::Prompt(_) | AgentPart::Usage | AgentPart::Board => false,
         };
         of_it.then_some(pair.upper)
     }
 
-    /// Before the document closes: a plan or the usage page above a prompt
-    /// gives its place back to the conversation.
+    /// Before the document closes: a plan or a page above a prompt gives its
+    /// place back to the conversation.
     pub(crate) fn bring_back_conversations(&mut self, document: DocumentId) {
         if !matches!(
             self.part_of_agent(document),
-            Some(AgentPart::Plan(_) | AgentPart::Usage)
+            Some(AgentPart::Plan(_) | AgentPart::Usage | AgentPart::Board)
         ) {
             return;
         }
@@ -449,7 +449,7 @@ impl Editor {
 
     /// Shows the document in the focused view as `show` does, but one of
     /// the agent where it is shown, a conversation and a plan in no view with
-    /// the prompt, and a plan or the usage page in the conversation's place.
+    /// the prompt, and a plan or a page in the conversation's place.
     pub(crate) fn go_to_document(&mut self, document: DocumentId, push: bool) {
         if self.focused_view().document == document {
             return;

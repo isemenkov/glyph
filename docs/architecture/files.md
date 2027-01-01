@@ -94,8 +94,9 @@ claims it in `$XDG_RUNTIME_DIR/glyph/` (dir `0700`, the askpass
 sockets' dir): holding `<key>.lock` (`flock`, waited for at most 1 s,
 so two starts at once end as one owner and one window) it connects to
 `<key>.sock`, `<key>` the [session](#sessions) key of the root. A live
-owner gets one JSON line `{"version": 1, "files": [<absolute paths>],
-"token": <activation token or null>}` and answers `{"ok": true}` (or
+owner gets one JSON line `{"ask": "open", "version": 1, "files":
+[<absolute paths>], "token": <activation token or null>, "conversation":
+<id or null>}` and answers `{"ok": true}` (or
 `{"ok": false, "error": …}`); this start then exits 0 and the owner
 opens a [linked window](editing-model.md#windows) showing the first
 file (the others as tabs) with the token, so it gets the focus. The
@@ -107,6 +108,15 @@ binds the socket (`0600`) and answers later starts on a
 `glyph-instance` thread; dropping it at exit removes the file. No
 `$XDG_RUNTIME_DIR` or any socket error: a `warn` and this Glyph runs
 alone, as before.
+
+Running Glyphs use the same sockets for the
+[page of all conversations](agents.md#of-all-running-editors) (change
+[387](../plans/changes/387-agents-of-all-editors.md)). An `open` with a
+conversation is answered by the editor, which opens a window only if it
+has that conversation; the asker waits 2 s. `{"ask": "watch", "version": 1}`
+is answered with `{"ok": true}` and then with one report a line for as long
+as the connection is open. The sockets in the dir are the list of running
+editors; one that nobody answers on is passed over.
 
 ## Reading files
 

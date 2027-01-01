@@ -1,6 +1,7 @@
 use super::*;
 use glyph_core::Rope;
 
+mod agents;
 mod files;
 mod git;
 mod harness;

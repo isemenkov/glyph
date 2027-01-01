@@ -37,7 +37,7 @@ const TITLE_CHARS: usize = 60;
 
 /// The folder of an account; `None` when not even the one the agent takes
 /// by itself is known.
-type Account = Option<PathBuf>;
+pub(super) type Account = Option<PathBuf>;
 
 #[derive(Debug, Default)]
 pub(super) struct Usages {
@@ -171,7 +171,7 @@ pub(super) fn now() -> u64 {
 
 /// The line of `line` once the `hunks` changed the text: a changed one keeps
 /// its place among those that replaced it.
-fn moved_line(hunks: &[LineHunk], line: usize) -> usize {
+pub(super) fn moved_line(hunks: &[LineHunk], line: usize) -> usize {
     let mut moved = line;
     for hunk in hunks {
         if line < hunk.base.start {
@@ -195,10 +195,21 @@ pub(super) fn show(ctx: &mut Context<'_>) -> Result<(), EditorError> {
 
 impl Editor {
     /// The account as what is known is kept by.
-    fn usage_account(&self, folder: Option<&Path>) -> Account {
+    pub(super) fn usage_account(&self, folder: Option<&Path>) -> Account {
         folder
             .or(self.agents.accounts.own.as_deref())
             .map(Path::to_path_buf)
+    }
+
+    /// The accounts something is known of and those of the conversations.
+    pub(super) fn accounts_known(&self) -> BTreeMap<Account, Option<&Known>> {
+        let used = self.agents.all().map(|open| {
+            let account = self.usage_account(open.account.as_deref());
+            (account, None)
+        });
+        let known = self.agents.usages.known.iter();
+        used.chain(known.map(|(account, known)| (account.clone(), Some(known))))
+            .collect()
     }
 
     /// What is known of the account of a conversation.
@@ -367,14 +378,7 @@ impl Editor {
         self.follow_agent_focus();
         let old = self.agents.usages.page;
         let document = old.unwrap_or_else(|| self.open_usage_page());
-        let focused = self.window.focused;
-        if let Some(view) = self.view_here(document) {
-            self.focus(view).ok();
-        } else if let Some(pair) = self.window.layout.pair_of(focused) {
-            self.focus(pair.upper).ok();
-        }
-        self.set_mode(Mode::Normal);
-        self.show_document(document).ok();
+        self.go_to_page(document);
         let fresh = self
             .agents
             .usages
@@ -384,6 +388,19 @@ impl Editor {
             self.refresh_usage(now);
         }
         self.sync_usage_page();
+    }
+
+    /// Shows a page of no conversation where it is in view, else in place of
+    /// the focused view or of the conversation above the prompt.
+    pub(super) fn go_to_page(&mut self, document: DocumentId) {
+        let focused = self.window.focused;
+        if let Some(view) = self.view_here(document) {
+            self.focus(view).ok();
+        } else if let Some(pair) = self.window.layout.pair_of(focused) {
+            self.focus(pair.upper).ok();
+        }
+        self.set_mode(Mode::Normal);
+        self.show_document(document).ok();
     }
 
     fn open_usage_page(&mut self) -> DocumentId {
@@ -589,7 +606,7 @@ impl Editor {
             return;
         };
         let text = self.usage_text();
-        self.write_usage_page(page, &text);
+        self.write_page(page, &text, moved_line);
     }
 
     fn usage_text(&self) -> String {
@@ -630,19 +647,25 @@ impl Editor {
     }
 
     /// Puts `text` on the page; each view stays on the lines it shows, its
-    /// cursor on its line.
-    fn write_usage_page(&mut self, document: DocumentId, text: &str) {
+    /// cursor on the line `follow` gives for the one it was on. Whether the
+    /// text is another one.
+    pub(super) fn write_page(
+        &mut self,
+        document: DocumentId,
+        text: &str,
+        follow: impl Fn(&[LineHunk], usize) -> usize,
+    ) -> bool {
         let Some(doc) = self.documents.get_mut(&document) else {
-            return;
+            return false;
         };
         let (old, new) = (doc.rope.clone(), Rope::from_str(text));
         if old == new {
-            return;
+            return false;
         }
         let hunks = diff::lines(&old, &new);
         let Some(changes) = line_changes(&old, &new) else {
             debug_assert!(false, "a change outside the page");
-            return;
+            return false;
         };
         doc.change_generated(&changes);
         self.map_spots(document, &changes);
@@ -661,7 +684,7 @@ impl Editor {
                 let at = range.from().min(old.len_chars());
                 let line = old.char_to_line(at);
                 let column = at - old.line_to_char(line);
-                let moved = moved_line(&hunks, line).min(new.len_lines() - 1);
+                let moved = follow(&hunks, line).min(new.len_lines() - 1);
                 let last = new.line(moved).len_chars().saturating_sub(1);
                 Selection::point(new.line_to_char(moved) + column.min(last))
             } else {
@@ -676,6 +699,7 @@ impl Editor {
                 self.in_window(window, |editor| editor.settle_view(id));
             }
         }
+        true
     }
 
     /// The page is closed: what was only asked for it ends, and answers do

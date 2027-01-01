@@ -13,8 +13,9 @@ use glyph_agent::{
 use glyph_config::{AgentAccount, Key, KeyCode, Modifiers};
 use glyph_core::Rope;
 use glyph_editor::{
-    AgentAccounts, AgentRequest, Changes, FileFacts, FileText, Found, GitRequest, Invocation,
-    KeyPress, OnDisk, Place, Request, ViewId,
+    AccountReport, AgentAccounts, AgentReport, AgentRequest, Changes, ConversationReport,
+    FileFacts, FileText, Found, GitRequest, Invocation, KeyPress, LimitReport, LimitSpan, OnDisk,
+    Place, Request, Standing, ViewId,
 };
 use glyph_ui::Hit;
 use insta::assert_snapshot;
@@ -810,6 +811,103 @@ fn the_page_with_an_api_key() {
         },
     ];
     assert_snapshot!(page(&answers));
+}
+
+/// The page of all projects with two other editors. Times count on, so
+/// those shown are far from their next change.
+fn board(size: (f32, f32)) -> String {
+    let mut case = conversation_in(size);
+    case.editor.set_agent_accounts(AgentAccounts {
+        own: Some(PathBuf::from("/h/work")),
+        ..AgentAccounts::default()
+    });
+    case.editor
+        .run("agent_dashboard", Invocation::new(Instant::now()))
+        .unwrap_or_else(|err| panic!("{err}"));
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_else(|err| panic!("{err}"))
+        .as_secs();
+    let account = |name: &str, used| AccountReport {
+        folder: Some(PathBuf::from(format!("/h/{name}"))),
+        name: name.to_owned(),
+        limits: vec![
+            LimitReport {
+                of: LimitSpan::FiveHours,
+                used: Some(used),
+                resets: None,
+                state: None,
+            },
+            LimitReport {
+                of: LimitSpan::Week,
+                used: Some(0.18),
+                resets: Some(now + 29 * 3_600 + 1_800),
+                state: None,
+            },
+        ],
+        note: None,
+        told: Some(now.cast_signed()),
+        failed: false,
+    };
+    let asks = ConversationReport {
+        id: 1,
+        first: Some("Move the import to a queue".to_owned()),
+        account: Some(PathBuf::from("/h/work")),
+        model: Some("claude-opus-5-6".to_owned()),
+        mode: "manual".to_owned(),
+        context: Some(0.41),
+        used: 1,
+        stands: Standing::NeedsUser,
+        since: None,
+        question: Some("run `php artisan migrate`".to_owned()),
+        step: None,
+        tasks: 0,
+    };
+    let works = ConversationReport {
+        first: Some("Agents dashboard".to_owned()),
+        account: Some(PathBuf::from("/h/private")),
+        mode: "auto".to_owned(),
+        stands: Standing::Works,
+        question: None,
+        step: Some("run cargo nextest".to_owned()),
+        tasks: 2,
+        ..asks.clone()
+    };
+    let done = ConversationReport {
+        id: 2,
+        first: Some("Status box colors".to_owned()),
+        context: Some(0.93),
+        stands: Standing::Done { seconds: 160 },
+        step: None,
+        tasks: 0,
+        ..works.clone()
+    };
+    for (project, account, conversations) in [
+        ("fleet", account("work", 0.64), vec![asks]),
+        ("glyph", account("private", 0.97), vec![works, done]),
+        ("notes", account("private", 0.97), Vec::new()),
+    ] {
+        let report = AgentReport {
+            project: project.to_owned(),
+            place: format!("~/{project}"),
+            accounts: vec![account],
+            conversations,
+        };
+        case.editor.agent_told(project, Some(report));
+    }
+    case.editor.take_requests();
+    case.resize();
+    case.snapshot(true)
+}
+
+#[test]
+fn the_page_of_all_projects() {
+    assert_snapshot!(board((1_000.0, 560.0)));
+}
+
+#[test]
+fn the_page_of_all_projects_in_a_narrow_window() {
+    assert_snapshot!(board((420.0, 760.0)));
 }
 
 #[test]

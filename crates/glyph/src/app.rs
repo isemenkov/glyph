@@ -9,9 +9,10 @@ use glyph_config::{
 };
 use glyph_editor::edit::words::WordSet;
 use glyph_editor::{
-    Axis, ChangesBase, CompletionSettings, DockSide, DocumentId, Editor, EditorError, ExplorerMode,
-    FileRequest, Focus, InlineDiagnostics, KeyPress, Keymap, Measure, Mode, PanelSettings, Place,
-    ProjectOpen, PromptKind, Request, Severity, Unit, Workspace, grapheme_column,
+    AgentRequest, Axis, ChangesBase, CompletionSettings, DockSide, DocumentId, Editor, EditorError,
+    ExplorerMode, FileRequest, Focus, InlineDiagnostics, KeyPress, Keymap, Measure, Mode,
+    PanelSettings, Place, ProjectOpen, PromptKind, Request, Severity, Unit, Workspace,
+    grapheme_column,
 };
 use glyph_render::{Drawn, Rect, Rgba, TextSettings, TextSystem};
 use glyph_ui::{
@@ -32,7 +33,7 @@ use crate::files::disk::QuitStep;
 use crate::logo::{self, Logo};
 use crate::lsp::Groups;
 use crate::mouse::{self, Held, Pointer, Shape};
-use crate::outcome::{Outcome, RemoteOutcome, SessionOutcome, UiOutcome};
+use crate::outcome::{Outcome, RemoteOutcome, UiOutcome};
 use crate::profile::{FrameSample, JobKind};
 use crate::recovery::Shared;
 use crate::remote::{Backend, Remote};
@@ -727,10 +728,7 @@ impl App {
             remote,
         } = state;
         if let Some(listening) = &instance {
-            let spawner = workers.spawner();
-            listening.deliver(move |joined| {
-                spawner.deliver(Outcome::Session(SessionOutcome::Joined(joined)));
-            });
+            session::deliver(listening, &workers);
         }
         editor.set_clipboard_available(clipboard.available());
         let config_state = ConfigState::new(config_files);
@@ -792,7 +790,7 @@ impl App {
             search: SearchDomain::default(),
             syntax: SyntaxDomain::default(),
             shell: ShellDomain::new(&groups),
-            agent: AgentDomain::new(&groups, agent_files, &host),
+            agent: AgentDomain::new(&groups, agent_files, &host, instance.as_ref()),
             remote: RemoteDomain::default(),
             session: SessionDomain::new(config_state, shared, session, instance, opening),
             ui: UiDomain::new(clipboard, log),
@@ -1151,6 +1149,10 @@ impl App {
                     let program = self.session.config.settings.config.shell.clone();
                     domain!(self.shell.request(request, program));
                 }
+                Request::Agent(AgentRequest::OpenElsewhere {
+                    editor,
+                    conversation,
+                }) => self.go_elsewhere(editor, conversation),
                 Request::Agent(request) => domain!(self.agent.request(request)),
                 Request::Ui(request) => self.ui_request(request),
             }
@@ -1171,7 +1173,9 @@ impl App {
         }
         if let Some(launch) = self.session.launch.take_if(|launch| launch.token == id) {
             self.launched(&launch.root, launch.how, Some(token), launch.shown);
+            return;
         }
+        domain!(self.agent.token_done(id, token));
     }
 
     fn token_timed_out(&mut self, now: Instant) {
@@ -1187,6 +1191,7 @@ impl App {
             debug!("no activation token in time");
             self.launched(&launch.root, launch.how, None, launch.shown);
         }
+        domain!(self.agent.token_timed_out(now));
     }
 
     /// Goes on with a waiting switch, then a waiting quit.
@@ -2078,6 +2083,7 @@ impl App {
         }
         self.follow();
         self.animate(now);
+        domain!(self.agent.tell_watchers(now));
         let paste = self.ui.paste_deadline.map(|(_, at)| at);
         let deadline = [
             self.blink.next_deadline(),
@@ -2094,6 +2100,7 @@ impl App {
                 .iter()
                 .map(|(.., deadline)| *deadline)
                 .min(),
+            self.agent.deadline(),
         ]
         .into_iter()
         .flatten()

@@ -1,0 +1,97 @@
+---
+source: crates/glyph-ui/tests/agent.rs
+expression: "board((1_000.0, 560.0))"
+---
+view top 0
+background #1e1f22ff
+layer 0
+  under 0.00 0.00 1000.00 24.00 #2b2d30ff
+  under 67.20 0.00 1.00 24.00 #393b40ff
+  under 68.20 0.00 201.60 24.00 #1e1f22ff
+  under 68.20 22.00 201.60 2.00 #a1a3abff
+  text 0..1 at 8.40 2.00 clip 0.00 0.00 67.20 24.00 #6f737aff
+    0 "Claude"
+  text 1..2 at 76.60 2.00 clip 68.20 0.00 201.60 24.00 #9da0a8ff
+    1 "Claude in all projects"
+layer 1
+  base #1e1f22ff
+  base 70.80 28.00 929.20 20.00 #26282eff
+  under 0.00 24.00 70.80 366.00 #1e1f22ff
+  under 0.00 28.00 70.80 20.00 #26282eff
+  under 70.80 28.00 8.40 20.00 #5a5d63ff
+  under 0.00 390.00 1000.00 24.00 #2b2d30ff
+  under 0.00 414.00 70.80 98.00 #1e1f22ff
+  under 70.80 418.00 8.40 20.00 #43454aff
+  under 0.00 512.00 1000.00 24.00 #2b2d30ff
+  text 3..4 at 24.80 28.00 clip 0.00 24.00 70.80 366.00 #a1a3abff
+    0 "  1"
+  text 4..18 at 24.80 48.00 clip 0.00 24.00 70.80 366.00 #4b5059ff
+    1 "  2"
+    2 "  3"
+    3 "  4"
+    4 "  5"
+    5 "  6"
+    6 "  7"
+    7 "  8"
+    8 "  9"
+    9 " 10"
+    10 " 11"
+    11 " 12"
+    12 " 13"
+    13 " 14"
+    14 " 15"
+  text 18..33 at 70.80 28.00 clip 70.80 24.00 929.20 366.00 #bcbec4ff
+    0 "Claude in all projects                               1 work · 1 needs you"
+      0..22 #bcbec4ff bold
+      53..59 #56a8f5ff
+      59..63 #969aa2ff
+      63..74 #f2c55cff
+    1 ""
+    2 "private   5h 97%   week 18%  resets in 1 day, 5 hours"
+      10..16 #f75464ff
+      27..53 #969aa2ff
+    3 "work      5h 64%   week 18%  resets in 1 day, 5 hours"
+      27..53 #969aa2ff
+    4 ""
+    5 "fleet"
+      0..5 #bcbec4ff bold
+    6 "  ● needs you           Move the import to a queue   work · Opus 5.6 · manual · context 41%"
+      2..5 #f2c55cff
+      6..26 #f2c55cff
+      55..96 #969aa2ff
+    7 "      asks: run `php artisan migrate`"
+      6..37 #f2c55cff
+    8 "glyph"
+      0..5 #bcbec4ff bold
+    9 "  ● working             Agents dashboard             private · Opus 5.6 · auto · context 41%"
+      2..5 #56a8f5ff
+      6..26 #56a8f5ff
+      55..97 #969aa2ff
+    10 "      run cargo nextest · 2 in background"
+      6..42 #969aa2ff
+    11 "  ● done in 2:40        Status box colors            private · Opus 5.6 · auto · context 93%"
+      2..5 #73bd79ff
+      6..26 #73bd79ff
+      55..97 #969aa2ff
+    12 "net"
+      0..3 #bcbec4ff bold
+    13 "  ● ready               new conversation             work · manual"
+      2..5 #969aa2ff
+      6..26 #969aa2ff
+      55..69 #969aa2ff
+    14 "notes  no conversation"
+      0..5 #bcbec4ff bold
+      5..22 #969aa2ff
+  text 33..34 at 8.00 392.00 clip 0.00 390.00 1000.00 24.00 #9da0a8ff
+    0 "NOR  net  Claude in all projects [RO]"
+  text 34..35 at 874.40 392.00 clip 0.00 390.00 1000.00 24.00 #9da0a8ff
+    1 "1:1  UTF-8  LF"
+  text 35..36 at 24.80 418.00 clip 0.00 414.00 70.80 98.00 #4b5059ff
+    0 "  1"
+  text 36..37 at 70.80 418.00 clip 70.80 414.00 929.20 98.00 #bcbec4ff
+    0 ""
+  text 37..38 at 8.00 514.00 clip 0.00 512.00 1000.00 24.00 #6f737aff
+    0 "Claude · manual · ready"
+  text 38..39 at 966.80 514.00 clip 0.00 512.00 1000.00 24.00 #6f737aff
+    1 "1:1"
+layer 2

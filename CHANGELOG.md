@@ -4,6 +4,18 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.6] - 2027-01-01 (untagged)
+
+### Added
+
+- `space i L` (`agent_dashboard`) shows the conversations with Claude of all
+  running editors on one page, which keeps up with them: how each stands, its
+  question or step, account, model, mode and context, and how much of the
+  limits of each account is used. `ret` goes to the conversation, in a window
+  its editor opens when it is another one. Editors started before this version
+  are not shown, and a start of this version in a project they have open runs
+  alone.
+
 ## [0.14.5] - 2027-01-01 (untagged)
 
 ### Added

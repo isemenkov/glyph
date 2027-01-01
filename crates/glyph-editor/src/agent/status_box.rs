@@ -11,6 +11,7 @@ use super::box_text::cut;
 use super::conversation::Key;
 use super::look::AgentTone;
 use super::progress::{self, Over};
+use super::report::Standing;
 use super::usage::{self, Known, used};
 use super::{AgentPart, Conversation, State, page};
 use crate::command::Context;
@@ -19,7 +20,6 @@ use crate::editor::Editor;
 use crate::error::EditorError;
 use crate::view::{View, ViewId};
 
-const SECOND: Duration = Duration::from_secs(1);
 const MINUTE: u64 = 60;
 const HOUR: u64 = 60 * MINUTE;
 const DAY: u64 = 24 * HOUR;
@@ -116,19 +116,11 @@ struct Gauge {
 
 impl Gauge {
     fn new(label: String, share: Option<f64>, state: Option<LimitState>, old: bool) -> Self {
-        let tone = match (share, state) {
-            _ if old => AgentTone::Muted,
-            (_, Some(LimitState::Reached)) => AgentTone::Failed,
-            (Some(share), _) if share >= FULL => AgentTone::Failed,
-            (_, Some(LimitState::Warning)) => AgentTone::Asks,
-            (Some(share), _) if share >= WARNS => AgentTone::Asks,
-            _ => AgentTone::Runs,
-        };
         Self {
             label,
             share,
             resets: None,
-            tone,
+            tone: limit_tone(share, state, old),
             old,
         }
     }
@@ -164,7 +156,19 @@ impl Gauge {
     }
 }
 
-fn padded(text: &str, cells: usize) -> String {
+/// The tone of a limit by its share used and how it stands.
+pub(super) fn limit_tone(share: Option<f64>, state: Option<LimitState>, old: bool) -> AgentTone {
+    match (share, state) {
+        _ if old => AgentTone::Muted,
+        (_, Some(LimitState::Reached)) => AgentTone::Failed,
+        (Some(share), _) if share >= FULL => AgentTone::Failed,
+        (_, Some(LimitState::Warning)) => AgentTone::Asks,
+        (Some(share), _) if share >= WARNS => AgentTone::Asks,
+        _ => AgentTone::Runs,
+    }
+}
+
+pub(super) fn padded(text: &str, cells: usize) -> String {
     format!("{text}{:1$}", "", cells.saturating_sub(text.width()))
 }
 
@@ -174,7 +178,7 @@ fn counted(count: u64, one: &str) -> String {
 }
 
 /// The time `left` in seconds until a reset, in words or `short`.
-fn until(left: u64, words: bool) -> String {
+pub(super) fn until(left: u64, words: bool) -> String {
     let (days, hours, minutes) = (left / DAY, left % DAY / HOUR, left % HOUR / MINUTE);
     let (most, rest) = match left {
         0 => return "reset".to_owned(),
@@ -200,7 +204,7 @@ fn until(left: u64, words: bool) -> String {
 }
 
 /// The seconds until `until` says something else; `None` past the reset.
-fn changes_in(left: u64) -> Option<u64> {
+pub(super) fn changes_in(left: u64) -> Option<u64> {
     match left {
         0 => None,
         1..TIMER => Some(1),
@@ -222,38 +226,28 @@ fn is_of_model(name: &str, id: &str) -> bool {
 }
 
 impl Conversation {
-    /// How it stands, in a word or two.
-    fn standing(&self, now: Option<Instant>) -> (String, AgentTone) {
-        let word = |text: &str, tone| (text.to_owned(), tone);
+    pub(super) fn standing(&self) -> Standing {
         if self.waits_for_user() {
-            return word("needs you", AgentTone::Asks);
+            return Standing::NeedsUser;
         }
         if self.resumes.is_some() {
-            return word("reads the earlier text", AgentTone::Muted);
+            return Standing::ReadsEarlier;
         }
         if self.lost {
-            return word("cannot be resumed", AgentTone::Failed);
+            return Standing::Lost;
         }
         match (self.state, self.progress.last()) {
-            (State::Working, _) => {
-                let time = now.and_then(|now| self.progress.turn_time(now));
-                let time = time.map_or_default(|time| format!(" {}", progress::clock(time)));
-                (format!("working{time}"), AgentTone::Runs)
-            }
-            (State::Stopping, _) => word("stopping", AgentTone::Muted),
+            (State::Working, _) => Standing::Works,
+            (State::Stopping, _) => Standing::Stopping,
             (State::Failed, _) if self.failure == Some(FailureKind::Limit) => {
-                word("limit reached", AgentTone::Failed)
+                Standing::LimitReached
             }
-            (State::Failed, _) | (_, Some((Over::Failed | Over::Gone, _))) => {
-                word("failed", AgentTone::Failed)
-            }
-            (_, Some((Over::Done, took))) => {
-                let time = (took >= SECOND).then(|| format!(" in {}", progress::clock(took)));
-                let time = time.unwrap_or_default();
-                (format!("done{time}"), AgentTone::Done)
-            }
-            (_, Some((Over::Stopped, _))) => word("stopped", AgentTone::Muted),
-            (_, None) => word("ready", AgentTone::Muted),
+            (State::Failed, _) | (_, Some((Over::Failed | Over::Gone, _))) => Standing::Failed,
+            (_, Some((Over::Done, took))) => Standing::Done {
+                seconds: took.as_secs(),
+            },
+            (_, Some((Over::Stopped, _))) => Standing::Stopped,
+            (_, None) => Standing::Ready,
         }
     }
 
@@ -395,7 +389,9 @@ impl Editor {
     fn box_as(&self, open: &Conversation, form: Form, now: u64) -> AgentStatusBox {
         let known = self.known_of(open);
         let gauges = open.gauges(known, now);
-        let (stands, tone) = open.standing(self.agents.clock);
+        let worked = self.agents.clock;
+        let worked = worked.and_then(|now| open.progress.turn_time(now));
+        let (stands, tone) = open.standing().words(worked);
         let mut first = AgentStatusRow {
             left: format!("  {stands}"),
             left_tone: Some(tone),

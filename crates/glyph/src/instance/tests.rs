@@ -22,7 +22,10 @@ fn own(dir: &TestDir) -> Listening {
 
 fn joins(listening: &Listening) -> Receiver<Joined> {
     let (sent, got) = mpsc::channel();
-    listening.deliver(move |joined| {
+    listening.deliver(move |arrival| {
+        let Arrival::Joined(joined) = arrival else {
+            panic!("{arrival:?}");
+        };
         sent.send(joined).ok();
     });
     got
@@ -192,7 +195,7 @@ fn a_garbage_line_or_another_shape_is_refused() {
     let garbage = exchange(&path, "not json\n");
     assert!(!garbage.ok);
     assert!(garbage.error.is_some());
-    let newer = exchange(&path, "{\"version\":2,\"files\":[]}\n");
+    let newer = exchange(&path, "{\"ask\":\"open\",\"version\":2,\"files\":[]}\n");
     assert_eq!(
         newer,
         Reply {
@@ -200,10 +203,18 @@ fn a_garbage_line_or_another_shape_is_refused() {
             error: Some("version 2 is not 1".to_owned()),
         }
     );
-    let extra = exchange(&path, "{\"version\":1,\"files\":[],\"window\":3}\n");
+    let extra = exchange(
+        &path,
+        "{\"ask\":\"open\",\"version\":1,\"files\":[],\"window\":3}\n",
+    );
     assert!(!extra.ok);
+    let older = exchange(&path, "{\"version\":1,\"files\":[]}\n");
+    assert!(!older.ok);
     assert!(got.try_recv().is_err());
-    let fine = exchange(&path, "{\"version\":1,\"files\":[\"/p/b.rs\"]}\n");
+    let fine = exchange(
+        &path,
+        "{\"ask\":\"open\",\"version\":1,\"files\":[\"/p/b.rs\"]}\n",
+    );
     assert_eq!(
         fine,
         Reply {
@@ -247,4 +258,98 @@ fn a_switched_glyph_answers_for_the_new_root_only() {
     );
     let owner = claim(Some(dir.path()), Path::new(ROOT), &[], None);
     assert!(matches!(owner, Claim::Own(_)), "{owner:?}");
+}
+
+/// What comes over the socket, as it is.
+fn arrivals(listening: &Listening) -> Receiver<Arrival> {
+    let (sent, got) = mpsc::channel();
+    listening.deliver(move |arrival| {
+        sent.send(arrival).ok();
+    });
+    got
+}
+
+#[test]
+fn another_glyph_hears_whether_its_conversation_is_shown() {
+    let dir = TestDir::new("instance-show");
+    let listening = own(&dir);
+    let got = arrivals(&listening);
+    let editor = thread::spawn(move || {
+        for answer in [Ok(()), Err("it is closed".to_owned())] {
+            match got.recv_timeout(Duration::from_secs(5)) {
+                Ok(Arrival::Show(show)) => {
+                    assert_eq!(show.conversation, 7);
+                    assert_eq!(show.token.as_deref(), Some("t"));
+                    show.asker.answer(answer);
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+        assert!(matches!(
+            got.recv_timeout(Duration::from_secs(5)),
+            Ok(Arrival::Joined(Joined { files, token: None })) if files.is_empty()
+        ));
+    });
+    let path = socket(&dir);
+    assert_eq!(go_to(&path, Some(7), Some("t")), Ok(()));
+    assert_eq!(
+        go_to(&path, Some(7), Some("t")),
+        Err("it is closed".to_owned())
+    );
+    assert_eq!(go_to(&path, None, None), Ok(()));
+    editor.join().unwrap_or_else(|_| panic!("the editor"));
+    drop(listening);
+    assert_eq!(
+        go_to(&path, None, None),
+        Err("that Glyph has ended".to_owned())
+    );
+}
+
+#[test]
+fn a_glyph_that_does_not_answer_is_not_waited_for() {
+    let dir = TestDir::new("instance-silent");
+    let path = dir.path().join("silent.sock");
+    let _silent = UnixListener::bind(&path).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(
+        go_to(&path, Some(1), None),
+        Err("that Glyph does not answer".to_owned())
+    );
+}
+
+#[test]
+fn a_start_joins_while_others_watch() {
+    let dir = TestDir::new("instance-watched");
+    let listening = own(&dir);
+    let got = arrivals(&listening);
+    let line = watch_line().unwrap_or_else(|err| panic!("{err}"));
+    let line = String::from_utf8(line).unwrap_or_else(|err| panic!("{err}"));
+    let mut watching = Vec::new();
+    for _ in 0..2 {
+        assert!(exchange(&socket(&dir), &line).ok);
+        match got.recv_timeout(Duration::from_secs(5)) {
+            Ok(Arrival::Watch(stream)) => watching.push(stream),
+            other => panic!("{other:?}"),
+        }
+    }
+    let joined = claim(Some(dir.path()), Path::new(ROOT), &[], None);
+    assert!(matches!(joined, Claim::Joined), "{joined:?}");
+    assert!(matches!(
+        got.recv_timeout(Duration::from_secs(5)),
+        Ok(Arrival::Joined(_))
+    ));
+}
+
+#[test]
+fn only_sockets_of_editors_have_names() {
+    let name = "0123456789abcdef";
+    let dir = Path::new("/run/glyph");
+    assert_eq!(name_of(&socket_of(dir, name)).as_deref(), Some(name));
+    for other in [
+        "0123456789abcdef.lock",
+        "askpass-1.sock",
+        "0123456789abcdeg.sock",
+        ".sock",
+    ] {
+        assert_eq!(name_of(&dir.join(other)), None, "{other}");
+    }
 }

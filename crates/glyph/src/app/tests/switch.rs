@@ -9,7 +9,7 @@ use crate::instance::{self, Claim};
 
 impl Bench {
     /// The project picked, as from the dashboard.
-    fn pick(&mut self, name: &str, how: ProjectOpen) {
+    pub(super) fn pick(&mut self, name: &str, how: ProjectOpen) {
         let root = self.setup.path(name);
         self.app
             .editor
@@ -22,7 +22,7 @@ impl Bench {
     }
 
     /// The compositor's answer to the last token asked for.
-    fn token(&mut self, token: &str) {
+    pub(super) fn token(&mut self, token: &str) {
         let asked = self.window(1).asked.last().copied();
         let asked = asked.unwrap_or_else(|| panic!("no token asked"));
         self.event(Event::Token(asked, token.to_owned()));

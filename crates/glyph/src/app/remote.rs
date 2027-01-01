@@ -16,7 +16,7 @@ use super::ssh::Route;
 use super::{App, Ctx, Then};
 use crate::activity::{Guard, Loader, Shown};
 use crate::instance;
-use crate::outcome::{Outcome, RemoteOutcome, SessionOutcome};
+use crate::outcome::{Outcome, RemoteOutcome};
 use crate::remote::{self, Asker, Backend, Client, Remote, Spawn, State, ssh_config};
 use crate::workers::Spawner;
 
@@ -290,13 +290,7 @@ impl App {
             instance::Claim::Own(listening) => Some(listening),
             instance::Claim::Alone => None,
         };
-        if let Some(listening) = &listening {
-            let spawner = self.workers.spawner();
-            listening.deliver(move |joined| {
-                spawner.deliver(Outcome::Session(SessionOutcome::Joined(joined)));
-            });
-        }
-        self.session.instance = listening;
+        self.listen_on(listening);
         info!(
             "remote working directory {}, project root {}",
             place.dir.display(),

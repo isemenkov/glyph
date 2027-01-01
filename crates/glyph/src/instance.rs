@@ -1,11 +1,14 @@
 //! One Glyph per project: the first start in a project root listens on
 //! a socket in the runtime dir, and a later start there hands its files
 //! and activation token to it and exits, so the running Glyph opens a
-//! linked window instead.
+//! linked window instead. Other running Glyphs ask it there to show a
+//! conversation, and what it says of its conversations.
 //!
-//! The joining start writes one JSON line, `{"version": 1, "files":
-//! [...], "token": ...}`, and reads one back, `{"ok": true}` or `{"ok":
-//! false, "error": ...}`.
+//! Each connection begins with one JSON line, `{"ask": "open", "version":
+//! 1, "files": [...], "token": ..., "conversation": ...}` or `{"ask":
+//! "watch", "version": 1}`, and gets one back, `{"ok": true}` or `{"ok":
+//! false, "error": ...}`. After a `watch` the reports follow, a line each,
+//! for as long as the connection is open.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -28,23 +31,41 @@ use crate::session;
 pub(crate) const VERSION: u32 = 1;
 /// How long a hand-off may take each way before this start runs alone.
 const TIMEOUT: Duration = Duration::from_millis(500);
+/// How long the user may wait for a window of another Glyph.
+const SHOW_WAIT: Duration = Duration::from_secs(2);
 /// How long a start waits for another one checking the same project.
 const LOCK_WAIT: Duration = Duration::from_secs(1);
 const LOCK_POLL: Duration = Duration::from_millis(10);
-/// The longest hand-off line read.
-const MAX_LINE: u64 = 1 << 20;
+/// The longest line read.
+pub(crate) const MAX_LINE: u64 = 1 << 20;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 struct FilePath(#[serde(with = "path_text::serde")] PathBuf);
 
+/// The first line of a connection.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Handoff {
-    version: u32,
-    files: Vec<FilePath>,
-    #[serde(default)]
-    token: Option<String>,
+#[serde(tag = "ask", rename_all = "lowercase", deny_unknown_fields)]
+enum Handoff {
+    /// Open a window, which shows the files, or the conversation.
+    Open {
+        version: u32,
+        files: Vec<FilePath>,
+        #[serde(default)]
+        token: Option<String>,
+        #[serde(default)]
+        conversation: Option<u64>,
+    },
+    /// Say what becomes of the conversations.
+    Watch { version: u32 },
+}
+
+impl Handoff {
+    const fn version(&self) -> u32 {
+        match self {
+            Self::Open { version, .. } | Self::Watch { version } => *version,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -60,6 +81,34 @@ struct Reply {
 pub(crate) struct Joined {
     pub(crate) files: Vec<PathBuf>,
     pub(crate) token: Option<String>,
+}
+
+/// Another Glyph asks for a window with a conversation.
+#[derive(Debug)]
+pub(crate) struct Show {
+    pub(crate) conversation: u64,
+    pub(crate) token: Option<String>,
+    pub(crate) asker: Asker,
+}
+
+/// Who waits to be told whether there is such a conversation.
+#[derive(Debug)]
+pub(crate) struct Asker(UnixStream);
+
+impl Asker {
+    /// Never waits: the line fits in the empty buffer of the socket.
+    pub(crate) fn answer(self, result: Result<(), String>) {
+        reply(&self.0, result);
+    }
+}
+
+/// What came over the socket.
+#[derive(Debug)]
+pub(crate) enum Arrival {
+    Joined(Joined),
+    Show(Show),
+    /// Wants the reports, told already that it gets them.
+    Watch(UnixStream),
 }
 
 /// How this start goes on.
@@ -124,10 +173,10 @@ fn claim_in(
     let dir = crate::askpass::socket_dir(Some(runtime.as_os_str()), uid)?;
     let key = session::key_in(target, root);
     let _lock = lock(&dir.join(format!("{key}.lock")))?;
-    let path = dir.join(format!("{key}.sock"));
+    let path = socket_of(&dir, &key);
     match UnixStream::connect(&path) {
         Ok(stream) => {
-            hand_off(stream, files, token)?;
+            hand_off(stream, files, token, None, TIMEOUT)?;
             info!("handed over to the Glyph running in {}", root.display());
             Ok(Claim::Joined)
         }
@@ -178,44 +227,82 @@ fn lock(path: &Path) -> io::Result<File> {
     }
 }
 
-fn hand_off(mut stream: UnixStream, files: &[PathBuf], token: Option<&str>) -> io::Result<()> {
-    stream.set_read_timeout(Some(TIMEOUT))?;
+fn hand_off(
+    mut stream: UnixStream,
+    files: &[PathBuf],
+    token: Option<&str>,
+    conversation: Option<u64>,
+    wait: Duration,
+) -> io::Result<()> {
+    stream.set_read_timeout(Some(wait))?;
     stream.set_write_timeout(Some(TIMEOUT))?;
-    let handoff = Handoff {
+    stream.write_all(&line_of(&Handoff::Open {
         version: VERSION,
         files: files.iter().cloned().map(FilePath).collect(),
         token: token.map(str::to_owned),
-    };
-    let mut line = serde_json::to_vec(&handoff).map_err(io::Error::other)?;
-    line.push(b'\n');
-    stream.write_all(&line)?;
+        conversation,
+    })?)?;
     let mut answer = String::new();
     BufReader::new(stream.take(MAX_LINE)).read_line(&mut answer)?;
-    let reply: Reply = serde_json::from_str(&answer).map_err(io::Error::other)?;
+    accepted(answer.as_bytes()).map_err(io::Error::other)
+}
+
+pub(crate) fn line_of(value: &impl Serialize) -> io::Result<Vec<u8>> {
+    let mut line = serde_json::to_vec(value).map_err(io::Error::other)?;
+    line.push(b'\n');
+    Ok(line)
+}
+
+/// What asks a Glyph for its reports.
+pub(crate) fn watch_line() -> io::Result<Vec<u8>> {
+    line_of(&Handoff::Watch { version: VERSION })
+}
+
+/// Whether the answer to the first line is a yes, else why not.
+pub(crate) fn accepted(answer: &[u8]) -> Result<(), String> {
+    let reply: Reply = serde_json::from_slice(answer).map_err(|err| err.to_string())?;
     if reply.ok {
         Ok(())
     } else {
-        Err(io::Error::other(
-            reply.error.unwrap_or_else(|| "refused".to_owned()),
-        ))
+        Err(reply.error.unwrap_or_else(|| "refused".to_owned()))
     }
 }
 
-type Deliver = Box<dyn Fn(Joined) + Send>;
+/// Has the Glyph listening at `path` open a window that takes the focus with
+/// `token` and shows the conversation, if one is given.
+pub(crate) fn go_to(
+    path: &Path,
+    conversation: Option<u64>,
+    token: Option<&str>,
+) -> Result<(), String> {
+    UnixStream::connect(path)
+        .and_then(|stream| hand_off(stream, &[], token, conversation, SHOW_WAIT))
+        .map_err(|err| match err.kind() {
+            io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound => {
+                "that Glyph has ended".to_owned()
+            }
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => {
+                "that Glyph does not answer".to_owned()
+            }
+            _ => err.to_string(),
+        })
+}
+
+type Deliver = Box<dyn Fn(Arrival) + Send>;
 
 /// Hand-offs answered before the editor can take them, then where they
 /// go.
 #[derive(Default)]
 struct Inbox {
-    held: Vec<Joined>,
+    held: Vec<Arrival>,
     deliver: Option<Deliver>,
 }
 
 impl Inbox {
-    fn take(&mut self, joined: Joined) {
+    fn take(&mut self, arrival: Arrival) {
         match &self.deliver {
-            Some(deliver) => deliver(joined),
-            None => self.held.push(joined),
+            Some(deliver) => deliver(arrival),
+            None => self.held.push(arrival),
         }
     }
 }
@@ -238,12 +325,16 @@ impl std::fmt::Debug for Listening {
 }
 
 impl Listening {
-    /// Hands each start's files to `deliver`, the ones answered so far
-    /// first.
-    pub(crate) fn deliver(&self, deliver: impl Fn(Joined) + Send + 'static) {
+    /// What tells this Glyph from the others running.
+    pub(crate) fn name(&self) -> Option<String> {
+        name_of(&self.path)
+    }
+
+    /// Hands what comes to `deliver`, what came so far first.
+    pub(crate) fn deliver(&self, deliver: impl Fn(Arrival) + Send + 'static) {
         let mut inbox = self.inbox.lock().unwrap_or_else(PoisonError::into_inner);
-        for joined in std::mem::take(&mut inbox.held) {
-            deliver(joined);
+        for arrival in std::mem::take(&mut inbox.held) {
+            deliver(arrival);
         }
         inbox.deliver = Some(Box::new(deliver));
     }
@@ -269,11 +360,11 @@ impl Owner {
                         break;
                     }
                     match stream {
-                        Ok(stream) => answer(&stream, uid, |joined| {
+                        Ok(stream) => answer(stream, uid, |arrival| {
                             taking
                                 .lock()
                                 .unwrap_or_else(PoisonError::into_inner)
-                                .take(joined);
+                                .take(arrival);
                         }),
                         Err(err) => debug!("start connection failed: {err}"),
                     }
@@ -299,10 +390,33 @@ impl Drop for Listening {
     }
 }
 
-/// Reads one start's line and answers it; a peer of another user, or a
-/// line that is not a hand-off of this version, is refused.
-fn answer(stream: &UnixStream, uid: Uid, joined: impl FnOnce(Joined)) {
-    match rustix::net::sockopt::socket_peercred(stream) {
+/// The name of the Glyph whose socket is at `path`; `None` for other files.
+pub(crate) fn name_of(path: &Path) -> Option<String> {
+    let name = path.file_name()?.to_str()?.strip_suffix(".sock")?;
+    let is_key = name.len() == 16 && name.bytes().all(|byte| byte.is_ascii_hexdigit());
+    is_key.then(|| name.to_owned())
+}
+
+/// Where the Glyph `name` listens.
+pub(crate) fn socket_of(dir: &Path, name: &str) -> PathBuf {
+    dir.join(format!("{name}.sock"))
+}
+
+fn reply(mut stream: &UnixStream, result: Result<(), String>) {
+    let reply = Reply {
+        ok: result.is_ok(),
+        error: result.err(),
+    };
+    if let Ok(line) = line_of(&reply) {
+        stream.write_all(&line).ok();
+    }
+}
+
+/// Reads the first line of a connection and answers it, but for a question
+/// about a conversation, which the editor answers; a peer of another user,
+/// or a line that is not a hand-off of this version, is refused.
+fn answer(stream: UnixStream, uid: Uid, take: impl FnOnce(Arrival)) {
+    match rustix::net::sockopt::socket_peercred(&stream) {
         Ok(peer) if peer.uid == uid => {}
         Ok(peer) => {
             warn!("refused a start of user {}", peer.uid.as_raw());
@@ -323,36 +437,35 @@ fn answer(stream: &UnixStream, uid: Uid, joined: impl FnOnce(Joined)) {
     let handed = read
         .map_err(|err| err.to_string())
         .and_then(|_| serde_json::from_str::<Handoff>(&line).map_err(|err| err.to_string()))
-        .and_then(|handoff| {
-            if handoff.version == VERSION {
-                Ok(handoff)
-            } else {
-                Err(format!("version {} is not {VERSION}", handoff.version))
-            }
+        .and_then(|handoff| match handoff.version() {
+            VERSION => Ok(handoff),
+            version => Err(format!("version {version} is not {VERSION}")),
         });
-    let reply = match handed {
-        Ok(handoff) => {
-            joined(Joined {
-                files: handoff.files.into_iter().map(|file| file.0).collect(),
-                token: handoff.token,
-            });
-            Reply {
-                ok: true,
-                error: None,
-            }
+    match handed {
+        Ok(Handoff::Open {
+            token,
+            conversation: Some(conversation),
+            ..
+        }) => take(Arrival::Show(Show {
+            conversation,
+            token,
+            asker: Asker(stream),
+        })),
+        Ok(Handoff::Open { files, token, .. }) => {
+            take(Arrival::Joined(Joined {
+                files: files.into_iter().map(|file| file.0).collect(),
+                token,
+            }));
+            reply(&stream, Ok(()));
+        }
+        Ok(Handoff::Watch { .. }) => {
+            reply(&stream, Ok(()));
+            take(Arrival::Watch(stream));
         }
         Err(error) => {
             warn!("refused a start: {error}");
-            Reply {
-                ok: false,
-                error: Some(error),
-            }
+            reply(&stream, Err(error));
         }
-    };
-    if let Ok(mut bytes) = serde_json::to_vec(&reply) {
-        bytes.push(b'\n');
-        let mut stream = stream;
-        stream.write_all(&bytes).ok();
     }
 }
 

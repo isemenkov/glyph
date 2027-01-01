@@ -2,6 +2,8 @@
 //! `sftp-server` here.
 
 use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use glyph_editor::PromptKind;
 
@@ -99,6 +101,23 @@ fn what_cannot_be_done_over_ssh_is_refused() {
     bench.until_message("project search is not available over ssh");
     bench.keys("esc space i n");
     assert_eq!(bench.message(), "agents are not available over ssh");
+}
+
+#[test]
+fn the_agents_of_editors_here_are_shown_over_ssh() {
+    let here = Setup::new();
+    let run = here.path("run");
+    let mut here = here.file("a.txt").running_in(&run).opened("a.txt");
+    let mut far = placed(setup().running_in(&run));
+    far.keys("space i L");
+    let limit = Instant::now() + Duration::from_secs(20);
+    while !far.doc_text().contains("\nproject  ") {
+        assert!(Instant::now() < limit, "{}", far.doc_text());
+        here.take();
+        far.take();
+        thread::sleep(Duration::from_millis(5));
+    }
+    assert_ne!(far.message(), "agents are not available over ssh");
 }
 
 #[test]

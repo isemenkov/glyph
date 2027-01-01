@@ -1023,7 +1023,7 @@ pub(crate) fn name_of(prompt: &str, chars: usize) -> String {
     plain(&out)
 }
 
-fn code(text: &str) -> String {
+pub(super) fn code(text: &str) -> String {
     if text.is_empty() || text.contains('`') {
         text.to_owned()
     } else {
