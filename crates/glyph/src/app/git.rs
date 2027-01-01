@@ -1,4 +1,3 @@
-use std::env;
 use std::path::PathBuf;
 
 use glyph_editor::{
@@ -6,6 +5,7 @@ use glyph_editor::{
 };
 use log::warn;
 
+use super::host::Host;
 use super::ssh::Route;
 use super::{Ctx, Then, follow};
 use crate::activity::{Guard, Loader, Shown, label, name};
@@ -39,9 +39,9 @@ pub(super) struct GitDomain {
 }
 
 impl GitDomain {
-    pub(super) fn new(groups: &Groups, loader: &Loader) -> Self {
+    pub(super) fn new(groups: &Groups, loader: &Loader, host: &Host) -> Self {
         let runner = || Runner::new(groups.clone());
-        let (sync, branch, conflict, reword) = sync_jobs(groups);
+        let (sync, branch, conflict, reword) = sync_jobs(groups, host);
         let stash = StashJobs::new(runner().untimed(), sync.busy());
         let mut domain = Self {
             base: Git::new(groups.clone()),
@@ -312,8 +312,8 @@ pub(super) const fn job_kind(outcome: &GitOutcome) -> Option<JobKind> {
 /// and its sockets in the runtime dir; when that cannot be made, nothing
 /// can be asked. Then the branch jobs and the continue and abort jobs,
 /// refused while a sync runs.
-fn sync_jobs(groups: &Groups) -> (SyncJobs, BranchJobs, OperationJobs, RewordJobs) {
-    let runtime = env::var_os("XDG_RUNTIME_DIR");
+fn sync_jobs(groups: &Groups, host: &Host) -> (SyncJobs, BranchJobs, OperationJobs, RewordJobs) {
+    let runtime = host.variable("XDG_RUNTIME_DIR");
     let sockets = match crate::askpass::socket_dir(runtime.as_deref(), rustix::process::getuid()) {
         Ok(dir) => Some(dir),
         Err(err) => {
@@ -323,7 +323,7 @@ fn sync_jobs(groups: &Groups) -> (SyncJobs, BranchJobs, OperationJobs, RewordJob
     };
     let sync = SyncJobs::new(
         Runner::new(groups.clone()).untimed(),
-        env::current_exe().ok(),
+        host.exe().ok(),
         sockets,
     );
     let branch = BranchJobs::new(Runner::new(groups.clone()).untimed(), sync.busy());

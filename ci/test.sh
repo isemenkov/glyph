@@ -1378,7 +1378,19 @@ cmin b_c" "$(cmd_batch 1 | grep -v '^==')"
 |---|---|---|---|
 | glyph-b | 300 | 190 | 63.3 % |
 | glyph-a | 200 | 199 | 99.5 % |
-| All | 500 | 389 | 77.8 % |" "$(main table "$work/coverage.json")"
+| All | 500 | 389 | 77.8 % |
+
+## Most lines not run
+
+| File | Lines | Not run |
+|---|---|---|
+| glyph-b/src/b.rs | 200 | 100 |
+| glyph-b/src/a.rs | 100 | 10 |
+| glyph-a/src/a.rs | 200 | 1 |" "$(main table "$work/coverage.json")"
+    jq -n '{data: [{files: [range(25) | {filename: "/w/crates/g/src/\(. + 10).rs", summary: {lines: {count: 50, covered: (if . < 3 then 50 else . end)}}}]}]}' >"$work/coverage-many.json"
+    many="$(main table "$work/coverage-many.json" | grep '^| g/')"
+    check "files with lines not run, at most 20" 20 "$(wc -l <<<"$many")"
+    check "the file with most of them first, covered ones left out" "| g/src/13.rs | 50 | 47 |" "$(head -n 1 <<<"$many")"
     (main --bogus >/dev/null 2>&1)
     check "unknown coverage argument refused" 2 $?
     (main table >/dev/null 2>&1)

@@ -852,6 +852,45 @@ mod tests {
     }
 
     #[test]
+    fn a_commit_is_read_file_by_file_and_a_missing_one_told() {
+        let (_dir, root) = repo_dir("git-log-commit", 1);
+        fs::write(root.join("new.txt"), "new\n").unwrap_or_else(|err| panic!("{err}"));
+        git(&root, &["add", "new.txt"]);
+        git(&root, &["commit", "-qm", "new"]);
+        let id = |rev: &str| {
+            glyph_git::ObjectId::parse(git(&root, &["rev-parse", rev]).trim())
+                .unwrap_or_else(|| panic!("{rev}"))
+        };
+        let jobs = GitLogJobs::new(Runner::new(Groups::default()));
+        let wake: WakeFn = Arc::new(|| {});
+        let workers: Workers<LogDone> = Workers::new(1, wake).unwrap_or_else(|err| panic!("{err}"));
+        let files = |commit: glyph_git::ObjectId, parent| {
+            jobs.read_commit(
+                &workers,
+                None,
+                GitRequest::CommitFiles {
+                    seq: 4,
+                    root: root.clone(),
+                    id: commit,
+                    parent,
+                },
+            );
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                if let Some(LogDone::CommitFiles { seq: 4, result }) = workers.take().pop() {
+                    return result;
+                }
+                assert!(Instant::now() < deadline);
+                thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let read = files(id("HEAD"), Some(id("HEAD~1"))).unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(read.len(), 1);
+        let missing = glyph_git::ObjectId::parse(&"a".repeat(40)).unwrap_or_else(|| panic!());
+        assert!(files(missing, None).is_err());
+    }
+
+    #[test]
     fn the_log_loads_in_batches_as_the_view_nears_the_end() {
         let (_dir, root) = repo_dir("git-log-batches", 7);
         let mut harness = Harness::new(&root, 2);

@@ -56,7 +56,6 @@ use crate::log_file::{FileLogger, PanicLog, StderrLogger};
 use crate::paths::{Paths, PathsError};
 use crate::recovery::Shared;
 use crate::undo::UndoFiles;
-use winit::window::ActivationToken;
 
 const USAGE: &str = "usage: glyph [--] [FILE | ssh://[USER@]HOST[:PORT][/PATH]]";
 
@@ -90,7 +89,7 @@ fn main() {
         .as_ref()
         .ok()
         .filter(|_| target.is_none())
-        .and_then(|dir| join_or_own(dir, file.as_deref(), activation.as_ref()));
+        .and_then(|dir| join_or_own(dir, file.as_deref(), activation.as_deref()));
     let shared = paths
         .as_ref()
         .ok()
@@ -108,13 +107,7 @@ fn main() {
     }
     let loaded = load_config(&paths, &mut editor, env_level);
     debug!("keymap has {} bindings", loaded.keymap.len());
-    editor.set_languages(laravel::languages(
-        &loaded.languages,
-        &loaded.settings.config.experimental,
-    ));
-    editor.set_snippets(loaded.snippets.values().flatten().cloned().collect());
-    editor.set_theme_names(loaded.theme_names);
-    editor.set_theme_name(loaded.settings.config.theme.clone());
+    use_config(&mut editor, &loaded);
     editor.set_home(env::var_os("HOME").map(PathBuf::from));
     let root = if target.is_some() {
         None
@@ -135,24 +128,27 @@ fn main() {
         snippets: loaded.snippets,
     };
     let run = app::run(
-        started,
-        forced_present_mode(),
-        config,
-        editor,
-        loaded.keymap,
-        file,
-        app::StateFiles {
-            log: log_path,
-            recovery: shared.clone(),
-            undo: undo_files(&paths, target.as_ref()),
-            groups,
-            agent_files: paths.as_ref().map_or_default(AgentFiles::of),
-            session: session_files,
-            workspace,
-            activation,
-            instance,
-            remote: target,
+        app::Start {
+            at: started,
+            config_files: config,
+            editor,
+            keymap: loaded.keymap,
+            file,
+            state: app::StateFiles {
+                log: log_path,
+                recovery: shared.clone(),
+                undo: undo_files(&paths, target.as_ref()),
+                groups,
+                agent_files: paths.as_ref().map_or_default(AgentFiles::of),
+                session: session_files,
+                workspace,
+                activation,
+                instance,
+                remote: target,
+            },
         },
+        forced_present_mode(),
+        app::Host::of_process(),
     );
     if let Err(message) = run {
         error!("{message}");
@@ -161,6 +157,17 @@ fn main() {
         log::logger().flush();
         process::exit(1);
     }
+}
+
+/// Gives the editor what of the config it holds itself.
+fn use_config(editor: &mut Editor, loaded: &config_files::Loaded) {
+    editor.set_languages(laravel::languages(
+        &loaded.languages,
+        &loaded.settings.config.experimental,
+    ));
+    editor.set_snippets(loaded.snippets.values().flatten().cloned().collect());
+    editor.set_theme_names(loaded.theme_names.clone());
+    editor.set_theme_name(loaded.settings.config.theme.clone());
 }
 
 /// The kept undo histories, for the files of `target` or local ones.
@@ -225,13 +232,12 @@ fn forced_present_mode() -> Option<wgpu::PresentMode> {
 fn join_or_own(
     dir: &Path,
     file: Option<&Path>,
-    activation: Option<&ActivationToken>,
+    activation: Option<&str>,
 ) -> Option<instance::Listening> {
     let runtime = env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
     let files: Vec<PathBuf> = file.map(Path::to_path_buf).into_iter().collect();
-    let token = activation.cloned().map(ActivationToken::into_raw);
     let root = walk::project_root(dir);
-    match instance::claim(runtime.as_deref(), &root, &files, token.as_deref()) {
+    match instance::claim(runtime.as_deref(), &root, &files, activation) {
         instance::Claim::Joined => {
             log::logger().flush();
             process::exit(0);

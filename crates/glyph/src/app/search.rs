@@ -22,11 +22,11 @@ use crate::words::{Indexes, WordsDone, WordsJob};
 #[derive(Debug, Default)]
 pub(super) struct SearchDomain {
     finder: Latest<FindJob>,
-    prompts: BTreeMap<u64, Arc<AtomicBool>>,
+    pub(super) prompts: BTreeMap<u64, Arc<AtomicBool>>,
     indexes: Indexes,
     ranker: Latest<RankJob>,
-    walks: BTreeMap<PickerId, Arc<AtomicBool>>,
-    greps: BTreeMap<PickerId, (u64, Arc<AtomicBool>)>,
+    pub(super) walks: BTreeMap<PickerId, Arc<AtomicBool>>,
+    pub(super) greps: BTreeMap<PickerId, (u64, Arc<AtomicBool>)>,
 }
 
 impl SearchDomain {

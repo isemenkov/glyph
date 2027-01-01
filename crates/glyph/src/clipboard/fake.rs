@@ -34,7 +34,7 @@ use wayland_server::{
 pub(super) const LIMIT: Duration = Duration::from_secs(10);
 
 /// The compositor; dropping it closes every client's socket.
-pub(super) struct Compositor {
+pub(crate) struct Compositor {
     handle: DisplayHandle,
     stop: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -53,7 +53,7 @@ impl ClientData for FakeClient {}
 type SourceMimes = Mutex<Vec<String>>;
 
 impl Compositor {
-    pub(super) fn start(data_control: bool) -> Self {
+    pub(crate) fn start(data_control: bool) -> Self {
         let mut display: Display<Fake> = Display::new().unwrap_or_else(|e| panic!("{e}"));
         let handle = display.handle();
         handle.create_global::<Fake, WlSeat, ()>(1, ());
@@ -77,7 +77,7 @@ impl Compositor {
         }
     }
 
-    pub(super) fn connect(&self) -> Connection {
+    pub(crate) fn connect(&self) -> Connection {
         let (server, client) = UnixStream::pair().unwrap_or_else(|e| panic!("{e}"));
         self.handle
             .clone()
@@ -273,7 +273,7 @@ impl Dispatch<ExtDataControlOfferV1, ExtDataControlSourceV1> for Fake {
 }
 
 /// Another app on the compositor, driven from the test thread.
-pub(super) struct App {
+pub(crate) struct App {
     queue: EventQueue<AppState>,
     state: AppState,
     qh: QueueHandle<AppState>,
@@ -283,7 +283,7 @@ pub(super) struct App {
 
 /// What the app's sources do when asked for their text.
 #[derive(Debug, Clone)]
-pub(super) enum Serve {
+pub(crate) enum Serve {
     Text(String),
     /// Keep the pipe open and write nothing.
     Silent,
@@ -297,7 +297,7 @@ struct AppState {
 }
 
 impl App {
-    pub(super) fn connect(compositor: &Compositor) -> Self {
+    pub(crate) fn connect(compositor: &Compositor) -> Self {
         let conn = compositor.connect();
         let (globals, mut queue) =
             registry_queue_init::<AppState>(&conn).unwrap_or_else(|e| panic!("{e}"));
@@ -322,13 +322,13 @@ impl App {
         }
     }
 
-    pub(super) fn roundtrip(&mut self) {
+    pub(crate) fn roundtrip(&mut self) {
         self.queue
             .roundtrip(&mut self.state)
             .unwrap_or_else(|e| panic!("{e}"));
     }
 
-    pub(super) fn copy(&mut self, primary: bool, mimes: &[&str], serve: Serve) {
+    pub(crate) fn copy(&mut self, primary: bool, mimes: &[&str], serve: Serve) {
         let source = self.manager.create_data_source(&self.qh, serve);
         for mime in mimes {
             source.offer((*mime).to_owned());
@@ -349,7 +349,7 @@ impl App {
             .map_or_default(|mimes| mimes.lock().unwrap_or_else(PoisonError::into_inner).clone())
     }
 
-    pub(super) fn paste(&mut self, primary: bool, mime: &str) -> String {
+    pub(crate) fn paste(&mut self, primary: bool, mime: &str) -> String {
         self.roundtrip();
         let offer = self.state.offers[usize::from(primary)]
             .clone()

@@ -213,11 +213,37 @@ left to `CI`.
 
 ## Deviations
 
-None yet.
+| Planned | Implemented | Why |
+|---|---|---|
+| `Host` gives `HOME`, the runtime directory, the executable, `xdg-open` | Also every other environment variable that is read, those of agent accounts among them, `ssh` and the agent's program | Tests put scripts in their place |
+| `App::new` split from `run` in `app.rs` | `run` is in `app/window.rs`; events reach `App` as an `Event` of its own; `use_config` in `main.rs` is shared with the harness | The event loop stays on winit's side |
+| The fake needs no GPU | It opens the software adapter for the first logo image | Only a renderer makes an image's id |
+| `run` and the tests start alike | System fonts are loaded in `run` alone; tests have the bundled ones | The same on each machine |
+| File operations and their undo | Operations, and the undo history kept with a file; trashing is not tested | Operations have no undo; the trash is found by the real environment |
+| Questions of `ssh` through a script | Given to `App` as events | The askpass program is tested in `askpass.rs` |
+| `merge_lenses` tested in `lsp/gather.rs` | In `lsp/tests.rs`, with two servers | It needs servers |
+| `find` in `laravel.rs` | Not its branch where `docker compose` answers | No docker in the dev container |
+| Profile name without `%p`, if faster with the same table | Left as it is. On `glyph` alone the JSON report takes 0.9 s in place of 13.9 s (26 files of 39 MB, not 952 of 1.9 GB), but `lsp/convert.rs`, `requests.rs` and `answer.rs` lost lines in both runs without `%p` that were compared, about 40 in all, and in none of three with it | The table must be the same; why the lines are lost is not known |
+| The new tests add less than 20 s to the 106 s of `glyph` | 148 tests add 82 s, summed over tests, on two threads under coverage: about 41 s of the job | Each starts a whole Glyph, 0.2 s at the least. No single test stands out, so fewer seconds means fewer tests |
+| Phase A tried by hand | Tried in a headless `sway` in a throw-away container: typing, two windows, resize, scale 2, closing with unsaved text once and twice, saving, `:profile`. Left: the pointer, the input method, and the times of `:profile` against the version before | The compositor gave Glyph no pointer; a software GPU says nothing of times |
 
 ## Status
 
-Planned.
+Done as 0.14.1 (untagged), but for what needs the maintainer: the rest of
+the try by hand, a push for `CI`, and then a `Coverage` run on `master`.
+
+Measured locally: `glyph` 89.0 % (was 76.1 %), 3696 lines not run;
+`app.rs` and `app/` 79.5 %, or 83 % without `app/window.rs`, which is the
+winit and wgpu side. The estimates were 88 % and 80 %. Most of what is left is
+in `git.rs` (205), `app/window.rs` (193), `app/session.rs` (161),
+`app/file.rs` (149) and `grep.rs` (134, mostly `timed`).
+
+Found by the new tests and the reading for them, not fixed here:
+
+- In insert mode the input method stays on while a question or a password
+  prompt of `ssh` is open, so it can see a password typed.
+- Text from the input method is dropped in the prompts for a branch's new
+  name and for a stash message.
 
 | Deferred | Why | Where it would go |
 |---|---|---|

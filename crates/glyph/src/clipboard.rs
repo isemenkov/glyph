@@ -3,7 +3,7 @@
 //! connection, and data-control needs no window focus or serial.
 
 #[cfg(test)]
-mod fake;
+pub(crate) mod fake;
 #[cfg(test)]
 mod tests;
 

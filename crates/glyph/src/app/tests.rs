@@ -1,6 +1,18 @@
 use super::*;
 use glyph_core::Rope;
 
+mod files;
+mod git;
+mod harness;
+mod input;
+mod jobs;
+mod pointer;
+mod remote;
+mod search;
+mod session;
+mod switch;
+mod windows;
+
 #[test]
 fn the_input_method_takes_text_prompts_only() {
     use glyph_editor::{SearchKind, ShellAction, TagAction};
@@ -90,10 +102,10 @@ fn default_colors_are_the_default_theme() {
 fn jump_labels_follow_the_config_on_start_and_reload() {
     let mut editor = Editor::with_builtin_commands();
     let mut config = Config::defaults();
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert_eq!(editor.jump_labels(), config.jump_labels.as_slice());
     config.jump_labels = vec!['a', 'o', 'e'];
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert_eq!(editor.jump_labels(), ['a', 'o', 'e']);
 }
 
@@ -101,10 +113,10 @@ fn jump_labels_follow_the_config_on_start_and_reload() {
 fn search_labels_follow_the_config_on_start_and_reload() {
     let mut editor = Editor::with_builtin_commands();
     let mut config = Config::defaults();
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert!(!editor.search_labels());
     config.search_labels = true;
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert!(editor.search_labels());
 }
 
@@ -112,10 +124,10 @@ fn search_labels_follow_the_config_on_start_and_reload() {
 fn code_blocks_follow_the_config_on_start_and_reload() {
     let mut editor = Editor::with_builtin_commands();
     let mut config = Config::defaults();
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert!(editor.code_blocks_on());
     config.code_blocks = false;
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert!(!editor.code_blocks_on());
 }
 
@@ -123,7 +135,7 @@ fn code_blocks_follow_the_config_on_start_and_reload() {
 fn inline_diagnostics_come_from_the_config_and_reload_keeps_the_toggle() {
     let mut editor = Editor::with_builtin_commands();
     let mut config = Config::defaults();
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert_eq!(editor.inline_diagnostics(), InlineDiagnostics::default());
     config.diagnostics = glyph_config::Diagnostics {
         cursor_line: Threshold::Hint,
@@ -131,7 +143,7 @@ fn inline_diagnostics_come_from_the_config_and_reload_keeps_the_toggle() {
         end_of_line: Threshold::Off,
     };
     editor.set_inline_diagnostics_shown(false);
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert_eq!(
         editor.inline_diagnostics(),
         InlineDiagnostics {
@@ -158,13 +170,13 @@ fn breadcrumb_symbols_are_kept_unless_breadcrumbs_are_off() {
     let mut editor = Editor::with_builtin_commands();
     let mut config = Config::defaults();
     assert!(!editor.breadcrumbs_on());
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert!(editor.breadcrumbs_on());
     config.breadcrumbs = Breadcrumbs::Symbols;
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert!(editor.breadcrumbs_on());
     config.breadcrumbs = Breadcrumbs::Off;
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert!(!editor.breadcrumbs_on());
 }
 
@@ -172,11 +184,11 @@ fn breadcrumb_symbols_are_kept_unless_breadcrumbs_are_off() {
 fn color_preview_comes_from_the_config_and_reload_keeps_the_toggle() {
     let mut editor = Editor::with_builtin_commands();
     let mut config = Config::defaults();
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert!(editor.color_preview());
     config.color_preview = false;
     editor.set_color_preview_shown(false);
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert!(!editor.color_preview());
     assert!(!editor.color_preview_shown());
 }
@@ -185,17 +197,17 @@ fn color_preview_comes_from_the_config_and_reload_keeps_the_toggle() {
 fn inlay_hints_come_from_the_config_and_a_new_value_ends_the_toggle() {
     let mut editor = Editor::with_builtin_commands();
     let mut config = Config::defaults();
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert!(!editor.inlay_hints());
     editor.set_inlay_hints_toggled(Some(true));
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert!(editor.inlay_hints(), "a reload keeps the toggle");
     config.lsp.inlay_hints = true;
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert_eq!(editor.inlay_hints_toggled(), None);
     assert!(editor.inlay_hints());
     config.lsp.inlay_hints = false;
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert!(!editor.inlay_hints());
 }
 
@@ -493,10 +505,10 @@ fn word_completion_follows_the_config() {
     assert!(completion_settings(&config).words);
     let mut editor = Editor::with_builtin_commands();
     config.word_completion = false;
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert!(!editor.popups().settings().words);
     config.word_completion = true;
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert!(editor.popups().settings().words);
 }
 
@@ -506,10 +518,10 @@ fn syntax_completion_follows_the_config() {
     assert!(completion_settings(&config).syntax);
     let mut editor = Editor::with_builtin_commands();
     config.syntax_completion = false;
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert!(!editor.popups().settings().syntax);
     config.syntax_completion = true;
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert!(editor.popups().settings().syntax);
 }
 
@@ -519,10 +531,10 @@ fn path_completion_follows_the_config() {
     assert!(completion_settings(&config).paths);
     let mut editor = Editor::with_builtin_commands();
     config.path_completion = false;
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert!(!editor.popups().settings().paths);
     config.path_completion = true;
-    apply_settings(&mut editor, &config);
+    apply_settings(&mut editor, &config, &Host::of_process());
     assert!(editor.popups().settings().paths);
 }
 

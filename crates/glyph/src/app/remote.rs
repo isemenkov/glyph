@@ -11,6 +11,7 @@ use glyph_editor::{Answer, Place, ProjectOpen, RemoteRequest};
 use glyph_remote::{Target, TargetPath};
 use log::{debug, info, warn};
 
+use super::host::Host;
 use super::ssh::Route;
 use super::{App, Ctx, Then};
 use crate::activity::{Guard, Loader, Shown};
@@ -128,7 +129,7 @@ impl RemoteDomain {
             return;
         };
         let target = remote.target.authority();
-        let runtime = env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+        let runtime = ctx.host.runtime();
         let token: Option<String> = None;
         let files: Vec<PathBuf> = place.file.iter().cloned().collect();
         let fallback = place.clone();
@@ -389,7 +390,7 @@ impl App {
 
     /// Starts a Glyph on `target` in `dir`.
     pub(super) fn launch_ssh(&mut self, dir: &Path, target: &str, token: Option<&str>) {
-        let started = env::current_exe().and_then(|exe| {
+        let started = self.host.exe().and_then(|exe| {
             let mut command = crate::project::command(&exe, dir, token);
             command.arg("--").arg(target);
             crate::project::start(command)
@@ -431,7 +432,7 @@ pub(super) const fn route(request: &RemoteRequest) -> Route {
 
 /// Reads the ssh config's hosts on a worker for the target prompt.
 fn read_ssh_hosts(ctx: &mut Ctx<'_>, seq: u64) {
-    let home = env::var_os("HOME").map(PathBuf::from);
+    let home = ctx.host.home();
     let started = ctx.workers.blocking(
         move || {
             Outcome::Remote(RemoteOutcome::SshHosts {
@@ -459,6 +460,7 @@ pub(super) fn client(
     groups: crate::lsp::Groups,
     spawner: &Spawner<Outcome>,
     loader: Loader,
+    host: &Host,
 ) -> Arc<Client> {
     let events = {
         let spawner = spawner.clone();
@@ -468,10 +470,10 @@ pub(super) fn client(
             ))));
         })
     };
-    let runtime = env::var_os("XDG_RUNTIME_DIR");
+    let runtime = host.variable("XDG_RUNTIME_DIR");
     let uid = rustix::process::getuid();
     let asker = match (
-        env::current_exe(),
+        host.exe(),
         crate::askpass::socket_dir(runtime.as_deref(), uid),
     ) {
         (Ok(program), Ok(sockets)) => {
@@ -497,7 +499,10 @@ pub(super) fn client(
     };
     Client::new(
         target.host.clone(),
-        Spawn::ssh(target),
+        Spawn {
+            program: host.ssh.clone().into(),
+            ..Spawn::ssh(target)
+        },
         asker,
         groups,
         events,

@@ -4,6 +4,18 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.1] - 2027-01-01 (untagged)
+
+### Added
+
+- The coverage report names the 20 files with the most lines no test runs.
+
+### Changed
+
+- The part of Glyph between its windows and the editor is tested without a
+  display: windows, keys, the pointer, files, sessions, Git, searches and
+  remote projects. Nothing changes in use.
+
 ## [0.14.0] - 2027-01-01 (untagged)
 
 ### Added

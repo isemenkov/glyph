@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Instant, SystemTime};
-use std::{env, fs, io};
+use std::{fs, io};
 
 use glyph_editor::{
     DocumentId, Editor, FileRequest, PickerId, Place, PreviewFile, ProjectAt, UndoSnapshot, hex,
@@ -361,7 +361,7 @@ impl FileDomain {
 
     /// Starts a save, unless one of the document runs or it is refused.
     fn save(&mut self, ctx: &mut Ctx<'_>, request: FileRequest) {
-        let home = env::var_os("HOME");
+        let home = ctx.host.variable("HOME");
         if let Some(job) = self.disk.save(ctx.editor, request, home.as_deref()) {
             self.start_save(ctx, job);
         }
@@ -614,7 +614,7 @@ impl App {
         let resolved = if self.backend.is_remote() {
             self.remote_typed(typed)
         } else {
-            paths::typed(typed, env::var_os("HOME").as_deref())
+            paths::typed(typed, self.host.variable("HOME").as_deref())
         };
         let path = match resolved {
             Ok(path) => path,
@@ -644,7 +644,7 @@ impl App {
         let home = if self.backend.is_remote() {
             self.remote.home.clone()
         } else {
-            env::var_os("HOME").map(PathBuf::from)
+            self.host.home()
         };
         let window = self.editor.active_window();
         let epoch = self.session.switch.epoch();

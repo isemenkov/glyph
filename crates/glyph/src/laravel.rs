@@ -349,4 +349,58 @@ mod tests {
             })]
         );
     }
+
+    #[test]
+    fn a_root_whose_compose_project_cannot_be_read_goes_without_a_service() {
+        let dir = crate::test_dir::TestDir::new("laravel-bad-compose");
+        std::fs::write(dir.path().join("compose.yaml"), "services: [")
+            .unwrap_or_else(|err| panic!("{err}"));
+        let php = Laravel::new(Groups::default()).php;
+        assert!(matches!(php.find(dir.path()), Found::None));
+    }
+
+    #[test]
+    fn the_routes_open_as_places_and_their_lack_is_told() {
+        let mut editor = Editor::with_builtin_commands();
+        let root = Path::new("/w");
+        let mut show = |answer: Result<&str, &str>| {
+            let answer = answer
+                .map(|json| RawJson(json.to_owned()))
+                .map_err(str::to_owned);
+            show_routes(&mut editor, root, None, answer);
+            (
+                editor.message().unwrap_or_default().to_owned(),
+                editor.picker().map(glyph_editor::Picker::total),
+            )
+        };
+        assert_eq!(
+            show(Err("it ended")),
+            ("cannot list the routes: it ended".to_owned(), None)
+        );
+        let (message, _) = show(Ok("{}"));
+        assert!(
+            message.starts_with("cannot list the routes: unreadable routes"),
+            "{message}"
+        );
+        assert_eq!(
+            show(Ok(r#"[{"uri":"/up"}]"#)),
+            ("no routes found".to_owned(), None)
+        );
+        let (_, rows) = show(Ok(
+            r#"[{"method":"GET","uri":"/","filename":"routes/web.php","line":3},{"uri":"/up"},{"method":"POST","uri":"/a","name":"a","action":"A@b","filename":"app/A.php","line":9}]"#,
+        ));
+        assert_eq!(rows, Some(2));
+    }
+
+    #[test]
+    fn a_document_without_the_server_has_no_routes() {
+        let mut editor = Editor::with_builtin_commands();
+        let mut lsp = Lsp::new(Groups::default());
+        let laravel = Laravel::new(Groups::default());
+        let document = editor.focused_view().document();
+        laravel.run(&mut lsp, &mut editor, "exp_other", document);
+        assert_eq!(editor.message(), None);
+        laravel.run(&mut lsp, &mut editor, ROUTES, document);
+        assert!(editor.message().is_some());
+    }
 }

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Line coverage of the workspace's tests, run by `make coverage` and the
 # Coverage workflow in the dev container. Writes the HTML report to
-# coverage/html/ and a Markdown table per crate to coverage/summary.md.
+# coverage/html/ and Markdown tables, per crate and of the files with the
+# most lines not run, to coverage/summary.md.
 # Reports only: no threshold.
 set -euo pipefail
 
@@ -10,7 +11,7 @@ usage() {
 }
 
 # The table of `cargo llvm-cov report --json --summary-only` output, least
-# covered crate first.
+# covered crate first, then of the 20 files with the most lines not run.
 table() {
     printf '## Line coverage\n\n| Crate | Lines | Covered | Share |\n|---|---|---|---|\n'
     jq -r '
@@ -24,6 +25,15 @@ table() {
             | sort_by(if .count == 0 then 2 else .covered / .count end)
             | .[] | row(.crate)),
           ({count: (map(.count) | add // 0), covered: (map(.covered) | add // 0)} | row("All"))
+    ' "$1"
+    printf '\n## Most lines not run\n\n| File | Lines | Not run |\n|---|---|---|\n'
+    jq -r '
+        [.data[0].files[]
+            | {file: (.filename | capture("/crates/(?<file>.*)").file), lines: .summary.lines.count}
+                + {missed: (.summary.lines.count - .summary.lines.covered)}
+            | select(.missed > 0)]
+        | sort_by(-.missed, .file)[:20][]
+        | "| \(.file) | \(.lines) | \(.missed) |"
     ' "$1"
 }
 

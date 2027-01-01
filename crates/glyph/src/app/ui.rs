@@ -1,5 +1,5 @@
 use std::ops::RangeInclusive;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -8,9 +8,9 @@ use glyph_editor::{PasteError, Place, SelectionTarget, UiRequest};
 use glyph_render::{Image, TextSystem};
 use log::{debug, info, warn};
 use wayland_client::Connection;
-use winit::event_loop::ActiveEventLoop;
 
 use super::ssh::Route;
+use super::window::Desktop;
 use super::{App, Ctx, Then, follow, measure, text_settings};
 use crate::activity::{Guard, Shown};
 use crate::clipboard::{Clipboard, ClipboardEvent, PASTE_TIMEOUT};
@@ -22,7 +22,7 @@ use crate::{config_files, link, project};
 /// The clipboard, the timings and the log.
 #[derive(Debug)]
 pub(super) struct UiDomain {
-    clipboard: Clipboard,
+    pub(super) clipboard: Clipboard,
     /// The system paste input waits for, and when it gives up.
     pub(super) paste_deadline: Option<(u64, Instant)>,
     pasting: Option<Guard>,
@@ -92,7 +92,7 @@ impl App {
         }
     }
 
-    pub(super) fn ui_finished(&mut self, event_loop: &ActiveEventLoop, outcome: UiOutcome) {
+    pub(super) fn ui_finished(&mut self, desktop: &mut dyn Desktop, outcome: UiOutcome) {
         match outcome {
             UiOutcome::Fonts(Ok(text)) => {
                 debug!(
@@ -106,7 +106,7 @@ impl App {
                 self.redraw_soon();
             }
             UiOutcome::Fonts(Err(message)) => {
-                self.fail(event_loop, format!("cannot load fonts: {message}"));
+                self.fail(desktop, format!("cannot load fonts: {message}"));
             }
             UiOutcome::Clipboard(event) => self.clipboard(event),
             UiOutcome::Logo(window, result) => self.logo_decoded(window, result),
@@ -263,13 +263,9 @@ fn located(ctx: &mut Ctx<'_>, path: Result<String, String>, lines: &[RangeInclus
 
 /// Starts the browser opener on a worker, since a spawn can block.
 fn open_link(ctx: &mut Ctx<'_>, url: String) {
+    let opener = ctx.host.opener.clone();
     let started = ctx.workers.blocking(
-        move || {
-            Outcome::Ui(UiOutcome::LinkOpened(link::open(
-                Path::new(link::OPENER),
-                &url,
-            )))
-        },
+        move || Outcome::Ui(UiOutcome::LinkOpened(link::open(&opener, &url))),
         |message| {
             Outcome::Ui(UiOutcome::LinkOpened(Err(format!(
                 "{} failed: {message}",

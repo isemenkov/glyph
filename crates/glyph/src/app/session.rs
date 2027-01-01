@@ -6,11 +6,10 @@ use std::time::Instant;
 
 use glyph_config::Languages;
 use glyph_editor::{DockSide, ProjectAt, ProjectOpen, SessionRequest, SettingChange};
-use log::{LevelFilter, debug, info, warn};
-use winit::event_loop::AsyncRequestSerial;
-use winit::platform::startup_notify::WindowExtStartupNotify;
+use log::{LevelFilter, info, warn};
 
 use super::ssh::Route;
+use super::window::TokenId;
 use super::{App, ConfigFiles, Ctx, apply_settings, measure, options, text_settings, theme};
 use crate::activity::{Guard, Shown, label};
 use crate::config_files::{self, Changes, Loaded as ConfigLoaded, Read, Settings, Snippets};
@@ -64,7 +63,7 @@ impl ConfigState {
 pub(super) struct Launch {
     pub(super) root: PathBuf,
     pub(super) how: ProjectOpen,
-    pub(super) serial: AsyncRequestSerial,
+    pub(super) token: TokenId,
     pub(super) deadline: Instant,
     pub(super) shown: Guard,
 }
@@ -689,7 +688,7 @@ impl App {
         let old = std::mem::replace(&mut self.session.config.settings, settings);
         let config = self.session.config.settings.config.clone();
         if old.config != config {
-            apply_settings(&mut self.editor, &config);
+            apply_settings(&mut self.editor, &config, &self.host);
             log::set_max_level(log_file::effective_level(
                 self.session.config.env_level,
                 config.log_level,
@@ -781,23 +780,17 @@ impl App {
     /// Asks the shown window for a token the project's window takes the
     /// focus with, or goes on at once without a window or token support.
     pub(super) fn ask_launch_token(&mut self, root: PathBuf, how: ProjectOpen, shown: Guard) {
-        let asked = self.running.as_ref().map(|running| {
-            running
-                .window
-                .request_activation_token()
-                .inspect_err(|err| debug!("no activation token: {err}"))
-        });
-        match asked {
-            Some(Ok(serial)) => {
+        match self.ask_token() {
+            Some(token) => {
                 self.session.launch = Some(Launch {
                     root,
                     how,
-                    serial,
+                    token,
                     deadline: Instant::now() + project::TOKEN_WAIT,
                     shown,
                 });
             }
-            Some(Err(_)) | None => self.launched(&root, how, None, shown),
+            None => self.launched(&root, how, None, shown),
         }
     }
 
@@ -821,8 +814,10 @@ impl App {
     /// Starts a Glyph in `root`, or hands a window to the one running
     /// there; this one stays.
     fn launch(&mut self, root: &Path, token: Option<&str>) {
-        let started =
-            env::current_exe().and_then(|exe| project::start(project::command(&exe, root, token)));
+        let started = self
+            .host
+            .exe()
+            .and_then(|exe| project::start(project::command(&exe, root, token)));
         let label = self.editor.root_label(root);
         match started {
             Ok(()) => {
@@ -869,7 +864,7 @@ impl App {
     /// Asks the socket of `root`'s project on a worker whether a Glyph
     /// runs there, handing it `token` if so.
     fn claim(&mut self, root: PathBuf, token: Option<String>, shown: Guard) {
-        let runtime = env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+        let runtime = self.host.runtime();
         let project = walk::project_root(&root);
         let wanted = root.clone();
         let failed = root.clone();

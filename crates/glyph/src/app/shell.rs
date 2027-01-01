@@ -15,7 +15,7 @@ use crate::shell::{ShellJob, Stop};
 #[derive(Debug)]
 pub(super) struct ShellDomain {
     groups: Groups,
-    running: BTreeMap<u64, Stop>,
+    pub(super) running: BTreeMap<u64, Stop>,
 }
 
 impl ShellDomain {

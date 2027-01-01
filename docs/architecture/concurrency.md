@@ -56,6 +56,16 @@ The terminal blueprint's `tokio` is not used.
     `file_finished`, …), since some of their arms work on the windows
     and several domains at once (opening a file, switching project,
     applying a config).
+  - `App` sees no window system (change
+    [378](../plans/changes/378-app-tests-without-a-window.md)).
+    `app/window.rs` holds the `winit` side: `run`, the
+    `ApplicationHandler`, which turns each `WindowEvent` into an
+    `Event` of ours, and the two traits `App` is handed, `Desktop` (opens
+    windows, ends the loop, sets the next wake-up) and `Screen` (one
+    window with its renderer). What `App` reads of the process, its
+    environment, its own path and the programs it starts (`xdg-open`,
+    `ssh`, `claude`), is in `Host` (`app/host.rs`). The tests give both
+    sides fakes ([testing.md](testing.md#the-app-without-a-window)).
   - Channel: `smol::channel` (the `async-channel` re-export): async
     jobs can `send().await`, the UI thread drains with `try_recv`.
   - Wake: the proxy carries only a unit `Wake`, results stay on the

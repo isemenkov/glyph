@@ -10,12 +10,10 @@ use glyph_config::{
 use glyph_editor::edit::words::WordSet;
 use glyph_editor::{
     Axis, ChangesBase, CompletionSettings, DockSide, DocumentId, Editor, EditorError, ExplorerMode,
-    FileRequest, Focus, InlineDiagnostics, Keymap, Measure, Mode, PanelSettings, Place,
+    FileRequest, Focus, InlineDiagnostics, KeyPress, Keymap, Measure, Mode, PanelSettings, Place,
     ProjectOpen, PromptKind, Request, Severity, Unit, Workspace, grapheme_column,
 };
-use glyph_render::{
-    Drawn, Gpu, Rect, Renderer, Rgba, TextSettings, TextSystem, Viewport, WindowSurface,
-};
+use glyph_render::{Drawn, Rect, Rgba, TextSettings, TextSystem};
 use glyph_ui::{
     Bar, BreadcrumbsMode, CommentBox, Compositor, DashboardBox, DockPane, FrameInput, HBar, Hit,
     LineNumbers as UiLineNumbers, Minibuffer, Options, Panes, Picker as PickerBox, Popup,
@@ -23,14 +21,8 @@ use glyph_ui::{
 };
 use log::{LevelFilter, debug, info, warn};
 use wgpu::PresentMode;
-use winit::application::ApplicationHandler;
-use winit::dpi::{LogicalPosition, LogicalSize};
-use winit::event::{ElementState, Ime, KeyEvent, MouseButton, MouseScrollDelta, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, AsyncRequestSerial, ControlFlow, EventLoop};
+use winit::event::{ElementState, MouseButton, MouseScrollDelta};
 use winit::keyboard::ModifiersState;
-use winit::platform::startup_notify::{WindowAttributesExtStartupNotify, WindowExtStartupNotify};
-use winit::platform::wayland::WindowAttributesExtWayland;
-use winit::window::{ActivationToken, CursorIcon, Window, WindowId};
 
 use crate::activity::{Guard, Loader};
 use crate::agent::{AgentFiles, accounts};
@@ -45,8 +37,8 @@ use crate::profile::{FrameSample, JobKind};
 use crate::recovery::Shared;
 use crate::remote::{Backend, Remote};
 use crate::undo::UndoFiles;
-use crate::workers::{WakeFn, Workers};
-use crate::{keys, project};
+use crate::workers::Workers;
+use crate::{clipboard::Clipboard, project};
 
 /// Calls a domain's method, or with `app, job(..)` a function keeping no
 /// state, with the parts of `App` every domain works with, then does
@@ -65,6 +57,7 @@ macro_rules! domain {
             workers: &$app.workers,
             loader: &$app.loader,
             backend: &$app.backend,
+            host: &$app.host,
             then: Vec::new(),
         };
         let answer = $call;
@@ -77,6 +70,7 @@ macro_rules! domain {
 pub(crate) mod agent;
 pub(crate) mod file;
 pub(crate) mod git;
+mod host;
 pub(crate) mod lsp;
 pub(crate) mod remote;
 pub(crate) mod search;
@@ -85,10 +79,12 @@ pub(crate) mod shell;
 mod ssh;
 pub(crate) mod syntax;
 pub(crate) mod ui;
+mod window;
 
 use self::agent::AgentDomain;
 use self::file::{FileDomain, SaveWait};
 use self::git::GitDomain;
+pub(crate) use self::host::Host;
 use self::lsp::LspDomain;
 use self::remote::RemoteDomain;
 pub(crate) use self::remote::RemoteEvent;
@@ -96,122 +92,23 @@ use self::search::SearchDomain;
 use self::session::{ConfigState, SessionDomain};
 use self::shell::ShellDomain;
 use self::syntax::SyntaxDomain;
-use self::ui::{UiDomain, connect_clipboard, load_fonts};
+use self::ui::UiDomain;
+pub(crate) use self::window::run;
+use self::window::{Desktop, Event, Screen, ScreenId, TokenId};
 
 const WORKER_THREADS: usize = 2;
 /// How long one step of a spinner shows.
 const SPIN_STEP: Duration = Duration::from_millis(100);
 
-pub(crate) fn run(
-    started: Instant,
-    forced: Option<PresentMode>,
-    config_files: ConfigFiles,
-    editor: Editor,
-    keymap: Keymap,
-    file: Option<PathBuf>,
-    state: StateFiles,
-) -> Result<(), String> {
-    let StateFiles {
-        log,
-        recovery: shared,
-        undo,
-        groups,
-        agent_files,
-        session,
-        workspace,
-        activation,
-        instance,
-        remote,
-    } = state;
-    let event_loop = EventLoop::<Wake>::with_user_event()
-        .build()
-        .map_err(|e| format!("cannot connect to the Wayland display: {e}"))?;
-    let proxy = event_loop.create_proxy();
-    let wake: WakeFn = Arc::new(move || {
-        // Closed only once the event loop has exited, when no result is wanted.
-        proxy.send_event(Wake).ok();
-    });
-    let workers = Workers::new(WORKER_THREADS, wake)?;
-    if let Some(listening) = &instance {
-        let spawner = workers.spawner();
-        listening.deliver(move |joined| {
-            spawner.deliver(Outcome::Session(SessionOutcome::Joined(joined)));
-        });
-    }
-    let clipboard = connect_clipboard(&workers);
-    let mut editor = editor;
-    editor.set_clipboard_available(clipboard.available());
-    let config_state = ConfigState::new(config_files);
-    let settings = &config_state.settings;
-    let config = &settings.config;
-    apply_settings(&mut editor, config);
-    editor.set_remote(remote.as_ref());
-    load_fonts(&workers, config)?;
-    let opening = file.is_some();
-    let theme = theme(&config.colors, &settings.syntax);
-    let (editor, mut compositor) = start_editor(editor, keymap, theme, file, workspace);
-    let ui_options = options(config);
-    compositor.set_options(ui_options);
-    let first = editor.active_window();
-    let loader = activity_loader(&workers);
-    let backend = match remote {
-        Some(target) => Backend::Remote(Remote {
-            client: remote::client(&target, groups.clone(), &workers.spawner(), loader.clone()),
-            target,
-        }),
-        None => Backend::Local,
-    };
-    let host = backend.host().map(str::to_owned);
-    let mut app = App {
-        started,
-        forced,
-        workers,
-        text: None,
-        gpu: None,
-        running: None,
-        shown: first,
-        parked: BTreeMap::new(),
-        focused: first,
-        unopened: Vec::new(),
-        window_tokens: Vec::new(),
-        ui_options,
-        blink: Blink::new(Instant::now()),
-        compositor,
-        modifiers: ModifiersState::empty(),
-        pointer: Pointer::default(),
-        pointer_on: config.mouse,
-        scroll_lines: config.scroll_lines,
-        ime: ImeState::default(),
-        key_at: None,
-        fatal: None,
-        quitting: None,
-        activation,
-        joined_tokens: BTreeMap::new(),
-        logo: Logo::default(),
-        backend,
-        spin: None,
-        git: GitDomain::new(&groups, &loader),
-        lsp: LspDomain::new(&groups, &editor, &config.experimental, &loader),
-        file: FileDomain::new(&groups, &loader, host, undo),
-        search: SearchDomain::default(),
-        syntax: SyntaxDomain::default(),
-        shell: ShellDomain::new(&groups),
-        agent: AgentDomain::new(&groups, agent_files),
-        remote: RemoteDomain::default(),
-        session: SessionDomain::new(config_state, shared.clone(), session, instance, opening),
-        ui: UiDomain::new(clipboard, log),
-        editor,
-        loader,
-    };
-    app.start_remote();
-    domain!(app.session.watch_config());
-    app.file.sweep_undo();
-    app.requests();
-    domain!(app.session.scan_recovery(false));
-    let ran = event_loop
-        .run_app(&mut app)
-        .map_err(|e| format!("the event loop failed: {e}"));
-    finish(app, ran, shared)
+/// What a start of Glyph brings.
+#[derive(Debug)]
+pub(crate) struct Start {
+    pub(crate) at: Instant,
+    pub(crate) config_files: ConfigFiles,
+    pub(crate) editor: Editor,
+    pub(crate) keymap: Keymap,
+    pub(crate) file: Option<PathBuf>,
+    pub(crate) state: StateFiles,
 }
 
 /// What starts the activities the loader shows.
@@ -283,7 +180,7 @@ pub(crate) struct StateFiles {
     pub(crate) agent_files: AgentFiles,
     pub(crate) session: Option<crate::session::Files>,
     pub(crate) workspace: Option<Workspace>,
-    pub(crate) activation: Option<ActivationToken>,
+    pub(crate) activation: Option<String>,
     /// The socket other starts in the project hand their files to.
     pub(crate) instance: Option<crate::instance::Listening>,
     /// The `ssh://` target of a remote Glyph.
@@ -473,7 +370,7 @@ pub(crate) fn theme(
 
 /// The `[panels]` settings of `config.toml`.
 /// Hands `editor` the settings of `config` it reads.
-fn apply_settings(editor: &mut Editor, config: &Config) {
+fn apply_settings(editor: &mut Editor, config: &Config, host: &Host) {
     editor.set_primary_selection(config.primary_selection);
     editor.set_auto_pairs(config.auto_pairs);
     editor.set_undo_history(config.undo_history);
@@ -494,7 +391,7 @@ fn apply_settings(editor: &mut Editor, config: &Config) {
     editor.set_completion_settings(completion_settings(config));
     editor.set_inline_diagnostics(inline_diagnostics(config));
     editor.set_agent_accounts(accounts::accounts(&config.agent_accounts, |name| {
-        std::env::var_os(name)
+        host.variable(name)
     }));
     editor.set_experiments(config.experimental.clone());
 }
@@ -653,10 +550,6 @@ const fn ime_prompt(kind: &PromptKind) -> bool {
     }
 }
 
-/// Wakes the event loop to take worker results.
-#[derive(Debug, Clone, Copy)]
-struct Wake;
-
 /// The profile row a job's outcome is timed under; `None` for results
 /// that are not one job's answer (language servers, file watches, the
 /// clipboard's own events).
@@ -683,6 +576,7 @@ struct Ctx<'a> {
     loader: &'a Loader,
     /// Where the files are.
     backend: &'a Backend,
+    host: &'a Host,
     then: Vec<Then>,
 }
 
@@ -726,13 +620,10 @@ fn follow(slot: &mut Option<Guard>, on: bool, loader: &Loader, label: &str) {
 #[derive(Debug)]
 struct App {
     started: Instant,
-    forced: Option<PresentMode>,
     workers: Workers<Outcome>,
     text: Option<TextSystem>,
-    /// The device every window draws with, from the first window opened.
-    gpu: Option<Gpu>,
     /// The OS window of the editor window `shown`, once open.
-    running: Option<Running>,
+    running: Option<Box<dyn Screen>>,
     /// The editor window whose parts `running`, `compositor`, `pointer`,
     /// `modifiers`, `ime` and `logo` are.
     shown: glyph_editor::WindowId,
@@ -742,9 +633,11 @@ struct App {
     focused: glyph_editor::WindowId,
     /// Editor windows waiting for their OS window, each with the token
     /// it takes the focus with.
-    unopened: Vec<(glyph_editor::WindowId, Option<ActivationToken>)>,
+    unopened: Vec<(glyph_editor::WindowId, Option<String>)>,
+    /// How many activation tokens were asked for, the number of the last.
+    tokens_asked: u64,
     /// Activation tokens asked for new windows, until their deadline.
-    window_tokens: Vec<(AsyncRequestSerial, glyph_editor::WindowId, Instant)>,
+    window_tokens: Vec<(TokenId, glyph_editor::WindowId, Instant)>,
     /// How windows are drawn, for the compositor of a new one.
     ui_options: Options,
     blink: Blink,
@@ -761,13 +654,14 @@ struct App {
     /// A quit asked for and waiting for saves; true when forced.
     quitting: Option<bool>,
     /// Given to the window when it opens.
-    activation: Option<ActivationToken>,
+    activation: Option<String>,
     /// The token of each window a joining start asked for.
     joined_tokens: BTreeMap<glyph_editor::WindowId, String>,
     logo: Logo,
     /// Where the files are: local, or the host of a remote Glyph.
     backend: Backend,
     loader: Loader,
+    host: Host,
     /// When the shown spinners move on.
     spin: Option<Instant>,
     git: GitDomain,
@@ -789,18 +683,10 @@ struct ImeState {
     area: Option<Rect>,
 }
 
-#[derive(Debug)]
-struct Running {
-    surface: WindowSurface<Arc<Window>>,
-    window: Arc<Window>,
-    renderer: Renderer,
-    scale: f32,
-}
-
 /// What a window that is not the shown one keeps.
 #[derive(Debug)]
 struct Parts {
-    running: Option<Running>,
+    running: Option<Box<dyn Screen>>,
     compositor: Compositor,
     pointer: Pointer,
     modifiers: ModifiersState,
@@ -809,71 +695,128 @@ struct Parts {
 }
 
 impl App {
-    fn fail(&mut self, event_loop: &ActiveEventLoop, message: String) {
+    fn new(start: Start, workers: Workers<Outcome>, clipboard: Clipboard, host: Host) -> Self {
+        let Start {
+            at: started,
+            config_files,
+            mut editor,
+            keymap,
+            file,
+            state,
+        } = start;
+        let StateFiles {
+            log,
+            recovery: shared,
+            undo,
+            groups,
+            agent_files,
+            session,
+            workspace,
+            activation,
+            instance,
+            remote,
+        } = state;
+        if let Some(listening) = &instance {
+            let spawner = workers.spawner();
+            listening.deliver(move |joined| {
+                spawner.deliver(Outcome::Session(SessionOutcome::Joined(joined)));
+            });
+        }
+        editor.set_clipboard_available(clipboard.available());
+        let config_state = ConfigState::new(config_files);
+        let settings = &config_state.settings;
+        let config = &settings.config;
+        apply_settings(&mut editor, config, &host);
+        editor.set_remote(remote.as_ref());
+        let opening = file.is_some();
+        let theme = theme(&config.colors, &settings.syntax);
+        let (editor, mut compositor) = start_editor(editor, keymap, theme, file, workspace);
+        let ui_options = options(config);
+        compositor.set_options(ui_options);
+        let first = editor.active_window();
+        let loader = activity_loader(&workers);
+        let backend = match remote {
+            Some(target) => Backend::Remote(Remote {
+                client: remote::client(
+                    &target,
+                    groups.clone(),
+                    &workers.spawner(),
+                    loader.clone(),
+                    &host,
+                ),
+                target,
+            }),
+            None => Backend::Local,
+        };
+        let remote_host = backend.host().map(str::to_owned);
+        let mut app = Self {
+            started,
+            workers,
+            text: None,
+            running: None,
+            shown: first,
+            parked: BTreeMap::new(),
+            focused: first,
+            unopened: Vec::new(),
+            tokens_asked: 0,
+            window_tokens: Vec::new(),
+            ui_options,
+            blink: Blink::new(Instant::now()),
+            compositor,
+            modifiers: ModifiersState::empty(),
+            pointer: Pointer::default(),
+            pointer_on: config.mouse,
+            scroll_lines: config.scroll_lines,
+            ime: ImeState::default(),
+            key_at: None,
+            fatal: None,
+            quitting: None,
+            activation,
+            joined_tokens: BTreeMap::new(),
+            logo: Logo::default(),
+            backend,
+            spin: None,
+            git: GitDomain::new(&groups, &loader, &host),
+            lsp: LspDomain::new(&groups, &editor, &config.experimental, &loader),
+            file: FileDomain::new(&groups, &loader, remote_host, undo),
+            search: SearchDomain::default(),
+            syntax: SyntaxDomain::default(),
+            shell: ShellDomain::new(&groups),
+            agent: AgentDomain::new(&groups, agent_files, &host),
+            remote: RemoteDomain::default(),
+            session: SessionDomain::new(config_state, shared, session, instance, opening),
+            ui: UiDomain::new(clipboard, log),
+            editor,
+            loader,
+            host,
+        };
+        app.start_remote();
+        domain!(app.session.watch_config());
+        app.file.sweep_undo();
+        app.requests();
+        domain!(app.session.scan_recovery(false));
+        app
+    }
+
+    fn fail(&mut self, desktop: &mut dyn Desktop, message: String) {
         self.fatal.get_or_insert(message);
         self.running = None;
         self.parked.clear();
-        event_loop.exit();
-    }
-
-    fn open(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        token: Option<ActivationToken>,
-    ) -> Result<Running, String> {
-        let mut attributes = Window::default_attributes()
-            .with_title(self.title())
-            .with_name("glyph", "glyph");
-        if let Some(token) = token {
-            attributes = attributes.with_activation_token(token);
-        }
-        let window = event_loop
-            .create_window(attributes)
-            .map_err(|e| format!("cannot open a window: {e}"))?;
-        let window = Arc::new(window);
-        let size = window.inner_size();
-        let size = (size.width, size.height);
-        let surface = if let Some(gpu) = &self.gpu {
-            WindowSurface::attach(gpu, Arc::clone(&window), size, self.forced)
-                .map_err(|e| e.to_string())?
-        } else {
-            let (gpu, surface) = WindowSurface::open(
-                Box::new(event_loop.owned_display_handle()),
-                Arc::clone(&window),
-                size,
-                self.forced,
-            )
-            .map_err(|e| e.to_string())?;
-            self.gpu = Some(gpu);
-            surface
-        };
-        let Some(gpu) = &self.gpu else {
-            return Err("no GPU device".to_owned());
-        };
-        let renderer = Renderer::new(gpu, surface.format());
-        #[allow(clippy::cast_possible_truncation)]
-        let scale = window.scale_factor() as f32;
-        debug!("scale factor {scale}");
-        Ok(Running {
-            surface,
-            window,
-            renderer,
-            scale,
-        })
+        desktop.exit();
     }
 
     /// Opens the OS windows of the editor windows waiting for one; one
     /// that cannot open closes its editor window, or fails the start when
     /// it is the only one.
-    fn open_windows(&mut self, event_loop: &ActiveEventLoop) {
+    fn open_windows(&mut self, desktop: &mut dyn Desktop) {
         for (id, token) in std::mem::take(&mut self.unopened) {
             if self.editor.window_number(id).is_none() {
                 continue;
             }
-            let opened = self.open(event_loop, token);
+            let opened = desktop.open(&self.title(), token);
             match opened {
                 Ok(running) => {
-                    running.window.request_redraw();
+                    running.request_redraw();
                     if id == self.shown {
                         self.running = Some(running);
                     } else {
@@ -893,7 +836,7 @@ impl App {
                     }
                 }
                 Err(message) if self.editor.windows().len() == 1 => {
-                    self.fail(event_loop, message);
+                    self.fail(desktop, message);
                     return;
                 }
                 Err(message) => {
@@ -932,23 +875,29 @@ impl App {
     /// the token it gave.
     fn ask_window_token(&mut self, window: glyph_editor::WindowId) {
         if let Some(token) = self.joined_tokens.remove(&window) {
-            self.unopened
-                .push((window, Some(ActivationToken::from_raw(token))));
+            self.unopened.push((window, Some(token)));
             return;
         }
-        let asked = self.running.as_ref().map(|running| {
-            running
-                .window
-                .request_activation_token()
-                .inspect_err(|err| debug!("no activation token: {err}"))
-        });
-        match asked {
-            Some(Ok(serial)) => {
+        match self.ask_token() {
+            Some(token) => {
                 let deadline = Instant::now() + project::TOKEN_WAIT;
-                self.window_tokens.push((serial, window, deadline));
+                self.window_tokens.push((token, window, deadline));
             }
-            Some(Err(_)) | None => self.unopened.push((window, None)),
+            None => self.unopened.push((window, None)),
         }
+    }
+
+    /// Asks the shown window for an activation token; `None` without a
+    /// window or token support.
+    fn ask_token(&mut self) -> Option<TokenId> {
+        let running = self.running.as_ref()?;
+        self.tokens_asked += 1;
+        let token = TokenId(self.tokens_asked);
+        running
+            .ask_token(token)
+            .inspect_err(|err| debug!("no activation token: {err}"))
+            .ok()?;
+        Some(token)
     }
 
     /// Drops the OS window of an editor window that closed.
@@ -992,11 +941,9 @@ impl App {
     }
 
     /// The editor window whose OS window has the id.
-    fn window_of(&self, id: WindowId) -> Option<glyph_editor::WindowId> {
-        let is = |running: &Option<Running>| {
-            running
-                .as_ref()
-                .is_some_and(|running| running.window.id() == id)
+    fn window_of(&self, id: ScreenId) -> Option<glyph_editor::WindowId> {
+        let is = |running: &Option<Box<dyn Screen>>| {
+            running.as_ref().is_some_and(|running| running.id() == id)
         };
         if is(&self.running) {
             return Some(self.shown);
@@ -1005,6 +952,17 @@ impl App {
             .iter()
             .find(|(_, parts)| is(&parts.running))
             .map(|(&window, _)| window)
+    }
+
+    /// The modifiers held in the window.
+    fn modifiers_in(&self, id: ScreenId) -> ModifiersState {
+        match self.window_of(id) {
+            Some(window) if window != self.shown => self
+                .parked
+                .get(&window)
+                .map_or_default(|parts| parts.modifiers),
+            _ => self.modifiers,
+        }
     }
 
     /// Runs `f` in the window, `input` counting it as the one typed in,
@@ -1027,7 +985,7 @@ impl App {
         self.sync_window();
     }
 
-    fn finished(&mut self, event_loop: &ActiveEventLoop, outcome: Outcome) {
+    fn finished(&mut self, desktop: &mut dyn Desktop, outcome: Outcome) {
         match outcome {
             Outcome::Git(outcome) => domain!(self.git.finished(outcome)),
             Outcome::Lsp(done) => domain!(self.lsp.finished(done)),
@@ -1038,7 +996,7 @@ impl App {
             Outcome::Session(outcome) => self.session_finished(outcome),
             Outcome::Shell(outcome) => domain!(self.shell.finished(outcome)),
             Outcome::Agent(done) => domain!(self.agent.finished(done)),
-            Outcome::Ui(outcome) => self.ui_finished(event_loop, outcome),
+            Outcome::Ui(outcome) => self.ui_finished(desktop, outcome),
         }
     }
 
@@ -1053,7 +1011,7 @@ impl App {
     /// copy to the renderer in place of the last and frees it when the
     /// dashboard closes.
     fn sync_logo(&mut self, input: FrameInput) {
-        let (Some(running), Some(gpu)) = (&mut self.running, &self.gpu) else {
+        let Some(running) = &mut self.running else {
             return;
         };
         self.compositor.set_logo_source(self.logo.source_size());
@@ -1087,14 +1045,14 @@ impl App {
                 }
             }
             logo::Step::Upload(image) => {
-                let id = running.renderer.add_image(gpu, &image);
+                let id = running.add_image(&image);
                 if let Some(old) = self.logo.uploaded(id) {
-                    running.renderer.remove_image(old);
+                    running.remove_image(old);
                 }
                 self.compositor.set_logo(Some(id));
             }
             logo::Step::Remove(id) => {
-                running.renderer.remove_image(id);
+                running.remove_image(id);
                 self.compositor.set_logo(None);
             }
         }
@@ -1103,8 +1061,8 @@ impl App {
     /// A frame of the window as it is now, before anything is drawn.
     fn frame_input(&self, cursor_visible: bool, spinner: usize) -> Option<FrameInput> {
         let running = self.running.as_ref()?;
-        let size = running.surface.size();
-        let scale = running.scale;
+        let size = running.size();
+        let scale = running.scale();
         #[allow(clippy::cast_precision_loss)]
         let logical = (size.0 as f32 / scale, size.1 as f32 / scale);
         Some(FrameInput {
@@ -1152,7 +1110,7 @@ impl App {
         let title = self.title();
         let parked = self.parked.values().map(|parts| &parts.running);
         for running in std::iter::once(&self.running).chain(parked).flatten() {
-            running.window.set_title(&title);
+            running.set_title(&title);
         }
     }
 
@@ -1160,7 +1118,7 @@ impl App {
     fn redraw_soon(&self) {
         let parked = self.parked.values().map(|parts| &parts.running);
         for running in std::iter::once(&self.running).chain(parked).flatten() {
-            running.window.request_redraw();
+            running.request_redraw();
         }
     }
 
@@ -1191,23 +1149,18 @@ impl App {
         domain!(self.file.watch());
     }
 
-    fn token_done(&mut self, serial: AsyncRequestSerial, token: ActivationToken) {
+    fn token_done(&mut self, id: TokenId, token: String) {
         if let Some(at) = self
             .window_tokens
             .iter()
-            .position(|(asked, ..)| *asked == serial)
+            .position(|(asked, ..)| *asked == id)
         {
             let (_, window, _) = self.window_tokens.remove(at);
             self.unopened.push((window, Some(token)));
             return;
         }
-        if let Some(launch) = self
-            .session
-            .launch
-            .take_if(|launch| launch.serial == serial)
-        {
-            let token = Some(token.into_raw());
-            self.launched(&launch.root, launch.how, token, launch.shown);
+        if let Some(launch) = self.session.launch.take_if(|launch| launch.token == id) {
+            self.launched(&launch.root, launch.how, Some(token), launch.shown);
         }
     }
 
@@ -1227,9 +1180,9 @@ impl App {
     }
 
     /// Goes on with a waiting switch, then a waiting quit.
-    fn settle(&mut self, event_loop: &ActiveEventLoop) {
+    fn settle(&mut self, desktop: &mut dyn Desktop) {
         self.settle_switch();
-        self.settle_quit(event_loop);
+        self.settle_quit(desktop);
         self.say_saves();
     }
 
@@ -1298,7 +1251,7 @@ impl App {
                     .and_then(|parts| parts.running.as_ref())
             };
             if let Some(running) = focused {
-                running.window.request_redraw();
+                running.request_redraw();
             }
         }
     }
@@ -1311,7 +1264,7 @@ impl App {
 
     /// Exits for a pending quit once no save or commit runs, unless it is not forced
     /// and documents are still modified, which cancels it.
-    fn settle_quit(&mut self, event_loop: &ActiveEventLoop) {
+    fn settle_quit(&mut self, desktop: &mut dyn Desktop) {
         let Some(force) = self.quitting else {
             return;
         };
@@ -1320,7 +1273,7 @@ impl App {
         }
         match self.file.disk.quit_step(&self.editor, force) {
             QuitStep::Wait => {}
-            QuitStep::Exit => self.exit(event_loop),
+            QuitStep::Exit => self.exit(desktop),
             QuitStep::Cancel(names) => {
                 let message = format!("not quit: {names} not saved");
                 info!("{message}");
@@ -1331,20 +1284,20 @@ impl App {
         }
     }
 
-    fn exit(&mut self, event_loop: &ActiveEventLoop) {
+    fn exit(&mut self, desktop: &mut dyn Desktop) {
         info!("quit");
         self.session.quit_write = self.session.saver.quit(&self.editor);
         self.queue_undo();
         self.quitting = None;
         self.running = None;
         self.parked.clear();
-        event_loop.exit();
+        desktop.exit();
     }
 
     /// Closing one of several windows closes it alone. Closing the last
     /// one asks as `:quit-all` does; closing it again while that question
     /// is open or a quit waits for saves exits at once.
-    fn close_requested(&mut self, event_loop: &ActiveEventLoop, window: glyph_editor::WindowId) {
+    fn close_requested(&mut self, desktop: &mut dyn Desktop, window: glyph_editor::WindowId) {
         if self.editor.windows().len() > 1 {
             if let Err(error) = self.editor.close_window(window) {
                 warn!("close window: {error}");
@@ -1358,7 +1311,7 @@ impl App {
             .is_some_and(|prompt| matches!(prompt.kind(), PromptKind::Quit { .. }));
         if asking || self.quitting.is_some() {
             warn!("window closed again, quitting without waiting");
-            self.exit(event_loop);
+            self.exit(desktop);
             return;
         }
         let now = Instant::now();
@@ -1369,16 +1322,8 @@ impl App {
         self.after_input(now);
     }
 
-    fn key(&mut self, event: &KeyEvent, now: Instant) {
-        let Some(press) = keys::press(
-            &event.logical_key,
-            event.physical_key,
-            event.text.as_deref(),
-            self.modifiers,
-        ) else {
-            return;
-        };
-        if let Err(error) = self.editor.key(&press, now) {
+    fn key(&mut self, press: &KeyPress, now: Instant) {
+        if let Err(error) = self.editor.key(press, now) {
             warn!("{}: {error}", press.key);
             self.editor.set_message(error.to_string());
         }
@@ -1404,12 +1349,7 @@ impl App {
         if shape != self.pointer.shape
             && let Some(running) = &self.running
         {
-            running.window.set_cursor(match shape {
-                Shape::Arrow => CursorIcon::Default,
-                Shape::Text => CursorIcon::Text,
-                Shape::ColumnResize => CursorIcon::ColResize,
-                Shape::RowResize => CursorIcon::RowResize,
-            });
+            running.set_shape(shape);
             self.pointer.shape = shape;
         }
     }
@@ -1760,7 +1700,7 @@ impl App {
         };
         let line_height = text.settings().line_height;
         let cell = text.cell_width();
-        let scale = running.scale;
+        let scale = running.scale();
         let editor = &self.editor;
         self.pointer.wheel.keep(|view| editor.view(view).is_ok());
         let shift = self.modifiers.shift_key();
@@ -1797,7 +1737,7 @@ impl App {
             return;
         };
         let line_height = text.settings().line_height;
-        let scale = running.scale;
+        let scale = running.scale();
         let view = self.editor.focused();
         let lines = self
             .pointer
@@ -1821,7 +1761,7 @@ impl App {
             return;
         };
         let line_height = text.settings().line_height;
-        let scale = running.scale;
+        let scale = running.scale();
         let view = self.editor.focused();
         let lines = self
             .pointer
@@ -1839,7 +1779,7 @@ impl App {
             return;
         };
         let line_height = text.settings().line_height;
-        let scale = running.scale;
+        let scale = running.scale();
         let view = self.editor.focused();
         let lines = self
             .pointer
@@ -1882,7 +1822,7 @@ impl App {
             || panel_filtering
             || self.editor.picker().is_some();
         if allowed != self.ime.allowed {
-            running.window.set_ime_allowed(allowed);
+            running.set_ime_allowed(allowed);
             self.ime = ImeState {
                 allowed,
                 area: None,
@@ -1891,7 +1831,7 @@ impl App {
         self.redraw_soon();
     }
 
-    fn redraw(&mut self, event_loop: &ActiveEventLoop) {
+    fn redraw(&mut self, desktop: &mut dyn Desktop) {
         let start = Instant::now();
         let cursor_visible = self.shown != self.focused || self.blink.visible();
         let spinner = self.spinner(start);
@@ -1899,12 +1839,9 @@ impl App {
             return;
         };
         self.sync_logo(input);
-        let (Some(running), Some(text), Some(gpu)) = (&mut self.running, &mut self.text, &self.gpu)
-        else {
+        let (Some(running), Some(text)) = (&mut self.running, &mut self.text) else {
             return;
         };
-        let size = running.surface.size();
-        let scale = running.scale;
         for (side, rows, columns) in self.compositor.dock_sizes(&self.editor, text, input) {
             self.editor.set_dock_size(side, rows, columns);
         }
@@ -1944,17 +1881,12 @@ impl App {
             && caret != self.ime.area
             && let Some(rect) = caret
         {
-            running.window.set_ime_cursor_area(
-                LogicalPosition::new(rect.x, rect.y),
-                LogicalSize::new(rect.width, rect.height),
-            );
+            running.set_ime_area(rect);
             self.ime.area = caret;
         }
         let stats = self.compositor.stats();
         let laid_out = Instant::now();
-        let prepared = running
-            .renderer
-            .prepare(gpu, text, &scene, Viewport { size, scale });
+        let prepared = running.prepare(text, &scene);
         let prepared_at = Instant::now();
         if stats.shaped > 0 {
             debug!(
@@ -1964,35 +1896,25 @@ impl App {
                 stats.hits,
                 stats.evicted,
                 text.cached_lines(),
-                running.renderer.glyphs()
+                running.glyphs()
             );
         }
-        let window = &running.window;
-        let renderer = &running.renderer;
-        let mut render_result = Ok(());
-        let drawn = running.surface.draw(
-            gpu,
-            scene.background,
-            |pass| render_result = renderer.render(pass),
-            || window.pre_present_notify(),
-        );
-        if let Err(error) = prepared.and(render_result) {
+        let drawn = running.present(&scene);
+        if let Err(error) = prepared {
             warn!("{error}");
         }
         match drawn {
             Ok(Drawn::Presented) => self.presented([start, laid_out, prepared_at]),
             Ok(Drawn::Skipped) => {}
-            Ok(Drawn::Retry) => window.request_redraw(),
-            Err(error) => self.fail(event_loop, error.to_string()),
+            Ok(Drawn::Retry) => running.request_redraw(),
+            Err(error) => self.fail(desktop, error),
         }
         if asked {
             self.requests();
         }
     }
-}
 
-impl ApplicationHandler<Wake> for App {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+    fn resumed(&mut self, desktop: &mut dyn Desktop) {
         if self.running.is_some() || self.fatal.is_some() {
             return;
         }
@@ -2005,15 +1927,16 @@ impl ApplicationHandler<Wake> for App {
             .into_iter()
             .filter(|&id| id != self.shown);
         self.unopened.extend(others.map(|id| (id, None)));
-        self.open_windows(event_loop);
+        self.open_windows(desktop);
     }
 
-    fn user_event(&mut self, event_loop: &ActiveEventLoop, Wake: Wake) {
+    /// Worker results are ready.
+    fn woken(&mut self, desktop: &mut dyn Desktop) {
         for (outcome, took) in self.workers.take_timed() {
             if let (Some(kind), Some(took)) = (job_kind(&outcome), took) {
                 self.ui.profile.job(kind, took);
             }
-            self.finished(event_loop, outcome);
+            self.finished(desktop, outcome);
         }
         self.requests();
         if self.editor.dashboard().is_some() {
@@ -2025,55 +1948,46 @@ impl ApplicationHandler<Wake> for App {
         self.session
             .recovery
             .sync(&self.editor, Instant::now(), false);
-        self.settle(event_loop);
+        self.settle(desktop);
     }
 
-    fn window_event(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        window_id: WindowId,
-        event: WindowEvent,
-    ) {
-        let Some(window) = self.window_of(window_id) else {
+    fn window_event(&mut self, desktop: &mut dyn Desktop, screen: ScreenId, event: Event) {
+        let Some(window) = self.window_of(screen) else {
             return;
         };
         match event {
-            WindowEvent::CloseRequested => {
+            Event::Close => {
                 info!("window close requested");
-                self.close_requested(event_loop, window);
+                self.close_requested(desktop, window);
             }
-            WindowEvent::RedrawRequested => {
-                self.in_window(window, false, |app| app.redraw(event_loop));
+            Event::Redraw => {
+                self.in_window(window, false, |app| app.redraw(desktop));
             }
-            WindowEvent::Resized(size) => self.in_window(window, false, |app| {
-                if let (Some(running), Some(gpu)) = (&mut app.running, &app.gpu) {
-                    running.surface.resize(gpu, (size.width, size.height));
-                    running.window.request_redraw();
+            Event::Resized(size) => self.in_window(window, false, |app| {
+                if let Some(running) = &mut app.running {
+                    running.resize(size);
+                    running.request_redraw();
                 }
             }),
-            WindowEvent::ScaleFactorChanged { scale_factor, .. } => {
-                debug!("scale factor {scale_factor}");
+            Event::Scaled(scale) => {
+                debug!("scale factor {scale}");
                 self.in_window(window, false, |app| {
-                    if let (Some(running), Some(gpu)) = (&mut app.running, &app.gpu) {
-                        #[allow(clippy::cast_possible_truncation)]
-                        let scale = scale_factor as f32;
-                        running.scale = scale;
-                        let size = running.window.inner_size();
-                        running.surface.resize(gpu, (size.width, size.height));
-                        running.window.request_redraw();
+                    if let Some(running) = &mut app.running {
+                        running.rescale(scale);
+                        running.request_redraw();
                     }
                 });
             }
-            WindowEvent::ModifiersChanged(modifiers) => {
-                self.in_window(window, false, |app| app.modifiers = modifiers.state());
+            Event::Modifiers(modifiers) => {
+                self.in_window(window, false, |app| app.modifiers = modifiers);
             }
-            WindowEvent::CursorMoved { position, .. } => self.in_window(window, false, |app| {
+            Event::PointerMoved(position) => self.in_window(window, false, |app| {
                 if let Some(running) = &app.running {
-                    let at = mouse::logical(position, running.scale);
+                    let at = mouse::logical(position, running.scale());
                     app.pointer_moved(at, Instant::now());
                 }
             }),
-            WindowEvent::CursorLeft { .. } => self.in_window(window, false, |app| {
+            Event::PointerLeft => self.in_window(window, false, |app| {
                 if app.pointer.held.is_none() {
                     app.pointer.at = None;
                 }
@@ -2081,23 +1995,23 @@ impl ApplicationHandler<Wake> for App {
                     app.redraw_soon();
                 }
             }),
-            WindowEvent::MouseInput { state, button, .. } => {
+            Event::Button(button, state) => {
                 let input = state == ElementState::Pressed;
                 self.in_window(window, input, |app| {
                     app.pointer_button(button, state, Instant::now());
                 });
             }
-            WindowEvent::MouseWheel { delta, .. } => self.in_window(window, false, |app| {
+            Event::Wheel(delta) => self.in_window(window, false, |app| {
                 app.pointer_wheel(delta, Instant::now());
             }),
-            WindowEvent::KeyboardInput { event, .. } if event.state == ElementState::Pressed => {
-                self.in_window(window, true, |app| {
-                    let now = Instant::now();
-                    app.key(&event, now);
-                    app.after_input(now);
-                });
-            }
-            WindowEvent::Ime(Ime::Commit(text)) => self.in_window(window, true, |app| {
+            Event::Key(press) => self.in_window(window, true, |app| {
+                let now = Instant::now();
+                if let Some(press) = &press {
+                    app.key(press, now);
+                }
+                app.after_input(now);
+            }),
+            Event::Text(text) => self.in_window(window, true, |app| {
                 let now = Instant::now();
                 if let Err(error) = app.editor.insert_text(&text, now) {
                     warn!("input method: {error}");
@@ -2105,9 +2019,9 @@ impl ApplicationHandler<Wake> for App {
                 }
                 app.after_input(now);
             }),
-            WindowEvent::ActivationTokenDone { serial, token } => self.token_done(serial, token),
-            WindowEvent::Occluded(occluded) => debug!("window {window} occluded {occluded}"),
-            WindowEvent::Focused(focused) => {
+            Event::Token(id, token) => self.token_done(id, token),
+            Event::Occluded(occluded) => debug!("window {window} occluded {occluded}"),
+            Event::Focused(focused) => {
                 debug!("window {window} focused {focused}");
                 if focused {
                     self.focused = window;
@@ -2122,25 +2036,25 @@ impl ApplicationHandler<Wake> for App {
                     });
                 }
             }
-            _ => {}
+            Event::Other => {}
         }
-        self.settle(event_loop);
+        self.settle(desktop);
     }
 
-    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+    fn about_to_wait(&mut self, desktop: &mut dyn Desktop) {
         let now = Instant::now();
         self.token_timed_out(now);
         if self.running.is_some() || !self.parked.is_empty() {
-            self.open_windows(event_loop);
+            self.open_windows(desktop);
         }
         self.paste_timed_out(now);
         self.autoscroll(now);
         if self.blink.on_time(now)
             && let Some(running) = &self.running
         {
-            running.window.request_redraw();
+            running.request_redraw();
         }
-        self.settle(event_loop);
+        self.settle(desktop);
         domain!(self.session.write_recovery(now));
         domain!(self.session.write_session(now));
         domain!(self.lsp.tick(now));
@@ -2172,10 +2086,7 @@ impl ApplicationHandler<Wake> for App {
         .into_iter()
         .flatten()
         .min();
-        event_loop.set_control_flow(match deadline {
-            Some(deadline) => ControlFlow::WaitUntil(deadline),
-            None => ControlFlow::Wait,
-        });
+        desktop.wake_at(deadline);
     }
 }
 

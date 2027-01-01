@@ -2,6 +2,7 @@ use std::time::Instant;
 
 use glyph_editor::AgentRequest;
 
+use super::host::Host;
 use super::ssh::Route;
 use super::{Ctx, Then};
 use crate::activity::Shown;
@@ -15,10 +16,10 @@ pub(super) struct AgentDomain {
 }
 
 impl AgentDomain {
-    pub(super) fn new(groups: &Groups, files: AgentFiles) -> Self {
-        Self {
-            agents: Agents::new(groups.clone(), files),
-        }
+    pub(super) fn new(groups: &Groups, files: AgentFiles, host: &Host) -> Self {
+        let mut agents = Agents::new(groups.clone(), files);
+        agents.program.clone_from(&host.agent);
+        Self { agents }
     }
 
     pub(super) fn request(&mut self, ctx: &mut Ctx<'_>, request: AgentRequest) {

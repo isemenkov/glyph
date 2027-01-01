@@ -19,6 +19,8 @@ use rustix::process::Pid;
 use smol::channel;
 
 use super::convert::{char_at, diagnostic, lsp_change};
+use super::fault::{Fault, Why};
+use super::gather::Kind;
 use super::roots::{find_marker_root, find_root};
 use super::servers::{BACKOFF, crash_reason};
 use super::*;
@@ -3281,4 +3283,264 @@ fn a_raw_request_goes_to_the_wanted_server_and_hands_on_its_answer() {
         Box::new(|_, _, _| {}),
     );
     assert_eq!(none, Err(NO_SUCH_SERVER));
+}
+
+#[test]
+fn workspace_symbols_land_in_open_and_closed_files() {
+    let rest = r#"
+dir=$(dirname "$0")
+while recv; do
+  id_of
+  case "$body" in
+    *'"workspace/symbol"'*) answer '[{"name":"opened","kind":12,"location":{"uri":"file://'"$dir"'/a.rs","range":{"start":{"line":0,"character":5},"end":{"line":0,"character":6}}}},{"name":"closed","kind":12,"containerName":"b","location":{"uri":"file://'"$dir"'/b.rs","range":{"start":{"line":1,"character":3},"end":{"line":1,"character":4}}}},{"name":"elsewhere","kind":12,"location":{"uri":"untitled:x","range":{"start":{"line":0,"character":0},"end":{"line":0,"character":0}}}}]' ;;
+  esac
+done
+"#;
+    let dir = TestDir::new("lsp-workspace-symbols");
+    let caps =
+        r#"{"positionEncoding":"utf-16","textDocumentSync":2,"workspaceSymbolProvider":true}"#;
+    let script = script_server(dir.path(), "server.sh", caps, rest);
+    let mut fixture = Fixture::with_command(dir, &script);
+    fs::write(fixture.dir.path().join("b.rs"), "\nfn c() {}\n").unwrap_or_else(|e| panic!("{e}"));
+    fixture.open("a.rs", "fn 😀b() {}\n");
+    fixture.until("the server", |f| f.all_ready(1));
+    fixture.run("workspace_symbol_picker");
+    fixture.until("the symbols", |f| {
+        f.editor
+            .picker()
+            .is_some_and(|picker| picker.matched() == 2)
+    });
+    fixture.press("ret");
+    assert_eq!(fixture.text(), "fn 😀b() {}\n");
+    let view = fixture.editor.focused_view();
+    assert_eq!(view.selection().primary().from(), 4);
+    fixture.run("workspace_symbol_picker");
+    fixture.until("the symbols again", |f| {
+        f.editor
+            .picker()
+            .is_some_and(|picker| picker.matched() == 2)
+    });
+    fixture.press("down ret");
+    fixture.until("the closed file", |f| f.text() == "\nfn c() {}\n");
+}
+
+#[test]
+fn lenses_of_two_servers_show_together() {
+    let lens = |line: usize, title: &str| {
+        format!(
+            r#"
+while recv; do
+  id_of
+  case "$body" in
+    *'"textDocument/codeLens"'*) answer '[{{"range":{{"start":{{"line":{line},"character":0}},"end":{{"line":{line},"character":1}}}},"command":{{"title":"{title}","command":"x"}}}}]' ;;
+  esac
+done
+"#
+        )
+    };
+    let dir = TestDir::new("lsp-two-lenses");
+    let caps = r#"{"textDocumentSync":2,"codeLensProvider":{}}"#;
+    let first = script_server(dir.path(), "a.sh", caps, &lens(0, "from a"));
+    let second = script_server(dir.path(), "b.sh", caps, &lens(1, "from b"));
+    let mut fixture = Fixture::with_servers(dir, &[(&first, "a", ""), (&second, "b", "")]);
+    fixture.open("a.rs", "fn a() {}\nfn b() {}\n");
+    fixture.until("both lenses", |f| {
+        let blocks = f.editor.blocks(f.editor.focused()).unwrap_or_default();
+        let titles: Vec<&str> = blocks.iter().map(|b| b.rows[0].text.as_str()).collect();
+        titles == ["from a", "from b"]
+    });
+}
+
+#[test]
+fn whatever_a_server_ended_with_is_answered() {
+    let document = Editor::new().focused_view().document();
+    for kind in [
+        Kind::Hover,
+        Kind::Completion,
+        Kind::Resolve,
+        Kind::Signature,
+        Kind::Navigate,
+        Kind::PrepareRename,
+        Kind::Rename,
+        Kind::Actions,
+        Kind::ResolveAction,
+        Kind::Execute,
+        Kind::Format,
+        Kind::DocumentSymbols,
+        Kind::WorkspaceSymbols,
+        Kind::Hierarchy,
+        Kind::HierarchyLevel,
+        Kind::DocumentColors,
+        Kind::SemanticTokens,
+        Kind::InlayHints,
+        Kind::CodeLenses,
+        Kind::ResolveLens,
+        Kind::ExecuteLens,
+        Kind::Raw,
+    ] {
+        let fault = Fault::new(kind.what(), Why::Ended);
+        let mut answer = Answer::failed(kind, document, 3, fault.clone());
+        assert_eq!(answer.fault_mut(), Some(&mut fault.clone()), "{kind:?}");
+    }
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn a_command_the_ended_server_never_took_is_answered() {
+    let document = Editor::new().focused_view().document();
+    let (uri, text) = (|| "file:///a.rs".to_owned(), Rope::new);
+    let position = Position::new(0, 0);
+    let raw = || RawJson("{}".to_owned());
+    let commands = [
+        (
+            Kind::Hover,
+            Command::Hover {
+                document,
+                uri: uri(),
+                seq: 1,
+                position,
+                text: text(),
+            },
+        ),
+        (
+            Kind::Resolve,
+            Command::Resolve {
+                document,
+                seq: 1,
+                list: 1,
+                item: 0,
+            },
+        ),
+        (
+            Kind::Navigate,
+            Command::Goto {
+                document,
+                uri: uri(),
+                seq: 1,
+                kind: GotoKind::Definition,
+                position,
+            },
+        ),
+        (
+            Kind::DocumentSymbols,
+            Command::DocumentSymbols {
+                document,
+                uri: uri(),
+                seq: 1,
+                text: text(),
+            },
+        ),
+        (
+            Kind::WorkspaceSymbols,
+            Command::WorkspaceSymbols {
+                document,
+                seq: 1,
+                query: String::new(),
+            },
+        ),
+        (
+            Kind::DocumentColors,
+            Command::DocumentColors {
+                document,
+                uri: uri(),
+                seq: 1,
+                text: text(),
+            },
+        ),
+        (
+            Kind::SemanticTokens,
+            Command::SemanticTokens {
+                document,
+                uri: uri(),
+                seq: 1,
+                text: text(),
+            },
+        ),
+        (
+            Kind::InlayHints,
+            Command::InlayHints {
+                document,
+                uri: uri(),
+                seq: 1,
+                lines: 0..1,
+                text: text(),
+            },
+        ),
+        (
+            Kind::CodeLenses,
+            Command::CodeLenses {
+                document,
+                uri: uri(),
+                seq: 1,
+                text: text(),
+            },
+        ),
+        (
+            Kind::ResolveLens,
+            Command::ResolveLens {
+                document,
+                seq: 1,
+                raw: raw(),
+            },
+        ),
+        (
+            Kind::PrepareRename,
+            Command::PrepareRename {
+                document,
+                uri: uri(),
+                seq: 1,
+                position,
+                text: text(),
+            },
+        ),
+        (
+            Kind::Rename,
+            Command::Rename {
+                document,
+                uri: uri(),
+                seq: 1,
+                position,
+                new_name: "b".to_owned(),
+            },
+        ),
+        (
+            Kind::Actions,
+            Command::CodeActions {
+                document,
+                uri: uri(),
+                seq: 1,
+                range: glyph_lsp::Range {
+                    start: position,
+                    end: position,
+                },
+            },
+        ),
+        (
+            Kind::ResolveAction,
+            Command::ChooseAction {
+                document,
+                seq: 1,
+                index: 0,
+            },
+        ),
+    ];
+    for (kind, command) in commands {
+        let fault = Fault::new(kind.what(), Why::Ended);
+        let mut answer = Answer::ended(command).unwrap_or_else(|| panic!("{kind:?}"));
+        assert_eq!(answer.fault_mut(), Some(&mut fault.clone()), "{kind:?}");
+    }
+    let renames = Command::WillRename {
+        op: 7,
+        files: Vec::new(),
+    };
+    assert!(matches!(
+        Answer::ended(renames),
+        Some(Answer::WillRenamed {
+            op: 7,
+            result: Err(_)
+        })
+    ));
+    for command in [Command::Save { uri: uri() }, Command::Shutdown] {
+        assert!(Answer::ended(command).is_none());
+    }
 }

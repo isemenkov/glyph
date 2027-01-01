@@ -27,7 +27,7 @@ const SFTP_SERVERS: [&str; 4] = [
     "/usr/lib/ssh/sftp-server",
 ];
 
-fn sftp_server() -> PathBuf {
+pub(crate) fn sftp_server() -> PathBuf {
     SFTP_SERVERS
         .iter()
         .map(PathBuf::from)

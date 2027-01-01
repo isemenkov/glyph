@@ -6,7 +6,7 @@ pub(crate) mod client;
 pub(crate) mod files;
 pub(crate) mod ssh_config;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 pub(crate) mod walk;
 
 use std::io;
@@ -18,7 +18,7 @@ use glyph_core::Rope;
 use glyph_editor::Encoding;
 use glyph_remote::{Target, TargetPath};
 
-pub(crate) use self::client::{Asker, Client, Spawn, State};
+pub(crate) use self::client::{Asker, Client, SSH, Spawn, State};
 use crate::files::file::{self, Loaded, ReadAs, SaveError, Stamp};
 use crate::files::walk::{Listed, Walk};
 

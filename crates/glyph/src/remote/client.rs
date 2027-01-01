@@ -61,6 +61,8 @@ pub(crate) struct Asker {
     pub(crate) ask: Ask,
 }
 
+pub(crate) const SSH: &str = "ssh";
+
 /// How a connection's process starts: `ssh … sftp` for a target, or a
 /// plain `sftp-server` in tests.
 #[derive(Debug, Clone)]
@@ -90,7 +92,7 @@ impl Spawn {
         args.push(target.host.clone().into());
         args.push("sftp".into());
         Self {
-            program: "ssh".into(),
+            program: SSH.into(),
             args,
         }
     }

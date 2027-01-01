@@ -34,7 +34,7 @@ mod task;
 mod trust;
 mod usage;
 
-const PROGRAM: &str = "claude";
+pub(crate) const PROGRAM: &str = "claude";
 /// How long quitting waits for the agents to end before what is left of
 /// them is killed: both waits of the ending and some time around them.
 const QUIT_WAIT: Duration = Duration::from_secs(5);
@@ -174,7 +174,7 @@ impl AgentFiles {
 #[derive(Debug)]
 pub(crate) struct Agents {
     groups: Groups,
-    program: PathBuf,
+    pub(crate) program: PathBuf,
     /// The file of trusted folders.
     trusted: Option<PathBuf>,
     running: BTreeMap<u64, Running>,

@@ -14,7 +14,6 @@ use glyph_editor::ProjectAt;
 use glyph_remote::{Target, TargetPath};
 use log::warn;
 use winit::platform::startup_notify;
-use winit::window::ActivationToken;
 
 /// How long a start waits for the compositor's activation token before
 /// it goes without one.
@@ -25,10 +24,10 @@ const TOKEN_VAR: &str = "XDG_ACTIVATION_TOKEN";
 /// of the environment so no child inherits it.
 ///
 /// Changes the environment: call it before any other thread starts.
-pub(crate) fn take_activation_token() -> Option<ActivationToken> {
+pub(crate) fn take_activation_token() -> Option<String> {
     let token = env::var(TOKEN_VAR).ok().filter(|token| !token.is_empty());
     startup_notify::reset_activation_token_env();
-    token.map(ActivationToken::from_raw)
+    token
 }
 
 /// The project a document opened at `file` records: the nearest ancestor

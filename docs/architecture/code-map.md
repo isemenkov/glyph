@@ -58,7 +58,7 @@ Shared by every domain:
 | Crate | Files |
 |---|---|
 | `glyph-editor` | `editor.rs` (the `Editor` struct), `editor/serials.rs` (counters that tell stale answers), `request.rs`, `route.rs` (answers to the window that asked), `activity.rs` (what the loader says), `error.rs`, `lib.rs` |
-| `glyph` | `main.rs`, `app.rs` (event loop, dispatch), `outcome.rs`, `workers.rs`, `activity.rs` (loader guards), `app/ssh.rs` (what a remote Glyph carries out) |
+| `glyph` | `main.rs`, `app.rs` (events, dispatch), `app/window.rs` (the event loop and windows of `winit` behind `Desktop` and `Screen`), `app/host.rs` (environment and programs), `app/tests/` (`App` without a window, `harness.rs` its fakes), `crates/glyph/tests/cli.rs` (the built binary), `outcome.rs`, `workers.rs`, `activity.rs` (loader guards), `app/ssh.rs` (what a remote Glyph carries out) |
 
 ## Git
 
