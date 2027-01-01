@@ -999,10 +999,7 @@ impl Editor {
             self.set_message("there is no conversation before the first question is sent");
             return Ok(());
         };
-        let shown = self
-            .agent_views()
-            .is_some_and(|(conversation, _)| conversation.is_some());
-        if !shown {
+        if self.place_of_agent().is_none() {
             self.split_for_agent()?;
         }
         self.leave_talk_box();

@@ -390,11 +390,15 @@ impl Editor {
     }
 
     /// Closes the document without the dashboard, for closes the user did
-    /// not ask for. Its views show the most recently shown other tab, those
-    /// of a file no document of the agent while another file is open. When
-    /// only the agent's are left, a view closes if its window shows one of
-    /// them already, else a conversation comes with its prompt. True when no
-    /// other tab was left, so its views show a new scratch.
+    /// not ask for. Its views show the most recently shown other tab, a file
+    /// while one is open.
+    ///
+    /// A conversation closes with its prompt, and with their views where the
+    /// window shows something else. A plan or the usage page above a prompt
+    /// gives its place back to the conversation. When only documents of the
+    /// agent are left, a view closes if its window shows one already, else a
+    /// conversation comes with its prompt. True when no other tab was left,
+    /// so its views show a new scratch.
     ///
     /// # Errors
     ///
@@ -411,16 +415,18 @@ impl Editor {
             return Ok(false);
         }
         let id = self.closes_with(id);
-        self.close_agent_prompt(id);
-        let of_agent = self.is_of_agent(id);
+        let prompt = self.prompt_of(id);
+        self.bring_back_conversations(id);
+        self.close_agent_parts(id);
         let next = self
             .tabs()
             .into_iter()
             .filter(|&tab| tab != id)
             .max_by_key(|tab| {
-                let file = !of_agent && !self.is_of_agent(*tab);
+                let file = !self.is_of_agent(*tab);
                 (file, self.documents[tab].shown, std::cmp::Reverse(*tab))
-            });
+            })
+            .map(|tab| self.shown_for(tab));
         let to_scratch = next.is_none();
         let next = next.unwrap_or_else(|| self.open_document(Rope::new(), None));
         self.seal_focused();
@@ -440,23 +446,24 @@ impl Editor {
                 continue;
             };
             let closed = self.in_window(window, |editor| {
-                let shown = if of_agent {
-                    editor.view_here(next)
+                let closes = if prompt.is_some() {
+                    editor.window_view_count() > 1
                 } else {
-                    editor.view_of_agent()
+                    let shown = editor.view_of_agent().is_some_and(|shown| shown != view);
+                    editor.is_of_agent(next) && shown
+                        || editor.is_of_agent(id) && editor.view_here(next).is_some()
                 };
-                let closes = editor.is_of_agent(next) && shown.is_some();
                 if closes {
                     editor.remove_view(view);
+                } else {
+                    editor.remove_lower_view(view);
                 }
                 closes
             });
             if closed == Some(true) {
                 continue;
             }
-            if !of_agent {
-                alone.push(window);
-            }
+            alone.push(window);
             let landing = self.landing(view, next);
             self.put(view, next, landing);
             if let Some(doc) = self.documents.get_mut(&next) {
@@ -466,6 +473,9 @@ impl Editor {
             self.scroll_to_cursor(view);
         }
         self.window.pending.clear();
+        if let Some(prompt) = prompt {
+            self.remove_document(prompt);
+        }
         self.remove_document(id);
         for window in alone {
             self.in_window(window, |editor| editor.show_conversation(next));
@@ -646,7 +656,8 @@ impl Editor {
     }
 
     /// Removes the document and every view on it, one after the other as
-    /// `close_view` does.
+    /// `close_view` does; a plan or the usage page above a prompt gives its
+    /// place back to the conversation instead.
     ///
     /// # Errors
     ///
@@ -656,16 +667,19 @@ impl Editor {
         self.document(id)?;
         let id = self.closes_with(id);
         let emptied = self.all_windows().any(|window| {
-            window
-                .layout
-                .leaves()
-                .iter()
-                .all(|view| self.closes_with(self.views[view].document) == id)
+            window.layout.leaves().into_iter().all(|view| {
+                let pair = window.layout.pair_of(view);
+                let of = pair.map_or(view, |pair| pair.lower);
+                let document = self.views[&of].document;
+                self.closes_with(document) == id || self.is_plan_of(document, id)
+            })
         });
         if emptied {
             return Err(EditorError::LastView);
         }
-        self.close_agent_prompt(id);
+        let prompt = self.prompt_of(id);
+        self.bring_back_conversations(id);
+        self.close_agent_parts(id);
         self.in_every_window(|editor| {
             let on: Vec<ViewId> = editor
                 .window
@@ -678,6 +692,9 @@ impl Editor {
                 editor.remove_view(view);
             }
         });
+        if let Some(prompt) = prompt {
+            self.remove_document(prompt);
+        }
         self.remove_document(id);
         Ok(())
     }

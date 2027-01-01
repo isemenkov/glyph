@@ -614,7 +614,8 @@ other tab instead (a new scratch when there is none), for a file another
 file before a document of an agent. With only those left, the view closes
 when its window shows one of them already, else a conversation comes
 with its prompt (change
-[374](../plans/changes/374-agent-views-of-their-own.md)). Spots on it
+[374](../plans/changes/374-agent-views-of-their-own.md)). A document of an
+agent closes by [rules of its own](agents.md#in-the-editor). Spots on it
 close as with any closed document ([jumps](#jumps-and-marks)). When a
 close the user asked for (`:bc` / `:bc!`, `buffer_close`, a middle
 click on a tab, the buffer picker's close, a commit closing its
@@ -637,7 +638,12 @@ view leaves and splits, `Axis::Vertical` (children side by side) or
 `Axis::Horizontal` (stacked), children sharing their parent's space
 by an integer weight each (change
 [274](../plans/changes/274-resize-and-move-splits.md); equal before).
-Its leaves are exactly the editor's views, each once; a split
+Two views can be a pair (`Node::Pair`, change
+[375](../plans/changes/375-agent-page-as-one.md)), one above the other, as a
+conversation with an agent and its prompt are: one item of the tree, so
+that no command parts them. Everything below that says leaf means the whole
+pair, but focus, areas and the line between its parts, which are of each
+view. Its leaves are exactly the editor's views, each once; a split
 has at least two children and no child split of its own axis (it is
 merged into the parent). The editor changes views and tree only
 together.
@@ -652,13 +658,15 @@ together.
   split of the two. `open_view` places its view as a vertical split.
   When the focused view's size is known and a half would be under 2
   rows (`Horizontal`) or 10 columns (`Vertical`), `no room to split
-  the view` and nothing changes; size 0 never refuses.
+  the view` and nothing changes; size 0 never refuses. Of a pair both
+  parts need the room, and the new view is one of the upper part.
 - **Close.** `Layout::remove` drops a leaf; a split left with one
   child is replaced by it. The view that takes the space is the last
   leaf of the sibling before, else the first of the one after; that
   sibling gets the whole space when the sizes differ, all share it when
   they are equal.
-  `close_other_views` keeps only the focused view. A pattern prompt's
+  `close_other_views` keeps only the focused view. A pair counts as one
+  view (`window_view_count`), so one alone is the last view. A pattern prompt's
   preview of a closed view is dropped; the prompt stays.
 - **Geometry.** `Layout::areas(area, gaps)` gives each leaf an
   integer `Area` in leaf order: siblings share the length less the
@@ -679,7 +687,8 @@ together.
   the mouse. Both stop where a view, nested ones counted, would show
   under 10 columns or 2 rows; the weights of the split become its sizes
   in units, so a window resize keeps the proportions. `equalize_views`
-  (`C-w =`) sets every weight in the window to 1.
+  (`C-w =`) sets every weight in the window to 1, but the shares within a
+  pair stay. For a part of a pair the nearest split of height is the pair.
 - **Move to an edge** (change 274). `move_view_far_left` / `_down` /
   `_up` / `_right` (`C-w H J K L`) take the focused view out of its
   place and put it along the whole edge: beside the root in a new split
@@ -748,7 +757,8 @@ waiting, the recovery offer and the git log.
   the focused view's document with its selection, top line, rows and
   jump list copied, as a split does; normal mode, no picker or panels
   open, no dashboard, docks at their configured sizes, the explorer
-  settings copied. Every document is a tab in it. It queues
+  settings copied. From a part of a pair the window shows the pair, with
+  its shares. Every document is a tab in it. It queues
   `UiRequest::NewWindow { window }`; the window making it stays active.
 - **Close.** `close_window(id)` drops the window and its views (each
   document keeps its place for a later reopen, a preview document no

@@ -288,15 +288,12 @@ impl Editor {
         let Some((conversation, _)) = self.agent_documents() else {
             return;
         };
-        if self
-            .view_here(document)
-            .or(self.view_here(conversation))
-            .is_none()
-        {
+        if self.view_here(document).is_none() && !self.has_page_of(conversation) {
             self.show_agent();
         }
         self.set_mode(Mode::Normal);
-        if let Some(view) = self.view_here(document).or(self.view_here(conversation)) {
+        let page = self.window.layout.pair().map(|pair| pair.upper);
+        if let Some(view) = self.view_here(document).or(page) {
             self.focus(view).ok();
         }
         self.show_document(document).ok();
@@ -460,6 +457,7 @@ impl Editor {
             while let Some(view) = editor.view_here(plan) {
                 let landing = editor.landing(view, conversation);
                 editor.put(view, conversation, landing);
+                editor.go_to_end(view);
             }
         });
         self.remove_document(plan);

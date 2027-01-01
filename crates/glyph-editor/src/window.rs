@@ -24,7 +24,6 @@ use crate::popup::Popups;
 use crate::prompt::Prompt;
 use crate::repeat::Recording;
 use crate::request::{Request, UiRequest};
-use crate::rows::BlockSource;
 use crate::search::Hits;
 use crate::view::{View, ViewId};
 
@@ -176,22 +175,31 @@ impl Editor {
     }
 
     /// Opens another window whose one view shows the focused view's
-    /// document as a split would; the active window stays active.
+    /// document as a split would, or both parts of the pair the focused view
+    /// is in; the active window stays active.
     pub fn new_window(&mut self) -> WindowId {
-        let old = self.focused_view();
-        let view = View {
-            selection: old.selection.clone(),
-            top: old.top,
-            rows: old.rows.without(BlockSource::DiffSplit),
-            lens_key: old.lens_key,
-            height: old.height,
-            width: old.width,
-            jumps: old.jumps.clone(),
-            ..View::new(old.document)
-        };
+        let focused = self.window.focused;
+        let pair = self.window.layout.pair_of(focused);
+        let twin = |editor: &Self, view| editor.views.get(&view).map(View::twin);
+        let first = pair.map_or(focused, |pair| pair.upper);
+        let view = twin(self, first).unwrap_or_else(|| self.focused_view().twin());
         let view_id = self.serials.next_view();
         self.views.insert(view_id, view);
-        self.add_window(view_id)
+        let window = self.add_window(view_id);
+        if let Some(pair) = pair
+            && let Some(lower) = twin(self, pair.lower)
+        {
+            self.in_window(window, |editor| {
+                let lower = editor.insert_view_paired(view_id, lower);
+                editor.window.layout.share_as(lower, pair);
+                if focused == pair.lower {
+                    editor.move_focus(lower);
+                }
+                editor.settle_view(view_id);
+                editor.settle_view(lower);
+            });
+        }
+        window
     }
 
     /// A parked window holding `view` alone, its docks and panels as
@@ -412,9 +420,9 @@ impl Editor {
         }
     }
 
-    /// How many views the active window holds.
+    /// How many views the active window holds, a pair counted as one.
     pub(crate) fn window_view_count(&self) -> usize {
-        self.window.layout.leaves().len()
+        self.window.layout.count()
     }
 
     /// Closes the focused view while the window has others, else the

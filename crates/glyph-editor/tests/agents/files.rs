@@ -38,8 +38,8 @@ impl Talk {
     fn with_file(path: &str, text: &str) -> Self {
         let mut talk = Self::started();
         talk.keys("esc");
-        command(&mut talk.editor, "wclose");
         talk.show(path, text);
+        command(&mut talk.editor, "wonly");
         talk.requests();
         talk
     }

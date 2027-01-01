@@ -572,7 +572,7 @@ pub(crate) fn unmatched(
 }
 
 /// The last line `G` goes to: the one before an empty last line.
-fn last_line(text: RopeSlice<'_>) -> usize {
+pub(crate) fn last_line(text: RopeSlice<'_>) -> usize {
     let last = text.len_lines() - 1;
     if last > 0 && cursor::line_start(text, last) == text.len_chars() {
         last - 1

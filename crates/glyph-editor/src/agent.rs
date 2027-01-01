@@ -3,22 +3,24 @@
 //! The binary runs the agent.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use glyph_agent::{Action, End, Event, FailureKind, Fill, LimitState, Part, Question, Taken, Text};
+use glyph_core::grapheme::next_grapheme_boundary;
 use glyph_core::{Assoc, ChangeSet, Edit, Rope, Selection};
 
 use crate::command::{Command, Context, Scope};
 use crate::document::{DocumentId, ReadOnly};
 use crate::edit::history::clock_text;
+use crate::edit::motion::last_line;
 use crate::editor::Editor;
 use crate::error::EditorError;
-use crate::layout::Axis;
 use crate::mode::Mode;
 use crate::request::{AgentRequest, Request};
 use crate::rows::Top;
-use crate::view::ViewId;
+use crate::view::{View, ViewId};
 
 pub(crate) mod account;
 mod box_text;
@@ -366,7 +368,7 @@ enum Process {
 /// Which views go to the end when the conversation changes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Follows {
-    /// Those with the cursor in sight on the last line.
+    /// Those that show the end, see `goes_along`.
     AtEnd,
     All,
     Nobody,
@@ -442,6 +444,9 @@ struct Conversation {
     /// What it took and how full its context is, as last told.
     taken: Option<Taken>,
     context: Option<Fill>,
+    /// The views that went along until a question would have left them, with
+    /// what they show since.
+    stood: BTreeMap<ViewId, (Top, Selection)>,
 }
 
 /// The conversations open.
@@ -578,9 +583,7 @@ impl Editor {
             self.set_message("open a project first, the agent works in its folder");
             return Ok(());
         }
-        if self.agent_views().is_none() {
-            self.room(self.window.focused, Axis::Horizontal)?;
-        }
+        self.room_for_agent()?;
         self.begin_agent_check(root, resumes, account, None);
         Ok(())
     }
@@ -726,6 +729,7 @@ impl Editor {
             files: Attachments::default(),
             taken: None,
             context: None,
+            stood: BTreeMap::new(),
         });
         self.agents.review = Some(Review::new(root));
         self.agents.comments.go_to(id);
@@ -800,79 +804,6 @@ impl Editor {
         self.start_agent_mode();
     }
 
-    /// The views of the active window on a conversation and on a prompt,
-    /// if it shows any.
-    fn agent_views(&self) -> Option<(Option<ViewId>, Option<ViewId>)> {
-        let shows = |prompt: bool| {
-            self.agents
-                .all()
-                .flat_map(|open| {
-                    if prompt {
-                        [Some(open.prompt), None]
-                    } else {
-                        [Some(open.document), open.plans.document]
-                    }
-                })
-                .flatten()
-                .find_map(|document| self.view_here(document))
-        };
-        let views = (shows(false), shows(true));
-        (views != (None, None)).then_some(views)
-    }
-
-    /// Shows the conversation in the window, in place of another one shown
-    /// there, with the prompt below it, where the keys go.
-    fn show_agent(&mut self) {
-        let Some((document, prompt)) = self.agent_documents() else {
-            return;
-        };
-        if let Some(open) = &mut self.agents.open {
-            open.shown = Shown::Whole;
-        }
-        let (other, other_prompt) = self.agent_views().unwrap_or_default();
-        let place_below = self.view_here(prompt).or(other_prompt);
-        let place = self
-            .view_here(document)
-            .or(other)
-            .or_else(|| place_below.and_then(|_| self.view_of_agent()));
-        if let Some(view) = place {
-            self.focus(view).ok();
-        } else if place_below == Some(self.window.focused) {
-            let elsewhere = self
-                .window
-                .layout
-                .leaves()
-                .into_iter()
-                .find(|&view| Some(view) != place_below);
-            if let Some(view) = elsewhere {
-                self.focus(view).ok();
-            }
-        }
-        if self.focused_view().document != document {
-            self.show_document(document).ok();
-            self.go_to_end(self.window.focused);
-        }
-        if let Some(view) = place_below.filter(|&view| view != self.window.focused) {
-            self.focus(view).ok();
-            if self.focused_view().document != prompt {
-                self.show_document(prompt).ok();
-            }
-        } else {
-            let height = self.focused_view().height;
-            if let Err(err) = self.split_view(Axis::Horizontal) {
-                self.set_message(err.to_string());
-                return;
-            }
-            self.show_document(prompt).ok();
-            let extra = (height / 2).saturating_sub(PROMPT_ROWS);
-            if let Ok(extra @ 1..) = u16::try_from(extra) {
-                self.resize_view(Axis::Horizontal, extra, false);
-            }
-        }
-        self.set_mode(Mode::Insert);
-        self.settle_view(self.window.focused);
-    }
-
     fn agent_documents(&self) -> Option<(DocumentId, DocumentId)> {
         let open = self.agents.open.as_ref()?;
         Some((open.document, open.prompt))
@@ -884,18 +815,6 @@ impl Editor {
             .all()
             .find(|open| open.document == document)
             .map(|open| &open.transcript)
-    }
-
-    /// The view of the active window on the conversation, or on its plan
-    /// in its place.
-    pub(crate) fn view_above_prompt(&self, conversation: DocumentId) -> Option<ViewId> {
-        self.view_here(conversation).or_else(|| {
-            let open = self
-                .agents
-                .all()
-                .find(|open| open.document == conversation)?;
-            self.view_here(open.plans.document?)
-        })
     }
 
     /// The view of the active window on the document.
@@ -1336,18 +1255,28 @@ impl Editor {
             return;
         };
         let old = doc.rope.clone();
+        let appended = change.at == old.len_chars();
+        let at = change.at;
         let edit = Edit::replace(change.at, change.at + change.removed, change.text);
         let Ok(changes) = ChangeSet::from_edits(old.len_chars(), [edit]) else {
             debug_assert!(false, "a change outside the conversation");
             return;
         };
+        let stood = self
+            .agents
+            .open
+            .as_mut()
+            .map_or_default(|open| std::mem::take(&mut open.stood));
         let shown: Vec<(ViewId, bool)> = self
             .views
             .iter()
             .filter(|(_, view)| view.document == document)
-            .map(|(&id, view)| {
+            .map(|(&id, _)| {
                 let goes = match follows {
-                    Follows::AtEnd => self.at_end(view, &old),
+                    Follows::AtEnd => {
+                        self.goes_along(id)
+                            || stood.get(&id).is_some_and(|at| self.still_stands(id, at))
+                    }
                     Follows::All => true,
                     Follows::Nobody => false,
                 };
@@ -1358,26 +1287,142 @@ impl Editor {
             doc.change_generated(&changes);
         }
         self.map_spots(document, &changes);
+        let waits = self
+            .question_place()
+            .filter(|place| follows == Follows::AtEnd && !(appended && place.start >= at));
         for (id, follows) in shown {
             let Some(window) = self.window_of_view(id) else {
                 continue;
             };
             self.in_window(window, |editor| {
-                if follows {
-                    editor.go_to_end(id);
-                } else {
+                if !follows || waits.is_some() {
                     editor.stay(id, &old, &changes);
+                }
+                match &waits {
+                    _ if !follows => {}
+                    Some(place) => editor.go_along_to(id, place),
+                    None => editor.go_to_end(id),
                 }
             });
         }
     }
 
-    fn at_end(&self, view: &crate::view::View, text: &Rope) -> bool {
+    /// Where the first question without an answer stands.
+    fn question_place(&self) -> Option<Range<usize>> {
+        let open = self.agents.open.as_ref()?;
+        let asked = open.questions.front()?;
+        open.transcript.place(&Key::Question(asked.id.clone()))
+    }
+
+    /// Goes to the end, unless the question at `place` is in sight and some
+    /// of it would leave: then the view stands still until it is answered.
+    fn go_along_to(&mut self, id: ViewId, place: &Range<usize>) {
+        let row = |editor: &Self, pos| {
+            let layout = editor.layout_of(editor.views.get(&id)?)?;
+            Some(layout.row_of_pos(pos))
+        };
+        let Some(view) = self.views.get(&id) else {
+            return;
+        };
+        let before = (view.top, view.selection.clone());
+        let in_sight = row(self, place.end).is_some_and(|end| end >= before.0);
+        self.go_to_end(id);
+        let start = row(self, place.start);
+        let Some(view) = self.views.get_mut(&id) else {
+            return;
+        };
+        if in_sight && view.top > before.0 && start.is_some_and(|start| start < view.top) {
+            view.top = before.0;
+            view.selection = before.1.clone();
+            self.settle_view(id);
+            if let Some(open) = &mut self.agents.open {
+                open.stood.insert(id, before);
+            }
+        }
+    }
+
+    /// Whether the view shows what it did when it stood still for a
+    /// question.
+    fn still_stands(&self, id: ViewId, (top, selection): &(Top, Selection)) -> bool {
+        self.views.get(&id).is_some_and(|view| {
+            view.top == *top
+                && self.has_lone_cursor(view)
+                && (view.selection == *selection || !self.has_keys(id))
+        })
+    }
+
+    /// Whether the view shows new text as it comes: its last row is in
+    /// sight, nothing is selected in it, and the keys go elsewhere or its
+    /// cursor is on the last line.
+    fn goes_along(&self, id: ViewId) -> bool {
+        let Some(view) = self.views.get(&id) else {
+            return false;
+        };
+        let Some(doc) = self.documents.get(&view.document) else {
+            return false;
+        };
+        let text = &doc.rope;
+        let head = view.selection.primary().head.min(text.len_chars());
+        self.has_lone_cursor(view)
+            && (!self.has_keys(id) || text.char_to_line(head) >= last_line(text.slice(..)))
+            && (view.height == 0 || self.last_row_shown(view))
+    }
+
+    fn has_lone_cursor(&self, view: &View) -> bool {
         let range = view.selection.primary();
         view.selection.len() == 1
-            && range.to() - range.from() <= 1
-            && text.char_to_line(range.head.min(text.len_chars())) + 1 == text.len_lines()
-            && (view.height == 0 || self.cursor_line_shown(view))
+            && self.documents.get(&view.document).is_some_and(|doc| {
+                range.to() <= next_grapheme_boundary(doc.rope.slice(..), range.from())
+            })
+    }
+
+    /// Whether the keys typed go to the view.
+    fn has_keys(&self, id: ViewId) -> bool {
+        self.all_windows().any(|window| {
+            window.id == self.typing && window.focused == id && window.panel_focus.is_none()
+        })
+    }
+
+    fn is_conversation(&self, id: ViewId) -> bool {
+        self.views
+            .get(&id)
+            .and_then(|view| self.documents.get(&view.document))
+            .is_some_and(|doc| doc.agent == Some(AgentPart::Conversation))
+    }
+
+    /// `goes_along` for a view of a conversation; false for any other.
+    pub(crate) fn conversation_goes_along(&self, id: ViewId) -> bool {
+        self.is_conversation(id) && self.goes_along(id)
+    }
+
+    /// Brings the end back into the view after its size changed.
+    pub(crate) fn keep_at_end(&mut self, id: ViewId) {
+        if self
+            .views
+            .get(&id)
+            .is_none_or(|view| self.last_row_shown(view))
+        {
+            return;
+        }
+        if let Some(window) = self.window_of_view(id) {
+            self.in_window(window, |editor| editor.go_to_end(id));
+        }
+    }
+
+    /// The view was scrolled by the pointer from `before`: one of a
+    /// conversation that came down to the end goes along from there on.
+    pub(crate) fn conversation_scrolled(&mut self, id: ViewId, before: Top) {
+        let Some(view) = self.views.get(&id) else {
+            return;
+        };
+        if view.top > before
+            && self.window.mode != Mode::Select
+            && self.is_conversation(id)
+            && self.has_lone_cursor(view)
+            && self.last_row_shown(view)
+        {
+            self.go_to_end(id);
+        }
     }
 
     fn go_to_end(&mut self, id: ViewId) {
@@ -1505,32 +1550,37 @@ impl Editor {
         }
     }
 
-    /// Closes the prompt and the plan of the conversation, before the
-    /// conversation itself closes.
-    pub(crate) fn close_agent_prompt(&mut self, conversation: DocumentId) {
+    /// Closes the prompt and the plan of the conversation before it closes
+    /// itself. What stood above the prompt gives way to the conversation, and
+    /// the prompt is left in the lower parts of its pairs only.
+    pub(crate) fn close_agent_parts(&mut self, conversation: DocumentId) {
         self.close_plan(conversation);
-        let Some(prompt) = self
-            .agents
-            .all()
-            .find(|open| open.document == conversation)
-            .map(|open| open.prompt)
-        else {
+        let Some(prompt) = self.prompt_of(conversation) else {
             return;
         };
         self.in_every_window(|editor| {
-            while let Some(view) = editor.view_here(prompt) {
-                if editor.window.focused == view {
-                    editor.set_mode(Mode::Normal);
-                }
-                if editor.window_view_count() > 1 {
-                    editor.remove_view(view);
-                } else {
-                    let landing = editor.landing(view, conversation);
-                    editor.put(view, conversation, landing);
-                }
+            let Some(pair) = editor.window.layout.pair() else {
+                return;
+            };
+            if !editor.shows(pair.lower, prompt) {
+                return;
+            }
+            if editor.window.focused == pair.lower {
+                editor.leave_agent_mode();
+            }
+            if !editor.shows(pair.upper, conversation) {
+                let landing = editor.landing(pair.upper, conversation);
+                editor.put(pair.upper, conversation, landing);
             }
         });
-        self.remove_document(prompt);
+    }
+
+    /// The prompt of the conversation `document` shows.
+    pub(crate) fn prompt_of(&self, document: DocumentId) -> Option<DocumentId> {
+        self.agents
+            .all()
+            .find(|open| open.document == document)
+            .map(|open| open.prompt)
     }
 
     /// Opens no conversation for a folder asked about but left.

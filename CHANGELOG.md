@@ -4,6 +4,31 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.13.132] - 2027-01-01 (untagged)
+
+### Changed
+
+- A conversation with Claude Code and its prompt are one item in the window.
+  `C-w q`, `:q` and `C-w o` close both or keep both, `C-w H/J/K/L` moves them
+  together, `C-w =` keeps the height of the prompt, `C-w n` opens both in the
+  new window. `C-w v` and `C-w s` in either open a view of the conversation
+  beside or below both, which closes alone.
+- Closing the buffer of a conversation (`:bc`, a middle click on its tab, the
+  buffer picker) also closes its place when the window shows something else.
+  Alone in the window it gives way to the file used last, or the dashboard.
+- `:bc` on a plan or the usage page above the prompt brings the conversation
+  back.
+
+### Fixed
+
+- A conversation goes along with what Claude Code writes whenever its end is in
+  sight, also after a click in its text or after scrolling up and back down.
+  With the keys in it, its cursor decides as before; a selection stays.
+- A question that waits for an answer no longer scrolls out of sight when more
+  text comes after it.
+- A file beside a conversation is no longer shown twice after the conversation
+  is closed.
+
 ## [0.13.131] - 2026-12-31 (untagged)
 
 ### Fixed

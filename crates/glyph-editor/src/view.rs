@@ -14,7 +14,7 @@ use crate::lsp::code_lens::LensKey;
 use crate::lsp::inline_diagnostics::DiagnosticsKey;
 use crate::markdown_view::RenderedLines;
 use crate::mode::Mode;
-use crate::rows::{RowMap, Top};
+use crate::rows::{BlockSource, RowMap, Top};
 use crate::wrap::WrapCache;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -161,6 +161,21 @@ impl View {
             measured: FollowX::default(),
             text_width: 0.0,
             wraps: WrapCache::default(),
+        }
+    }
+
+    /// Another view of the document with the selection, top line, size and
+    /// jumps of this one.
+    pub(crate) fn twin(&self) -> Self {
+        Self {
+            selection: self.selection.clone(),
+            top: self.top,
+            rows: self.rows.without(BlockSource::DiffSplit),
+            lens_key: self.lens_key,
+            height: self.height,
+            width: self.width,
+            jumps: self.jumps.clone(),
+            ..Self::new(self.document)
         }
     }
 

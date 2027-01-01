@@ -373,10 +373,10 @@ letter also works with that letter held with `C-`.
 
 | Keys | Command | What it does |
 |---|---|---|
-| `C-w v`, `C-w C-v` | `vsplit` | Split the view, the new one to the right |
-| `C-w s`, `C-w C-s` | `hsplit` | Split the view, the new one below |
-| `C-w q`, `C-w C-q` | `wclose` | Close the view; the last one stays |
-| `C-w o`, `C-w C-o` | `wonly` | Close every other view |
+| `C-w v`, `C-w C-v` | `vsplit` | Split the view, the new one to the right; of a conversation with Claude, to the right of it and its prompt |
+| `C-w s`, `C-w C-s` | `hsplit` | Split the view, the new one below; of a conversation with Claude, below its prompt |
+| `C-w q`, `C-w C-q` | `wclose` | Close the view, a conversation with Claude together with its prompt; the last one stays |
+| `C-w o`, `C-w C-o` | `wonly` | Close every other view; a conversation with Claude and its prompt stay together |
 | `C-w n`, `C-w C-n` | `new_window` | Open another window on this project, showing the same documents |
 | `C-w w`, `C-w C-w` | `rotate_view` | Focus the next view |
 | `C-w h`, `C-w C-h`, `C-w left` | `jump_view_left` | Focus the view, or the dock, to the left |

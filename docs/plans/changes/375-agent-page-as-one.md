@@ -168,12 +168,21 @@ plan or the usage page.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| `:wq` closes both views | It closes nothing, as before: the conversation is read-only and the prompt has no file, so there is nothing to write | `:wq` stops at the failed save; a test holds it |
+| The view stands still while a question is open, if tests show the need | It stands still only once following would hide the question, and goes along again after the answer (`Conversation::stood`) | Without the second half the view stayed behind after each answer |
+| With the keys in the conversation its cursor is on the last line | The last line with text counts too when the text ends with a line break | `g e` goes there, and is to start it again |
+| After a resize the view goes along | Its end is also brought back into sight when the new size hides it | Else the next text would find the end out of sight |
+| Not planned | A plan gone to by its tab, and a conversation opened in a split from the buffer picker, come with the prompt; the tab adds the prompt to a conversation shown without one | Each showed one part without the other |
+| Not planned | Closing one of several conversations shows the file used last before another conversation | "The last other file", for all closes alike |
+| Tests `closing either part`, `only the prompt in view` of earlier changes | Their setup closed one part alone, which is no longer possible; they close both, or put the usage page above the prompt | |
+| By hand in the window, with the real `claude` | Not done | Left to the maintainer |
 
 ## Status
 
-Planned.
+Done as 0.13.132 (untagged), but for the try by hand. `CI` is still to run.
 
 | Deferred | Why | Where it would go |
 |---|---|---|
 | A mark that new text is below while scrolled up | Not asked | Follow-up if missed |
+| Trying it in the window with the real `claude` | Needs the maintainer's screen and account | Before the next tag |
 | Scrolling along in the boxes of talks at the lines | Another kind of view, not the agent's page | Follow-up if asked |

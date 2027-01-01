@@ -562,6 +562,9 @@ impl Editor {
         let mut layout = window.layout.clone();
         let mut views = BTreeMap::new();
         for id in window.layout.leaves() {
+            if !layout.contains(id) {
+                continue;
+            }
             match self
                 .views
                 .get(&id)

@@ -199,15 +199,16 @@ fn a_rule_shows_what_would_be_hidden() {
 }
 
 #[test]
-fn a_rule_is_shown_when_only_the_prompt_was_in_view() {
+fn a_rule_is_shown_when_the_usage_page_was_above_the_prompt() {
     let mut talk = Talk::started();
-    let conversation = talk.view("Claude");
-    talk.keys("esc");
-    talk.editor
-        .focus(conversation)
-        .unwrap_or_else(|err| panic!("{err}"));
-    talk.keys("C-w q");
+    let prompt = talk.view("prompt to Claude");
     let document = talk.document("Claude");
+    talk.keys("esc");
+    talk.command("agent_usage");
+    talk.requests();
+    talk.editor
+        .focus(prompt)
+        .unwrap_or_else(|err| panic!("{err}"));
     let in_view = |talk: &Talk| {
         let mut views = talk.editor.views();
         views.any(|(_, view)| view.document() == document)

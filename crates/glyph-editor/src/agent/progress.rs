@@ -786,7 +786,7 @@ impl Editor {
         let inside: Vec<ViewId> = self
             .views
             .iter()
-            .filter(|(_, view)| view.document == document && !self.at_end(view, &doc.rope))
+            .filter(|&(&id, view)| view.document == document && !self.goes_along(id))
             .filter(|(_, view)| {
                 let head = cursor_position(doc.rope.slice(..), view.selection.primary());
                 (place.start..=place.end).contains(&head)

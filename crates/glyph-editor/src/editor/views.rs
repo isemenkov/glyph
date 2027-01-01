@@ -5,10 +5,10 @@ use super::{Editor, scroll_off};
 use crate::document::{Document, DocumentId};
 use crate::error::EditorError;
 use crate::layout::{
-    Axis, Direction, Layout, LayoutRoom, MIN_SPLIT_COLUMNS, MIN_SPLIT_ROWS, ViewEdge,
+    Axis, Direction, Layout, LayoutRoom, MIN_SPLIT_COLUMNS, MIN_SPLIT_ROWS, Pair, ViewEdge,
 };
 use crate::mode::Mode;
-use crate::rows::{BlockSource, ROW_UNITS, Top, ViewRows};
+use crate::rows::{ROW_UNITS, Top, ViewRows};
 use crate::view::{FollowX, View, ViewId};
 use crate::{commands, cursor};
 
@@ -134,7 +134,8 @@ impl Editor {
 
     /// A new view of the focused document right of (`Vertical`) or below
     /// (`Horizontal`) the focused view, with its selection, top line and
-    /// size; it gets focus.
+    /// size; it gets focus. Of the agent's page it is one of the upper
+    /// part, outside the page.
     ///
     /// # Errors
     ///
@@ -142,35 +143,39 @@ impl Editor {
     /// under 2 rows or 10 columns. Nothing changes then.
     pub fn split_view(&mut self, axis: Axis) -> Result<ViewId, EditorError> {
         self.room(self.window.focused, axis)?;
+        if let Some(pair) = self.window.layout.pair_of(self.window.focused) {
+            if self.window.focused == pair.lower {
+                self.leave_agent_mode();
+            }
+            self.focus(pair.upper)?;
+        }
         let old = self.focused_view();
         let view = View {
-            selection: old.selection.clone(),
-            top: old.top,
-            rows: old.rows.without(BlockSource::DiffSplit),
-            lens_key: old.lens_key,
-            height: old.height,
-            width: old.width,
-            jumps: old.jumps.clone(),
             markdown: old.markdown.clone(),
-            ..View::new(old.document)
+            ..old.twin()
         };
         let id = self.insert_view(view, axis);
         self.focus(id)?;
         Ok(id)
     }
 
-    /// Whether `view` splits along `axis` into halves big enough to read;
-    /// a size of 0, not set yet, always does.
+    /// Whether `view`, with the other part of its pair, splits along `axis`
+    /// into halves big enough to read; a size of 0, not set yet, always
+    /// does.
     pub(crate) fn room(&self, view: ViewId, axis: Axis) -> Result<(), EditorError> {
-        let Some(view) = self.views.get(&view) else {
-            return Ok(());
-        };
-        let (size, least) = match axis {
-            Axis::Horizontal => (view.height, MIN_SPLIT_ROWS),
-            Axis::Vertical => (view.width, MIN_SPLIT_COLUMNS),
-        };
-        if size != 0 && size / 2 < usize::from(least) {
-            return Err(EditorError::NoRoom);
+        let parts = self
+            .window
+            .layout
+            .pair_of(view)
+            .map_or([view; 2], Pair::views);
+        for view in parts.iter().filter_map(|view| self.views.get(view)) {
+            let (size, least) = match axis {
+                Axis::Horizontal => (view.height, MIN_SPLIT_ROWS),
+                Axis::Vertical => (view.width, MIN_SPLIT_COLUMNS),
+            };
+            if size != 0 && size / 2 < usize::from(least) {
+                return Err(EditorError::NoRoom);
+            }
         }
         Ok(())
     }
@@ -188,6 +193,16 @@ impl Editor {
         id
     }
 
+    /// Adds `view` to the views and the layout, below `at` as one item with
+    /// it.
+    pub(crate) fn insert_view_paired(&mut self, at: ViewId, view: View) -> ViewId {
+        let id = self.serials.next_view();
+        self.views.insert(id, view);
+        let paired = self.window.layout.pair_below(at, id);
+        debug_assert!(paired, "view {at} not alone in the layout");
+        id
+    }
+
     /// Adds `view` to the views and the layout, left of `at` in the
     /// active window.
     pub(crate) fn insert_view_before(&mut self, at: ViewId, view: View) -> ViewId {
@@ -198,13 +213,36 @@ impl Editor {
         id
     }
 
-    /// Removes the view from the views and the layout; when it had focus
-    /// the view taking its space gets it, its cursors settled into the
-    /// mode. A pattern prompt's preview of it is dropped.
+    /// Removes the view, with the other part of its pair, from the views and
+    /// the layout; when one had focus the view taking the space gets it, its
+    /// cursors settled into the mode. A pattern prompt's preview of it is
+    /// dropped.
     pub(crate) fn remove_view(&mut self, id: ViewId) {
+        let pair = self.window.layout.pair_of(id);
         let Some(heir) = self.window.layout.remove(id) else {
             return;
         };
+        self.forget_view(id, heir);
+        if let Some(pair) = pair {
+            let other = if id == pair.upper {
+                pair.lower
+            } else {
+                pair.upper
+            };
+            self.forget_view(other, heir);
+        }
+    }
+
+    /// Removes the lower part of the pair `upper` is the other part of,
+    /// which gets its space.
+    pub(crate) fn remove_lower_view(&mut self, upper: ViewId) {
+        if let Some(lower) = self.window.layout.unpair(upper) {
+            self.forget_view(lower, upper);
+        }
+    }
+
+    /// Drops a view that is no longer in the layout; `heir` gets its focus.
+    fn forget_view(&mut self, id: ViewId, heir: ViewId) {
         if let Some(view) = self.views.remove(&id)
             && let Some(doc) = self.documents.get_mut(&view.document)
         {
@@ -243,11 +281,12 @@ impl Editor {
     }
 
     /// Closing the focused view focuses the view that takes its space.
-    /// The document stays open.
+    /// The document stays open. The parts of a pair close together.
     ///
     /// # Errors
     ///
-    /// `UnknownView`; `LastView` for the only view. Nothing changes then.
+    /// `UnknownView`; `LastView` for the only view or pair. Nothing changes
+    /// then.
     pub fn close_view(&mut self, id: ViewId) -> Result<(), EditorError> {
         self.view(id)?;
         if self.window_of_view(id) != Some(self.window.id) {
@@ -256,21 +295,27 @@ impl Editor {
         if self.window_view_count() == 1 {
             return Err(EditorError::LastView);
         }
-        if id == self.window.focused {
+        let focused = self.window.focused;
+        let pair = self.window.layout.pair_of(id);
+        if id == focused || pair.is_some_and(|pair| pair.contains(focused)) {
             self.seal_focused();
+            self.leave_agent_mode();
         }
         self.remove_view(id);
         Ok(())
     }
 
-    /// Closes every view but the focused one.
+    /// Closes every view but the focused one and the other part of its
+    /// pair.
     pub fn close_other_views(&mut self) {
+        let focused = self.window.focused;
+        let pair = self.window.layout.pair_of(focused);
         let others: Vec<ViewId> = self
             .window
             .layout
             .leaves()
             .into_iter()
-            .filter(|&id| id != self.window.focused)
+            .filter(|&id| id != focused && !pair.is_some_and(|pair| pair.contains(id)))
             .collect();
         for id in others {
             self.remove_view(id);
@@ -284,7 +329,7 @@ impl Editor {
 
     /// Makes the focused view `cells` columns (`Vertical`) or rows
     /// (`Horizontal`) bigger, or smaller, at its neighbour's cost, by the
-    /// nearest split along `axis`; nothing without one, before the first
+    /// nearest split or pair along `axis`; nothing without one, before the first
     /// frame or past the least size of a view.
     pub fn resize_view(&mut self, axis: Axis, cells: u16, grow: bool) {
         let units = self.window.room.units(axis, cells);
@@ -294,13 +339,14 @@ impl Editor {
             .resize(self.window.focused, axis, by, &self.window.room);
     }
 
-    /// Gives the views of every split one size.
+    /// Gives the views of every split one size; a pair counts as one and
+    /// keeps the shares of its parts.
     pub fn equalize_views(&mut self) {
         self.window.layout.equalize();
     }
 
-    /// Moves the focused view along the whole edge of the window towards
-    /// `direction`.
+    /// Moves the focused view, with the other part of its pair, along the
+    /// whole edge of the window towards `direction`.
     pub fn move_view_far(&mut self, direction: Direction) {
         self.window
             .layout
@@ -414,6 +460,8 @@ impl Editor {
         rows: usize,
         columns: usize,
     ) -> Result<(), EditorError> {
+        let v = self.view(view)?;
+        let along = (v.width != columns || v.height != rows) && self.conversation_goes_along(view);
         let v = self
             .views
             .get_mut(&view)
@@ -430,6 +478,9 @@ impl Editor {
         if resized {
             self.sync_view_diagnostics(view);
         }
+        if along {
+            self.keep_at_end(view);
+        }
         self.align_diff_splits();
         self.fit_git_log();
         Ok(())
@@ -442,10 +493,7 @@ impl Editor {
     ///
     /// `UnknownView`.
     pub fn set_view_width(&mut self, view: ViewId, width: f32) -> Result<(), EditorError> {
-        let v = self
-            .views
-            .get_mut(&view)
-            .ok_or(EditorError::UnknownView(view))?;
+        let v = self.view(view)?;
         let width = if width.is_finite() {
             width.max(0.0)
         } else {
@@ -454,10 +502,16 @@ impl Editor {
         if v.text_width.to_bits() == width.to_bits() {
             return Ok(());
         }
-        v.text_width = width;
+        let along = self.conversation_goes_along(view);
+        if let Some(v) = self.views.get_mut(&view) {
+            v.text_width = width;
+        }
         if self.wraps(view) {
             self.sync_view_diagnostics(view);
             self.scroll_to_cursor(view);
+            if along {
+                self.keep_at_end(view);
+            }
             self.align_diff_splits();
         }
         Ok(())
@@ -581,6 +635,14 @@ impl Editor {
             let row = layout.row_of_pos(cursor::cursor_position(text, v.selection.primary()));
             let top = layout.clamp(v.top);
             v.height > 0 && top <= row && row <= layout.forward_units(top, v.height * ROW_UNITS)
+        })
+    }
+
+    /// Whether the last row of `v`'s text is on screen.
+    pub(crate) fn last_row_shown(&self, v: &View) -> bool {
+        self.layout_of(v).is_some_and(|layout| {
+            let top = layout.clamp(v.top);
+            v.height > 0 && layout.last() <= layout.forward_units(top, v.height * ROW_UNITS)
         })
     }
 }

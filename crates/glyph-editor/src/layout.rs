@@ -146,7 +146,29 @@ const UNIT: u32 = 65_536;
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Node {
     View(ViewId),
+    Pair(Pair),
     Split { axis: Axis, children: Vec<Part> },
+}
+
+/// Two views, one above the other, that are one item of the layout: they
+/// close, move, split off and get their size together. Only the share of
+/// each within the pair is their own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Pair {
+    pub(crate) upper: ViewId,
+    pub(crate) lower: ViewId,
+    /// As the weights of a split, the upper one's first.
+    shares: [u32; 2],
+}
+
+impl Pair {
+    pub(crate) const fn contains(self, view: ViewId) -> bool {
+        self.upper.0 == view.0 || self.lower.0 == view.0
+    }
+
+    pub(crate) const fn views(self) -> [ViewId; 2] {
+        [self.upper, self.lower]
+    }
 }
 
 /// A child of a split and its share of the space: `weight` of the sum of
@@ -177,8 +199,8 @@ pub(crate) enum Shape<T> {
 /// The views of the window as a tree of splits, children sharing their
 /// parent's space by weight.
 ///
-/// Every view is a leaf once; a split has at least two children and none
-/// of them is a split of its own axis.
+/// Every view is a leaf once, alone or as a part of a pair; a split has at
+/// least two children and none of them is a split of its own axis.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Layout {
     root: Node,
@@ -223,27 +245,72 @@ impl Layout {
         self.leaves().contains(&view)
     }
 
-    /// Puts `new` right of (`Vertical`) or below (`Horizontal`) `at`: as
-    /// its next sibling in a split of that axis, else in a new split with
-    /// it. Siblings of one size stay so with `new`; once they differ, `new`
-    /// takes half of `at`. False when `at` is not a leaf.
+    /// How many items share the window, a pair being one.
+    pub(crate) fn count(&self) -> usize {
+        count(&self.root)
+    }
+
+    /// The pair `view` is a part of.
+    pub(crate) fn pair_of(&self, view: ViewId) -> Option<Pair> {
+        pairs(&self.root).find(|pair| pair.contains(view))
+    }
+
+    /// The first pair in leaf order.
+    pub(crate) fn pair(&self) -> Option<Pair> {
+        pairs(&self.root).next()
+    }
+
+    /// Makes a pair of `at` and `new` below it, half the space each. False
+    /// when `at` is not a leaf or in a pair already.
+    pub(crate) fn pair_below(&mut self, at: ViewId, new: ViewId) -> bool {
+        let node = leaf_mut(&mut self.root, at);
+        let Some(node @ Node::View(_)) = node else {
+            return false;
+        };
+        *node = Node::Pair(Pair {
+            upper: at,
+            lower: new,
+            shares: [1, 1],
+        });
+        true
+    }
+
+    /// Gives the parts of `view`'s pair the shares those of `like` have.
+    pub(crate) fn share_as(&mut self, view: ViewId, like: Pair) {
+        if let Some(Node::Pair(pair)) = leaf_mut(&mut self.root, view) {
+            pair.shares = like.shares;
+        }
+    }
+
+    /// Leaves the upper view of `view`'s pair its whole space and returns
+    /// the lower one, which is gone. `None` when `view` is in no pair.
+    pub(crate) fn unpair(&mut self, view: ViewId) -> Option<ViewId> {
+        let node = leaf_mut(&mut self.root, view)?;
+        let Node::Pair(pair) = *node else {
+            return None;
+        };
+        *node = Node::View(pair.upper);
+        Some(pair.lower)
+    }
+
+    /// Puts `new` right of (`Vertical`) or below (`Horizontal`) `at`, or
+    /// the pair it is in: as its next sibling in a split of that axis, else
+    /// in a new split with it. Siblings of one size stay so with `new`; once
+    /// they differ, `new` takes half of `at`. False when `at` is not a leaf.
     pub(crate) fn split(&mut self, at: ViewId, new: ViewId, axis: Axis) -> bool {
-        split_in(&mut self.root, at, new, axis)
+        split_in(&mut self.root, at, new, axis, 1)
     }
 
     /// Puts `new` left of `at`, sized as `split` sizes them.
     pub(crate) fn split_before(&mut self, at: ViewId, new: ViewId) -> bool {
-        let split = split_in(&mut self.root, at, new, Axis::Vertical);
-        if split {
-            swap_leaves(&mut self.root, at, new);
-        }
-        split
+        split_in(&mut self.root, at, new, Axis::Vertical, 0)
     }
 
-    /// Drops `view`'s leaf and returns the view that takes its space: the
-    /// last leaf of the sibling before it, else the first of the one
-    /// after. Siblings of one size share the space instead. `None`, and no
-    /// change, when `view` is not a leaf or is the only one.
+    /// Drops `view`'s leaf, or the pair it is in, and returns the view that
+    /// takes its space: the last leaf of the sibling before it, else the
+    /// first of the one after. Siblings of one size share the space instead.
+    /// `None`, and no change, when `view` is not a leaf or nothing else is
+    /// there.
     pub(crate) fn remove(&mut self, view: ViewId) -> Option<ViewId> {
         let heir = remove_in(&mut self.root, view)?;
         normalize(&mut self.root);
@@ -292,28 +359,35 @@ impl Layout {
         halves
     }
 
-    /// Makes `view`, or the part of the nearest split along `axis` it is
-    /// in, `by` units longer (shorter below 0) at the cost of the sibling
+    /// Makes `view`, or the part of the nearest split or pair along `axis` it
+    /// is in, `by` units longer (shorter below 0) at the cost of the sibling
     /// after it, of the one before for the last. It stops where a view
     /// would get too small. False when nothing changed.
     pub(crate) fn resize(&mut self, view: ViewId, axis: Axis, by: i64, room: &LayoutRoom) -> bool {
-        let Some(path) = path_to(&self.root, view) else {
+        let Some(path) = path_into(&self.root, view) else {
             return false;
         };
         let mut node = &self.root;
         let mut found = None;
         for (depth, &i) in path.iter().enumerate() {
-            let Node::Split {
-                axis: own,
-                children,
-            } = node
-            else {
-                break;
-            };
-            if *own == axis {
-                found = Some((depth, i, i + 1 == children.len()));
+            match node {
+                Node::View(_) => break,
+                Node::Pair(_) => {
+                    if axis == Axis::Horizontal {
+                        found = Some((depth, i, i == 1));
+                    }
+                    break;
+                }
+                Node::Split {
+                    axis: own,
+                    children,
+                } => {
+                    if *own == axis {
+                        found = Some((depth, i, i + 1 == children.len()));
+                    }
+                    node = &children[i].node;
+                }
             }
-            node = &children[i].node;
         }
         match found {
             Some((depth, i, true)) => {
@@ -328,8 +402,8 @@ impl Layout {
     /// would get too small. False when nothing changed or `edge` is gone.
     pub(crate) fn move_edge(&mut self, edge: ViewEdge, to: i64, room: &LayoutRoom) -> bool {
         let (Some(before), Some(after)) = (
-            path_to(&self.root, edge.before),
-            path_to(&self.root, edge.after),
+            path_into(&self.root, edge.before),
+            path_into(&self.root, edge.after),
         ) else {
             return false;
         };
@@ -344,8 +418,8 @@ impl Layout {
         next == i + 1 && self.shift(&before[..depth], i, room, |at| to - i64::from(at))
     }
 
-    /// Moves the line after child `i` of the split at `path` by what `by`
-    /// says for its place.
+    /// Moves the line after child `i` of the split or pair at `path` by what
+    /// `by` says for its place.
     fn shift(
         &mut self,
         path: &[usize],
@@ -359,26 +433,37 @@ impl Layout {
             let Node::Split { axis, children } = node else {
                 return false;
             };
-            area = parts(*axis, children, area, room.gaps)[step];
+            area = parts(*axis, &weights(children), area, room.gaps)[step];
             node = &mut children[step].node;
         }
-        let Node::Split { axis, children } = node else {
-            return false;
+        let (axis, shares, leasts) = match node {
+            Node::View(_) => return false,
+            Node::Pair(pair) => (
+                Axis::Horizontal,
+                pair.shares.to_vec(),
+                pair.views()
+                    .map(|view| room.least(view, Axis::Horizontal))
+                    .to_vec(),
+            ),
+            Node::Split { axis, children } => (
+                *axis,
+                weights(children),
+                children
+                    .iter()
+                    .map(|part| least(&part.node, *axis, room))
+                    .collect(),
+            ),
         };
-        let axis = *axis;
-        let places: Vec<(u32, u32)> = parts(axis, children, area, room.gaps)
+        let places: Vec<(u32, u32)> = parts(axis, &shares, area, room.gaps)
             .into_iter()
             .map(|part| part.along(axis))
             .collect();
-        let slack = |n: usize| {
-            let least = least(&children[n].node, axis, room);
-            i64::from(places[n].1.saturating_sub(least))
-        };
+        let slack = |n: usize| i64::from(places[n].1.saturating_sub(leasts[n]));
         let by = by(places[i].0 + places[i].1).clamp(-slack(i), slack(i + 1));
         if by == 0 || places.iter().any(|&(_, size)| size == 0) {
             return false;
         }
-        let weights = places
+        let sizes = places
             .iter()
             .enumerate()
             .map(|(n, &(_, size))| {
@@ -393,19 +478,27 @@ impl Layout {
                 size.unsigned_abs()
             })
             .collect();
-        weigh(children, weights);
+        match node {
+            Node::View(_) => {}
+            Node::Pair(pair) => {
+                for (share, weight) in pair.shares.iter_mut().zip(lowest_terms(sizes)) {
+                    *share = weight;
+                }
+            }
+            Node::Split { children, .. } => weigh(children, sizes),
+        }
         true
     }
 
-    /// Gives siblings one size everywhere.
+    /// Gives siblings one size everywhere; the shares within a pair stay.
     pub(crate) fn equalize(&mut self) {
         equalize(&mut self.root);
     }
 
-    /// Takes `view` out of its place and puts it along the whole edge of
-    /// the window towards `direction`, with the size of the average part
+    /// Takes `view`, with the pair it is in, out of its place and puts it
+    /// along the whole edge of the window towards `direction`, with the size of the average part
     /// there; one already along the whole window keeps its size. False
-    /// when it is there already or is the only view.
+    /// when it is there already or nothing else is there.
     pub(crate) fn move_to_edge(&mut self, view: ViewId, direction: Direction) -> bool {
         let (axis, first) = match direction {
             Direction::Left => (Axis::Vertical, true),
@@ -433,9 +526,13 @@ impl Layout {
             children.insert(to, part);
             return true;
         }
+        let Some(node) = leaf_mut(&mut self.root, view).cloned() else {
+            return false;
+        };
         if self.remove(view).is_none() {
             return false;
         }
+        let moved = Part { node, weight: 1 };
         match &mut self.root {
             Node::Split {
                 axis: own,
@@ -449,7 +546,7 @@ impl Layout {
                     .collect();
                 let to = if first { 0 } else { children.len() };
                 weights.insert(to, total);
-                children.insert(to, Part::view(view, 1));
+                children.insert(to, moved);
                 weigh(children, weights);
             }
             root => {
@@ -457,7 +554,6 @@ impl Layout {
                     node: std::mem::replace(root, Node::View(view)),
                     weight: 1,
                 };
-                let moved = Part::view(view, 1);
                 *root = Node::Split {
                     axis,
                     children: if first {
@@ -531,6 +627,10 @@ impl Layout {
 fn shape_of(node: &Node) -> Shape<ViewId> {
     match node {
         Node::View(view) => Shape::Leaf(*view),
+        Node::Pair(pair) => {
+            let parts = pair.shares.into_iter().zip(pair.views().map(Shape::Leaf));
+            Shape::Split(Axis::Horizontal, parts.collect())
+        }
         Node::Split { axis, children } => {
             let children = children
                 .iter()
@@ -558,21 +658,31 @@ fn node_of(shape: Shape<ViewId>) -> Option<Node> {
     }
 }
 
-/// Gives `children` the weights in `weights` brought down to lowest terms
-/// and under `MAX_WEIGHT`, none 0.
+/// Gives `children` the weights in `weights`, as `lowest_terms` has them.
 fn weigh(children: &mut [Part], weights: Vec<u64>) {
+    for (part, weight) in children.iter_mut().zip(lowest_terms(weights)) {
+        part.weight = weight;
+    }
+}
+
+/// `weights` brought down to lowest terms and under `MAX_WEIGHT`, none 0.
+fn lowest_terms(weights: Vec<u64>) -> impl Iterator<Item = u32> {
     const fn gcd(a: u64, b: u64) -> u64 {
         if b == 0 { a } else { gcd(b, a % b) }
     }
     let common = weights.iter().copied().fold(0, gcd).max(1);
     let total = weights.iter().sum::<u64>() / common;
-    for (part, weight) in children.iter_mut().zip(weights) {
+    weights.into_iter().map(move |weight| {
         let mut weight = weight / common;
         if total > MAX_WEIGHT {
             weight = weight * MAX_WEIGHT / total;
         }
-        part.weight = u32::try_from(weight).unwrap_or(u32::MAX).max(1);
-    }
+        u32::try_from(weight).unwrap_or(u32::MAX).max(1)
+    })
+}
+
+fn weights(children: &[Part]) -> Vec<u32> {
+    children.iter().map(|part| part.weight).collect()
 }
 
 fn total(children: &[Part]) -> u64 {
@@ -595,10 +705,38 @@ fn equalize(node: &mut Node) {
     }
 }
 
-/// The child indices from `node` down to `view`'s leaf.
+fn count(node: &Node) -> usize {
+    match node {
+        Node::View(_) | Node::Pair(_) => 1,
+        Node::Split { children, .. } => children.iter().map(|part| count(&part.node)).sum(),
+    }
+}
+
+fn pairs(node: &Node) -> Box<dyn Iterator<Item = Pair> + '_> {
+    match node {
+        Node::View(_) => Box::new(std::iter::empty()),
+        Node::Pair(pair) => Box::new(std::iter::once(*pair)),
+        Node::Split { children, .. } => {
+            Box::new(children.iter().flat_map(|part| pairs(&part.node)))
+        }
+    }
+}
+
+/// The leaf of `view`, or the pair it is in.
+fn leaf_mut(node: &mut Node, view: ViewId) -> Option<&mut Node> {
+    match node {
+        Node::Split { children, .. } => children
+            .iter_mut()
+            .find_map(|part| leaf_mut(&mut part.node, view)),
+        leaf => is_leaf(leaf, view).then_some(leaf),
+    }
+}
+
+/// The child indices from `node` down to `view`'s leaf, or the pair it is
+/// in.
 fn path_to(node: &Node, view: ViewId) -> Option<Vec<usize>> {
     match node {
-        Node::View(id) => (*id == view).then(Vec::new),
+        Node::View(_) | Node::Pair(_) => is_leaf(node, view).then(Vec::new),
         Node::Split { children, .. } => children.iter().enumerate().find_map(|(i, part)| {
             let mut path = path_to(&part.node, view)?;
             path.insert(0, i);
@@ -607,36 +745,51 @@ fn path_to(node: &Node, view: ViewId) -> Option<Vec<usize>> {
     }
 }
 
+/// As `path_to`, and then the view's place in its pair.
+fn path_into(node: &Node, view: ViewId) -> Option<Vec<usize>> {
+    let mut path = path_to(node, view)?;
+    if let Some(pair) = pairs(node).find(|pair| pair.contains(view)) {
+        path.push(usize::from(pair.lower == view));
+    }
+    Some(path)
+}
+
 /// The least length of `node` along `axis` that leaves every view in it
 /// big enough when its splits share it by weight.
 fn least(node: &Node, axis: Axis, room: &LayoutRoom) -> u32 {
-    match node {
-        Node::View(view) => room.least(*view, axis),
+    let (own, parts): (Axis, Vec<(u32, u32)>) = match node {
+        Node::View(view) => return room.least(*view, axis),
+        Node::Pair(pair) => {
+            let leasts = pair.views().map(|view| room.least(view, axis));
+            (
+                Axis::Horizontal,
+                pair.shares.into_iter().zip(leasts).collect(),
+            )
+        }
         Node::Split {
             axis: own,
             children,
-        } if *own == axis => {
-            let total = total(children);
-            let shared = children
+        } => {
+            let parts = children
                 .iter()
-                .map(|part| {
-                    let least = u64::from(least(&part.node, axis, room));
-                    (least * total).div_ceil(u64::from(part.weight))
-                })
-                .max()
-                .unwrap_or(0);
-            let n = u32::try_from(children.len()).unwrap_or(u32::MAX);
-            let gaps = room.gaps.between(axis, n, u32::MAX).saturating_mul(n - 1);
-            u32::try_from(shared)
-                .unwrap_or(u32::MAX)
-                .saturating_add(gaps)
+                .map(|part| (part.weight, least(&part.node, axis, room)));
+            (*own, parts.collect())
         }
-        Node::Split { children, .. } => children
-            .iter()
-            .map(|part| least(&part.node, axis, room))
-            .max()
-            .unwrap_or(0),
+    };
+    if own != axis {
+        return parts.iter().map(|&(_, least)| least).max().unwrap_or(0);
     }
+    let total: u64 = parts.iter().map(|&(weight, _)| u64::from(weight)).sum();
+    let shared = parts
+        .iter()
+        .map(|&(weight, least)| (u64::from(least) * total).div_ceil(u64::from(weight)))
+        .max()
+        .unwrap_or(0);
+    let n = u32::try_from(parts.len()).unwrap_or(u32::MAX);
+    let gaps = room.gaps.between(axis, n, u32::MAX).saturating_mul(n - 1);
+    u32::try_from(shared)
+        .unwrap_or(u32::MAX)
+        .saturating_add(gaps)
 }
 
 fn overlap((a1, a2): (u32, u32), (b1, b2): (u32, u32)) -> u32 {
@@ -646,6 +799,7 @@ fn overlap((a1, a2): (u32, u32), (b1, b2): (u32, u32)) -> u32 {
 fn collect(node: &Node, leaves: &mut Vec<ViewId>) {
     match node {
         Node::View(view) => leaves.push(*view),
+        Node::Pair(pair) => leaves.extend(pair.views()),
         Node::Split { children, .. } => {
             for part in children {
                 collect(&part.node, leaves);
@@ -657,6 +811,7 @@ fn collect(node: &Node, leaves: &mut Vec<ViewId>) {
 fn first_leaf(node: &Node) -> ViewId {
     match node {
         Node::View(view) => *view,
+        Node::Pair(pair) => pair.upper,
         Node::Split { children, .. } => first_leaf(&children[0].node),
     }
 }
@@ -664,24 +819,37 @@ fn first_leaf(node: &Node) -> ViewId {
 fn last_leaf(node: &Node) -> ViewId {
     match node {
         Node::View(view) => *view,
+        Node::Pair(pair) => pair.lower,
         Node::Split { children, .. } => last_leaf(&children[children.len() - 1].node),
     }
 }
 
+/// Whether `node` is the leaf of `view` or the pair it is in.
 fn is_leaf(node: &Node, view: ViewId) -> bool {
-    matches!(node, Node::View(id) if *id == view)
+    match node {
+        Node::View(id) => *id == view,
+        Node::Pair(pair) => pair.contains(view),
+        Node::Split { .. } => false,
+    }
 }
 
-fn split_in(node: &mut Node, at: ViewId, new: ViewId, axis: Axis) -> bool {
+/// Puts `new` `after` places after the start of `at`: 0 before it, 1 after
+/// it.
+fn split_in(node: &mut Node, at: ViewId, new: ViewId, axis: Axis, after: usize) -> bool {
     match node {
-        Node::View(view) if *view == at => {
-            *node = Node::Split {
-                axis,
-                children: vec![Part::view(at, 1), Part::view(new, 1)],
+        Node::View(_) | Node::Pair(_) => {
+            if !is_leaf(node, at) {
+                return false;
+            }
+            let old = Part {
+                node: std::mem::replace(node, Node::View(new)),
+                weight: 1,
             };
+            let mut children = vec![old];
+            children.insert(after, Part::view(new, 1));
+            *node = Node::Split { axis, children };
             true
         }
-        Node::View(_) => false,
         Node::Split {
             axis: own,
             children,
@@ -691,7 +859,7 @@ fn split_in(node: &mut Node, at: ViewId, new: ViewId, axis: Axis) -> bool {
             {
                 let weight = children[i].weight;
                 if even(children) {
-                    children.insert(i + 1, Part::view(new, weight));
+                    children.insert(i + after, Part::view(new, weight));
                 } else {
                     let mut weights: Vec<u64> = children
                         .iter()
@@ -699,28 +867,14 @@ fn split_in(node: &mut Node, at: ViewId, new: ViewId, axis: Axis) -> bool {
                         .collect();
                     weights[i] = u64::from(weight);
                     weights.insert(i + 1, u64::from(weight));
-                    children.insert(i + 1, Part::view(new, weight));
+                    children.insert(i + after, Part::view(new, weight));
                     weigh(children, weights);
                 }
                 return true;
             }
             children
                 .iter_mut()
-                .any(|part| split_in(&mut part.node, at, new, axis))
-        }
-    }
-}
-
-/// Exchanges the places of the leaves `a` and `b`.
-fn swap_leaves(node: &mut Node, a: ViewId, b: ViewId) {
-    match node {
-        Node::View(view) if *view == a => *view = b,
-        Node::View(view) if *view == b => *view = a,
-        Node::View(_) => {}
-        Node::Split { children, .. } => {
-            for part in children {
-                swap_leaves(&mut part.node, a, b);
-            }
+                .any(|part| split_in(&mut part.node, at, new, axis, after))
         }
     }
 }
@@ -796,22 +950,22 @@ fn normalize(node: &mut Node) {
     }
 }
 
-/// Each child's part of `area`.
-fn parts(axis: Axis, children: &[Part], area: Area, gaps: Gaps) -> Vec<Area> {
+/// The part of `area` of each of the children with these weights.
+fn parts(axis: Axis, weights: &[u32], area: Area, gaps: Gaps) -> Vec<Area> {
     let (mut at, length) = area.along(axis);
-    let n = u32::try_from(children.len()).unwrap_or(u32::MAX);
+    let n = u32::try_from(weights.len()).unwrap_or(u32::MAX);
     let gap = gaps.between(axis, n, length);
     let room = length - gap * (n - 1);
-    let total = total(children);
-    let share = |part: &Part| {
-        let share = u64::from(room) * u64::from(part.weight) / total;
+    let total: u64 = weights.iter().copied().map(u64::from).sum();
+    let share = |weight: &u32| {
+        let share = u64::from(room) * u64::from(*weight) / total;
         u32::try_from(share).unwrap_or(room)
     };
-    let extra = room - children.iter().map(share).sum::<u32>();
+    let extra = room - weights.iter().map(share).sum::<u32>();
     (0..n)
-        .zip(children)
-        .map(|(i, part)| {
-            let size = share(part) + u32::from(i < extra);
+        .zip(weights)
+        .map(|(i, weight)| {
+            let size = share(weight) + u32::from(i < extra);
             let place = area.with(axis, at, size);
             at += size + gap;
             place
@@ -822,8 +976,13 @@ fn parts(axis: Axis, children: &[Part], area: Area, gaps: Gaps) -> Vec<Area> {
 fn areas_in(node: &Node, area: Area, gaps: Gaps, out: &mut Vec<(ViewId, Area)>) {
     match node {
         Node::View(view) => out.push((*view, area)),
+        Node::Pair(pair) => {
+            let places = parts(Axis::Horizontal, &pair.shares, area, gaps);
+            out.extend(pair.views().into_iter().zip(places));
+        }
         Node::Split { axis, children } => {
-            for (part, place) in children.iter().zip(parts(*axis, children, area, gaps)) {
+            let places = parts(*axis, &weights(children), area, gaps);
+            for (part, place) in children.iter().zip(places) {
                 areas_in(&part.node, place, gaps, out);
             }
         }
@@ -831,22 +990,30 @@ fn areas_in(node: &Node, area: Area, gaps: Gaps, out: &mut Vec<(ViewId, Area)>) 
 }
 
 fn edges_in(node: &Node, area: Area, gaps: Gaps, out: &mut Vec<(ViewEdge, Axis, Area)>) {
-    let Node::Split { axis, children } = node else {
-        return;
-    };
-    let places = parts(*axis, children, area, gaps);
-    for (two, place) in children.windows(2).zip(places.windows(2)) {
-        let edge = ViewEdge {
-            before: last_leaf(&two[0].node),
-            after: first_leaf(&two[1].node),
-        };
-        let (start, length) = place[0].along(*axis);
+    let mut push = |before, after, axis: Axis, two: &[Area]| {
+        let (start, length) = two[0].along(axis);
         let end = start + length;
-        let gap = place[1].along(*axis).0 - end;
-        out.push((edge, *axis, area.with(*axis, end, gap)));
-    }
-    for (part, place) in children.iter().zip(places) {
-        edges_in(&part.node, place, gaps, out);
+        let gap = two[1].along(axis).0 - end;
+        let edge = ViewEdge { before, after };
+        out.push((edge, axis, area.with(axis, end, gap)));
+    };
+    match node {
+        Node::View(_) => {}
+        Node::Pair(pair) => {
+            let axis = Axis::Horizontal;
+            let places = parts(axis, &pair.shares, area, gaps);
+            push(pair.upper, pair.lower, axis, &places);
+        }
+        Node::Split { axis, children } => {
+            let places = parts(*axis, &weights(children), area, gaps);
+            for (two, place) in children.windows(2).zip(places.windows(2)) {
+                let (before, after) = (last_leaf(&two[0].node), first_leaf(&two[1].node));
+                push(before, after, *axis, place);
+            }
+            for (part, place) in children.iter().zip(places) {
+                edges_in(&part.node, place, gaps, out);
+            }
+        }
     }
 }
 
@@ -1342,7 +1509,131 @@ mod tests {
         assert!(layout.contains(v(2)) && !layout.contains(v(5)));
     }
 
+    fn paired(upper: u32, lower: u32, shares: [u32; 2]) -> Node {
+        Node::Pair(Pair {
+            upper: v(upper),
+            lower: v(lower),
+            shares,
+        })
+    }
+
+    /// View 0 left of the pair of 1 and 2.
+    fn beside_a_pair() -> Layout {
+        let mut layout = build(&[(0, 1, V)]);
+        assert!(layout.pair_below(v(1), v(2)));
+        layout
+    }
+
+    #[test]
+    fn a_pair_is_one_item_of_two_views() {
+        let layout = beside_a_pair();
+        assert_eq!(layout.leaves(), [v(0), v(1), v(2)]);
+        assert_eq!(layout.count(), 2);
+        assert_eq!(heights(&layout), [100, 50, 50]);
+        let pair = layout.pair();
+        assert_eq!(pair.map(Pair::views), Some([v(1), v(2)]));
+        assert_eq!(layout.pair_of(v(2)), pair);
+        assert_eq!(layout.pair_of(v(0)), None);
+        assert_eq!(Layout::new(v(0)).pair(), None);
+
+        let mut layout = layout;
+        for at in [1, 2, 9] {
+            assert!(!layout.pair_below(v(at), v(3)), "{at}");
+        }
+        assert_eq!(layout.unpair(v(0)), None);
+        assert_eq!(layout.unpair(v(2)), Some(v(2)));
+        assert_eq!(layout.root, split(V, vec![leaf(0), leaf(1)]));
+    }
+
+    #[test]
+    fn either_part_removes_the_pair() {
+        for part in [1, 2] {
+            let mut layout = beside_a_pair();
+            assert_eq!(layout.remove(v(part)), Some(v(0)), "{part}");
+            assert_eq!(layout.root, leaf(0), "{part}");
+            let mut alone = Layout::new(v(1));
+            assert!(alone.pair_below(v(1), v(2)));
+            assert_eq!(alone.remove(v(part)), None, "{part}");
+            assert_eq!(alone.leaves(), [v(1), v(2)], "{part}");
+        }
+        let mut layout = beside_a_pair();
+        assert_eq!(layout.remove(v(0)), Some(v(1)));
+        assert_eq!(layout.root, paired(1, 2, [1, 1]));
+    }
+
+    #[test]
+    fn a_split_of_either_part_is_outside_the_pair() {
+        for part in [1, 2] {
+            let pair = || paired(1, 2, [1, 1]);
+            let mut layout = beside_a_pair();
+            assert!(layout.split(v(part), v(3), V));
+            assert_eq!(layout.root, split(V, vec![leaf(0), pair(), leaf(3)]));
+            let mut layout = beside_a_pair();
+            assert!(layout.split(v(part), v(3), H));
+            let right = split(H, vec![pair(), leaf(3)]);
+            assert_eq!(layout.root, split(V, vec![leaf(0), right]));
+            let mut layout = beside_a_pair();
+            assert!(layout.split_before(v(part), v(3)));
+            assert_eq!(layout.root, split(V, vec![leaf(0), leaf(3), pair()]));
+        }
+    }
+
+    #[test]
+    fn a_pair_moves_and_is_equalized_with_its_shares() {
+        let mut layout = beside_a_pair();
+        assert!(layout.resize(v(2), H, -40, &room()));
+        assert_eq!(heights(&layout), [100, 90, 10]);
+        layout.equalize();
+        assert_eq!(heights(&layout), [100, 90, 10]);
+        assert!(layout.move_to_edge(v(2), Direction::Left));
+        assert_eq!(layout.leaves(), [v(1), v(2), v(0)]);
+        assert!(layout.move_to_edge(v(1), Direction::Down));
+        assert_eq!(layout.leaves(), [v(0), v(1), v(2)]);
+        assert_eq!(layout.root, split(H, vec![leaf(0), paired(1, 2, [9, 1])]));
+
+        let mut other = Layout::new(v(5));
+        assert!(other.pair_below(v(5), v(6)));
+        let like = layout.pair().unwrap_or_else(|| panic!("no pair"));
+        other.share_as(v(6), like);
+        assert_eq!(heights(&other), [90, 10]);
+    }
+
+    #[test]
+    fn the_line_in_a_pair_moves_and_stops_at_the_least_size() {
+        let mut layout = beside_a_pair();
+        let at = room();
+        let edge = ViewEdge {
+            before: v(1),
+            after: v(2),
+        };
+        let edges = layout.edges(at.area, at.gaps);
+        assert_eq!(edges[1], (edge, H, Area::new(51, 50, 49, 0)));
+        assert!(layout.move_edge(edge, 70, &at));
+        assert_eq!(heights(&layout), [100, 70, 30]);
+        assert!(layout.resize(v(1), H, 5, &at));
+        assert_eq!(heights(&layout), [100, 75, 25]);
+        assert!(layout.resize(v(1), H, 500, &at));
+        assert_eq!(heights(&layout), [100, 98, 2]);
+        assert!(layout.resize(v(2), V, 4, &at));
+        assert_eq!(widths(&layout), [46, 53, 53]);
+
+        let pair = paired(1, 2, [3, 1]);
+        assert_eq!(least(&pair, H, &at), 8);
+        assert_eq!(least(&pair, V, &at), 10);
+    }
+
+    #[test]
+    fn a_pair_is_saved_as_a_split() {
+        let layout = beside_a_pair();
+        let saved = Layout::from_shape(layout.shape()).map(|layout| layout.root);
+        let right = split(H, vec![leaf(1), leaf(2)]);
+        assert_eq!(saved, Some(split(V, vec![leaf(0), right])));
+    }
+
     fn check(node: &Node, parent: Option<Axis>) -> Result<(), TestCaseError> {
+        if let Node::Pair(pair) = node {
+            prop_assert!(pair.shares.iter().all(|&share| share > 0));
+        }
         if let Node::Split { axis, children } = node {
             prop_assert!(children.len() >= 2);
             prop_assert_ne!(Some(*axis), parent);
@@ -1361,6 +1652,8 @@ mod tests {
         Remove(usize),
         Resize(usize, bool, i64),
         Move(usize, usize),
+        Pair(usize),
+        Equalize,
     }
 
     fn op() -> impl Strategy<Value = Op> {
@@ -1370,6 +1663,8 @@ mod tests {
             1 => (any::<usize>(), any::<bool>(), -60..60_i64)
                 .prop_map(|(at, vertical, by)| Op::Resize(at, vertical, by)),
             1 => (any::<usize>(), 0..4_usize).prop_map(|(at, to)| Op::Move(at, to)),
+            1 => any::<usize>().prop_map(Op::Pair),
+            1 => Just(Op::Equalize),
         ]
     }
 
@@ -1383,6 +1678,7 @@ mod tests {
         ) {
             let mut layout = Layout::new(v(0));
             let mut views = vec![v(0)];
+            let mut pairs: Vec<[ViewId; 2]> = Vec::new();
             let mut next = 1;
             for op in ops {
                 match op {
@@ -1395,11 +1691,14 @@ mod tests {
                     }
                     Op::Remove(at) => {
                         let at = views[at % views.len()];
+                        let with = pairs.iter().copied().find(|pair| pair.contains(&at));
+                        let gone = with.map_or_else(|| vec![at], |pair| pair.to_vec());
                         let heir = layout.remove(at);
-                        if views.len() == 1 {
+                        if views.len() == gone.len() {
                             prop_assert_eq!(heir, None);
                         } else {
-                            views.retain(|&id| id != at);
+                            views.retain(|id| !gone.contains(id));
+                            pairs.retain(|pair| !pair.contains(&at));
                             prop_assert!(heir.is_some_and(|heir| views.contains(&heir)));
                         }
                     }
@@ -1421,8 +1720,22 @@ mod tests {
                         let to = [Direction::Left, Direction::Down, Direction::Up, Direction::Right][to];
                         let at = views[at % views.len()];
                         layout.move_to_edge(at, to);
-                        prop_assert!(layout.on_edge(to).contains(&at));
+                        let with = pairs.iter().find(|pair| pair.contains(&at));
+                        let moved = with.map_or_else(|| vec![at], |pair| pair.to_vec());
+                        let there = layout.on_edge(to);
+                        prop_assert!(moved.iter().any(|view| there.contains(view)));
                     }
+                    Op::Pair(at) => {
+                        let at = views[at % views.len()];
+                        let alone = !pairs.iter().any(|pair| pair.contains(&at));
+                        prop_assert_eq!(layout.pair_below(at, v(next)), alone);
+                        if alone {
+                            views.push(v(next));
+                            pairs.push([at, v(next)]);
+                            next += 1;
+                        }
+                    }
+                    Op::Equalize => layout.equalize(),
                 }
                 check(&layout.root, None)?;
                 let mut leaves = layout.leaves();
@@ -1430,6 +1743,12 @@ mod tests {
                 let mut want = views.clone();
                 want.sort();
                 prop_assert_eq!(leaves, want);
+                prop_assert_eq!(layout.count(), views.len() - pairs.len());
+                let leaves = layout.leaves();
+                for pair in &pairs {
+                    prop_assert!(leaves.windows(2).any(|two| two == pair));
+                    prop_assert_eq!(layout.pair_of(pair[0]).map(Pair::views), Some(*pair));
+                }
             }
             let gaps = Gaps { vertical: gap, horizontal: gap };
             let whole = Area::new(3, 4, width, height);

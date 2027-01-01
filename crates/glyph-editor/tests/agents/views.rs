@@ -11,10 +11,10 @@ use super::*;
 use crate::common::taken;
 use crate::picker::{answer, type_text};
 
-const CLAUDE: &str = "Claude";
-const PROMPT: &str = "prompt to Claude";
-const PLAN: &str = "plan by Claude";
-const PAGE: &str = "Claude usage";
+pub(super) const CLAUDE: &str = "Claude";
+pub(super) const PROMPT: &str = "prompt to Claude";
+pub(super) const PLAN: &str = "plan by Claude";
+pub(super) const PAGE: &str = "Claude usage";
 
 fn text(text: &str) -> FileText {
     FileText::new(Rope::from_str(text))
@@ -22,7 +22,7 @@ fn text(text: &str) -> FileText {
 
 impl Talk {
     /// The names of what the window's views show, in order.
-    fn views(&self) -> Vec<String> {
+    pub(super) fn views(&self) -> Vec<String> {
         self.editor
             .layout()
             .leaves()
@@ -40,7 +40,7 @@ impl Talk {
             .collect()
     }
 
-    fn at_view(&self) -> String {
+    pub(super) fn at_view(&self) -> String {
         let name = self.editor.focused_document().name();
         match name.split_once(": ") {
             Some((part, _)) => part.to_owned(),
@@ -48,19 +48,19 @@ impl Talk {
         }
     }
 
-    fn reads(&mut self, path: &str) -> DocumentId {
+    pub(super) fn reads(&mut self, path: &str) -> DocumentId {
         self.editor
             .open_file(PathBuf::from(path), text("one\ntwo\n"), Place::Focused)
     }
 
-    fn goes_to(&mut self, name: &str) {
+    pub(super) fn goes_to(&mut self, name: &str) {
         let view = self.view(name);
         self.editor
             .focus(view)
             .unwrap_or_else(|err| panic!("{err}"));
     }
 
-    fn clicks(&mut self, document: DocumentId) {
+    pub(super) fn clicks(&mut self, document: DocumentId) {
         assert_eq!(self.editor.click_tab(document), Ok(true));
     }
 
@@ -74,7 +74,7 @@ impl Talk {
     }
 
     /// A conversation beside `a.rs`, the keys in the prompt.
-    fn beside() -> (Self, DocumentId) {
+    pub(super) fn beside() -> (Self, DocumentId) {
         let mut talk = Self::started();
         let file = talk.reads("/w/a.rs");
         talk.goes_to(PROMPT);

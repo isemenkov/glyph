@@ -41,6 +41,7 @@ impl Editor {
             Place::Split { from, axis } => {
                 self.split_from(from, axis, self.is_of_agent(id))?;
                 self.show(id, push);
+                self.complete_conversation(id);
             }
             Place::Restored => self.fill_restored(id),
             Place::Tab => {}

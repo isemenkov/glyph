@@ -18,6 +18,7 @@ mod background;
 mod comments;
 mod files;
 mod modes;
+mod page;
 mod plans;
 mod progress;
 mod rendered;

@@ -238,8 +238,8 @@ fn the_conversation_under_way_stays_the_current_one() {
     talk.keys("f i r s t ret");
     talk.settle(plain);
     talk.keys("esc");
-    talk.do_command("wclose");
     talk.file(NET, TEXT);
+    talk.do_command("wonly");
     talk.cursor_to(1);
     talk.do_command("agent_talk");
     assert_eq!(talk.ask("Why?"), [(2, format!("Why?{ABOUT_ONE}"))]);
@@ -266,8 +266,8 @@ fn the_conversation_under_way_stays_the_current_one() {
 fn an_unused_conversation_is_not_taken() {
     let mut talk = Talk::started();
     talk.keys("d r a f t esc");
-    talk.do_command("wclose");
     talk.file(NET, TEXT);
+    talk.do_command("wonly");
     talk.cursor_to(1);
     talk.do_command("agent_talk");
     assert_eq!(talk.ask("Why?"), [(2, format!("Why?{ABOUT_ONE}"))]);

@@ -474,12 +474,14 @@ impl Editor {
         let Some(layout) = self.layout_of(v) else {
             return Ok(false);
         };
+        let before = v.top;
         let top = if rows < 0 {
             layout.backward(v.top, rows.unsigned_abs())
         } else {
             layout.forward(v.top, rows.unsigned_abs())
         };
         let moved = self.scroll_view_top(view, top)?;
+        self.conversation_scrolled(view, before);
         self.note_scrolled(view);
         Ok(moved)
     }
@@ -535,12 +537,14 @@ impl Editor {
     pub fn scroll_view_to(&mut self, view: ViewId, top: usize) -> Result<bool, EditorError> {
         let v = self.view(view)?;
         let lines = self.documents[&v.document()].text().len_lines();
+        let before = v.top;
         let top = if self.wraps(view) {
             Top::line(top.min(lines - 1))
         } else {
             v.rows().top_at(top, lines)
         };
         let moved = self.scroll_view_top(view, top)?;
+        self.conversation_scrolled(view, before);
         self.note_scrolled(view);
         Ok(moved)
     }

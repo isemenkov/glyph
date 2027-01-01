@@ -14,7 +14,6 @@ use crate::cursor;
 use crate::document::DocumentId;
 use crate::editor::Editor;
 use crate::error::EditorError;
-use crate::layout::Axis;
 use crate::lsp::completion::{CompletionItem, Source};
 use crate::mode::Mode;
 use crate::popup::Doc;
@@ -301,9 +300,7 @@ impl Editor {
             self.set_message("this conversation is empty already");
             return Ok(());
         }
-        if self.agent_views().is_none() {
-            self.room(self.window.focused, Axis::Horizontal)?;
-        }
+        self.room_for_agent()?;
         let Some(open) = &self.agents.open else {
             return Ok(());
         };

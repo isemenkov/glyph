@@ -325,26 +325,11 @@ impl Editor {
         self.follow_agent_focus();
         let old = self.agents.usages.page;
         let document = old.unwrap_or_else(|| self.open_usage_page());
-        let focused = self.focused_view().document;
-        let of_prompt = self
-            .agents
-            .open
-            .as_ref()
-            .filter(|open| open.prompt == focused)
-            .map(|open| (open.document, open.plans.document));
+        let focused = self.window.focused;
         if let Some(view) = self.view_here(document) {
             self.focus(view).ok();
-        } else if let Some((conversation, plan)) = of_prompt {
-            let above = |editor: &Self| {
-                let plan = plan.and_then(|plan| editor.view_here(plan));
-                editor.view_here(conversation).or(plan)
-            };
-            if above(self).is_none() {
-                self.show_agent();
-            }
-            if let Some(view) = above(self) {
-                self.focus(view).ok();
-            }
+        } else if let Some(pair) = self.window.layout.pair_of(focused) {
+            self.focus(pair.upper).ok();
         }
         self.set_mode(Mode::Normal);
         self.show_document(document).ok();

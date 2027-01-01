@@ -23,7 +23,8 @@ without a prompt yet. It is two documents: the conversation, read-only
 and generated, and below it the prompt, where the keys go in insert mode.
 Both are named after the first prompt, highlighted as Markdown and always
 wrap, so nothing asked about is cut at the edge. Closing one closes both
-and ends the agent; closing only the views keeps it. The conversation
+and ends the agent; closing only the views, which go together, keeps it. The
+conversation
 shows its answers and the user's prompts as
 [rendered Markdown](editing-model.md#editor-state) (change
 [373](../plans/changes/373-rendered-markdown.md)); questions, calls and
@@ -36,11 +37,26 @@ outputs are always drawn char by char, as a yes needs all of it in view.
   plan or the usage page. `Editor::show` moves on first
   (`leave_agent_for`): to the view of the window used last that is not the
   agent's, else to a new one along the left edge, else, without room for
-  one, to the conversation's place, and the prompt's view closes. The mode
+  one, to the place of the conversation and its prompt. The mode
   is normal then, and a file is read before any of it. A split asked for
   splits the view for files.
+- **One item** (change [375](../plans/changes/375-agent-page-as-one.md)):
+  the conversation and the prompt below it are a
+  [pair](editing-model.md#splits) in the layout, made by `show_agent`, at
+  most one per window. They close, move, get their size and open in a new
+  window together; the line between them and `C-w A-j` / `C-w A-k` change
+  the share of each. A plan and the usage page take the upper part. A split
+  asked for in either part is a plain view of the upper one outside the
+  pair, and closes alone.
+- **Closing the buffer** of either part (`close_buffer_of`) closes the
+  prompt, the plan and the conversation. Their places close too while the
+  window shows something else; else the last one shows the file used last,
+  another conversation with its prompt, or the dashboard. Closing a plan or
+  the usage page above a prompt brings the conversation back
+  (`bring_back_conversations`).
 - **Going to it**: the tab of a conversation goes to its view; one in no
-  view comes with its prompt. A click and the buffer picker then go to the
+  view, or only in a view without a prompt beside it, comes with its
+  prompt, and so does a plan. A click and the buffer picker then go to the
   prompt, `g n` / `g p` and jumps to the conversation itself, so that the
   next key is not typed as text. The dashboard has a row for `agent_new`,
   and `agent_add` / `agent_new_with` from an empty document without a file
@@ -61,9 +77,15 @@ outputs are always drawn char by char, as a yes needs all of it in view.
   not undone. The row of a call the user refused, or of a read without a
   result, goes. A question that waits stays until it is answered or
   withdrawn. What Claude Code says about the refusal is a line of its own.
-- **Following**: a view whose cursor is in sight on the last line goes
-  along with new text. Any other stays on the lines it shows. Sending a
-  prompt goes to the end.
+- **Following** (`goes_along`): a view goes along with new text while its
+  last row is in sight and nothing is selected in it; with the keys in it,
+  also its cursor must be on the last line, so that `k` gets away. Any other
+  stays on the lines it shows. The wheel or the scrollbar coming down to
+  the end puts the cursor there (`conversation_scrolled`), a view at the end
+  stays there through a change of its size, and sending a prompt or showing
+  the conversation again goes to the end. A question that waits is not
+  scrolled out of sight by text after it: the view stands still
+  (`Conversation::stood`) and goes along again once it is answered.
 - **A question** (`Question`) shows all that a yes allows: the whole
   command with every other argument, or the changed lines. Control
   characters, invisible ones and marks of the writing direction are
