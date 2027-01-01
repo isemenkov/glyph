@@ -255,6 +255,7 @@ impl Editor {
                 .is_shown()
         {
             self.window.panel_focus = None;
+            self.uncover();
         }
     }
 
@@ -344,6 +345,7 @@ impl Editor {
         if self.window.panel_focus.take().is_some() {
             self.window.pending.clear();
             self.window.preview_origin = None;
+            self.uncover();
             self.settle_view(self.window.focused);
         }
     }
@@ -538,6 +540,9 @@ impl Editor {
         {
             self.window.preview_path = Some(path.clone());
         }
+        if self.is_agents_spot(&spot) {
+            self.uncover();
+        }
         self.window.previewing = true;
         let result = self.go_to_spot(spot);
         self.window.previewing = false;
@@ -549,6 +554,10 @@ impl Editor {
     /// Goes to the place for real: a jump from where the view was before
     /// the preview, the document made ordinary, the view focused.
     pub(crate) fn open_spot_from_panel(&mut self, spot: Spot) -> Result<(), EditorError> {
+        if self.is_agents_spot(&spot) {
+            self.uncover();
+        }
+        self.window.covered = None;
         let origin = self.window.preview_origin.take();
         self.window.preview_path = None;
         match origin {

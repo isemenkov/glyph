@@ -7,7 +7,8 @@ use glyph_agent::{
 };
 use glyph_config::KeySequence;
 use glyph_editor::{
-    AgentEnd, AgentRequest, DocumentId, Editor, KeyPress, Mode, PromptKind, Request, ViewId,
+    AgentEnd, AgentRequest, Axis, DocumentId, Editor, KeyPress, Mode, Place, PromptKind, Request,
+    ViewId,
 };
 use glyph_remote::Target;
 
@@ -59,8 +60,16 @@ impl Talk {
         }
     }
 
-    /// A conversation in a trusted folder, its views given their sizes.
+    /// A conversation in a trusted folder, its views given their sizes, in
+    /// the mode `manual` with the prompt in insert mode.
     fn started() -> Self {
+        let mut talk = Self::begun();
+        talk.types_in_manual();
+        talk
+    }
+
+    /// The same as it begins by itself.
+    fn begun() -> Self {
         let mut talk = Self::new();
         talk.open();
         talk.requests();
@@ -68,6 +77,30 @@ impl Talk {
         talk.size(30);
         assert_eq!(talk.requests(), []);
         talk
+    }
+
+    fn types_in_manual(&mut self) {
+        for _ in 0..2 {
+            run(&mut self.editor, "agent_mode", 1, self.now);
+        }
+        self.editor.set_message("");
+        self.editor.set_mode(Mode::Insert);
+    }
+
+    /// Where a file opens without taking the place of the conversation.
+    fn place_beside(&self) -> Place {
+        let of_agent = |view: &glyph_editor::View| {
+            let doc = self.editor.document(view.document());
+            doc.is_ok_and(|doc| doc.name().contains("Claude"))
+        };
+        if self.editor.views().all(|(_, view)| of_agent(view)) {
+            Place::Split {
+                from: self.editor.focused(),
+                axis: Axis::Vertical,
+            }
+        } else {
+            Place::Focused
+        }
     }
 
     fn open(&mut self) {
@@ -146,7 +179,7 @@ impl Talk {
         self.editor.agent_events(1, vec![event], self.now);
     }
 
-    /// Goes back to the current conversation.
+    /// Goes back to the current conversation, to type.
     fn back(&mut self) {
         run(&mut self.editor, "agent_list", 1, self.now);
         self.editor.take_requests().iter().for_each(|request| {
@@ -156,6 +189,7 @@ impl Talk {
             ));
         });
         self.keys("ret");
+        self.editor.set_mode(Mode::Insert);
     }
 
     /// Those made since the last call, but for the start of the process,
@@ -307,8 +341,8 @@ fn nothing_starts_without_a_yes() {
         [AgentRequest::Trust { root: root.clone() },]
     );
     assert_eq!(talk.said(), "");
-    assert_eq!(talk.editor.mode(), Mode::Insert);
-    talk.keys("h i ret");
+    assert_eq!(talk.editor.mode(), Mode::Normal);
+    talk.keys("i h i ret");
     assert_eq!(
         talk.all_requests()[0],
         AgentRequest::Start {

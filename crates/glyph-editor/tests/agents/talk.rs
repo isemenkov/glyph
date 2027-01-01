@@ -68,6 +68,7 @@ impl Talk {
                     AgentRequest::Snapshot { step, .. } => {
                         self.editor.agent_snapshot(step, Err("not here".to_owned()));
                     }
+                    AgentRequest::Send { message, .. } if is_mode(&message) => {}
                     AgentRequest::Send {
                         conversation,
                         message,
@@ -130,7 +131,7 @@ fn a_question_about_the_cursors_line_starts_a_conversation_and_shows_its_answer(
     assert_eq!(talk.editor.tabs().len(), 1);
     assert_eq!(
         talk.talk_rows(),
-        ["2│ Claude · manual · waiting for the model", "2│ > Why?"]
+        ["2│ Claude · auto… · waiting for the model", "2│ > Why?"]
     );
     talk.event(piece(1, "It is "));
     talk.event(piece(1, "**one**"));
@@ -140,7 +141,7 @@ fn a_question_about_the_cursors_line_starts_a_conversation_and_shows_its_answer(
     assert_eq!(
         talk.talk_rows(),
         [
-            "2│ Claude · manual · done in 0:08",
+            "2│ Claude · auto… · done in 0:08",
             "2│ > Why?",
             "2│ It is one."
         ]
@@ -436,14 +437,14 @@ fn lines_that_go_are_said_to_be_gone_and_come_back() {
     talk.edit(document, 9, 20, "");
     assert_eq!(
         talk.talk_rows()[0],
-        "0│ Claude · manual · done in 0:04 · lines are gone"
+        "0│ Claude · auto… · done in 0:04 · lines are gone"
     );
     talk.cursor_to(0);
     talk.do_command("agent_talk");
     assert_eq!(talk.editor.comment_box().map(|shown| shown.line), Some(0));
     talk.keys("esc");
     talk.keys("u");
-    assert_eq!(talk.talk_rows()[0], "2│ Claude · manual · done in 0:04");
+    assert_eq!(talk.talk_rows()[0], "2│ Claude · auto… · done in 0:04");
 }
 
 #[test]
@@ -595,9 +596,9 @@ fn the_whole_conversation_opens_beside_the_code_with_what_was_typed() {
         assert_eq!(talk.editor.views().count(), 3);
         let shown = talk.editor.view(code).map(glyph_editor::View::document);
         assert_eq!(shown, Ok(document));
-        assert_eq!(talk.editor.mode(), Mode::Insert);
+        assert_eq!(talk.editor.mode(), Mode::Normal);
         assert_eq!(talk.editor.focused_document().text().to_string(), "And");
-        talk.keys("? ret");
+        talk.keys("a ? ret");
         assert_eq!(talk.settle(plain), [(1, "And?".to_owned())], "{beside}");
         assert_eq!(talk.said().matches("Why?").count(), 1);
     }
@@ -644,7 +645,7 @@ fn a_talk_folds_and_is_taken_off() {
     talk.do_command("agent_talk_fold");
     assert_eq!(
         talk.talk_rows(),
-        ["2│ Claude · manual · done in 0:04 · > Why?"]
+        ["2│ Claude · auto… · done in 0:04 · > Why?"]
     );
     talk.do_command("agent_talk_fold");
     assert_eq!(talk.talk_rows().len(), 3);
@@ -701,7 +702,7 @@ fn a_failed_turn_says_why() {
     talk.ask("Why?");
     talk.event(failed(FailureKind::Other, "no network"));
     let rows = talk.talk_rows();
-    assert_eq!(rows[0], "2│ Claude · manual · failed after 0:02");
+    assert_eq!(rows[0], "2│ Claude · auto… · failed after 0:02");
     assert!(
         rows.iter().any(|row| row.contains("no network")),
         "{rows:?}"
@@ -823,7 +824,7 @@ fn the_account_is_chosen_before_the_first_question_is_sent() {
         };
         talk.editor.agent_account_found(folder, Ok(()));
         assert_eq!(talk.settle(plain), [(1, format!("Why?{ABOUT_ONE}"))]);
-        assert!(talk.talk_rows()[0].starts_with("2│ Claude personal · manual"));
+        assert!(talk.talk_rows()[0].starts_with("2│ Claude personal · auto"));
         assert_eq!(talk.box_text().as_deref(), Some(""));
     }
 }

@@ -270,7 +270,7 @@ fn closing_a_plan_or_the_usage_page_brings_the_conversation_back() {
         for page in [PLAN, PAGE] {
             let mut talk = Talk::planned();
             if from_file {
-                talk.reads("/w/a.rs");
+                talk.reads_beside("/w/a.rs");
             }
             talk.goes_to(PLAN);
             if page == PAGE {
@@ -290,7 +290,7 @@ fn closing_a_plan_or_the_usage_page_brings_the_conversation_back() {
 #[test]
 fn a_split_of_a_plan_closes_beside_the_file_shown_next() {
     let mut talk = Talk::planned();
-    talk.reads("/w/a.rs");
+    talk.reads_beside("/w/a.rs");
     talk.goes_to(PLAN);
     talk.keys("C-w v");
     assert_eq!(talk.views(), ["a.rs", PLAN, PROMPT, PLAN]);
@@ -322,7 +322,7 @@ fn closing_the_document_of_a_plan_brings_the_conversation_back() {
 fn closing_from_the_prompt_closes_what_stands_above_it() {
     for page in [PLAN, PAGE] {
         let mut talk = Talk::planned();
-        talk.reads("/w/a.rs");
+        talk.reads_beside("/w/a.rs");
         talk.goes_to(PROMPT);
         if page == PAGE {
             talk.command("agent_usage");
@@ -511,6 +511,114 @@ fn with_the_keys_in_the_conversation_its_cursor_decides() {
     talk.wheel(100);
     talk.event(piece(1, &lines(5)));
     assert!(talk.end_is_shown(), "so does the wheel");
+}
+
+#[test]
+fn a_click_in_the_text_goes_on_following() {
+    let mut talk = Talk::long();
+    let line = talk.top() + 4;
+    talk.click_line(line);
+    talk.event(piece(1, &lines(5)));
+    assert!(talk.end_is_shown());
+}
+
+#[test]
+fn a_click_follows_on_after_a_resize_and_in_a_split() {
+    let mut talk = Talk::long();
+    talk.click_line(talk.top() + 4);
+    talk.size(6);
+    assert!(talk.end_is_shown(), "after a resize");
+    talk.click_line(talk.top() + 2);
+    talk.normal();
+    talk.keys("C-w v");
+    talk.event(piece(1, &lines(5)));
+    assert!(talk.end_is_shown(), "after a split");
+    let split = talk.editor.focused();
+    let rows = talk.said().split('\n').count();
+    let view = talk.editor.view(split);
+    assert!(view.is_ok_and(|view| view.top_row(rows) + view.height() >= rows));
+}
+
+#[test]
+fn nothing_moves_while_the_pointer_is_pressed() {
+    let mut talk = Talk::long();
+    let (view, line) = (talk.view(CLAUDE), talk.top() + 4);
+    let pos = talk
+        .editor
+        .document(talk.document(CLAUDE))
+        .map_or(0, |doc| doc.text().line_to_char(line));
+    let pressed = talk
+        .editor
+        .click(view, pos, Unit::Grapheme, ClickKind::Replace);
+    assert_eq!(pressed, Ok(true));
+    let read = talk.top();
+    talk.event(piece(1, &lines(5)));
+    assert_eq!(talk.top(), read);
+    talk.editor.release();
+    talk.event(piece(1, &lines(5)));
+    assert!(talk.end_is_shown());
+}
+
+#[test]
+fn a_word_selected_by_the_pointer_stays_until_a_click() {
+    let mut talk = Talk::long();
+    let (view, line) = (talk.view(CLAUDE), talk.top() + 4);
+    assert_eq!(
+        talk.editor.click_line(view, line, ClickKind::Replace),
+        Ok(true)
+    );
+    talk.editor.release();
+    let read = talk.top();
+    talk.goes_to(PROMPT);
+    talk.event(piece(1, "a"));
+    assert_eq!(talk.top(), read);
+    talk.click_line(line);
+    talk.event(piece(1, &lines(5)));
+    assert!(talk.end_is_shown());
+}
+
+#[test]
+fn up_stays_in_either_view_until_the_end_is_gone_to() {
+    let ways: [(&str, Way); 5] = [
+        ("end", |talk| talk.keys("g e")),
+        ("down", |talk| talk.keys("j j j")),
+        ("wheel", |talk| talk.wheel(3)),
+        ("prompt", |talk| {
+            talk.goes_to(PROMPT);
+            talk.editor.set_mode(Mode::Insert);
+            talk.keys("h i ret");
+            talk.sent();
+        }),
+        ("shown again", |talk| {
+            talk.reads("/w/a.rs");
+            talk.clicks(talk.document(CLAUDE));
+        }),
+    ];
+    for (name, way) in ways {
+        let mut talk = Talk::long();
+        talk.goes_to(CLAUDE);
+        talk.normal();
+        talk.keys("k k");
+        talk.goes_to(PROMPT);
+        let read = talk.top();
+        talk.event(piece(1, "a"));
+        assert_eq!(talk.top(), read, "{name}");
+        talk.goes_to(CLAUDE);
+        way(&mut talk);
+        talk.event(piece(1, &lines(5)));
+        assert!(talk.end_is_shown(), "{name}");
+    }
+}
+
+#[test]
+fn half_a_page_up_by_a_key_stays() {
+    let mut talk = Talk::long();
+    talk.goes_to(CLAUDE);
+    talk.normal();
+    talk.keys("C-u C-u");
+    let read = talk.top();
+    talk.event(piece(1, &lines(5)));
+    assert_eq!(talk.top(), read);
 }
 
 #[test]

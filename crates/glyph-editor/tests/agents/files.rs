@@ -3,7 +3,7 @@ use std::sync::Arc;
 use glyph_core::{Rope, Selection};
 use glyph_editor::{
     FileFacts, FileOp, FileQuestion, FileRequest, FileText, GrepAnswer, GrepLine, GrepMatch,
-    OnDisk, Place, SearchRequest,
+    OnDisk, SearchRequest,
 };
 use glyph_git::{EntryKind, Status};
 
@@ -29,8 +29,8 @@ pub(super) fn plain(path: &Path) -> FileFacts {
 impl Talk {
     pub(super) fn show(&mut self, path: &str, text: &str) -> DocumentId {
         let text = FileText::new(Rope::from_str(text));
-        self.editor
-            .open_file(PathBuf::from(path), text, Place::Focused)
+        let place = self.place_beside();
+        self.editor.open_file(PathBuf::from(path), text, place)
     }
 
     /// The file shown in a window whose conversation has started, the
@@ -613,9 +613,9 @@ fn new_with_starts_a_conversation_unless_one_is_unused() {
     talk.do_command("agent_new_with");
     talk.looked();
     assert_eq!(talk.editor.focused_document().name(), PROMPT);
-    assert_eq!(talk.editor.mode(), Mode::Insert);
+    assert_eq!(talk.editor.mode(), Mode::Normal);
     assert_eq!(talk.file_rows(), ["net.rs"]);
-    talk.keys("h i ret");
+    talk.keys("i h i ret");
     talk.sent();
     talk.keys("esc");
     talk.show("/w/b.rs", "b\n");
@@ -674,7 +674,7 @@ fn from_an_empty_document_adding_opens_the_conversation() {
         talk.editor.agent_trust(Path::new(ROOT), true);
         assert_eq!(talk.editor.focused_document().name(), PROMPT);
 
-        talk.keys("o n e ret");
+        talk.keys("i o n e ret");
         talk.requests();
         empty(&mut talk);
         talk.keys(add);
@@ -949,6 +949,7 @@ fn the_files_not_sent_go_along_to_a_cleared_conversation() {
     let mut talk = Talk::with_file(NET, TEXT);
     talk.at_prompt();
     talk.told_with("one");
+    talk.event(super::several::session("s"));
     talk.event(Event::End(End::Done));
     talk.sent();
     talk.show(NET, TEXT);
@@ -964,11 +965,10 @@ fn the_files_not_sent_go_along_to_a_cleared_conversation() {
             .map_or_default(|status| status.hints)
     };
     assert!(hints(&talk).ends_with("up 1 file"), "{}", hints(&talk));
-    let old = talk
-        .editor
-        .documents()
-        .find(|(_, doc)| doc.name() == "prompt to Claude: one")
-        .and_then(|(id, _)| talk.editor.agent_status(id))
-        .map_or_default(|status| status.hints);
-    assert!(old.ends_with("@ file"), "{old}");
+    assert!(
+        !talk
+            .editor
+            .documents()
+            .any(|(_, doc)| doc.name() == "prompt to Claude: one")
+    );
 }

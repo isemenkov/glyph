@@ -114,18 +114,34 @@ impl Attachments {
         *self = Self::default();
     }
 
-    /// The keys that do something at the prompt now; `mode` is the one to
-    /// switch to, when that is worth its place.
-    pub(super) fn hints(&self, mode: Option<&str>) -> String {
-        match (self.selected, self.list.len()) {
-            (Some(_), _) => "A-d remove · down back".to_owned(),
-            (None, 0) => match mode {
-                Some(mode) => format!("ret send · S-tab {mode} · A-ret new line · @ file"),
-                None => "ret send · A-ret new line · @ file".to_owned(),
-            },
-            (None, 1) => "ret send · A-ret new line · up 1 file".to_owned(),
-            (None, n) => format!("ret send · A-ret new line · up {n} files"),
+    /// The keys that do something at the prompt now, in insert mode when it
+    /// `writes`; `mode` is the one to switch to, when that is worth its
+    /// place.
+    pub(super) fn hints(&self, writes: bool, mode: Option<&str>) -> String {
+        if self.selected.is_some() {
+            return "A-d remove · down back".to_owned();
         }
+        let files = match self.list.len() {
+            0 => None,
+            1 => Some("up 1 file".to_owned()),
+            n => Some(format!("up {n} files")),
+        };
+        let mode = mode
+            .filter(|_| files.is_none())
+            .map(|mode| format!("S-tab {mode}"));
+        let hints = if writes {
+            let last = files.unwrap_or_else(|| "@ file".to_owned());
+            [
+                Some("ret send".to_owned()),
+                mode,
+                Some("A-ret new line".to_owned()),
+                Some(last),
+            ]
+        } else {
+            [Some("i write".to_owned()), mode, files, None]
+        };
+        let hints: Vec<String> = hints.into_iter().flatten().collect();
+        hints.join(" · ")
     }
 
     fn renamed(&mut self, rename: impl Fn(&Path) -> Option<PathBuf>) {

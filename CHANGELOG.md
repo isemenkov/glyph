@@ -4,6 +4,36 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.0] - 2027-01-01 (untagged)
+
+### Added
+
+- `S-tab` goes to Claude's next mode from normal mode of the prompt too.
+
+### Changed
+
+- **Breaking:** Conversations with Claude Code, those taken up again and talks
+  at the lines begin in the mode `auto`: Claude Code edits files and runs
+  commands, and decides itself what to ask. `S-tab` in the prompt goes to
+  another mode, such as `manual`, which asks before edits and commands. The
+  question whether to trust a folder says so; folders you trusted earlier are
+  not asked about again.
+- **Breaking:** The prompt to Claude opens in normal mode each time it is
+  shown; `i` writes. `space i /` still goes there in insert mode.
+- **Breaking:** `/clear`, `/new`, `/reset` and `agent_clear` close the
+  conversation before the fresh one and end its process. `agent_list` takes it
+  up again. Glyph asks first when Claude still works or waits there, runs
+  something in the background, or has not kept the conversation yet. The mode
+  goes along to the fresh one.
+- **Breaking:** A file opened from a conversation with Claude, its prompt, a
+  plan or the usage page takes their place when the window has no other view,
+  instead of splitting it. The tab of the conversation brings it back with the
+  text typed. `C-v` and `C-s` in a picker still split.
+- A conversation with Claude scrolls along with new text until you scroll up,
+  move the cursor up or select text; a click in its text no longer stops it.
+- Leaving a panel or list without a choice brings back the conversation with
+  Claude a preview took the place of.
+
 ## [0.13.133] - 2027-01-01 (untagged)
 
 ### Added

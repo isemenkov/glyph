@@ -24,9 +24,9 @@ layer 1
   text 5..11 at 70.80 4.00 clip 70.80 0.00 569.20 372.00 #bcbec4ff
     0 "fn main() {"
     1 "    let tries = 3;"
-    2 "  Claude · manual · done in 0:09 · > Why three?"
+    2 "  Claude · auto… · done in 0:09 · > Why three?"
       2..8 #7a7e85ff
-      8..50 #6f737aff
+      8..51 #6f737aff
     2 "    send(tries);"
     3 "}"
     4 ""

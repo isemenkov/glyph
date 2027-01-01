@@ -159,7 +159,9 @@ impl Editor {
         self.window.macros.learn(press);
         let recorded = self.window.macros.records_input();
         self.follow_inserting();
+        let stood = self.conversations_before();
         let result = self.dispatch_key(press, now);
+        self.conversations_after(stood);
         self.settle_snippet();
         self.settle_labels();
         self.settle_panels();

@@ -128,6 +128,9 @@ pub enum PromptKind {
     /// this id allow: `y` in this conversation, `p` in the project, `esc`
     /// goes back to the question. `since` as for the question.
     AgentRules { id: String, since: Instant },
+    /// Whether to close the conversation for a fresh one though that stops
+    /// work or loses its text: `y` closes it, `n` and `esc` keep it.
+    AgentClear { conversation: u64 },
     /// Whether to stop the task the agent runs in the background: `y` stops
     /// it, any other key lets it go on.
     AgentTaskStop { conversation: u64, task: String },
@@ -194,6 +197,7 @@ impl PromptKind {
             | Self::StashDrop { .. }
             | Self::BranchDelete { .. }
             | Self::AgentTrust
+            | Self::AgentClear { .. }
             | Self::AgentTaskStop { .. }
             | Self::AgentTalkTrust { .. }
             | Self::AgentFile { .. }
@@ -209,6 +213,7 @@ impl PromptKind {
         matches!(
             self,
             Self::AgentTrust
+                | Self::AgentClear { .. }
                 | Self::AgentTaskStop { .. }
                 | Self::AgentQuestion { .. }
                 | Self::AgentRules { .. }

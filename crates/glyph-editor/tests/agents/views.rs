@@ -53,6 +53,16 @@ impl Talk {
             .open_file(PathBuf::from(path), text("one\ntwo\n"), Place::Focused)
     }
 
+    /// The file in a split asked for beside the agent's views.
+    pub(super) fn reads_beside(&mut self, path: &str) -> DocumentId {
+        let split = Place::Split {
+            from: self.editor.focused(),
+            axis: Axis::Vertical,
+        };
+        self.editor
+            .open_file(PathBuf::from(path), text("one\ntwo\n"), split)
+    }
+
     pub(super) fn goes_to(&mut self, name: &str) {
         let view = self.view(name);
         self.editor
@@ -76,7 +86,7 @@ impl Talk {
     /// A conversation beside `a.rs`, the keys in the prompt.
     pub(super) fn beside() -> (Self, DocumentId) {
         let mut talk = Self::started();
-        let file = talk.reads("/w/a.rs");
+        let file = talk.reads_beside("/w/a.rs");
         talk.goes_to(PROMPT);
         talk.editor.set_mode(Mode::Insert);
         (talk, file)
@@ -84,11 +94,11 @@ impl Talk {
 }
 
 #[test]
-fn without_a_view_for_files_one_opens_left_of_the_agents() {
+fn a_split_asked_for_opens_left_of_the_agents_views_or_above_them() {
     let mut talk = Talk::started();
     talk.keys("h i");
     let (conversation, prompt) = (talk.view(CLAUDE), talk.view(PROMPT));
-    talk.reads("/w/a.rs");
+    talk.reads_beside("/w/a.rs");
     assert_eq!(talk.views(), ["a.rs", CLAUDE, PROMPT]);
     assert_eq!(talk.at_view(), "a.rs");
     assert_eq!(talk.editor.mode(), Mode::Normal);
@@ -103,6 +113,53 @@ fn without_a_view_for_files_one_opens_left_of_the_agents() {
         .layout()
         .areas(area, glyph_editor::Gaps::default());
     assert_eq!(areas[0].1, glyph_editor::Area::new(0, 0, 50, 100));
+
+    let mut above = Talk::started();
+    let split = Place::Split {
+        from: above.editor.focused(),
+        axis: Axis::Horizontal,
+    };
+    above
+        .editor
+        .open_file(PathBuf::from("/w/a.rs"), text("a\n"), split);
+    assert_eq!(above.views(), ["a.rs", CLAUDE, PROMPT]);
+    let areas = above
+        .editor
+        .layout()
+        .areas(area, glyph_editor::Gaps::default());
+    assert_eq!(areas[0].1, glyph_editor::Area::new(0, 0, 100, 50));
+}
+
+#[test]
+fn a_file_takes_the_place_of_the_agents_views_and_the_tab_gives_it_back() {
+    type Part = fn() -> Talk;
+    let parts: [(&str, Part); 4] = [
+        (CLAUDE, Talk::started),
+        (PROMPT, Talk::started),
+        (PLAN, Talk::planned),
+        (PAGE, || {
+            let mut talk = Talk::started();
+            talk.command("agent_usage");
+            talk
+        }),
+    ];
+    for (from, part) in parts {
+        let mut talk = part();
+        talk.goes_to(PROMPT);
+        talk.editor.set_mode(Mode::Insert);
+        talk.keys("h i");
+        talk.goes_to(from);
+        let conversation = talk.document(CLAUDE);
+        talk.reads("/w/a.rs");
+        assert_eq!(talk.views(), ["a.rs"], "{from}");
+        assert_eq!(talk.editor.mode(), Mode::Normal, "{from}");
+        talk.event(question("q", "make"));
+        assert!(talk.editor.agent_waiting().is_some(), "{from}");
+        talk.clicks(conversation);
+        assert_eq!(talk.views(), [CLAUDE, PROMPT], "{from}");
+        assert_eq!(talk.at_view(), PROMPT, "{from}");
+        assert_eq!(talk.typed(), "hi", "{from}");
+    }
 }
 
 #[test]
@@ -126,7 +183,7 @@ fn a_file_opens_in_the_view_for_files_from_every_view_of_the_agent() {
 fn a_file_opens_beside_a_plan() {
     let mut talk = Talk::planned();
     assert_eq!(talk.at_view(), PLAN);
-    talk.reads("/w/a.rs");
+    talk.reads_beside("/w/a.rs");
     assert_eq!(talk.views(), ["a.rs", PLAN, PROMPT]);
     assert_eq!(talk.text_of(PLAN), FIRST);
 }
@@ -217,7 +274,7 @@ fn a_file_is_shown_once_it_was_read() {
     assert_eq!(talk.at_view(), PROMPT);
     assert_eq!(talk.editor.mode(), Mode::Insert);
     talk.reads("/w/a.rs");
-    assert_eq!(talk.views(), ["a.rs", CLAUDE, PROMPT]);
+    assert_eq!(talk.views(), ["a.rs"]);
 }
 
 #[test]
@@ -232,10 +289,13 @@ fn a_jump_out_of_the_conversation_goes_to_the_view_for_files() {
     talk.goes_to(CLAUDE);
     talk.editor.set_mode(Mode::Normal);
     talk.keys("C-o");
-    assert_eq!(talk.views(), ["a.rs", CLAUDE, PROMPT]);
-    assert_eq!(talk.at_view(), "a.rs");
+    assert_eq!(talk.views(), ["a.rs"]);
     assert_eq!(talk.editor.focused_view().selection().primary().from(), 4);
 
+    talk.clicks(talk.document(CLAUDE));
+    talk.reads_beside("/w/c.rs");
+    talk.goes_to("c.rs");
+    talk.reads("/w/a.rs");
     talk.goes_to(PROMPT);
     talk.reads("/w/b.rs");
     talk.keys("C-o");
@@ -258,7 +318,11 @@ fn a_jump_to_a_closed_file_lands_in_the_view_it_gets() {
         talk.keys("' m");
         assert_eq!(talk.at_view(), CLAUDE);
         talk.reads("/w/a.rs");
-        assert_eq!(talk.views(), ["a.rs", CLAUDE, PROMPT]);
+        if with_view {
+            assert_eq!(talk.views(), ["a.rs", CLAUDE, PROMPT]);
+        } else {
+            assert_eq!(talk.views(), ["a.rs"]);
+        }
         assert_eq!(talk.editor.focused_view().selection().primary().from(), 4);
     }
 }
@@ -267,7 +331,7 @@ fn a_jump_to_a_closed_file_lands_in_the_view_it_gets() {
 fn a_reviewed_file_shows_its_changes_in_the_view_for_files() {
     let mut talk = Talk::started();
     talk.prompted(1);
-    talk.reads("/w/b.rs");
+    talk.reads_beside("/w/b.rs");
     talk.goes_to(PROMPT);
     talk.reviews(2, vec![changed(FileChange::Modified, "a.rs")]);
     talk.opens(Ok(base("old\n")));
@@ -321,9 +385,8 @@ fn a_split_asked_for_splits_the_view_for_files() {
 fn files_marked_in_a_picker_split_the_view_for_files() {
     for with_view in [true, false] {
         let mut talk = Talk::started();
-        for path in ["/w/a.rs", "/w/b.rs"] {
-            talk.reads(path);
-        }
+        talk.reads_beside("/w/a.rs");
+        talk.reads("/w/b.rs");
         if !with_view {
             let view = talk.view("b.rs");
             assert_eq!(talk.editor.close_view(view), Ok(()));
@@ -361,13 +424,27 @@ fn a_preview_from_a_panel_leaves_the_keys_there() {
     assert_eq!(talk.editor.close_view(view), Ok(()));
     talk.goes_to(CLAUDE);
     talk.editor.set_mode(Mode::Normal);
+    let (top, line) = (talk.editor.layout().clone(), talk.editor.focused());
     talk.keys("space d j j");
     let problems = |talk: &Talk| {
         let panel = talk.editor.panel_of(PanelKind::Problems);
         panel.is_some_and(|panel| talk.editor.focused_on() == Focus::Panel(panel.id()))
     };
     assert!(problems(&talk));
-    assert_eq!(talk.views(), ["a.rs", CLAUDE, PROMPT]);
+    assert_eq!(talk.views(), ["a.rs"]);
+    talk.keys("esc");
+    assert!(!problems(&talk));
+    assert_eq!(talk.views(), [CLAUDE, PROMPT]);
+    assert_eq!(talk.at_view(), CLAUDE);
+    assert_eq!(talk.editor.focused(), line);
+    let area = glyph_editor::Area::new(0, 0, 100, 100);
+    let sizes = |layout: &glyph_editor::Layout| {
+        let areas = layout.areas(area, glyph_editor::Gaps::default());
+        areas.into_iter().map(|(_, area)| area).collect::<Vec<_>>()
+    };
+    assert_eq!(sizes(talk.editor.layout()), sizes(&top));
+    talk.keys("space d j k");
+    assert_eq!(talk.views(), ["a.rs"]);
     talk.keys("ret");
     assert!(!problems(&talk));
     assert_eq!(talk.at_view(), "a.rs");
@@ -433,7 +510,7 @@ fn a_conversation_not_in_view_comes_with_its_prompt() {
     talk.clicks(conversation);
     assert_eq!(talk.views(), [CLAUDE, PROMPT]);
     assert_eq!(talk.at_view(), PROMPT);
-    assert_eq!(talk.editor.mode(), Mode::Insert);
+    assert_eq!(talk.editor.mode(), Mode::Normal);
 
     let mut talk = hidden();
     talk.keys("g n");
@@ -445,7 +522,7 @@ fn a_conversation_not_in_view_comes_with_its_prompt() {
 #[test]
 fn the_tab_of_another_conversation_takes_the_place_of_the_one_shown() {
     let mut talk = Talk::three();
-    talk.reads("/w/a.rs");
+    talk.reads_beside("/w/a.rs");
     let first = talk
         .editor
         .documents()
@@ -462,7 +539,7 @@ fn the_tab_of_another_conversation_takes_the_place_of_the_one_shown() {
 #[test]
 fn the_tab_of_a_plan_goes_to_the_agents_views() {
     let mut talk = Talk::planned();
-    talk.reads("/w/a.rs");
+    talk.reads_beside("/w/a.rs");
     let plan = talk.document(PLAN);
     talk.clicks(plan);
     assert_eq!(talk.views(), ["a.rs", PLAN, PROMPT]);

@@ -71,7 +71,10 @@ impl Editor {
             }
             return Some(Ok(()));
         }
-        if inserting && pressed(KeyCode::Tab, Modifiers::SHIFT) {
+        if in_prompt
+            && matches!(self.window.mode, Mode::Insert | Mode::Normal)
+            && pressed(KeyCode::Tab, Modifiers::SHIFT)
+        {
             return Some(self.run("agent_mode", Invocation::new(now)));
         }
         if in_prompt && let Some(result) = self.agent_files_key(press) {

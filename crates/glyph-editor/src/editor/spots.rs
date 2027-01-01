@@ -56,8 +56,8 @@ impl Editor {
 
     /// Splits a new view off `from`, the focused view once that is gone,
     /// and focuses it. For a document that is not the agent's, asked for in
-    /// a view of the agent, the view for files is split; without one the
-    /// view that `show` opens is the split.
+    /// a view of the agent, the view for files is split, or without one the
+    /// window (see `split_beside_agent`).
     ///
     /// # Errors
     ///
@@ -81,7 +81,7 @@ impl Editor {
         self.room_for_files(from, axis)?;
         self.leave_agent_mode();
         let Some(view) = self.view_for_files(from) else {
-            return self.focus(from);
+            return self.split_beside_agent(from, axis);
         };
         self.focus(view)?;
         self.split_view(axis).map(drop)
@@ -302,6 +302,7 @@ impl Editor {
             v.selection = fitted;
         }
         self.scroll_to_cursor(view);
+        self.conversation_placed(view);
     }
 
     /// Shows the document in the focused view, or in the one for files (see
@@ -310,8 +311,11 @@ impl Editor {
     /// first. The document shown before stays open unless it has no path,
     /// is unmodified and no other view shows it.
     pub(crate) fn show(&mut self, id: DocumentId, push: bool) {
-        if !self.window.previewing && self.window.preview_document == Some(id) {
-            self.window.preview_document = None;
+        if !self.window.previewing {
+            self.window.covered = None;
+            self.window
+                .preview_document
+                .take_if(|preview| *preview == id);
         }
         let moved = self.leave_agent_for(id);
         let push = push || moved && !self.window.previewing;

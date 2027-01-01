@@ -2,8 +2,8 @@ use std::ops::Range;
 
 use glyph_core::{ChangeSet, Edit, Rope, Selection, Transaction};
 use glyph_editor::{
-    CommentKind, CommentOn, DockSide, FileChange, FileText, PanelKind, Place, SavedComment,
-    SavedPlace, SelectionTarget,
+    CommentKind, CommentOn, DockSide, FileChange, FileText, PanelKind, SavedComment, SavedPlace,
+    SelectionTarget,
 };
 
 use super::review::{base, changed, snapshot};
@@ -24,9 +24,8 @@ impl Talk {
     /// `text` open as the file at `path` in the focused view.
     pub(super) fn file(&mut self, path: &str, text: &str) -> DocumentId {
         let text = FileText::new(Rope::from_str(text));
-        let document = self
-            .editor
-            .open_file(PathBuf::from(path), text, Place::Focused);
+        let place = self.place_beside();
+        let document = self.editor.open_file(PathBuf::from(path), text, place);
         let view = self.editor.focused();
         self.editor
             .set_view_size(view, 40, 80)

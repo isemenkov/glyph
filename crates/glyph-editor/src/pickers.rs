@@ -1160,18 +1160,28 @@ impl Editor {
     /// the others.
     fn splits_fitting(&self, view: crate::view::ViewId, axis: Axis) -> usize {
         let beside = self.view_for_files(view).is_none();
-        if beside && self.room_beside_agent().is_err() {
+        if beside && self.room_beside_agent(axis).is_err() {
             return 0;
         }
         let halves = !beside && self.window.layout.halves(view, axis);
+        let parts = self.window.layout.pair_of(view);
         let Some(view) = self.views.get(&view) else {
             return usize::MAX;
         };
         let (size, least) = match axis {
-            Axis::Horizontal => (view.height, MIN_SPLIT_ROWS),
-            Axis::Vertical if beside => (view.width / 2, MIN_SPLIT_COLUMNS),
+            Axis::Horizontal => {
+                let heights = parts.map(|pair| {
+                    let parts = pair.views().into_iter();
+                    parts
+                        .filter_map(|part| self.views.get(&part))
+                        .map(|part| part.height)
+                        .sum()
+                });
+                (heights.unwrap_or(view.height), MIN_SPLIT_ROWS)
+            }
             Axis::Vertical => (view.width, MIN_SPLIT_COLUMNS),
         };
+        let size = if beside { size / 2 } else { size };
         if size == 0 {
             return usize::MAX;
         }

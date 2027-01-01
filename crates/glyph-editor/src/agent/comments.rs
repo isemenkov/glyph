@@ -1016,7 +1016,7 @@ impl Editor {
             && comment.lines.contains(&line)
     }
 
-    fn cursor_line(&self, view: ViewId) -> usize {
+    pub(super) fn cursor_line(&self, view: ViewId) -> usize {
         self.views
             .get(&view)
             .and_then(|v| {

@@ -95,7 +95,15 @@ impl Fixture {
         fixture.open();
         fixture.until("the trust question", Fixture::asked_trust);
         fixture.keys("y");
+        fixture.types_in_manual();
         fixture
+    }
+
+    /// Goes from the mode `auto`, in which a conversation begins, to
+    /// `manual`, which no script is told, and to insert mode.
+    fn types_in_manual(&mut self) {
+        self.keys("S-tab S-tab");
+        self.command("insert_mode");
     }
 
     /// A script whose first turn is over.
@@ -256,6 +264,25 @@ fn a_prompt_is_answered_in_the_trusted_folder() {
     fixture.open();
     fixture.until("no second question", |f| f.focused("prompt to Claude"));
     assert!(!fixture.asked_trust());
+}
+
+#[test]
+fn a_conversation_begins_in_the_mode_auto() {
+    let keep = "read -r line\nprintf '%s\\n' \"$line\" >> got\n";
+    let script = format!("{keep}{keep}{}{}cat > /dev/null", say(INIT), say(DONE));
+    let mut fixture = Fixture::new(&script);
+    fixture.open();
+    fixture.until("the trust question", Fixture::asked_trust);
+    fixture.keys("y");
+    fixture.command("insert_mode");
+    fixture.send("hi");
+    fixture.until("the end", |f| f.saved == 2);
+    let expected = [
+        glyph_agent::set_mode("glyph-mode-1", &Mode::Auto),
+        glyph_agent::prompt("hi"),
+    ];
+    assert_eq!(fixture.file("got").as_bytes(), expected.concat());
+    fixture.agents.stop();
 }
 
 #[test]
@@ -420,6 +447,7 @@ fn a_missing_program_and_a_missing_folder_are_told_apart() {
     fixture.until("the trust question", Fixture::asked_trust);
     fixture.keys("y");
     fixture.until("the prompt", |f| f.focused("prompt to Claude"));
+    fixture.types_in_manual();
     fixture.send("hi");
     fixture.until_said("claude was not found");
 
@@ -429,6 +457,7 @@ fn a_missing_program_and_a_missing_folder_are_told_apart() {
     fs::remove_dir_all(fixture.dir.path().join("project")).unwrap_or_else(|err| panic!("{err}"));
     fixture.keys("y");
     fixture.until("the prompt", |f| f.focused("prompt to Claude"));
+    fixture.types_in_manual();
     fixture.send("hi");
     fixture.until_said("claude did not start");
 }
@@ -537,6 +566,7 @@ impl Fixture {
         fixture.open();
         fixture.until("the trust question", Self::asked_trust);
         fixture.keys("y");
+        fixture.types_in_manual();
         fixture
     }
 
@@ -637,7 +667,7 @@ fn a_comment_not_sent_reaches_the_agent_after_a_restart() {
 #[test]
 fn a_question_at_the_lines_is_answered_there() {
     let script = format!(
-        "read -r line; printf '%s\\n' \"$line\" > got\n{}{}{}read -r line\n",
+        "read -r line; read -r line; printf '%s\\n' \"$line\" > got\n{}{}{}read -r line\n",
         say(INIT),
         say(&text("It is **one**.")),
         say(DONE)
@@ -694,6 +724,7 @@ fn a_file_added_reaches_the_agent_with_the_prompt() {
             .message()
             .is_some_and(|message| message.starts_with("added a b.txt"))
     });
+    fixture.types_in_manual();
     fixture.send("Look.");
     fixture.until("nothing sent", |f| f.file("got").contains("Look."));
     assert!(
@@ -767,6 +798,7 @@ fn a_command_that_outlived_glyph_shows_after_resuming() {
     fixture.until("the trust question", Fixture::asked_trust);
     fixture.keys("y");
     fixture.until("the prompt", |f| f.focused("prompt to Claude"));
+    fixture.types_in_manual();
     fixture.send("go");
     fixture.until("the state", |f| f.saved == 2);
     fixture.send("build");
@@ -792,7 +824,7 @@ fn a_command_that_outlived_glyph_shows_after_resuming() {
     let listed = fixture.listed();
     assert!(listed.contains(&"late.txt".to_owned()), "{listed:?}");
     fixture.close_picker();
-    fixture.command("insert_mode");
+    fixture.types_in_manual();
     fixture.send("more");
     fixture.until("the prompt is not sent", |f| {
         f.file("args").contains("--resume s")
@@ -907,6 +939,7 @@ impl Fixture {
         if self.asked_trust() {
             self.keys("y");
         }
+        self.types_in_manual();
     }
 
     /// Waits for the prompt of a conversation without a first one.
@@ -983,6 +1016,7 @@ fn each_account_gets_its_folder_and_the_default_one_no_variable() {
     fixture.command("agent_account");
     fixture.picks_account("down ret");
     fixture.until_new_prompt();
+    fixture.types_in_manual();
     fixture.send("hi");
     fixture.until("the second answer", |f| {
         f.file("folders") == format!("none\n{two}\n")
@@ -990,6 +1024,7 @@ fn each_account_gets_its_folder_and_the_default_one_no_variable() {
     fixture.command("normal_mode");
     fixture.open();
     fixture.until_new_prompt();
+    fixture.types_in_manual();
     fixture.send("hi");
     fixture.until("the last choice", |f| {
         f.file("folders") == format!("none\n{two}\n{two}\n")
@@ -1116,6 +1151,7 @@ fn the_list_has_the_conversations_of_every_account() {
     fixture.until("the trust question", Fixture::asked_trust);
     fixture.keys("y");
     fixture.until_said("> k1");
+    fixture.types_in_manual();
     fixture.send("more");
     fixture.until("the prompt is not sent", |f| {
         f.file("folders") == format!("{two}\n")

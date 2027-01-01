@@ -45,7 +45,7 @@ mod slash;
 pub(crate) mod talk;
 mod tasks;
 mod usage;
-mod views;
+pub(crate) mod views;
 
 use account::AgentAccounts;
 use choice::Choosing;
@@ -96,7 +96,7 @@ pub(crate) const BUILTIN: [Command; 30] = [
     },
     Command {
         name: "agent_clear",
-        doc: "Go to a fresh conversation with Claude in place of this one, which stays in the list; as /clear in the prompt.",
+        doc: "Go to a fresh conversation with Claude in place of this one, which closes and can be taken up again from the list; as /clear in the prompt.",
         run: slash::clear,
         scope: Scope::Global,
     },
@@ -446,9 +446,6 @@ struct Conversation {
     /// What it took and how full its context is, as last told.
     taken: Option<Taken>,
     context: Option<Fill>,
-    /// The views that went along until a question would have left them, with
-    /// what they show since.
-    stood: BTreeMap<ViewId, (Top, Selection)>,
 }
 
 /// The conversations open.
@@ -490,6 +487,19 @@ pub(crate) struct Agents {
     steps: u64,
     /// Other questions of reviews asked so far.
     asks: u64,
+}
+
+/// How a view of a conversation stands, to see what a key did to it.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Stand {
+    view: ViewId,
+    document: DocumentId,
+    version: u64,
+    top: Top,
+    selection: Selection,
+    line: usize,
+    /// Whether the keys select in it.
+    selects: bool,
 }
 
 impl Agents {
@@ -535,13 +545,14 @@ impl Editor {
         };
         let asks = !open.questions.is_empty() || open.state == State::Untrusted;
         let works = open.state == State::Working;
+        let writes = self.window.mode == Mode::Insert;
         let hints = if open.plans.waits.is_some() {
             "ret open · or send what to change".to_owned()
         } else if asks {
             "ret answer".to_owned()
         } else {
             let next = open.modes.next_name();
-            open.files.hints((!works).then_some(next.as_str()))
+            open.files.hints(writes, (!works).then_some(next.as_str()))
         };
         let account = self
             .account_shown(open.account.as_deref())
@@ -731,7 +742,6 @@ impl Editor {
             files: Attachments::default(),
             taken: None,
             context: None,
-            stood: BTreeMap::new(),
         });
         self.agents.review = Some(Review::new(root));
         self.agents.comments.go_to(id);
@@ -1277,21 +1287,13 @@ impl Editor {
             debug_assert!(false, "a change outside the conversation");
             return;
         };
-        let stood = self
-            .agents
-            .open
-            .as_mut()
-            .map_or_default(|open| std::mem::take(&mut open.stood));
         let shown: Vec<(ViewId, bool)> = self
             .views
             .iter()
             .filter(|(_, view)| view.document == document)
             .map(|(&id, _)| {
                 let goes = match follows {
-                    Follows::AtEnd => {
-                        self.goes_along(id)
-                            || stood.get(&id).is_some_and(|at| self.still_stands(id, at))
-                    }
+                    Follows::AtEnd => self.goes_along(id),
                     Follows::All => true,
                     Follows::Nobody => false,
                 };
@@ -1348,39 +1350,24 @@ impl Editor {
         };
         if in_sight && view.top > before.0 && start.is_some_and(|start| start < view.top) {
             view.top = before.0;
-            view.selection = before.1.clone();
+            view.selection = before.1;
             self.settle_view(id);
-            if let Some(open) = &mut self.agents.open {
-                open.stood.insert(id, before);
-            }
         }
     }
 
-    /// Whether the view shows what it did when it stood still for a
-    /// question.
-    fn still_stands(&self, id: ViewId, (top, selection): &(Top, Selection)) -> bool {
-        self.views.get(&id).is_some_and(|view| {
-            view.top == *top
-                && self.has_lone_cursor(view)
-                && (view.selection == *selection || !self.has_keys(id))
-        })
+    /// Whether the view shows new text as it comes: until the user leaves
+    /// its end, and not while the pointer is pressed in it.
+    fn goes_along(&self, id: ViewId) -> bool {
+        let pressed = self
+            .all_windows()
+            .any(|window| window.drag.as_ref().is_some_and(|drag| drag.is_in(id)));
+        !pressed && self.views.get(&id).is_some_and(|view| view.goes_along)
     }
 
-    /// Whether the view shows new text as it comes: its last row is in
-    /// sight, nothing is selected in it, and the keys go elsewhere or its
-    /// cursor is on the last line.
-    fn goes_along(&self, id: ViewId) -> bool {
-        let Some(view) = self.views.get(&id) else {
-            return false;
-        };
-        let Some(doc) = self.documents.get(&view.document) else {
-            return false;
-        };
-        let text = &doc.rope;
-        let head = view.selection.primary().head.min(text.len_chars());
-        self.has_lone_cursor(view)
-            && (!self.has_keys(id) || text.char_to_line(head) >= last_line(text.slice(..)))
-            && (view.height == 0 || self.last_row_shown(view))
+    fn set_goes_along(&mut self, id: ViewId, goes: bool) {
+        if let Some(view) = self.views.get_mut(&id) {
+            view.goes_along = goes;
+        }
     }
 
     fn has_lone_cursor(&self, view: &View) -> bool {
@@ -1391,13 +1378,6 @@ impl Editor {
             })
     }
 
-    /// Whether the keys typed go to the view.
-    fn has_keys(&self, id: ViewId) -> bool {
-        self.all_windows().any(|window| {
-            window.id == self.typing && window.focused == id && window.panel_focus.is_none()
-        })
-    }
-
     fn is_conversation(&self, id: ViewId) -> bool {
         self.views
             .get(&id)
@@ -1405,9 +1385,16 @@ impl Editor {
             .is_some_and(|doc| doc.agent == Some(AgentPart::Conversation))
     }
 
-    /// `goes_along` for a view of a conversation; false for any other.
+    fn end_is_in_sight(&self, id: ViewId) -> bool {
+        self.views
+            .get(&id)
+            .is_some_and(|view| view.height == 0 || self.last_row_shown(view))
+    }
+
+    /// Whether a new size is to keep the end in the view: one of a
+    /// conversation that goes along and does not stand still for a question.
     pub(crate) fn conversation_goes_along(&self, id: ViewId) -> bool {
-        self.is_conversation(id) && self.goes_along(id)
+        self.is_conversation(id) && self.goes_along(id) && self.end_is_in_sight(id)
     }
 
     /// Brings the end back into the view after its size changed.
@@ -1424,19 +1411,104 @@ impl Editor {
         }
     }
 
-    /// The view was scrolled by the pointer from `before`: one of a
-    /// conversation that came down to the end goes along from there on.
-    pub(crate) fn conversation_scrolled(&mut self, id: ViewId, before: Top) {
-        let Some(view) = self.views.get(&id) else {
+    /// The pointer scrolled the view from `before`, or tried to, `down` or
+    /// up. A conversation goes along once its end came into sight, and no
+    /// more once it left that.
+    pub(crate) fn conversation_scrolled(&mut self, id: ViewId, before: Top, down: bool) {
+        let Some(view) = self.views.get(&id).filter(|_| self.is_conversation(id)) else {
             return;
         };
-        if view.top > before
-            && self.window.mode != Mode::Select
-            && self.is_conversation(id)
-            && self.has_lone_cursor(view)
-            && self.last_row_shown(view)
-        {
+        let up = view.top < before;
+        let selects = self.window.mode == Mode::Select || !self.has_lone_cursor(view);
+        if !self.end_is_in_sight(id) {
+            if up {
+                self.set_goes_along(id, false);
+            }
+        } else if down && !selects {
             self.go_to_end(id);
+        }
+    }
+
+    /// The pointer set the selection of the view: a click with the end in
+    /// sight goes along, a text selected does not.
+    pub(crate) fn conversation_pointed(&mut self, id: ViewId) {
+        let Some(view) = self.views.get(&id).filter(|_| self.is_conversation(id)) else {
+            return;
+        };
+        if self.window.mode == Mode::Select || !self.has_lone_cursor(view) {
+            self.set_goes_along(id, false);
+        } else if self.end_is_in_sight(id) {
+            self.set_goes_along(id, true);
+        }
+    }
+
+    /// The cursor of the view was put at a place to read: a conversation
+    /// goes along from there on only at its last line.
+    pub(crate) fn conversation_placed(&mut self, id: ViewId) {
+        if self.is_conversation(id) {
+            let goes = self.is_on_last_line(id);
+            self.set_goes_along(id, goes);
+        }
+    }
+
+    fn is_on_last_line(&self, id: ViewId) -> bool {
+        let document = self.views.get(&id).map(|view| view.document);
+        document
+            .and_then(|document| self.documents.get(&document))
+            .is_some_and(|doc| self.cursor_line(id) >= last_line(doc.rope.slice(..)))
+    }
+
+    /// How the conversations in the window stand before a key; none while
+    /// the key answers the agent, which moves no cursor of the user's.
+    pub(crate) fn conversations_before(&self) -> Vec<Stand> {
+        let answers = self
+            .window
+            .prompt
+            .as_ref()
+            .is_some_and(|prompt| prompt.kind().is_of_agent());
+        if answers || self.agents.open.is_none() && self.agents.parked.is_empty() {
+            return Vec::new();
+        }
+        let views = self.window.layout.leaves().into_iter();
+        views.filter_map(|id| self.stand_of(id)).collect()
+    }
+
+    fn stand_of(&self, id: ViewId) -> Option<Stand> {
+        let view = self.views.get(&id).filter(|_| self.is_conversation(id))?;
+        Some(Stand {
+            view: id,
+            document: view.document,
+            version: self.documents.get(&view.document)?.version(),
+            top: view.top,
+            selection: view.selection.clone(),
+            line: self.cursor_line(id),
+            selects: id == self.window.focused && self.window.mode == Mode::Select,
+        })
+    }
+
+    /// After that key: what it did to the cursor or the scroll place of a
+    /// conversation decides whether that goes along.
+    pub(crate) fn conversations_after(&mut self, before: Vec<Stand>) {
+        for was in before {
+            let id = was.view;
+            let Some(now) = self.stand_of(id).filter(|now| now.document == was.document) else {
+                continue;
+            };
+            if now == was && !now.selects {
+                continue;
+            }
+            let lone = self
+                .views
+                .get(&id)
+                .is_some_and(|view| self.has_lone_cursor(view));
+            let in_sight = self.end_is_in_sight(id);
+            if now.selects || !lone {
+                self.set_goes_along(id, false);
+            } else if in_sight && self.is_on_last_line(id) {
+                self.set_goes_along(id, true);
+            } else if now.version == was.version && (now.line < was.line || !in_sight) {
+                self.set_goes_along(id, false);
+            }
         }
     }
 
@@ -1448,6 +1520,7 @@ impl Editor {
             .map(|doc| doc.rope.len_chars());
         if let Some(end) = end {
             self.go_to_char(id, end);
+            self.set_goes_along(id, true);
         }
     }
 
@@ -1623,7 +1696,8 @@ impl Editor {
              Settings in this folder can run commands at the start, without asking. Rules in \
              them or in your own settings can answer in Glyph's place, so that some commands \
              and changes come without a question.\n\n\
-             Glyph does not limit any of it.",
+             It works in the mode `auto`: it edits files, runs commands and decides itself what to \
+             ask you. `S-tab` in the prompt changes that. Glyph does not limit any of it.",
             conversation::one_line(&self.root_label(root))
         )
     }

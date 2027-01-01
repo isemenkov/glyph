@@ -1,7 +1,8 @@
 use glyph_agent::SlashCommand;
-use glyph_editor::{CompletionSettings, DirEntry, EntryKind, FileRequest};
+use glyph_editor::{CompletionSettings, DirEntry, EditorError, EntryKind, FileRequest, Found};
 
 use super::several::session;
+use super::views::{CLAUDE, PROMPT};
 use super::*;
 use crate::picker::type_text;
 
@@ -91,16 +92,21 @@ fn starts(requests: &[AgentRequest]) -> usize {
 }
 
 #[test]
-fn each_word_goes_to_a_fresh_conversation() {
+fn each_word_closes_the_conversation_for_a_fresh_one() {
     for word in ["/clear", "/new", "/reset", "/clear  "] {
         let mut talk = Talk::once_answered();
         talk.sends(word);
-        assert_eq!(talk.requests(), [], "{word}");
-        assert_eq!(talk.conversations(), 2, "{word}");
-        assert_eq!(talk.editor.focused_document().name(), "prompt to Claude");
+        assert_eq!(talk.requests(), closed(), "{word}");
+        assert_eq!(talk.conversations(), 1, "{word}");
+        assert_eq!(talk.views(), [CLAUDE, PROMPT], "{word}");
+        assert_eq!(talk.editor.focused_document().name(), PROMPT);
         assert_eq!(talk.here(), "");
-        assert_eq!(talk.editor.mode(), Mode::Insert);
-        assert_eq!(talk.document_named("Claude: one"), "> one\n\nDone in 0:06");
+        assert_eq!(talk.editor.mode(), Mode::Normal);
+        assert_eq!(
+            talk.message(),
+            "a fresh conversation, agent_list goes back to the one before"
+        );
+        talk.keys("i");
         talk.sends("two");
         assert!(talk.all_requests().contains(&AgentRequest::Start {
             conversation: 2,
@@ -112,38 +118,34 @@ fn each_word_goes_to_a_fresh_conversation() {
     }
 }
 
-impl Talk {
-    fn document_named(&self, name: &str) -> String {
-        self.editor
-            .documents()
-            .find(|(_, doc)| doc.name() == name)
-            .unwrap_or_else(|| panic!("no {name}"))
-            .1
-            .text()
-            .to_string()
-    }
-}
-
 #[test]
-fn the_one_before_goes_on_with_its_session_and_undo_gives_the_word_back() {
+fn the_one_before_is_taken_up_again_from_the_list() {
     let mut talk = Talk::once_answered();
     talk.sends("/clear");
-    talk.sends("two");
-    talk.all_requests();
-    talk.go_to("prompt to Claude: one");
-    assert_eq!(talk.here(), "");
-    talk.keys("esc u");
-    assert_eq!(talk.here(), "/clear");
-    talk.keys("% d i");
-    talk.editor.agent_ended(1, AgentEnd::Missing);
-    talk.all_requests();
-    talk.sends("three");
+    let found = Found {
+        session: "s".to_owned(),
+        first: "one".to_owned(),
+        used: 0,
+        edited: None,
+        kept: Some("folder".to_owned()),
+        resumable: true,
+        account: None,
+    };
+    talk.command("agent_list");
+    let ask = talk.all_requests().into_iter().find_map(|request| {
+        let AgentRequest::List { ask, .. } = request else {
+            return None;
+        };
+        Some(ask)
+    });
+    let found = Ok(vec![found]);
+    talk.editor
+        .agent_conversations(ask.unwrap_or_default(), found);
     assert!(
-        talk.all_requests()
-            .iter()
-            .any(|request| matches!(request, AgentRequest::Start {
-                conversation: 1, session: Some(session), ..
-            } if session == "s"))
+        talk.listed()
+            .contains(&("closed".to_owned(), "one".to_owned())),
+        "{:?}",
+        talk.listed()
     );
 }
 
@@ -196,41 +198,144 @@ fn an_empty_conversation_stays() {
     assert_eq!(talk.message(), EMPTY);
 }
 
-#[test]
-fn a_turn_a_question_and_a_plan_go_on_in_the_background() {
-    let mut talk = Talk::started();
-    talk.sends("one");
-    talk.sent();
-    talk.sends("/clear");
-    assert_eq!(talk.requests(), []);
-    assert_eq!(talk.conversations(), 2);
-    talk.event(whole(1, "Still here."));
-    assert!(talk.document_named("Claude: one").contains("Still here."));
+type Open = fn() -> Talk;
 
+fn sent_one() -> Talk {
     let mut talk = Talk::started();
     talk.sends("one");
     talk.sent();
-    talk.asks("q", "make");
-    talk.keys("esc");
-    talk.sends("/clear");
-    assert_eq!(talk.requests(), []);
-    assert!(talk.editor.agent_waiting().is_some());
-
-    let mut talk = Talk::started();
-    talk.sends("one");
-    talk.sent();
-    talk.event(super::plans::plan("p", super::plans::FIRST));
-    talk.sends("/clear");
-    assert_eq!(talk.requests(), []);
-    assert_eq!(talk.conversations(), 2);
-    assert!(talk.editor.agent_waiting().is_some());
+    talk
 }
 
 #[test]
-fn the_mode_plan_goes_along_and_another_does_not() {
-    for (presses, mode) in [("S-tab", "manual"), ("S-tab S-tab S-tab", "plan")] {
+fn what_would_be_lost_is_asked_about_first() {
+    let cases: [(&str, Open); 6] = [
+        ("Claude still works here, stop it and close?", sent_one),
+        (
+            "Claude waits for your answer here, stop it and close?",
+            || {
+                let mut talk = sent_one();
+                talk.asks("q", "make");
+                talk.keys("esc");
+                talk
+            },
+        ),
+        (
+            "a plan by Claude waits for you here, drop it and close?",
+            || {
+                let mut talk = sent_one();
+                talk.event(super::plans::plan("p", super::plans::FIRST));
+                talk.goes_to(PROMPT);
+                talk.editor.set_mode(Mode::Insert);
+                talk
+            },
+        ),
+        (
+            "Claude still runs 2 in the background here, stop that and close?",
+            || {
+                let mut talk = Talk::with_tasks();
+                talk.event(session("s"));
+                talk.sends("one");
+                talk.sent();
+                talk.event(Event::End(End::Done));
+                talk.sent();
+                talk
+            },
+        ),
+        (
+            "Claude Code has not kept this conversation, close it for good?",
+            || {
+                let mut talk = sent_one();
+                talk.event(Event::End(End::Done));
+                talk.sent();
+                talk
+            },
+        ),
+        ("Claude still works here, stop it and close?", || {
+            let mut talk = Talk::once_answered();
+            talk.sends("two");
+            talk.sent();
+            talk
+        }),
+    ];
+    for (question, open) in cases {
+        for no in ["n", "esc"] {
+            let mut talk = open();
+            talk.sends("/clear");
+            let asked = talk.editor.prompt().map(|prompt| prompt.label().to_owned());
+            assert_eq!(asked, Some(format!("{question} y yes, n no ")));
+            talk.keys("x");
+            assert!(talk.editor.prompt().is_some(), "{question}");
+            talk.keys(no);
+            assert!(talk.editor.prompt().is_none(), "{question}");
+            assert_eq!(talk.requests(), [], "{question}");
+            assert_eq!(talk.conversations(), 1, "{question}");
+            assert_eq!(talk.here(), "/clear", "{question}");
+            assert_eq!(talk.editor.mode(), Mode::Insert, "{question}");
+        }
+        let mut talk = open();
+        talk.sends("/clear");
+        talk.keys("y");
+        assert_eq!(talk.requests(), closed(), "{question}");
+        assert_eq!(talk.conversations(), 1, "{question}");
+        assert_eq!(talk.here(), "", "{question}");
+        assert_eq!(talk.editor.agent_waiting(), None, "{question}");
+        assert_eq!(talk.views(), [CLAUDE, PROMPT], "{question}");
+    }
+}
+
+#[test]
+fn without_room_for_the_fresh_one_nothing_closes() {
+    let mut talk = Talk::once_answered();
+    talk.reads_beside("/w/a.rs");
+    talk.command("wonly");
+    let view = talk.editor.focused();
+    assert_eq!(talk.editor.set_view_size(view, 3, 80), Ok(()));
+    let cleared = talk
+        .editor
+        .run("agent_clear", glyph_editor::Invocation::new(talk.now));
+    assert_eq!(cleared, Err(EditorError::NoRoom));
+    assert_eq!(talk.requests(), []);
+    assert_eq!(talk.conversations(), 1);
+}
+
+#[test]
+fn no_view_of_the_one_before_is_left() {
+    let mut talk = Talk::once_answered();
+    talk.reads_beside("/w/a.rs");
+    talk.goes_to(CLAUDE);
+    talk.editor.set_mode(Mode::Normal);
+    talk.keys("C-w v");
+    assert_eq!(talk.views(), ["a.rs", CLAUDE, PROMPT, CLAUDE]);
+    talk.goes_to("a.rs");
+    talk.editor.new_window();
+    talk.goes_to(PROMPT);
+    talk.command("agent_clear");
+    assert_eq!(talk.views(), ["a.rs", CLAUDE, PROMPT]);
+    assert_eq!(talk.conversations(), 1);
+
+    let mut talk = Talk::once_answered();
+    talk.reads_beside("/w/a.rs");
+    talk.goes_to(PROMPT);
+    let other = talk.editor.new_window();
+    talk.command("agent_clear");
+    assert_eq!(talk.views(), ["a.rs", CLAUDE, PROMPT]);
+    assert_eq!(talk.editor.show_window(other), Ok(()));
+    assert_eq!(talk.views(), ["a.rs"]);
+}
+
+#[test]
+fn the_mode_goes_along() {
+    for (presses, mode) in [
+        ("", "manual"),
+        ("S-tab", "edits unasked"),
+        ("S-tab S-tab", "auto"),
+        ("S-tab S-tab S-tab", "plan"),
+    ] {
         let mut talk = Talk::once_answered();
-        talk.keys(presses);
+        if !presses.is_empty() {
+            talk.keys(presses);
+        }
         talk.sends("/clear");
         let status = talk
             .editor
@@ -241,18 +346,35 @@ fn the_mode_plan_goes_along_and_another_does_not() {
 }
 
 #[test]
+fn a_draft_goes_along_with_the_command() {
+    let mut talk = Talk::once_answered();
+    talk.types("a draft");
+    talk.command("agent_clear");
+    assert_eq!(talk.conversations(), 1);
+    assert_eq!(talk.here(), "a draft");
+}
+
+#[test]
 fn an_empty_conversation_already_open_is_gone_to() {
     let mut talk = Talk::once_answered();
-    talk.sends("/clear");
+    talk.command("agent_new");
+    talk.requests();
+    talk.editor.agent_trust(Path::new(ROOT), true);
     talk.go_to("prompt to Claude: one");
     talk.sends("/clear");
-    assert_eq!(talk.editor.focused_document().name(), "prompt to Claude");
-    assert_eq!(talk.conversations(), 2);
+    assert_eq!(talk.editor.focused_document().name(), PROMPT);
+    assert_eq!(talk.conversations(), 1);
+
+    let mut talk = Talk::once_answered();
+    talk.command("agent_new");
+    talk.requests();
+    talk.editor.agent_trust(Path::new(ROOT), true);
+    talk.keys("i");
     talk.types("a draft");
     talk.go_to("prompt to Claude: one");
     talk.sends("/clear");
     assert_eq!(talk.here(), "");
-    assert_eq!(talk.conversations(), 3);
+    assert_eq!(talk.conversations(), 2);
 }
 
 #[test]
@@ -266,8 +388,9 @@ fn a_command_of_the_project_goes_before_glyphs_own() {
         command("clear", &["new"], None),
     ]));
     talk.sends("/clear");
-    assert_eq!(talk.sent(), Vec::<Vec<u8>>::new());
-    assert_eq!(talk.conversations(), 2);
+    assert!(talk.editor.prompt().is_some(), "a turn is under way");
+    talk.keys("y");
+    assert_eq!(talk.requests(), closed());
 }
 
 #[test]
@@ -343,7 +466,7 @@ fn the_menu_has_the_agents_commands_but_for_hidden_ones() {
     assert_eq!(detail(&talk, 0).as_deref(), Some("Does compact"));
     assert_eq!(
         detail(&talk, 1).as_deref(),
-        Some("Go to a fresh conversation; this one stays in the list.")
+        Some("Go to a fresh conversation; this one closes, the list goes back to it.")
     );
     talk.types("s");
     assert_eq!(talk.menu_rows(), ["usage", "ops:go", "clear"]);
@@ -480,6 +603,21 @@ fn the_command_for_commands_goes_to_the_prompt() {
         talk.message(),
         "the prompt has a text already, a command starts an empty one"
     );
+}
+
+#[test]
+fn a_command_begun_goes_on_where_it_was() {
+    for begun in ["/", "/cle"] {
+        let mut talk = Talk::once_answered();
+        talk.types(begun);
+        talk.keys("esc");
+        talk.reads("/w/a.rs");
+        talk.command("agent_commands");
+        assert_eq!(talk.editor.mode(), Mode::Insert, "{begun}");
+        assert!(talk.menu_rows().contains(&"clear".to_owned()), "{begun}");
+        talk.types("x");
+        assert_eq!(talk.here(), format!("{begun}x"));
+    }
 }
 
 #[test]

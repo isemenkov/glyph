@@ -6,21 +6,25 @@ use std::path::Path;
 use std::time::Instant;
 
 use glyph_agent::SlashCommand;
+use glyph_core::Selection;
 
 use super::list::Checking;
+use super::prompt::{Answer, answer_of};
 use super::{AgentPart, Conversation, NAME, Process, State, conversation};
 use crate::command::Context;
 use crate::cursor;
 use crate::document::DocumentId;
 use crate::editor::Editor;
 use crate::error::EditorError;
+use crate::input::KeyPress;
 use crate::lsp::completion::{CompletionItem, Source};
 use crate::mode::Mode;
 use crate::popup::Doc;
+use crate::prompt::{Prompt, PromptKind};
 
 /// Those that begin a fresh conversation, the first one shown for all.
 const CLEARS: [&str; 3] = ["clear", "new", "reset"];
-const CLEAR_DOC: &str = "Go to a fresh conversation; this one stays in the list.";
+const CLEAR_DOC: &str = "Go to a fresh conversation; this one closes, the list goes back to it.";
 /// What the agent hides in its own menu starts with it.
 const HIDDEN: &str = "__";
 /// Ends the name of a command of an MCP server, and is typed too.
@@ -191,8 +195,9 @@ fn command_of(text: &str) -> Option<(&str, &str)> {
 }
 
 pub(super) fn clear(ctx: &mut Context<'_>) -> Result<(), EditorError> {
+    let now = ctx.now();
     ctx.editor_mut().follow_agent_focus();
-    ctx.editor_mut().clear_agent()
+    ctx.editor_mut().clear_agent(now)
 }
 
 pub(super) fn commands(ctx: &mut Context<'_>) -> Result<(), EditorError> {
@@ -204,8 +209,11 @@ pub(super) fn commands(ctx: &mut Context<'_>) -> Result<(), EditorError> {
     }
     let id = editor.agents.current();
     editor.go_to_agent(id);
+    editor.set_mode(Mode::Insert);
     if editor.agent_prompt_is_blank() {
         editor.replace_agent_prompt("/", now)?;
+    } else {
+        editor.go_to_end_of_command();
     }
     if editor.command_word_here().is_some() {
         editor.offer_commands();
@@ -219,6 +227,25 @@ impl Conversation {
     /// Whether nothing was said in it yet.
     pub(super) const fn is_unused(&self) -> bool {
         self.first.is_none() && self.session.is_none()
+    }
+
+    /// The question to ask before it closes for a fresh one, when that stops
+    /// work or loses its text for good.
+    fn lost_by_closing(&self) -> Option<String> {
+        let tasks = self.progress.running_tasks().len();
+        Some(if self.plans.waits.is_some() {
+            format!("a plan by {NAME} waits for you here, drop it and close?")
+        } else if !self.questions.is_empty() {
+            format!("{NAME} waits for your answer here, stop it and close?")
+        } else if matches!(self.state, State::Working | State::Stopping) {
+            format!("{NAME} still works here, stop it and close?")
+        } else if tasks > 0 {
+            format!("{NAME} still runs {tasks} in the background here, stop that and close?")
+        } else if self.session.is_none() {
+            format!("{NAME} Code has not kept this conversation, close it for good?")
+        } else {
+            return None;
+        })
     }
 }
 
@@ -238,9 +265,12 @@ impl Editor {
         };
         if CLEARS.contains(&name) && !open.slash.is_theirs(name) {
             if more.is_empty() {
+                let unused = open.is_unused();
                 self.window.popups.close_completion();
-                self.replace_agent_prompt("", now)?;
-                self.clear_agent()?;
+                if unused {
+                    self.replace_agent_prompt("", now)?;
+                }
+                self.clear_agent(now)?;
             } else {
                 self.set_message(format!("/{name} takes no text after it, nothing was sent"));
             }
@@ -285,9 +315,9 @@ impl Editor {
         }
     }
 
-    /// Goes to a fresh conversation in place of the current one, which goes
-    /// on in the background.
-    fn clear_agent(&mut self) -> Result<(), EditorError> {
+    /// Goes to a fresh conversation in place of the current one, which
+    /// closes; asks first when that stops work or loses the text.
+    fn clear_agent(&mut self, now: Instant) -> Result<(), EditorError> {
         let Some(open) = &self.agents.open else {
             self.set_message("no conversation is open, agent_new starts one");
             return Ok(());
@@ -300,11 +330,49 @@ impl Editor {
             self.set_message("this conversation is empty already");
             return Ok(());
         }
+        let conversation = open.id;
+        let lost = open.lost_by_closing();
+        self.room_for_agent()?;
+        let Some(lost) = lost else {
+            return self.begin_afresh(now);
+        };
+        let kind = PromptKind::AgentClear { conversation };
+        self.open_prompt(Prompt::new(kind, format!("{lost} y yes, n no ")));
+        Ok(())
+    }
+
+    /// `y` closes the conversation for a fresh one, `n` and `esc` keep it;
+    /// other keys do nothing.
+    pub(crate) fn agent_clear_key(
+        &mut self,
+        press: &KeyPress,
+        conversation: u64,
+        now: Instant,
+    ) -> Result<(), EditorError> {
+        let Some(answer) = answer_of(press) else {
+            return Ok(());
+        };
+        self.window.prompt = None;
+        if answer == Answer::Yes && self.agents.take_up(conversation) {
+            self.begin_afresh(now)
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Shows a fresh conversation in place of the current one and then
+    /// closes that. Its mode, the files not sent and a draft go along.
+    fn begin_afresh(&mut self, now: Instant) -> Result<(), EditorError> {
         self.room_for_agent()?;
         let Some(open) = &self.agents.open else {
             return Ok(());
         };
-        let (old, plans) = (open.id, open.modes.is_plan());
+        let (old, document, mode) = (open.id, open.document, open.modes.chosen());
+        let kept = open.session.is_some();
+        let draft = self
+            .documents
+            .get(&open.prompt)
+            .map_or_default(|doc| doc.rope.to_string());
         let checking = Checking {
             root: open.root.clone(),
             resumes: None,
@@ -327,7 +395,6 @@ impl Editor {
                         .is_some_and(|doc| doc.rope.chars().all(char::is_whitespace))
             })
             .map(|other| other.id);
-        self.set_message("a fresh conversation, agent_list goes back to the one before");
         if let Some(id) = fresh {
             self.go_to_agent(id);
         } else {
@@ -335,7 +402,19 @@ impl Editor {
             self.agent_is_trusted();
         }
         self.agents.move_files(old);
-        self.begin_agent_mode(plans);
+        self.begin_agent_mode(mode);
+        let typed = command_of(draft.trim_end());
+        let is_clear = typed.is_some_and(|(name, more)| CLEARS.contains(&name) && more.is_empty());
+        if !is_clear && !draft.trim().is_empty() {
+            self.replace_agent_prompt(&draft, now)?;
+            self.settle_view(self.window.focused);
+        }
+        self.close_buffer_of(document, true)?;
+        self.set_message(if kept {
+            "a fresh conversation, agent_list goes back to the one before"
+        } else {
+            "a fresh conversation, the one before is closed"
+        });
         Ok(())
     }
 
@@ -437,6 +516,16 @@ impl Editor {
             end += 1;
         }
         (1..=end).contains(&pos).then_some(1)
+    }
+
+    /// Puts the cursor after the command when the prompt holds nothing else,
+    /// where more of it is typed.
+    fn go_to_end_of_command(&mut self) {
+        let doc = self.focused_document();
+        let text = doc.rope.to_string();
+        if text.starts_with('/') && !text.contains(char::is_whitespace) {
+            self.put_cursor(self.window.focused, Selection::point(text.chars().count()));
+        }
     }
 
     /// The commands for the menu of the focused prompt.

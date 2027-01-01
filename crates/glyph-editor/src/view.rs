@@ -51,6 +51,9 @@ pub struct View {
     /// left; the next move joins its undo step while all are still those.
     pub(crate) move_run: Option<(DocumentId, Revision, Selection, Mode)>,
     pub(crate) jumps: JumpList,
+    /// Whether a conversation with the agent scrolls along with new text
+    /// here: until the user leaves its end.
+    pub(crate) goes_along: bool,
     /// The documents whose changes the view shows inline when it shows
     /// them, and what against.
     pub(crate) changes_shown: BTreeMap<DocumentId, ChangesBase>,
@@ -147,6 +150,7 @@ impl View {
             expansions: None,
             move_run: None,
             jumps: JumpList::default(),
+            goes_along: true,
             changes_shown: BTreeMap::new(),
             markdown: BTreeMap::new(),
             rendered_lines: RefCell::default(),
@@ -175,6 +179,7 @@ impl View {
             height: self.height,
             width: self.width,
             jumps: self.jumps.clone(),
+            goes_along: self.goes_along,
             ..Self::new(self.document)
         }
     }

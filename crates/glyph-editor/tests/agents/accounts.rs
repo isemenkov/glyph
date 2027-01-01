@@ -77,6 +77,7 @@ impl Talk {
         self.last(Some(folder));
         assert_eq!(self.requests(), [trusted()]);
         self.editor.agent_trust(Path::new(ROOT), true);
+        self.editor.set_mode(Mode::Insert);
     }
 
     fn last(&mut self, folder: Option<&str>) {
@@ -148,8 +149,8 @@ fn without_accounts_nothing_is_asked_or_shown() {
     talk.open();
     assert_eq!(talk.requests(), [trusted()]);
     talk.editor.agent_trust(Path::new(ROOT), true);
-    assert_eq!(talk.state(), "Claude · manual · ready");
-    talk.keys("h i ret");
+    assert_eq!(talk.state(), "Claude · auto · ready");
+    talk.keys("i h i ret");
     assert_eq!(talk.started_with(), [(1, None)]);
     talk.event(failed(FailureKind::Login, "no login"));
     assert!(
@@ -164,8 +165,8 @@ fn a_single_account_is_taken_without_asking() {
     talk.open();
     assert_eq!(talk.requests(), [trusted()]);
     talk.editor.agent_trust(Path::new(ROOT), true);
-    assert_eq!(talk.state(), "Claude · manual · ready");
-    talk.keys("h i ret");
+    assert_eq!(talk.state(), "Claude · auto · ready");
+    talk.keys("i h i ret");
     assert_eq!(talk.started_with(), [(1, Some(PathBuf::from(WORK)))]);
 }
 
@@ -185,10 +186,10 @@ fn the_first_conversation_of_a_project_asks_for_the_account() {
     talk.there(WORK);
     assert_eq!(talk.requests(), [trusted()]);
     talk.editor.agent_trust(Path::new(ROOT), true);
-    assert_eq!(talk.state(), "Claude work · manual · ready");
-    talk.keys("h i ret");
+    assert_eq!(talk.state(), "Claude work · auto · ready");
+    talk.keys("i h i ret");
     assert_eq!(talk.started_with(), [(1, Some(PathBuf::from(WORK)))]);
-    assert!(talk.state().starts_with("Claude work · manual · "));
+    assert!(talk.state().starts_with("Claude work · auto"));
 }
 
 #[test]
@@ -277,7 +278,7 @@ fn files_wait_for_the_account_and_go_with_an_esc() {
 #[test]
 fn before_the_first_prompt_the_account_changes_in_place() {
     let mut talk = Talk::on(two(), PERSONAL);
-    assert_eq!(talk.state(), "Claude personal · manual · ready");
+    assert_eq!(talk.state(), "Claude personal · auto · ready");
     run(&mut talk.editor, "agent_account", 1, talk.now);
     assert_eq!(
         talk.cells(),
@@ -287,18 +288,18 @@ fn before_the_first_prompt_the_account_changes_in_place() {
         ]
     );
     talk.keys("esc");
-    assert_eq!(talk.state(), "Claude personal · manual · ready");
+    assert_eq!(talk.state(), "Claude personal · auto · ready");
     run(&mut talk.editor, "agent_account", 1, talk.now);
     talk.keys("down ret");
     assert_eq!(talk.requests(), [uses(WORK)]);
     talk.there(WORK);
     assert_eq!(talk.requests(), []);
-    assert_eq!(talk.state(), "Claude work · manual · ready");
+    assert_eq!(talk.state(), "Claude work · auto · ready");
     assert_eq!(
         talk.editor.message(),
         Some("this conversation uses the account work")
     );
-    talk.keys("h i ret");
+    talk.keys("i h i ret");
     assert_eq!(talk.started_with(), [(1, Some(PathBuf::from(WORK)))]);
 }
 
@@ -313,7 +314,7 @@ fn after_the_first_prompt_another_account_starts_a_new_conversation() {
     talk.there(WORK);
     assert_eq!(talk.requests(), [trusted()]);
     talk.editor.agent_trust(Path::new(ROOT), true);
-    talk.keys("t w o ret");
+    talk.keys("i t w o ret");
     assert_eq!(talk.started_with(), [(2, Some(PathBuf::from(WORK)))]);
     talk.editor
         .agent_ended(1, AgentEnd::NotStarted("gone".to_owned()));
@@ -347,7 +348,7 @@ fn a_missing_folder_is_named_and_starts_nothing() {
     run(&mut talk.editor, "agent_account", 1, talk.now);
     talk.keys("down ret");
     talk.editor.agent_account_found(Path::new(WORK), gone());
-    assert_eq!(talk.state(), "Claude personal · manual · ready");
+    assert_eq!(talk.state(), "Claude personal · auto · ready");
 }
 
 #[test]
@@ -390,8 +391,8 @@ fn an_earlier_conversation_goes_on_with_its_own_account() {
         ..Resumed::default()
     };
     talk.editor.agent_resumed(1, Ok(resumed));
-    assert_eq!(talk.state(), "Claude work · manual · ready");
-    talk.keys("h i ret");
+    assert_eq!(talk.state(), "Claude work · auto · ready");
+    talk.keys("i h i ret");
     let requests = talk.all_requests();
     assert!(requests.iter().any(|request| matches!(
         request,
@@ -426,10 +427,10 @@ fn a_changed_config_renames_accounts_and_open_conversations_keep_theirs() {
         ("personal", PERSONAL),
         ("other", "/x"),
     ]));
-    assert_eq!(talk.state(), "Claude job · manual · ready");
+    assert_eq!(talk.state(), "Claude job · auto · ready");
     talk.editor
         .set_agent_accounts(accounts(&[("personal", PERSONAL)]));
-    assert_eq!(talk.state(), "Claude ~/.claude-2 · manual · ready");
+    assert_eq!(talk.state(), "Claude ~/.claude-2 · auto · ready");
     talk.keys("h i ret");
     assert_eq!(talk.started_with(), [(1, Some(PathBuf::from(WORK)))]);
 }
@@ -515,6 +516,6 @@ fn another_account_ends_the_agent_started_for_its_commands() {
     talk.there(WORK);
     let ends = AgentRequest::End { conversation: 1 };
     assert!(talk.all_requests().contains(&ends));
-    talk.keys("c");
+    talk.keys("a c");
     assert_eq!(talk.started_with(), [(1, Some(PathBuf::from(WORK)))]);
 }

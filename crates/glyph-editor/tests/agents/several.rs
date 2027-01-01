@@ -78,6 +78,7 @@ impl Talk {
         self.open();
         self.requests();
         self.editor.agent_trust(Path::new(ROOT), true);
+        self.types_in_manual();
     }
 
     pub(super) fn event_in(&mut self, conversation: u64, event: Event) {
@@ -155,6 +156,7 @@ impl Talk {
             }]
         );
         assert!(talk.state().ends_with("reads the earlier text"));
+        talk.types_in_manual();
         talk.keys("n o ret");
         assert_eq!(talk.requests(), []);
         talk
@@ -218,7 +220,7 @@ fn the_list_opens_from_the_prompt_too() {
     assert_eq!(talk.listed().len(), 3);
     talk.picks("one");
     assert_eq!(talk.at(), "prompt to Claude: one");
-    assert_eq!(talk.editor.mode(), Mode::Insert);
+    assert_eq!(talk.editor.mode(), Mode::Normal);
 }
 
 #[test]
@@ -270,7 +272,7 @@ fn a_prompt_goes_to_the_conversation_in_view() {
     talk.event_in(2, Event::End(End::Done));
     talk.event_in(3, piece(1, "elsewhere"));
     talk.requests();
-    talk.keys("m o r e ret");
+    talk.keys("i m o r e ret");
     assert!(talk.requests().iter().any(|request| matches!(
         request,
         AgentRequest::Snapshot {

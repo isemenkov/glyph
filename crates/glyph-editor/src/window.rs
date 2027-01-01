@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::PathBuf;
 
+use crate::agent::views::Covered;
 use crate::dashboard::Shown;
 use crate::document::DocumentId;
 use crate::edit::jump::Spot;
@@ -74,6 +75,8 @@ pub(crate) struct WindowState {
     pub(crate) previewing: bool,
     /// Where the view was before a panel's preview moved it.
     pub(crate) preview_origin: Option<Spot>,
+    /// What of the agent's a panel's preview took the place of.
+    pub(crate) covered: Option<Covered>,
     pub(crate) pending_jump: Option<PendingJump>,
     /// The pointer press a drag extends from.
     pub(crate) drag: Option<Drag>,
@@ -129,6 +132,7 @@ impl WindowState {
             preview_path: None,
             previewing: false,
             preview_origin: None,
+            covered: None,
             pending_jump: None,
             drag: None,
             dashboard: None,

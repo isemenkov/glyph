@@ -172,6 +172,7 @@ impl Editor {
         self.set_mode(Mode::Normal);
         self.focus(view).ok();
         self.put_cursor(view, Selection::point(start));
+        self.conversation_placed(view);
     }
 
     /// Asks the agent to stop the task when it still runs; its row says so

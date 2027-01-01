@@ -45,7 +45,7 @@ impl Talk {
     }
 
     /// `Serve it` and `Watch it` in the background, the turn over.
-    fn with_tasks() -> Self {
+    pub(super) fn with_tasks() -> Self {
         let mut talk = Self::started();
         for (id, note, live) in [
             ("a", "Serve it", &["a"][..]),

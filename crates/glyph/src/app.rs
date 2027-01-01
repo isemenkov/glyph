@@ -642,6 +642,7 @@ const fn ime_prompt(kind: &PromptKind) -> bool {
         | PromptKind::StashDrop { .. }
         | PromptKind::BranchDelete { .. }
         | PromptKind::AgentTrust
+        | PromptKind::AgentClear { .. }
         | PromptKind::AgentTaskStop { .. }
         | PromptKind::AgentQuestion { .. }
         | PromptKind::AgentRules { .. }

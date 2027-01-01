@@ -338,7 +338,7 @@ and the boxes are under
 | Keys | Command | What it does |
 |---|---|---|
 | `space i n` | `agent_new` | Start a conversation with Claude in the project |
-| `space i N` | `agent_clear` | Go to a fresh conversation with Claude in place of this one, which stays in the list; as /clear in the prompt |
+| `space i N` | `agent_clear` | Go to a fresh conversation with Claude in place of this one, which closes and can be taken up again from the list; as /clear in the prompt |
 | `space i l` | `agent_list` | Pick a conversation with Claude in the project: an open one, an earlier one or one from the terminal |
 | `space i w` | `agent_next_waiting` | Go to the next conversation with Claude that waits for you |
 | `space i x` | `agent_stop` | Stop what Claude is doing; the conversation goes on |
@@ -521,15 +521,17 @@ While `m n` shows labels ([node labels](architecture/editing-model.md#node-label
 
 In the prompt and the conversation above it
 ([agents.md](architecture/agents.md#in-the-editor)); the commands from
-anywhere are under [`space i`](#agent-space-i).
+anywhere are under [`space i`](#agent-space-i). The prompt opens in normal
+mode; `i` writes. `space i /` alone goes there in insert mode.
 
 | Keys | What it does |
 |---|---|
 | `ret` in insert mode of the prompt | Send the text; while a plan waits, as what to change in it; with none, open the question or plan waiting |
 | `A-ret` in insert mode of the prompt | Break the line |
-| `S-tab` in insert mode of the prompt | Go to the next mode: `manual`, `edits unasked`, `auto`, `plan`, and again ([agents.md](architecture/agents.md#modes)) |
+| `S-tab` in insert or normal mode of the prompt | Go to the next mode: `auto`, in which a conversation begins, `plan`, `manual`, `edits unasked`, and again ([agents.md](architecture/agents.md#modes)) |
 | `/` at the start of the prompt, in insert mode | A menu of commands ([agents.md](architecture/agents.md#commands-after-a-slash)): `down` / `up` choose, `tab` inserts, `ret` inserts a chosen row, else sends |
-| `ret` on `/clear`, `/new` or `/reset` | Go to a fresh conversation; this one stays in the list |
+| `ret` on `/clear`, `/new` or `/reset` | Go to a fresh conversation; this one closes, `agent_list` goes back to it |
+| `y` on the question whether to close a conversation that still works, waits for you or is not kept | Close it; `n`, `esc` and `C-c` change nothing |
 | `ret` on an unknown command | Nothing the first time, the second sends it as text |
 | `@` at the start of a word, in insert mode of the prompt | Pick a file to add; its name takes the place of the `@` |
 | `up` on the prompt's first row, files added | A row for each file: `up` / `down` choose one, `A-d` removes it, `down` from the last or `esc` goes back; any other key goes back and does what it does |

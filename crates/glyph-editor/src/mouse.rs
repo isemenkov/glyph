@@ -61,6 +61,12 @@ pub(crate) struct Drag {
     from: From,
 }
 
+impl Drag {
+    pub(crate) fn is_in(&self, view: ViewId) -> bool {
+        self.view == view
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum From {
     /// The unit range under the press.
@@ -361,6 +367,7 @@ impl Editor {
             ClickKind::Add => with_added(&selection, range),
         };
         self.set_selection(view, after)?;
+        self.conversation_pointed(view);
         self.window.drag = Some(Drag {
             view,
             document,
@@ -422,6 +429,7 @@ impl Editor {
         }
         let after = with_primary(selection, range);
         self.set_selection(view, after)?;
+        self.conversation_pointed(view);
         Ok(true)
     }
 
@@ -481,7 +489,7 @@ impl Editor {
             layout.forward(v.top, rows.unsigned_abs())
         };
         let moved = self.scroll_view_top(view, top)?;
-        self.conversation_scrolled(view, before);
+        self.conversation_scrolled(view, before, rows > 0);
         self.note_scrolled(view);
         Ok(moved)
     }
@@ -544,7 +552,7 @@ impl Editor {
             v.rows().top_at(top, lines)
         };
         let moved = self.scroll_view_top(view, top)?;
-        self.conversation_scrolled(view, before);
+        self.conversation_scrolled(view, before, top >= before);
         self.note_scrolled(view);
         Ok(moved)
     }

@@ -19,6 +19,8 @@ const CYCLE: [AgentMode; 4] = [
     AgentMode::Auto,
     AgentMode::Plan,
 ];
+/// The one a conversation begins in.
+const FIRST: AgentMode = AgentMode::Auto;
 /// How long no `S-tab` came before a mode that acts unasked is told, so
 /// that none holds on the way to another.
 const PASSING: Duration = Duration::from_secs(1);
@@ -38,20 +40,21 @@ pub(super) struct Modes {
     due: Option<Instant>,
     /// Those the agent refused since it started; `S-tab` leaves them out.
     refused: Vec<AgentMode>,
-    /// The one the conversation named last.
-    said: AgentMode,
+    /// The one the conversation named last, or began in without a word;
+    /// `None` until the agent started.
+    said: Option<AgentMode>,
 }
 
 impl Default for Modes {
     fn default() -> Self {
         Self {
-            chosen: AgentMode::Ask,
+            chosen: FIRST,
             holds: AgentMode::Ask,
             told: VecDeque::new(),
             count: 0,
             due: None,
             refused: Vec::new(),
-            said: AgentMode::Ask,
+            said: None,
         }
     }
 }
@@ -72,8 +75,8 @@ impl Modes {
             .unwrap_or(AgentMode::Ask)
     }
 
-    pub(super) fn is_plan(&self) -> bool {
-        self.chosen == AgentMode::Plan
+    pub(super) fn chosen(&self) -> AgentMode {
+        self.chosen.clone()
     }
 
     pub(super) fn next_name(&self) -> String {
@@ -189,11 +192,11 @@ impl Editor {
         }
     }
 
-    /// The mode a fresh conversation begins in: `plan` when the one before
-    /// it was in that, else `manual`.
-    pub(super) fn begin_agent_mode(&mut self, plan: bool) {
-        let mode = if plan {
-            AgentMode::Plan
+    /// The mode a fresh conversation begins in, that of the one before it;
+    /// `manual` for one the user cannot choose.
+    pub(super) fn begin_agent_mode(&mut self, before: AgentMode) {
+        let mode = if CYCLE.contains(&before) {
+            before
         } else {
             AgentMode::Ask
         };
@@ -225,6 +228,10 @@ impl Editor {
         modes.told.clear();
         modes.refused.clear();
         modes.due = None;
+        if modes.said.is_none() {
+            let unsaid = modes.chosen == FIRST;
+            modes.said = Some(if unsaid { FIRST } else { AgentMode::Ask });
+        }
         if modes.chosen != AgentMode::Ask && CYCLE.contains(&modes.chosen) {
             let mode = modes.chosen.clone();
             self.set_agent_mode(mode);
@@ -256,7 +263,7 @@ impl Editor {
             modes.chosen = modes.holds.clone();
             modes.due = None;
         }
-        modes.said = modes.holds.clone();
+        modes.said = Some(modes.holds.clone());
         let text = format!(
             "**{NAME} did not take the mode {}, it is {}: {}**",
             name(&mode),
@@ -292,7 +299,7 @@ impl Editor {
         };
         let modes = &mut open.modes;
         let mode = modes.holds.clone();
-        let before = std::mem::replace(&mut modes.said, mode.clone());
+        let before = modes.said.replace(mode.clone()).unwrap_or(AgentMode::Ask);
         let unasked = acts_unasked(&mode);
         if before == mode || !(by_itself || unasked || acts_unasked(&before)) {
             return;

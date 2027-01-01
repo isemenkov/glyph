@@ -183,7 +183,7 @@ fn without_a_plan_only_the_context_shows() {
 fn a_limit_that_is_near_is_said_once_until_it_resets() {
     let mut talk = Talk::started();
     talk.event(limits(vec![window(Span::FiveHours, 0.7, soon())]));
-    assert_eq!(talk.editor.message(), None);
+    assert_eq!(talk.editor.message(), Some(""));
     talk.event(near(0.8, soon()));
     let message = talk.editor.message().unwrap_or_default().to_owned();
     assert!(
@@ -433,7 +433,7 @@ fn accounts_have_their_own_numbers_and_their_conversations_the_same() {
             }
         }
         talk.editor.agent_trust(Path::new(ROOT), true);
-        talk.keys("g o ret");
+        talk.keys("i g o ret");
         talk.editor.take_requests();
         assert_eq!(talk.parts_of(conversation), Vec::<String>::new());
     }

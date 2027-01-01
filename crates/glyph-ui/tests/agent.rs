@@ -31,12 +31,31 @@ const SIZE: (f32, f32) = (560.0, 460.0);
 
 /// A conversation in `/w/net`, in a trusted folder with `trusted`.
 fn conversation(trusted: bool) -> Case {
-    conversation_of(SIZE, trusted)
+    if trusted {
+        conversation_in(SIZE)
+    } else {
+        conversation_of(SIZE, false)
+    }
 }
 
-/// The same in a trusted folder, the window of another size.
+/// The same in a trusted folder, the window of another size, in the mode
+/// `manual` with the prompt in insert mode.
 fn conversation_in(size: (f32, f32)) -> Case {
-    conversation_of(size, true)
+    let mut case = conversation_of(size, true);
+    type_in_manual(&mut case);
+    case
+}
+
+/// Goes from the mode a conversation begins in to `manual`, the prompt to
+/// insert mode.
+fn type_in_manual(case: &mut Case) {
+    for _ in 0..2 {
+        case.editor
+            .run("agent_mode", Invocation::new(Instant::now()))
+            .unwrap_or_else(|err| panic!("{err}"));
+    }
+    case.editor.set_message("");
+    case.editor.set_mode(glyph_editor::Mode::Insert);
 }
 
 fn conversation_of(size: (f32, f32), trusted: bool) -> Case {
@@ -114,6 +133,11 @@ fn type_text(case: &mut Case, text: &str) {
 #[test]
 fn the_folder_is_asked_about_before_the_start() {
     assert_snapshot!(conversation(false).snapshot(true));
+}
+
+#[test]
+fn a_conversation_as_it_begins() {
+    assert_snapshot!(conversation_of(SIZE, true).snapshot(true));
 }
 
 #[test]
@@ -238,6 +262,7 @@ fn with_files() -> Case {
         .run("agent_new", Invocation::new(Instant::now()))
         .unwrap_or_else(|err| panic!("{err}"));
     case.editor.take_requests();
+    case.editor.set_mode(glyph_editor::Mode::Insert);
     case.resize();
     case
 }
@@ -278,6 +303,7 @@ fn two() -> Case {
         .run("agent_new", Invocation::new(Instant::now()))
         .unwrap_or_else(|err| panic!("{err}"));
     case.editor.agent_trust(Path::new("/w/net"), true);
+    type_in_manual(&mut case);
     case.resize();
     type_text(&mut case, "Write the docs.");
     let mut case = case.keys("ret");

@@ -31,9 +31,9 @@ layer 1
   text 5..21 at 70.80 4.00 clip 70.80 0.00 569.20 372.00 #bcbec4ff
     0 "fn main() {"
     1 "    let tries = 3;"
-    2 "  Claude · manual · done in 0:09"
+    2 "  Claude · auto… · done in 0:09"
       2..8 #7a7e85ff
-      8..34 #6f737aff
+      8..35 #6f737aff
     2 "  > Why three?"
       2..14 #b189f5ff
     2 "  The peer drops the first packet, so:"

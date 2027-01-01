@@ -88,8 +88,15 @@ impl Editor {
             self.fill_restored(id);
             return id;
         }
+        let too_late = previewed
+            && self.window.panel_focus.is_none()
+            && self.is_of_agent(self.focused_view().document);
         self.window.previewing = previewed;
-        let shown = self.show_at(id, place, landing.is_none());
+        let shown = if too_late {
+            Ok(())
+        } else {
+            self.show_at(id, place, landing.is_none())
+        };
         self.window.previewing = false;
         if let Err(err) = shown {
             self.set_message(err.to_string());
@@ -101,7 +108,7 @@ impl Editor {
         if previewed {
             self.replace_preview(id);
         }
-        if let Some(landing) = landing {
+        if let Some(landing) = landing.filter(|_| !too_late) {
             let selection = landing.landing(self.documents[&id].rope.slice(..));
             self.land_spot(self.window.focused, &selection);
         }

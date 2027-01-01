@@ -20,7 +20,9 @@ answers) only.
 
 `agent_new` opens a conversation in the project, or goes to one
 without a prompt yet. It is two documents: the conversation, read-only
-and generated, and below it the prompt, where the keys go in insert mode.
+and generated, and below it the prompt, where the keys go in normal mode
+each time it is shown (change [384](../plans/changes/384-agent-defaults.md));
+`agent_commands` alone goes there in insert mode, and sending keeps that on.
 Both are named after the first prompt, highlighted as Markdown and always
 wrap, so nothing asked about is cut at the edge. Closing one closes both
 and ends the agent; closing only the views, which go together, keeps it. The
@@ -36,10 +38,20 @@ outputs are always drawn char by char, as a yes needs all of it in view.
   is not the agent's never takes the place of a conversation, a prompt, a
   plan or the usage page. `Editor::show` moves on first
   (`leave_agent_for`): to the view of the window used last that is not the
-  agent's, else to a new one along the left edge, else, without room for
-  one, to the place of the conversation and its prompt. The mode
-  is normal then, and a file is read before any of it. A split asked for
-  splits the view for files.
+  agent's, else to the whole place of the conversation and its prompt
+  (`give_agents_place`), which stay open and go on. The tab, `agent_list`
+  and `agent_new` bring both back in the place of the file, with the draft.
+  The mode is normal then, and a file is read before any of it.
+- **Only a split asked for splits** (change
+  [384](../plans/changes/384-agent-defaults.md)): it splits the view for
+  files. Without one the file gets a view along the left edge of the window,
+  or along the upper one for a split below (`split_beside_agent`). A
+  side-by-side diff takes the agent's place and splits that.
+- **A preview** in a panel takes the place too, until something is chosen
+  there. Leaving the panel without a choice brings back the conversation
+  and its prompt as they were (`Window::covered`, `uncover`): shares, scroll
+  place, cursor. Going to the previewed file counts as choosing it. One
+  that arrives after the panel was left is not shown.
 - **One item** (change [375](../plans/changes/375-agent-page-as-one.md)):
   the conversation and the prompt below it are a
   [pair](editing-model.md#splits) in the layout, made by `show_agent`, at
@@ -77,15 +89,21 @@ outputs are always drawn char by char, as a yes needs all of it in view.
   not undone. The row of a call the user refused, or of a read without a
   result, goes. A question that waits stays until it is answered or
   withdrawn. What Claude Code says about the refusal is a line of its own.
-- **Following** (`goes_along`): a view goes along with new text while its
-  last row is in sight and nothing is selected in it; with the keys in it,
-  also its cursor must be on the last line, so that `k` gets away. Any other
-  stays on the lines it shows. The wheel or the scrollbar coming down to
-  the end puts the cursor there (`conversation_scrolled`), a view at the end
-  stays there through a change of its size, and sending a prompt or showing
-  the conversation again goes to the end. A question that waits is not
-  scrolled out of sight by text after it: the view stands still
-  (`Conversation::stood`) and goes along again once it is answered.
+- **Following** (`View::goes_along`, change
+  [384](../plans/changes/384-agent-defaults.md)): a state of each view, on
+  from the start, in which it goes along with new text. Only the user turns
+  it off: by scrolling until the end is out of sight, moving the cursor up
+  with a key, or selecting text. It is on again once the wheel or the
+  scrollbar comes down to the end, the cursor is on the last line, a click
+  lands while the end is in sight, a prompt is sent or the conversation is
+  shown again. So after a click in the text the cursor goes to the end with
+  the next text; to stay, press `k`, select or scroll up. While the pointer
+  is pressed in a view nothing scrolls it. What a key did is seen by
+  comparing before and after it (`conversations_before`,
+  `conversations_after`), the pointer tells by itself
+  (`conversation_scrolled`, `conversation_pointed`). A question that waits
+  is not scrolled out of sight by text after it: the view stands still and
+  goes along again once it is answered.
 - **A question** (`Question`) shows all that a yes allows: the whole
   command with every other argument, or the changed lines. Control
   characters, invisible ones and marks of the writing direction are
@@ -99,9 +117,8 @@ outputs are always drawn char by char, as a yes needs all of it in view.
   for a text allow nothing.
 - **What Glyph cannot show** is refused with a message the agent reads,
   never allowed: unreadable requests, and a `Choice` without questions.
-- **The mode** starts as `manual`: Claude Code asks before edits and
-  commands, except for what rules in its settings allow. The user can
-  choose [others](#modes).
+- **The mode** starts as `auto`: Claude Code edits files and runs commands,
+  and decides itself what to ask. The user can choose [others](#modes).
 - **Failures**: not found, not signed in, usage limit with the time it
   resets, ended with its exit status and last lines of stderr. The next
   prompt starts the agent again and goes on with the conversation. Glyph
@@ -115,14 +132,20 @@ word of the prompt after a `/` that is its first char, without a second
 `/`, which makes it a path.
 
 - **`/clear`**, `/new` and `/reset` are Glyph's own, as is
-  `agent_clear`: a fresh conversation in the same place, folder and
-  account. Nothing is sent, and the one before goes on in the background
-  with its turn, questions, review and comments; the list goes back to it.
-  Files not sent and the mode `plan` go along, other modes start as
-  `manual`. An empty conversation already open is gone to instead of
+  `agent_clear`: a fresh conversation in the same place, folder, account
+  and mode. Nothing is sent. Files not sent go along, as does a draft with
+  `agent_clear`. An empty conversation already open is gone to instead of
   opening another; one without a prompt yet stays. With text after the
   word nothing happens but a message. A project's own command of that name
   is sent instead, once it is known.
+- **The one before closes** once the fresh one is shown, as with `:bc`:
+  process, talk at the lines and comments too. Without room for the fresh
+  one nothing closes. `agent_list` takes it up again as an earlier one.
+  When closing would lose something, a question comes first
+  (`PromptKind::AgentClear`, `lost_by_closing`): a plan or a question
+  waits, a turn is under way, something runs in the background, or Claude
+  Code has given no session yet. Only `y` closes; `n` and `esc` change
+  nothing and keep the text.
 - **Which commands there are** the agent says when it is asked
   (`initialize`), once for each process, and again when they change. So that they
   are there before the first prompt, a `/` typed at its start starts the
@@ -186,19 +209,24 @@ and again.
   `auto` asked for none of these: an edit, a command in the project, one
   that wrote outside it, one that used the network. The message shown when
   a mode is chosen promises no limit. `bypassPermissions` is not offered.
-- **Only by choice**: a new conversation and one taken up again are in
-  `manual`. When the agent starts again within an open one, the mode the
-  status line shows is told to it before the prompt.
+- **The first one** is `auto` (change
+  [384](../plans/changes/384-agent-defaults.md)), for a new conversation,
+  one taken up again and a talk at the lines; `/clear` keeps the mode of the
+  one before. The process starts with `--permission-mode manual`, and the
+  mode the status line shows is told to it before the prompt, also when it
+  starts again within an open conversation. The question about the
+  [folder](#trust) says so; folders trusted before that change are not asked
+  about again.
 - **Passing through**: `edits unasked` and `auto` are told once no `S-tab`
   came for 1 s (`agents_deadline`), or with the next prompt, so that
   nothing runs on the way to `plan`. `manual` and `plan` are told at once.
 - **The status line** shows the mode chosen, with `…` until the agent took
   it; without a process there is nothing to take it and no `…`.
 - **The conversation** has a line when a mode that acts unasked begins to
-  hold and one when it ends, and when Claude Code goes to another mode by
+  hold, but not for the one it begins in, and one when it ends, and when Claude Code goes to another mode by
   itself.
 - **Refused**, as `auto` is when settings turn it off: the conversation
-  says why, the mode that held stays, and `S-tab` leaves the refused one
+  says why, the mode that held stays (`manual` at the start), and `S-tab` leaves the refused one
   out until the agent starts again.
 - **A question that waits** stays for the user; Claude Code does not
   withdraw it when the mode changes.
@@ -226,7 +254,7 @@ terminal. Glyph reads and stores no login.
   prompt. After that it starts a new one: the text is in the folder of its
   account, and Glyph never writes there. Files and comments not sent stay.
   A process started for its [commands](#commands-after-a-slash) ends.
-- **Which one** is in the status line of the prompt (`Claude work · manual
+- **Which one** is in the status line of the prompt (`Claude work · auto
   · ready`) and in the rows of the list, with two or more, or when a
   conversation uses one that is not named; that shows its folder.
 - **Not signed in** names the account and the command that signs in to it
@@ -680,7 +708,7 @@ lines is a second view of it.
   so that the same command replies there. The keys of the box:
   [keymap.md](../keymap.md#talk-at-the-lines).
 - **In the background**: the first question always starts a new
-  conversation in the mode `manual` (`open_aside`), never one without a
+  conversation in the mode `auto` (`open_aside`), never one without a
   prompt yet. It is not shown, has no tab and does not become the current
   one, so files and comments keep going where they went. Opened in full it
   is one like any other (`Shown::AtLines`). The account is found as for

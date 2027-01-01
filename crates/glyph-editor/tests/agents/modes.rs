@@ -2,7 +2,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use glyph_agent::{End, Event, Mode as AgentMode};
-use glyph_editor::PickerKind;
+use glyph_editor::{Mode, PickerKind};
 
 use super::plans::{FIRST, SECOND, mode, plan};
 use super::{AgentEnd, AgentRequest, ROOT, Talk};
@@ -114,10 +114,57 @@ fn the_mode_chosen_is_told_at_each_start() {
             talk.editor.agent_ended(1, AgentEnd::Missing);
             talk.requests();
         }
-        let unasked = matches!(chosen, Some(AgentMode::Edit | AgentMode::Auto));
         let named = talk.said().matches("is in the mode").count();
-        assert_eq!(named, usize::from(unasked));
+        assert_eq!(named, usize::from(chosen == Some(AgentMode::Edit)));
     }
+}
+
+#[test]
+fn a_conversation_begins_in_auto_without_a_word() {
+    let mut talk = Talk::begun();
+    assert_eq!(talk.state(), "Claude · auto · ready");
+    talk.keys("i g o ret");
+    let auto = AgentMode::Auto;
+    assert_eq!(talk.sent(), [mode(1, &auto), glyph_agent::prompt("go")]);
+    talk.takes(1, auto.clone());
+    assert_eq!(talk.said(), "> go");
+    talk.editor.agent_ended(1, AgentEnd::Missing);
+    talk.requests();
+    talk.keys("o n ret");
+    assert_eq!(talk.sent(), [mode(2, &auto), glyph_agent::prompt("on")]);
+    talk.takes(2, auto);
+    assert!(!talk.said().contains("is in the mode"));
+    talk.keys("S-tab");
+    assert_eq!(talk.sent(), [mode(3, &AgentMode::Plan)]);
+    talk.takes(3, AgentMode::Plan);
+    assert!(talk.said().ends_with("Claude is in the mode plan now."));
+}
+
+#[test]
+fn auto_refused_leaves_manual_and_says_why() {
+    let mut talk = Talk::begun();
+    talk.keys("i g o ret");
+    talk.sent();
+    talk.event(told(1, Some("off here")));
+    assert_eq!(talk.mode_shown(), "manual");
+    assert!(
+        talk.said()
+            .ends_with("**Claude did not take the mode auto, it is manual: off here**")
+    );
+}
+
+#[test]
+fn the_mode_changes_in_normal_mode_too() {
+    let mut talk = Talk::begun();
+    assert_eq!(talk.editor.mode(), Mode::Normal);
+    assert_eq!(talk.hint(), "i write · S-tab plan");
+    talk.keys("S-tab");
+    assert_eq!(talk.mode_shown(), "plan");
+    talk.keys("i");
+    assert_eq!(
+        talk.hint(),
+        "ret send · S-tab manual · A-ret new line · @ file"
+    );
 }
 
 #[test]
@@ -199,7 +246,7 @@ fn a_mode_waiting_is_told_to_its_own_conversation() {
     talk.editor.agent_trust(Path::new(ROOT), true);
     let new = talk.editor.focused_view().document();
     let status = talk.editor.agent_status(new).map(|status| status.text);
-    assert_eq!(status.as_deref(), Some("Claude · manual · ready"));
+    assert_eq!(status.as_deref(), Some("Claude · auto · ready"));
     talk.passes(SECOND_LONG);
     assert_eq!(
         talk.requests(),
@@ -209,7 +256,7 @@ fn a_mode_waiting_is_told_to_its_own_conversation() {
         }]
     );
     let status = talk.editor.agent_status(new).map(|status| status.text);
-    assert_eq!(status.as_deref(), Some("Claude · manual · ready"));
+    assert_eq!(status.as_deref(), Some("Claude · auto · ready"));
 }
 
 #[test]

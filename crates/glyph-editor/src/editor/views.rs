@@ -370,6 +370,8 @@ impl Editor {
         if self.window.panel_focus.take().is_some() {
             self.window.preview_origin = None;
             self.window.pending.clear();
+            self.window.covered.take_if(|covered| covered.is_in(id));
+            self.uncover();
         }
         self.move_focus(id);
         Ok(())

@@ -273,6 +273,9 @@ impl Editor {
                 self.agent_trust_key(press);
                 Ok(())
             }
+            PromptKind::AgentClear { conversation } => {
+                self.agent_clear_key(press, *conversation, now)
+            }
             PromptKind::AgentTaskStop { conversation, task } => {
                 self.window.prompt = None;
                 self.answer_agent_task_stop(yes_key(press), *conversation, task);
@@ -570,6 +573,7 @@ impl Editor {
             | PromptKind::StashDrop { .. }
             | PromptKind::BranchDelete { .. }
             | PromptKind::AgentTrust
+            | PromptKind::AgentClear { .. }
             | PromptKind::AgentTaskStop { .. }
             | PromptKind::AgentQuestion { .. }
             | PromptKind::AgentRules { .. }
