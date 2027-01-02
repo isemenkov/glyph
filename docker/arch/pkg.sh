@@ -31,7 +31,7 @@ desktop-file-validate /usr/share/applications/glyph.desktop
 
 status=0
 glyph --bogus 2>/tmp/start.err || status=$?
-if [ "$status" -ne 2 ] || ! grep -q '^usage: glyph \[--\] \[FILE' /tmp/start.err; then
+if [ "$status" -ne 2 ] || ! grep -q '^usage: glyph ' /tmp/start.err; then
   echo "the installed glyph did not start: exit $status" >&2
   cat /tmp/start.err >&2
   exit 1

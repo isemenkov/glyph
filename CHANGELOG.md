@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.9] - 2027-01-02 (untagged)
+
+### Fixed
+
+- `make pkg` no longer stops with "the installed glyph did not start" though it
+  did: its check takes the usage line with any options.
+
 ## [0.14.8] - 2027-01-02 (untagged)
 
 ### Added
