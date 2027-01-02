@@ -1961,7 +1961,16 @@ impl App {
 
     /// Worker results are ready.
     fn woken(&mut self, desktop: &mut dyn Desktop) {
-        for (outcome, took) in self.workers.take_timed() {
+        let results = self.workers.take_timed();
+        self.take_results(desktop, results);
+    }
+
+    fn take_results(
+        &mut self,
+        desktop: &mut dyn Desktop,
+        results: Vec<(Outcome, Option<Duration>)>,
+    ) {
+        for (outcome, took) in results {
             if let (Some(kind), Some(took)) = (job_kind(&outcome), took) {
                 self.ui.profile.job(kind, took);
             }

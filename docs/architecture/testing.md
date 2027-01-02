@@ -76,6 +76,10 @@ shape, input method, tokens asked for, the next wake-up.
 - Results of workers are taken only inside `until`, so between two calls
   a job counts as still running; `until` waits for a state, never for a
   time.
+- A test that needs a save still running holds it: `hold_saves`, then
+  `release_saves`. Two jobs on workers end in any order.
+- An `until` that fails prints the message, the text, and the picker's
+  query, rows and preview.
 - Wait for what the last job says before pressing the next key: a file
   on disk changes before the message of the job that changed it.
 - Only a renderer makes the id of an image, so the first logo drawn

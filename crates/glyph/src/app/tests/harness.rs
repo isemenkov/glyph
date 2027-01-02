@@ -12,7 +12,7 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 use glyph_config::{Key, KeyCode, KeySequence, Modifiers};
-use glyph_editor::{Document, Editor, KeyPress, PromptKind};
+use glyph_editor::{Document, Editor, KeyPress, PreviewBody, PromptKind};
 use glyph_render::{Drawn, Gpu, Image, ImageId, Rect, RenderError, Renderer, Scene, TextSystem};
 use winit::dpi::PhysicalPosition;
 use winit::event::{ElementState, MouseButton};
@@ -26,7 +26,7 @@ use crate::files::walk;
 use crate::instance::{self, Claim};
 use crate::lsp::Groups;
 use crate::mouse::Shape;
-use crate::outcome::{Outcome, UiOutcome};
+use crate::outcome::{FileOutcome, Outcome, UiOutcome};
 use crate::paths::Paths;
 use crate::recovery::Shared;
 use crate::test_dir::TestDir;
@@ -387,6 +387,7 @@ impl Setup {
             app: App::new(start, workers, clipboard, host),
             desktop: std::mem::take(&mut self.desktop),
             woken,
+            held: None,
             shared,
             setup: self,
         };
@@ -401,6 +402,8 @@ pub(super) struct Bench {
     pub(super) app: App,
     pub(super) desktop: FakeDesktop,
     woken: mpsc::Receiver<()>,
+    /// The ends of saves kept from the app; `None` when it takes them.
+    held: Option<Vec<(Outcome, Option<Duration>)>>,
     shared: Arc<Shared>,
     pub(super) setup: Setup,
 }
@@ -489,9 +492,10 @@ impl Bench {
             let now = Instant::now();
             assert!(
                 now < limit,
-                "{what}: message {:?}, text {:?}",
+                "{what}: message {:?}, text {:?}, {}",
                 self.message(),
-                self.app.editor.focused_document().text().to_string()
+                self.doc_text(),
+                self.picker_state()
             );
             let wake = self.desktop.wake.map_or(limit, |at| at.min(limit));
             if self
@@ -499,15 +503,80 @@ impl Bench {
                 .recv_timeout(wake.saturating_duration_since(now))
                 .is_ok()
             {
-                self.app.woken(&mut self.desktop);
+                self.take_results();
             }
             self.settle();
         }
     }
 
+    fn take_results(&mut self) {
+        let Some(held) = &mut self.held else {
+            self.app.woken(&mut self.desktop);
+            return;
+        };
+        let (saves, others) = self
+            .app
+            .workers
+            .take_timed()
+            .into_iter()
+            .partition::<Vec<_>, _>(|(outcome, _)| {
+                matches!(outcome, Outcome::File(FileOutcome::Saved(_)))
+            });
+        held.extend(saves);
+        self.app.take_results(&mut self.desktop, others);
+    }
+
+    /// From now on saves write their files, but the app does not hear that
+    /// they ended.
+    pub(super) fn hold_saves(&mut self) {
+        self.held.get_or_insert_default();
+    }
+
+    pub(super) fn holds_a_save(&self) -> bool {
+        self.held.as_ref().is_some_and(|held| !held.is_empty())
+    }
+
+    /// Hands over the ends of saves held back and holds no more.
+    pub(super) fn release_saves(&mut self) {
+        let held = self.held.take().unwrap_or_default();
+        self.app.take_results(&mut self.desktop, held);
+        self.settle();
+    }
+
+    /// How the picker and its preview stand, for a wait that fails.
+    fn picker_state(&self) -> String {
+        let editor = &self.app.editor;
+        let Some(picker) = editor.picker() else {
+            return "no picker".to_owned();
+        };
+        let rows: Vec<_> = (0..picker.matched().min(5))
+            .filter_map(|row| picker.row(row).map(|(item, _)| item))
+            .collect();
+        let preview = editor.picker_preview().map(|pane| {
+            let body = match pane.body {
+                PreviewBody::Text { text, syntax, .. } => {
+                    format!("text {:?}, parsed {}", text.to_string(), syntax.is_some())
+                }
+                other => format!("{other:?}"),
+            };
+            (pane.title, body)
+        });
+        format!(
+            "picker {} with query {:?}, {} of {} rows, stale {}, walking {}, \
+             selected {:?}, first rows {rows:?}, preview {preview:?}",
+            picker.kind().name(),
+            picker.query(),
+            picker.matched(),
+            picker.total(),
+            picker.is_stale(),
+            picker.walking(),
+            picker.selected()
+        )
+    }
+
     /// Takes the results there are.
     pub(super) fn take(&mut self) {
-        self.app.woken(&mut self.desktop);
+        self.take_results();
         self.settle();
     }
 

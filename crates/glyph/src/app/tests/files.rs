@@ -196,13 +196,17 @@ fn a_file_is_made_renamed_and_copied_in_the_explorer() {
 fn a_file_being_saved_is_not_moved() {
     let mut bench = Bench::with_file();
     add(&mut bench, "x");
+    bench.hold_saves();
     bench.command("write");
+    bench.until("the save's end", Bench::holds_a_save);
     bench.command(&format!(
         "explorer-move {}",
         bench.path("moved.txt").display()
     ));
     bench.until_message("a.txt is being saved");
     assert!(!bench.path("moved.txt").exists());
+    assert!(bench.doc().is_modified());
+    bench.release_saves();
     bench.until("the save", |bench| !bench.doc().is_modified());
 }
 

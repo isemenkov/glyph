@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.10] - 2027-01-02 (untagged)
+
+### Fixed
+
+- The test on moving a file while it is saved no longer depends on which of the
+  two workers ends first, and a test's wait that fails says how the picker and
+  its preview stand.
+
 ## [0.14.9] - 2027-01-02 (untagged)
 
 ### Fixed
