@@ -231,7 +231,7 @@ fn a_file_under_the_picker_is_previewed() {
     bench.keys("space f");
     bench.text("b.rs");
     bench.until("the preview", |bench| {
-        format!("{:?}", bench.app.editor.picker_preview()).contains("previewed")
+        bench.preview_text().as_deref() == Some("fn previewed() {}\n")
     });
     bench.keys("ret");
     bench.until("the file", |bench| {

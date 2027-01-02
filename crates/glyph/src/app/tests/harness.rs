@@ -543,6 +543,15 @@ impl Bench {
         self.settle();
     }
 
+    /// The text the picker previews. The `Debug` of a rope shows its chunks,
+    /// which split words in a run with `ropey/small_chunks`.
+    pub(super) fn preview_text(&self) -> Option<String> {
+        match self.app.editor.picker_preview()?.body {
+            PreviewBody::Text { text, .. } => Some(text.to_string()),
+            _ => None,
+        }
+    }
+
     /// How the picker and its preview stand, for a wait that fails.
     fn picker_state(&self) -> String {
         let editor = &self.app.editor;
@@ -554,8 +563,9 @@ impl Bench {
             .collect();
         let preview = editor.picker_preview().map(|pane| {
             let body = match pane.body {
-                PreviewBody::Text { text, syntax, .. } => {
-                    format!("text {:?}, parsed {}", text.to_string(), syntax.is_some())
+                PreviewBody::Text { syntax, .. } => {
+                    let text = self.preview_text().unwrap_or_default();
+                    format!("text {text:?}, parsed {}", syntax.is_some())
                 }
                 other => format!("{other:?}"),
             };

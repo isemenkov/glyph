@@ -319,10 +319,8 @@ fn the_wheel_scrolls_a_picker_and_its_preview() {
     bench.text("long");
     bench.until("the preview", |bench| {
         bench
-            .app
-            .editor
-            .picker_preview()
-            .is_some_and(|pane| format!("{pane:?}").contains("line"))
+            .preview_text()
+            .is_some_and(|text| text.starts_with("line 0 "))
     });
     bench.event(Event::Redraw);
     let pane = bench.find(|hit| hit == Hit::PickerPreview);

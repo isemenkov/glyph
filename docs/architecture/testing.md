@@ -80,6 +80,11 @@ shape, input method, tokens asked for, the next wake-up.
   `release_saves`. Two jobs on workers end in any order.
 - An `until` that fails prints the message, the text, and the picker's
   query, rows and preview.
+- Compare the text of a rope, never its `Debug`, which prints its chunks. A run
+  of the whole workspace, as on `CI`, has the 9-byte chunks of `glyph-core`'s
+  tests, which split words; a run with `-p glyph` alone has ~1 KB ones and hides
+  the mistake. `-p glyph -p glyph-core` has the chunks of `CI`. For the picker's
+  preview there is `preview_text`.
 - Wait for what the last job says before pressing the next key: a file
   on disk changes before the message of the job that changed it.
 - Only a renderer makes the id of an image, so the first logo drawn

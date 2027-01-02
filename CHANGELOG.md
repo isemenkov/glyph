@@ -4,6 +4,13 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.11] - 2027-01-02 (untagged)
+
+### Fixed
+
+- The test of the picker's preview that failed on `CI`, and the one on scrolling
+  that preview, compare its text, not how a rope is printed.
+
 ## [0.14.10] - 2027-01-02 (untagged)
 
 ### Fixed
