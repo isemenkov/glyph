@@ -13,7 +13,8 @@ use glyph_editor::{
     SearchRequest, Side, SyntaxRequest, ViewId,
 };
 use glyph_render::{
-    CornerAt, ImageId, Quad, Rect, Rgba, Scene, Shape, ShapedLine, TextSettings, TextSystem,
+    CornerAt, ImageId, Layer, Quad, Rect, Rgba, Scene, Shape, ShapedLine, TextRun, TextSettings,
+    TextSystem,
 };
 use glyph_ui::{
     AgentStatusBox, CommentBox, Compositor, DashboardBox, DockPane, FrameInput, Hit, Minibuffer,
@@ -638,6 +639,73 @@ impl Case {
         self.editor.set_agent_tasks_box(true);
         self.compositor.push(Box::new(AgentStatusBox::new()));
         self
+    }
+}
+
+/// Only the tests of text in boxes use these.
+#[allow(dead_code)]
+impl Case {
+    /// The first layer of a frame with a line that has `part`, the run
+    /// with that line, the height of a line and the width of a cell.
+    pub(crate) fn run_with(&mut self, part: &str) -> (Layer, TextRun, (f32, f32)) {
+        let scene = self.scene(true);
+        let shows = |index| {
+            let line = self.text.visible_line(index);
+            line.is_some_and(|line| line.text().contains(part))
+        };
+        let (layer, run) = scene
+            .layers
+            .iter()
+            .flat_map(|layer| layer.text.iter().map(move |run| (layer, run)))
+            .find(|(_, run)| run.lines.clone().any(shows))
+            .unwrap_or_else(|| panic!("{part:?} is not drawn:\n{}", dump(&scene, &self.text)));
+        let height = self.text.settings().line_height;
+        let size = (height, self.text.advances().cell());
+        (layer.clone(), run.clone(), size)
+    }
+
+    /// Checks that each row of text drawn over a box ends in the box it
+    /// starts in, as far as it shows; how many rows there are.
+    pub(crate) fn rows_inside_their_boxes(&mut self) -> usize {
+        let scene = self.scene(false);
+        let height = self.text.settings().line_height;
+        let mut checked = 0;
+        for layer in &scene.layers {
+            for run in &layer.text {
+                for (n, index) in run.lines.clone().enumerate() {
+                    let Some(line) = self.text.visible_line(index) else {
+                        continue;
+                    };
+                    #[allow(clippy::cast_precision_loss)]
+                    let middle = run.origin.1 + (n as f32 + 0.5) * height;
+                    let text = line.text().to_owned();
+                    let blank = text.chars().take_while(|c| c.is_whitespace()).count();
+                    let len = text.trim_end().chars().count();
+                    let carets = line.carets();
+                    let first = (run.origin.0 + carets.x(blank)).max(run.clip.x);
+                    let last = (run.origin.0 + carets.x(len)).min(run.clip.x + run.clip.width);
+                    if len <= blank || last <= first {
+                        continue;
+                    }
+                    let quads = layer.base.quads.iter().rev();
+                    let under = quads
+                        .filter(|quad| quad.corner.is_none())
+                        .map(|quad| quad.rect)
+                        .find(|rect| {
+                            (rect.x..rect.x + rect.width).contains(&(first + 1.0))
+                                && (rect.y..rect.y + rect.height).contains(&middle)
+                        });
+                    if let Some(rect) = under {
+                        assert!(
+                            last <= rect.x + rect.width + 0.01,
+                            "{text:?} from {first} to {last} leaves {rect:?}"
+                        );
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        checked
     }
 }
 

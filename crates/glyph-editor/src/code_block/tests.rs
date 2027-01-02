@@ -604,6 +604,55 @@ fn turning_blocks_off_or_a_new_tab_width_drops_the_edges() {
     assert!(!editor.documents[&doc].block_edges.borrow().holds());
 }
 
+/// The boxes `line` is drawn in and those the rows above it are, from the
+/// blocks over the line alone.
+fn drawn_in(blocks: &[CodeBlock], line: usize) -> (usize, usize) {
+    let drawn = |block: &&CodeBlock| {
+        let (start, end) = (*block.lines.start(), *block.lines.end());
+        let shared = start < end
+            && blocks
+                .iter()
+                .any(|other| *other.lines.start() == end && other.depth <= block.depth);
+        start <= line && line < end + usize::from(!shared)
+    };
+    let deepest = |above: bool| {
+        blocks
+            .iter()
+            .filter(drawn)
+            .filter(|block| !above || *block.lines.start() < line)
+            .map(|block| block.depth)
+            .max()
+            .unwrap_or(0)
+    };
+    (deepest(false), deepest(true))
+}
+
+#[test]
+fn a_line_lies_in_the_boxes_it_is_drawn_in() {
+    let source =
+        "fn f() {\n    if a {\n        b();\n    } else {\n        c();\n    }\n}\nlet x;\n";
+    let fixture = Fixture::new(source, true);
+    let within = |line| {
+        (
+            fixture.edges().depth(line),
+            fixture.edges().depth_above(line),
+        )
+    };
+    assert_eq!(
+        (0..8).map(within).collect::<Vec<_>>(),
+        [
+            (1, 0),
+            (2, 1),
+            (2, 2),
+            (2, 1),
+            (2, 2),
+            (2, 2),
+            (1, 1),
+            (0, 0)
+        ]
+    );
+}
+
 fn chunk_lines(fixture: &Fixture) -> Vec<Range<usize>> {
     let mut lines: Vec<Range<usize>> = fixture
         .edges
@@ -998,6 +1047,14 @@ proptest::proptest! {
                     unbounded(&fixture.text, window),
                     "from {} after {:?}", start, op
                 );
+                for line in (start..start + 40).filter(|&line| line < fixture.text.len_lines()) {
+                    let (edges, alone) = (fixture.edges(), fixture.edges().blocks(line..line + 1));
+                    proptest::prop_assert_eq!(
+                        (edges.depth(line), edges.depth_above(line)),
+                        drawn_in(&alone, line),
+                        "line {} after {:?}", line, op
+                    );
+                }
             }
         }
         let len = fixture.text.len_lines();

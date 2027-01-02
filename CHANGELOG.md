@@ -4,6 +4,19 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.13] - 2027-01-02 (untagged)
+
+### Fixed
+
+- Text stays inside its box, in conversations with an agent and in the code
+  blocks of source files: lines wrap before the right edge of the box, and their
+  further rows start at the indent of the line. Tables in answers are fitted to
+  their box.
+- Without `soft-wrap` a long line is cut at the right edge of its box, and
+  scrolling sideways shows the rest.
+- The bars beside prompts, questions and failed calls and the dashed rule of the
+  cursor's block keep a gap to the block, and the rule shows on a bar too.
+
 ## [0.14.12] - 2027-01-02 (untagged)
 
 ### Added

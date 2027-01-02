@@ -1165,6 +1165,70 @@ fn what_is_marked_shows_on_the_boxes() {
     assert_snapshot!(case.snapshot(true));
 }
 
+#[test]
+fn the_text_of_every_block_stays_in_its_box() {
+    for size in [TALL, (300.0, 1000.0), (210.0, 1600.0)] {
+        let mut case = every_block(size).wrapped().code_blocks().keys("esc");
+        case.resize();
+        let rows = case.rows_inside_their_boxes();
+        assert!(rows > 5, "{size:?}: {rows}");
+    }
+}
+
+#[test]
+fn fences_quotes_and_tables_of_an_answer_stay_in_their_boxes() {
+    let words = "words that go on for longer than a window is wide ".repeat(3);
+    let text = format!(
+        "Look:\n\n```rust\nfn f() {{\n    if a {{\n        g(\"{words}\");\n    }}\n}}\n```\n\n\
+         > {words}\n\n| a | b |\n|---|---|\n| {words} | c |\n\nDone."
+    );
+    for size in [(560.0, 900.0), (300.0, 1600.0), (170.0, 3000.0)] {
+        let mut case = conversation_in(size).code_blocks();
+        let said = Event::Text(Text {
+            block: 1,
+            part: Part::Whole(text.clone()),
+            parent: None,
+        });
+        events(&mut case, vec![said, Event::End(End::Done)]);
+        let mut case = case.parsed();
+        assert!(case.rows_inside_their_boxes() > 10, "{size:?}");
+    }
+}
+
+/// The bars and dashes left of `x` in the first layer that has some.
+fn beside(case: &mut Case, x: f32) -> Vec<(f32, f32)> {
+    let scene = case.scene(true);
+    let lines = scene.layers.iter().flat_map(|layer| &layer.under);
+    lines
+        .filter(|quad| quad.rect.width <= 3.0 && quad.rect.x < x && quad.rect.x > x - 8.4)
+        .map(|quad| (quad.rect.x, quad.rect.width))
+        .collect()
+}
+
+#[test]
+fn bars_keep_a_gap_and_the_rule_shows_on_them() {
+    for on in [false, true] {
+        let mut case = every_block((560.0, 1000.0)).keys("esc esc C-w k g g");
+        if on {
+            case = case.code_blocks();
+        }
+        case.scene(true);
+        let x = case.text_area(case.editor.focused()).x;
+        let lines = beside(&mut case, x);
+        assert!(lines.contains(&(x - 6.0, 3.0)), "{on} {lines:?}");
+        assert!(
+            lines.iter().all(|(at, width)| at + width <= x - 2.99),
+            "{on} {lines:?}"
+        );
+        let last_bar = lines.iter().rposition(|&(_, width)| width > 2.5);
+        let first_dash = lines.iter().position(|&(_, width)| width < 2.5);
+        assert_eq!(first_dash.is_some(), on, "{lines:?}");
+        if on {
+            assert!(last_bar < first_dash, "{lines:?}");
+        }
+    }
+}
+
 /// A turn with `told`, `seconds` after the last of it.
 fn at_work(size: (f32, f32), told: Vec<Event>, seconds: u64) -> Case {
     let mut case = conversation_in(size);

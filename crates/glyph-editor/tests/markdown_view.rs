@@ -469,6 +469,11 @@ fn a_table_too_wide_shows_as_written() {
             "| cccccccccccccccccccc | dddddddddddddddddddd |"
         ]
     );
+    sized(&mut editor, 45);
+    assert_eq!(shown(&editor)[0], "| a | b |", "its box is narrower");
+    sized(&mut editor, 46);
+    assert_eq!(shown(&editor)[0], format!("a{} │ b", " ".repeat(19)));
+    editor.set_code_blocks(false);
     sized(&mut editor, 44);
     assert_eq!(shown(&editor)[0], format!("a{} │ b", " ".repeat(19)));
 }

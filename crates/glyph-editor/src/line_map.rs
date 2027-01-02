@@ -23,11 +23,15 @@ pub enum Piece {
 /// The inlays and stand-ins on one drawn row and where they sit in its
 /// drawn text, which is the row's text with each inlay's text put in
 /// before the char it is at and each stand-in's text put in place of its
-/// chars. Offsets are chars from the row's start.
+/// chars, after the cells the row is moved in by. Offsets are chars from
+/// the row's start.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct LineMap {
     /// In the order they show, so sorted by `chars`, not overlapping.
     entries: Vec<Entry>,
+    /// The spaces drawn before the row: part of no char, so nothing marked
+    /// covers them.
+    indent: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,6 +57,7 @@ pub struct Placed {
 /// The map of a row drawn as it is.
 pub static PLAIN_ROW: LineMap = LineMap {
     entries: Vec::new(),
+    indent: 0,
 };
 
 impl LineMap {
@@ -87,19 +92,32 @@ impl LineMap {
             });
         }
         entries.extend(stand_ins);
-        Self { entries }
+        Self { entries, indent: 0 }
     }
 
+    /// The map with the row drawn after `indent` spaces.
+    #[must_use]
+    pub fn moved_in(self, indent: usize) -> Self {
+        Self { indent, ..self }
+    }
+
+    /// The spaces drawn before the row.
+    #[must_use]
+    pub const fn indent(&self) -> usize {
+        self.indent
+    }
+
+    /// Whether the row is drawn as it is.
     #[must_use]
     pub const fn is_empty(&self) -> bool {
-        self.entries.is_empty()
+        self.entries.is_empty() && self.indent == 0
     }
 
     /// The drawn offset of `at` past the entries `before` holds for,
     /// which come first among those at `at`; for a char inside a
     /// stand-in, the side of it that `left` names.
     fn drawn(&self, at: usize, left: bool, before: impl Fn(&Entry) -> bool) -> usize {
-        let (mut from, mut to) = (0, 0);
+        let (mut from, mut to) = (0, self.indent);
         for entry in &self.entries {
             let inside = if left {
                 entry.chars.start <= at && at < entry.chars.end
@@ -144,10 +162,12 @@ impl LineMap {
     }
 
     /// The char of the row at the drawn offset `drawn`; any offset in an
-    /// inlay gives the char it is at, any in a stand-in its first char.
+    /// inlay gives the char it is at, any in a stand-in its first char, any
+    /// before the row its first char.
     #[must_use]
     pub fn to_buffer(&self, drawn: usize) -> usize {
-        let (mut from, mut to) = (0, 0);
+        let drawn = drawn.max(self.indent);
+        let (mut from, mut to) = (0, self.indent);
         for entry in &self.entries {
             let start = to + (entry.chars.start - from);
             if drawn < start {
@@ -164,7 +184,7 @@ impl LineMap {
 
     /// Each entry with its chars in the drawn text, in order.
     pub fn placed(&self) -> impl Iterator<Item = Placed> + '_ {
-        let (mut from, mut to) = (0, 0);
+        let (mut from, mut to) = (0, self.indent);
         self.entries.iter().map(move |entry| {
             let start = to + (entry.chars.start - from);
             to = start + entry.drawn;
@@ -321,6 +341,24 @@ mod tests {
         );
         assert_eq!((map.start(3), map.start(4), map.end(4)), (2, 5, 3));
         assert_eq!(map.to_buffer(3), 4);
+    }
+
+    #[test]
+    fn a_row_moved_in_keeps_its_places() {
+        let row = LineMap::default().moved_in(3);
+        assert!(!row.is_empty());
+        assert_eq!((row.start(0), row.end(0), row.caret(2)), (3, 3, 5));
+        assert_eq!([0, 2, 3, 5].map(|drawn| row.to_buffer(drawn)), [0, 0, 0, 2]);
+        let hint = inlays(&[(0, After, 2), (1, Before, 1)]).moved_in(3);
+        assert_eq!((hint.start(0), hint.end(0), hint.caret(0)), (5, 3, 3));
+        assert_eq!(
+            [0, 4, 5, 6, 7].map(|at| hint.to_buffer(at)),
+            [0, 0, 0, 1, 1]
+        );
+        assert_eq!(
+            hint.placed().map(|p| p.drawn).collect::<Vec<_>>(),
+            [3..5, 6..7]
+        );
     }
 
     #[test]

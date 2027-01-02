@@ -875,3 +875,138 @@ fn toggle_off(case: &mut Case) {
         .unwrap_or_else(|err| panic!("{err}"));
     assert_eq!(case.hit((100.0, 20.0)), Hit::None);
 }
+
+/// Three boxes around a long line, and one line in none.
+fn boxed_lines(wrapped: bool) -> (Case, glyph_editor::ViewId, String) {
+    let long = "abcdefghi ".repeat(12);
+    let text = format!(
+        "fn f() {{\n    if a {{\n        g(\n            \"{long}\",\n        );\n    }}\n}}\n// {long}\n"
+    );
+    let size = (common::SIZE.0, 500.0);
+    let mut case = Case::sized(&text, Some("main.rs"), size)
+        .code_blocks()
+        .parsed();
+    if wrapped {
+        case = case.wrapped();
+    }
+    case.scene(true);
+    let view = case.editor.focused();
+    (case, view, text)
+}
+
+fn right(rect: Rect) -> f32 {
+    rect.x + rect.width
+}
+
+#[test]
+fn a_wrapped_line_in_boxes_is_hit_where_it_is_drawn() {
+    let (mut case, view, text) = boxed_lines(true);
+    let area = case.text_area(view);
+    let start = text.find('"').unwrap_or_default();
+    let end = start + text[start..].find(",\n").unwrap_or_default();
+    let indent = block_at(&mut case, start).x;
+    let mut rows = 0;
+    let mut y = 0.0;
+    for pos in start..end {
+        let block = block_at(&mut case, pos);
+        assert!(
+            right(block) <= right(area) - 3.0 * block.width + 0.01,
+            "{pos} at {block:?}"
+        );
+        assert_eq!(
+            case.hit((block.x + 1.0, middle(block))),
+            Hit::Text { view, pos }
+        );
+        if block.y > y {
+            assert!((block.x - indent).abs() < 0.01, "{pos} at {block:?}");
+            assert_eq!(
+                case.hit((area.x + 1.0, middle(block))),
+                Hit::Text {
+                    view,
+                    pos: if rows == 0 { pos - 12 } else { pos }
+                },
+                "left of its text"
+            );
+            rows += 1;
+            y = block.y;
+        }
+    }
+    assert!(rows > 3);
+}
+
+#[test]
+fn right_of_a_box_hits_the_last_char_it_shows() {
+    let (mut case, view, text) = boxed_lines(false);
+    let area = case.text_area(view);
+    let start = text.find('"').unwrap_or_default();
+    let line = block_at(&mut case, start);
+    let Hit::Text { pos, .. } = case.hit((right(area) - 20.0, middle(line))) else {
+        panic!("no text");
+    };
+    let last = block_at(&mut case, pos);
+    assert!(
+        case.editor.focused_view().left() > 0.0,
+        "it was near the edge"
+    );
+    let back = case
+        .editor
+        .scroll_view_x_to(view, 0.0)
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert!(back);
+    case.scene(true);
+    let cell = last.width;
+    let cut = right(area) - 3.0 * cell;
+    let shown = case.caret().unwrap_or_default();
+    let at: Vec<f32> = shown.split(' ').filter_map(|n| n.parse().ok()).collect();
+    assert!(at[0] < cut && at[0] + cell >= cut - 0.01, "{at:?} {cut}");
+}
+
+#[test]
+fn a_cursor_in_boxes_is_followed_inside_them() {
+    let (mut case, view, text) = boxed_lines(false);
+    let area = case.text_area(view);
+    let start = text.find('"').unwrap_or_default();
+    let end = start + text[start..].find(",\n").unwrap_or_default();
+    for pos in (start..end).chain((start..end).rev()).step_by(5) {
+        let block = block_at(&mut case, pos);
+        assert!(block.width > 8.0, "{pos} at {block:?} is cut");
+        assert!(
+            right(block) <= right(area) - 3.0 * block.width + 0.01 && block.x >= area.x - 0.01,
+            "{pos} at {block:?}"
+        );
+    }
+}
+
+#[test]
+fn the_wheel_reaches_the_last_char_of_the_longest_line() {
+    let (mut case, view, text) = boxed_lines(false);
+    assert_eq!(case.editor.scroll_view_x(view, 1e6), Ok(true));
+    case.scene(true);
+    let end = text.find("\",\n").unwrap_or_default() + 1;
+    let left = case.editor.focused_view().left();
+    let block = block_at(&mut case, end);
+    assert!((case.editor.focused_view().left() - left).abs() < 3.0 * block.width + 0.01);
+    assert!(block.width > 8.0);
+    assert!(case.rows_inside_their_boxes() > 0);
+}
+
+#[test]
+fn text_in_boxes_of_a_source_file_stays_in_them() {
+    for width in [220.0, common::SIZE.0, 900.0] {
+        for wrapped in [true, false] {
+            let (_, _, text) = boxed_lines(wrapped);
+            let mut case = Case::sized(&text, Some("main.rs"), (width, 900.0))
+                .code_blocks()
+                .parsed();
+            if wrapped {
+                case = case.wrapped();
+            }
+            assert!(case.rows_inside_their_boxes() >= 7, "{width} {wrapped}");
+            let view = case.editor.focused();
+            for left in [1.0, 30.0, 60.0, 120.0, 1e6] {
+                let _ = case.editor.scroll_view_x_to(view, left);
+                case.rows_inside_their_boxes();
+            }
+        }
+    }
+}

@@ -71,10 +71,15 @@ impl Editor {
     /// Whether document views tint their blocks; off drops the edges
     /// documents keep for them.
     pub fn set_code_blocks(&mut self, on: bool) {
+        if self.settings.code_blocks() == on {
+            return;
+        }
+        let wrapped = self.reflows(|v| self.wrap_of(v).is_some());
         if !on {
             self.drop_block_edges();
         }
         self.settings.set_code_blocks(on);
+        self.reflowed(wrapped);
     }
 
     #[must_use]
@@ -85,10 +90,13 @@ impl Editor {
     /// The cells between tab stops, for the indent of blocks.
     pub fn set_tab_width(&mut self, cells: u16) {
         let cells = usize::from(cells.max(1));
-        if cells != self.settings.tab_width() {
-            self.drop_block_edges();
+        if cells == self.settings.tab_width() {
+            return;
         }
+        let wrapped = self.reflows(|v| self.wraps_in_blocks(v));
+        self.drop_block_edges();
         self.settings.set_tab_width(cells);
+        self.reflowed(wrapped);
     }
 
     fn drop_block_edges(&mut self) {
@@ -257,6 +265,9 @@ const COMPARED_LINES: usize = EDGE_CHUNK * EDGE_CHUNKS_KEPT;
 /// so it drops all edges of a conversation.
 type EdgesKey = (Option<Grammar>, usize, Option<(u64, u64, usize)>);
 
+/// What the blocks of a text are found from, with the tree.
+pub(crate) type BlocksState = (EdgesKey, Option<u64>);
+
 /// A document's text, tree and tab width as its block edges read them.
 #[derive(Clone, Copy)]
 struct Source<'a> {
@@ -330,6 +341,10 @@ struct Chunk {
     starts: Vec<usize>,
     ends: Vec<usize>,
     siblings: Vec<usize>,
+    /// The blocks each of `lines` is drawn in.
+    within: Vec<usize>,
+    /// Of those the ones that are drawn on the line above too.
+    within_above: Vec<usize>,
 }
 
 impl Chunk {
@@ -350,6 +365,8 @@ impl Chunk {
                 .filter(|&&(start, _)| start == line)
                 .map(|&(_, depth)| depth)
         };
+        let on_last: Vec<Option<usize>> =
+            ranges.iter().map(|range| outermost(*range.end())).collect();
         // One that is on this line alone lies in the blocks ending on it.
         let reaches_on = |line: usize| {
             let at = ranges.partition_point(|range| *range.start() < line);
@@ -360,14 +377,28 @@ impl Chunk {
         let mut closing: Vec<(usize, usize)> = ranges
             .iter()
             .zip(&depths)
-            .filter_map(|(lines, &depth)| {
-                let end = *lines.end();
-                let starting = outermost(end).filter(|_| reaches_on(end));
+            .zip(&on_last)
+            .filter_map(|((lines, &depth), on_last)| {
+                let starting = on_last.filter(|_| reaches_on(*lines.end()));
                 drawn_end(lines, depth, starting).map(|end| (end, depth))
             })
             .collect();
         closing.sort_unstable();
         let ends: Vec<usize> = closing.iter().map(|&(line, _)| line).collect();
+        let mut within = vec![0; lines.len()];
+        let mut within_above = within.clone();
+        // Later ranges lie deeper where they meet earlier ones.
+        for ((range, &depth), on_last) in ranges.iter().zip(&depths).zip(&on_last) {
+            let (start, end) = (*range.start(), *range.end());
+            let shared = start < end && on_last.is_some_and(|other| other <= depth);
+            let end = (if shared { end } else { end + 1 }).min(lines.end);
+            for (rows, from) in [(&mut within, start), (&mut within_above, start + 1)] {
+                let from = from.max(lines.start);
+                if from < end {
+                    rows[from - lines.start..end - lines.start].fill(depth);
+                }
+            }
+        }
         let siblings: Vec<usize> = closing
             .chunk_by(|a, b| a.0 == b.0)
             .filter_map(|run| {
@@ -381,6 +412,8 @@ impl Chunk {
             starts,
             ends,
             siblings,
+            within,
+            within_above,
         }
     }
 
@@ -435,6 +468,23 @@ impl<'a> BlockEdges<'a> {
         self.edges().at(self.source(), line)
     }
 
+    /// The blocks `line` is drawn in, one in the other.
+    pub(crate) fn depth(&self, line: usize) -> usize {
+        self.edges().within(self.source(), line).0
+    }
+
+    /// The blocks the virtual rows above `line` are drawn in.
+    pub(crate) fn depth_above(&self, line: usize) -> usize {
+        self.edges().within(self.source(), line).1
+    }
+
+    /// What the blocks depend on besides the text, for what is kept by
+    /// them.
+    pub(crate) fn state(&self) -> BlocksState {
+        let source = self.source();
+        (source.key(), source.tree())
+    }
+
     /// The blocks overlapping `lines` with their depths and indents, as
     /// `Editor::code_blocks` gives them: from the chunks with a tree, as
     /// those do not depend on the lines asked, from a scan of the lines
@@ -446,8 +496,8 @@ impl<'a> BlockEdges<'a> {
             for block in &mut blocks {
                 let same = |boxed: &&Boxed| block.lines == inclusive(&boxed.lines);
                 if let Some(boxed) = boxes.iter().find(same) {
-                    // Its wrapped lines go on at the edge of the text, so
-                    // its own edge is as near to that as it can be.
+                    // What a command gave may have no indent at all, so its
+                    // edge is as near to that of the text as it can be.
                     block.indent = 0;
                     block.of = Some(boxed.of);
                 }
@@ -515,6 +565,14 @@ impl Edges {
             .map_or(0, |above| count(&chunk.ends, above));
         let siblings = chunk.siblings.binary_search(&line).is_ok();
         (ends, siblings, count(&chunk.starts, line))
+    }
+
+    fn within(&mut self, source: Source<'_>, line: usize) -> (usize, usize) {
+        let found = self.chunk(source, line);
+        let chunk = &self.chunks[found];
+        let at = line - chunk.lines.start;
+        let of = |rows: &[usize]| rows.get(at).copied().unwrap_or_default();
+        (of(&chunk.within), of(&chunk.within_above))
     }
 
     fn blocks(&mut self, source: Source<'_>, lines: Range<usize>) -> Vec<CodeBlock> {

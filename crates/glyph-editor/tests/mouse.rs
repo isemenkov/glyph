@@ -472,6 +472,7 @@ fn measured(cursor: Option<(f32, f32)>) -> glyph_editor::FollowX {
         width: 200.0,
         widest: 1000.0,
         cell: 10.0,
+        inset: 0.0,
     }
 }
 

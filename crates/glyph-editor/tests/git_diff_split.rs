@@ -480,6 +480,7 @@ fn scrolling_sideways_moves_both_sides() {
         width: 100.0,
         widest: 900.0,
         cell: 10.0,
+        inset: 0.0,
     };
     for id in [base, view] {
         assert_eq!(editor.follow_x(id, measured), Ok(false));

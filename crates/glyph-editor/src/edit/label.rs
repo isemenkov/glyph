@@ -231,6 +231,15 @@ struct Columns<'m> {
 }
 
 impl Columns<'_> {
+    /// Those of a line in `depth` code blocks, which the innermost cuts.
+    fn within(self, depth: usize) -> Self {
+        let width = self.right - self.left;
+        Self {
+            right: self.left + wrap::box_right(width, depth, self.measure.cell()),
+            ..self
+        }
+    }
+
     /// Whether the char `pos` of the line starting at `start` is drawn
     /// between the edges, the inlays before it and the line's `stand_ins`
     /// taking room.
@@ -326,6 +335,7 @@ fn scan(
         let ViewRow::Line { line, part } = row else {
             continue;
         };
+        let columns = columns.map(|columns| columns.within(layout.depth(line)));
         let start = text.line_to_char(line);
         let content_end = start + line_content_len(text, line).unwrap_or_default();
         let (s, e) = layout.span(line, part);
@@ -1146,6 +1156,7 @@ fn shown_at(
     let line = text.char_to_line(pos);
     let start = text.line_to_char(line);
     let stand_ins = layout.stand_ins(line);
+    let columns = columns.map(|columns| columns.within(layout.depth(line)));
     if !is_drawn(&stand_ins, pos - start)
         || columns.is_some_and(|columns| !columns.shows(text, start, pos, &stand_ins))
     {

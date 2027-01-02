@@ -192,7 +192,7 @@ pub use typed::{ArgKind, Completes, Line, TypedCommand, typed_commands};
 pub use undo_file::{UNDO_AGE, UNDO_BYTES, UNDO_HEADER, UndoSnapshot, decode_undo, fnv};
 pub use view::{FollowX, View, ViewId};
 pub use window::WindowId;
-pub use wrap::{Measure, inlay_on_row};
+pub use wrap::{Measure, box_right, inlay_on_row};
 
 pub use glyph_syntax::{
     Changed, Grammar, HIGHLIGHT_LINE_LIMIT, Highlight, LanguageNames, Span, Syntax, Tree,

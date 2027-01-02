@@ -5,6 +5,7 @@ use glyph_core::grapheme::{graphemes, next_grapheme_boundary};
 use glyph_core::line_table::line_at;
 use unicode_width::UnicodeWidthStr;
 
+use crate::code_block::BlocksState;
 use crate::command::{Command, Context, Scope};
 use crate::cursor;
 use crate::editor::Editor;
@@ -14,7 +15,7 @@ use crate::lsp::diagnostic::{Diagnostic, Severity};
 use crate::lsp::inlays::{Affinity, Inlays};
 use crate::markup::{Role, RoleSpan};
 use crate::mode::Mode;
-use crate::rows::{Block, BlockSource, Guide, RowGuide, VirtualRow};
+use crate::rows::{Block, BlockSource, Guide, RowGuide, ViewRow, VirtualRow};
 use crate::view::ViewId;
 
 pub(crate) const BUILTIN: [Command; 1] = [Command {
@@ -69,6 +70,8 @@ pub(crate) struct DiagnosticsKey {
     inlays: u64,
     /// What the lines the view renders depend on; 0 for one that does not.
     rendered: u64,
+    /// What the code blocks the rows lie in come from.
+    blocks: Option<BlocksState>,
     settings: InlineDiagnostics,
 }
 
@@ -83,7 +86,7 @@ fn passes(severity: Severity, threshold: Option<Severity>) -> bool {
     threshold.is_some_and(|lowest| severity <= lowest)
 }
 
-/// The cells of `text` from its start to char `to`, tabs reaching the
+/// The cells before char `to` of `text`, which starts `from` cells in, tabs reaching the
 /// next multiple of `tab_width`, with the cells of the texts `inlays`
 /// show before the chars they are at, sorted, up to `to` itself, and
 /// those of `stand_ins` in place of their chars. A `to` inside a grapheme
@@ -91,12 +94,12 @@ fn passes(severity: Severity, threshold: Option<Severity>) -> bool {
 fn column(
     text: RopeSlice<'_>,
     to: usize,
-    tab_width: usize,
+    (from, tab_width): (usize, usize),
     inlays: &[(usize, &str)],
     stand_ins: &[StandIn],
 ) -> usize {
     let mut at = 0;
-    let mut cells = 0;
+    let mut cells = from;
     let mut inlays = inlays.iter().peekable();
     let mut graphemes = graphemes(text);
     loop {
@@ -136,12 +139,12 @@ fn column(
 }
 
 /// The cells before the char `offset` of `line`, which starts at the char
-/// `start` of the text and at `breaks` its rows after the first, on its
-/// row with the inlays and stand-ins there.
+/// `start` of the text and at `breaks` its rows after the first, moved in
+/// by `indent` cells, on its row with the inlays and stand-ins there.
 fn drawn_column(
     line: RopeSlice<'_>,
     (start, offset): (usize, usize),
-    breaks: &[usize],
+    (breaks, indent): (&[usize], usize),
     (inlays, stand_ins): (&Inlays, &[StandIn]),
     tab_width: usize,
 ) -> usize {
@@ -167,7 +170,8 @@ fn drawn_column(
         })
         .collect();
     let row = line.slice(part..);
-    column(row, offset - part, tab_width, &inlays, &stand_ins)
+    let indent = if part > 0 { indent } else { 0 };
+    column(row, offset - part, (indent, tab_width), &inlays, &stand_ins)
 }
 
 /// One row being laid out: its text, the roles of its bytes and its
@@ -561,6 +565,7 @@ impl Editor {
             wrap: wrap.map(|wrap| (wrap.width.to_bits(), wrap.generation)),
             inlays: doc.inlays.generation(),
             rendered: self.rendered_of(v).map_or(0, |rendered| rendered.key()),
+            blocks: self.block_edges(v).map(|edges| edges.state()),
             settings,
         };
         if v.diagnostics_key == Some(key) {
@@ -590,6 +595,7 @@ impl Editor {
             }
             let start = chars.start;
             let breaks = wrapped.map(|rows| rows.breaks(line));
+            let indent = wrapped.map_or(0, |rows| rows.indent(line));
             let stand_ins = laid_out
                 .as_ref()
                 .map_or_default(|rows| rows.stand_ins(line));
@@ -598,17 +604,23 @@ impl Editor {
                     column: drawn_column(
                         text.slice(chars.clone()),
                         (start, item.start - start),
-                        breaks.as_deref().unwrap_or_default(),
+                        (breaks.as_deref().unwrap_or_default(), indent),
                         (&doc.inlays, &stand_ins),
                         self.settings.tab_width(),
                     ),
                     item,
                 })
                 .collect();
+            let around = laid_out.as_ref().map_or(0, |rows| {
+                rows.depth_of(ViewRow::Virtual {
+                    line: line + 1,
+                    index: 0,
+                })
+            });
             lines.push(line);
             blocks.push(Block {
                 line: line + 1,
-                rows: layout(&placed, v.width).into(),
+                rows: layout(&placed, v.width.saturating_sub(around)).into(),
             });
         }
         let had = !v.diagnostic_lines.is_empty();
@@ -1018,15 +1030,18 @@ mod tests {
     #[test]
     fn columns_count_tabs_and_wide_chars() {
         let text = RopeSlice::from("\tab\u{4e2d}x");
-        assert_eq!(column(text, 0, 4, &[], &[]), 0);
-        assert_eq!(column(text, 1, 4, &[], &[]), 4);
-        assert_eq!(column(text, 3, 4, &[], &[]), 6);
-        assert_eq!(column(text, 4, 4, &[], &[]), 8);
-        assert_eq!(column(RopeSlice::from("ab\tc"), 3, 4, &[], &[]), 4);
-        assert_eq!(column(RopeSlice::from("e\u{301}x"), 2, 4, &[], &[]), 1);
-        assert_eq!(column(RopeSlice::from("ab"), 9, 4, &[], &[]), 2);
+        assert_eq!(column(text, 0, (0, 4), &[], &[]), 0);
+        assert_eq!(column(text, 1, (0, 4), &[], &[]), 4);
+        assert_eq!(column(text, 3, (0, 4), &[], &[]), 6);
+        assert_eq!(column(text, 4, (0, 4), &[], &[]), 8);
+        assert_eq!(column(RopeSlice::from("ab\tc"), 3, (0, 4), &[], &[]), 4);
+        assert_eq!(column(RopeSlice::from("e\u{301}x"), 2, (0, 4), &[], &[]), 1);
+        assert_eq!(column(RopeSlice::from("ab"), 9, (0, 4), &[], &[]), 2);
         let inlays = [(0, "xy"), (3, crate::SWATCH_TEXT), (4, "no")];
-        assert_eq!(column(RopeSlice::from("ab\tc"), 3, 4, &inlays, &[]), 10);
+        assert_eq!(
+            column(RopeSlice::from("ab\tc"), 3, (0, 4), &inlays, &[]),
+            10
+        );
     }
 
     #[test]
@@ -1037,10 +1052,10 @@ mod tests {
         };
         let text = RopeSlice::from("- [x] **bé** c");
         let stand_ins = [made(0..5, "V"), made(6..8, ""), made(10..12, "")];
-        let at = |to| column(text, to, 4, &[], &stand_ins);
+        let at = |to| column(text, to, (0, 4), &[], &stand_ins);
         assert_eq!([at(0), at(3), at(5), at(6), at(8)], [0, 0, 1, 2, 2]);
         assert_eq!([at(9), at(11), at(12), at(13)], [3, 4, 4, 5]);
-        assert_eq!(column(text, 8, 4, &[(6, "no")], &stand_ins), 4);
+        assert_eq!(column(text, 8, (0, 4), &[(6, "no")], &stand_ins), 4);
     }
 
     #[test]
@@ -1155,7 +1170,7 @@ mod tests {
                 .collect();
             inlays.sort_by_key(|&(pos, _)| pos);
             prop_assert_eq!(
-                column(text.slice(start..end), to, tab_width, &inlays, &[]),
+                column(text.slice(start..end), to, (0, tab_width), &inlays, &[]),
                 stepped_column(text.slice(start..), to, tab_width, &inlays)
             );
         }

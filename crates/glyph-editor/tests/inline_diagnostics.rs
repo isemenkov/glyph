@@ -343,6 +343,15 @@ fn wrapped(text: &str, at: usize, inlays: Vec<Inlay>) -> Vec<(usize, Vec<String>
 }
 
 #[test]
+fn a_diagnostic_points_at_a_row_that_is_moved_in() {
+    let text = "head\n  #[a|]#aaa bbbb\n  z";
+    assert_eq!(
+        wrapped(text, 5 + 7, Vec::new()),
+        [(2, texts(&["  └─ bad"]))]
+    );
+}
+
+#[test]
 fn an_inlay_at_a_row_start_moves_the_rows_it_is_on() {
     const TEXT: &str = "#[a|]#aaa bbbbbb";
     let inlay = |pos: usize, affinity: Affinity| Inlay {

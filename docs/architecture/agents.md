@@ -531,7 +531,7 @@ a box as the code blocks of source files do:
 
 | Block | Look |
 |---|---|
-| Prompt | a box in its tint and a bar at the left edge |
+| Prompt | a box in its tint and a bar 3 px left of it |
 | Answer | none of its own: rendered on the plain background, its code fences, quotes and tables in boxes |
 | Call | a box around its row and all under it; calls of one line that follow each other share one. A red bar along the box of one that failed, or only beside its row in a shared box |
 | Row of a call | a dot in the color of its state in place of the `-`, what it does in the text color, the rest muted; `running`, `done`, `failed` with its reason and `asks` each in its color |

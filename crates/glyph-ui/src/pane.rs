@@ -5,13 +5,14 @@ use glyph_core::grapheme::next_grapheme_boundary;
 use glyph_core::line_table::{LineSpan, LineTable};
 use glyph_core::{Range, RopeSlice};
 use glyph_editor::{
-    AgentLine, AgentLook, CodeBlock, Conflict, Document, DocumentId, Editor, EndOfLine, Focus,
-    FollowX, Inlay, InlayContent, JumpMark, LineInfo, LineMap, LogView, Marker, Mode, PLAIN_ROW,
-    Piece, ROW_UNITS, Role, RowMap, Severity, Span, StandIn, Top, View, ViewId, ViewRow, ViewRows,
-    VirtualRow, conflicts_in, cursor_position, inlay_on_row,
+    AgentLine, AgentLook, CodeBlock, CodeBlocks, Conflict, Document, DocumentId, Editor, EndOfLine,
+    Focus, FollowX, Inlay, InlayContent, JumpMark, LineInfo, LineMap, LogView, Marker, Mode,
+    PLAIN_ROW, Piece, ROW_UNITS, Role, RowMap, Severity, Span, StandIn, Top, View, ViewId, ViewRow,
+    ViewRows, VirtualRow, box_right, conflicts_in, cursor_position, inlay_on_row,
 };
 use glyph_render::{Carets, ColorSpan, Face, Layer, Quad, Rect, Rgba, Shape, TextRun};
 
+use crate::code_block::{Beyond, beside};
 use crate::component::{Component, Frame, Size, Viewport, clipped, is_empty, push_clipped};
 use crate::graph;
 use crate::guides::{Cells, Pen};
@@ -113,14 +114,15 @@ impl EditorPane {
         let line = text.char_to_line(pos);
         let table = LineTable::new(text, line..line + 1);
         let rows = Rows::new(view, text, shaped, screen, &table, area, frame);
-        let cursor = rows
-            .row_at(pos)
-            .map(|row| rows.block_x(&row, pos, frame.cell_width));
+        let row = rows.row_at(pos);
         Some(FollowX {
-            cursor,
+            cursor: row
+                .as_ref()
+                .map(|row| rows.block_x(row, pos, frame.cell_width)),
             width: area.width.max(0.0),
             widest: rows.widest(),
             cell: frame.cell_width,
+            inset: row.map_or(0.0, |row| area.width.max(0.0) - row.clip.width),
         })
     }
 }
@@ -154,6 +156,10 @@ pub(crate) struct Screen {
     /// Each drawn text row's char offsets from its line's start, its
     /// line's content end on its last row, and whether it is that row.
     pub(crate) spans: Vec<(usize, usize, bool)>,
+    /// The code blocks each drawn row lies in, one in the other.
+    depths: Vec<usize>,
+    /// The cells each drawn row is moved in by.
+    indents: Vec<usize>,
     /// Whether the view wraps its lines.
     pub(crate) wraps: bool,
     /// Each drawn row's top, below the gap above it.
@@ -193,8 +199,9 @@ impl Screen {
         Some(screen)
     }
 
-    /// The inlays and stand-ins of the drawn lines placed on their rows;
-    /// none in the git log and on conflict marker lines.
+    /// The inlays and stand-ins of the drawn lines placed on their rows,
+    /// and the rows moved in; none in the git log and on conflict marker
+    /// lines.
     fn place_inlays(&mut self, editor: &Editor, id: ViewId, layout: &ViewRows<'_>) {
         if crate::gutter::log_of(editor, id).is_some() {
             return;
@@ -203,6 +210,22 @@ impl Screen {
         let Ok(view) = editor.view(id) else {
             return;
         };
+        self.place_pieces(editor, view, inlays, layout);
+        if self.indents.iter().any(|&indent| indent > 0) {
+            self.maps.resize(self.rows.len(), LineMap::default());
+            for (map, &indent) in self.maps.iter_mut().zip(&self.indents) {
+                *map = std::mem::take(map).moved_in(indent);
+            }
+        }
+    }
+
+    fn place_pieces(
+        &mut self,
+        editor: &Editor,
+        view: &View,
+        inlays: Arc<[Inlay]>,
+        layout: &ViewRows<'_>,
+    ) {
         if layout.is_rendered() {
             self.stand_ins = self
                 .rows
@@ -276,6 +299,12 @@ impl Screen {
         self.maps.get(n).unwrap_or(&PLAIN_ROW)
     }
 
+    /// Where drawn row `n` is cut in a text area `width` wide: at the right
+    /// edge of the innermost box around it.
+    pub(crate) fn cut(&self, n: usize, width: f32, cell: f32) -> f32 {
+        box_right(width, self.depths.get(n).copied().unwrap_or(0), cell)
+    }
+
     #[allow(clippy::cast_precision_loss)]
     fn from_layout(layout: &ViewRows<'_>, top: Top, area: Rect, line_height: f32) -> Self {
         let origin = area.y + TOP_PADDING;
@@ -317,12 +346,22 @@ impl Screen {
                 ViewRow::Virtual { .. } => (0, 0, true),
             })
             .collect();
+        let depths = rows.iter().map(|&row| layout.depth_of(row)).collect();
+        let indents = rows
+            .iter()
+            .map(|row| match *row {
+                ViewRow::Line { line, part } if part > 0 => layout.indent(line),
+                _ => 0,
+            })
+            .collect();
         Self {
             lines: layout.lines(),
             top,
             rows,
             tops,
             spans,
+            depths,
+            indents,
             wraps: layout.wraps(),
             ys,
             gaps,
@@ -679,9 +718,23 @@ impl EditorPane {
                 push_clipped(&mut layer.base.quads, rect, frame.theme.current_line, area);
             }
         }
-        let blocks = rows.code_blocks(editor, self.view, self.focused, frame, layer);
+        let CodeBlocks {
+            blocks,
+            cursor: cursor_block,
+        } = rows.code_blocks(editor, self.view, frame, layer);
         let boxes = editor.code_blocks_on().then_some(&*blocks);
         rows.agent_marks(editor, self.view, (&looks, boxes), frame, &mut layer.under);
+        if self.focused
+            && let Some(cursor) = &cursor_block
+        {
+            rows.cursor_rule(
+                editor,
+                self.view,
+                (&blocks, cursor),
+                frame,
+                &mut layer.under,
+            );
+        }
         rows.changes(editor, self.view, frame, &mut layer.under);
         rows.conflicts(editor, view.document(), frame, layer);
         if let Some(hits) = editor
@@ -702,19 +755,7 @@ impl EditorPane {
             let whole = EditorPane::rows(area, frame.line_height).min(rows.count);
             rows.log_badges(log, whole, frame, layer);
         }
-        for item in document.diagnostics() {
-            if item.start <= to && item.end >= from {
-                let color = frame.theme.severity(item.severity);
-                let range = (item.start, item.end);
-                rows.underline(range, Stroke::Dashed, color, frame, &mut layer.under);
-            }
-        }
-        for (start, end) in editor.snippet_marks(self.view) {
-            if start <= to && end >= from {
-                let color = frame.theme.snippet_tabstop;
-                rows.underline((start, end), Stroke::Solid, color, frame, &mut layer.under);
-            }
-        }
+        rows.underlines(editor, self.view, document, frame, &mut layer.under);
         rows.inlays(frame, &mut layer.shapes);
         rows.guides(frame, &mut layer.shapes);
         let marks = editor.jump_marks(self.view);
@@ -740,11 +781,8 @@ impl EditorPane {
                 (rows.block(pos, frame.cell_width), &mut layer.under)
             };
             if let Some(rect) = rect {
-                push_clipped(quads, rect, color, area);
-                if log
-                    && !insert
-                    && let Some(rect) = clipped(rect, area)
-                {
+                quads.push(Quad::new(rect, color));
+                if log && !insert {
                     layer.shapes.push(Shape::RoundBox {
                         rect,
                         radius: 0.0,
@@ -782,12 +820,11 @@ impl EditorPane {
         let line = text.char_to_line(pos);
         let table = LineTable::new(text, line..line + 1);
         let rows = Rows::new(view, text, shaped, screen, &table, area, frame);
-        let rect = if editor.mode() == Mode::Insert {
+        if editor.mode() == Mode::Insert {
             rows.bar(pos)
         } else {
             rows.block(pos, frame.cell_width)
-        }?;
-        clipped(rect, area)
+        }
     }
 }
 
@@ -1068,8 +1105,8 @@ struct Inlaid<'a> {
     bytes: ops::Range<usize>,
 }
 
-/// The row's text with its inlays put in, `colors` in bytes of the row
-/// moved with their chars.
+/// The row's text with its inlays and the spaces before it put in, `colors`
+/// in bytes of the row moved with their chars.
 fn push_inlaid(
     lines: &mut Lines,
     screen: &Screen,
@@ -1092,6 +1129,16 @@ fn push_inlaid(
         chars = at;
         bytes
     };
+    let indent = " ".repeat(screen.map(row.n).indent());
+    let moved_in = (!indent.is_empty()).then_some(Insert {
+        bytes: 0..0,
+        text: &indent,
+        look: Some(ColorSpan {
+            bytes: 0..0,
+            color: frame.theme.foreground,
+            face: Face::Regular,
+        }),
+    });
     let inserts = screen.map(row.n).placed().map(|placed| {
         let (text, look) = match placed.piece {
             Piece::Inlay(index) => {
@@ -1107,7 +1154,7 @@ fn push_inlaid(
             look,
         }
     });
-    let (shown, colors) = insert_texts(&shown, colors, inserts);
+    let (shown, colors) = insert_texts(&shown, colors, moved_in.into_iter().chain(inserts));
     lines.push_str_colored(row.line, &shown, colors);
 }
 
@@ -1271,6 +1318,7 @@ struct Rows<'a> {
     count: usize,
     origin: (f32, f32),
     line_height: f32,
+    cell: f32,
     clip: Rect,
 }
 
@@ -1285,6 +1333,9 @@ struct Row<'a> {
     last: bool,
     carets: &'a Carets,
     inlays: &'a LineMap,
+    /// The text area up to the right edge of the innermost box around the
+    /// row, which cuts all that is drawn on it.
+    clip: Rect,
 }
 
 impl Row<'_> {
@@ -1334,8 +1385,19 @@ impl<'a> Rows<'a> {
             count: screen.rows.len().min(shaped.len()),
             origin: (area.x - view.left(), line_y(area, frame.line_height, 0)),
             line_height: frame.line_height,
+            cell: frame.cell_width,
             clip: area,
         }
+    }
+
+    /// The text area as the boxes around the `n`th drawn row cut it.
+    fn clip_of(&self, n: usize) -> Rect {
+        Rect::new(
+            self.clip.x,
+            self.clip.y,
+            self.screen.cut(n, self.clip.width, self.cell),
+            self.clip.height,
+        )
     }
 
     fn y_of(&self, n: usize) -> f32 {
@@ -1373,22 +1435,20 @@ impl<'a> Rows<'a> {
                     (x2 - x1).abs(),
                     self.line_height,
                 );
-                push_clipped(quads, rect, color, self.clip);
+                push_clipped(quads, rect, color, self.clip_of(n));
             }
         }
     }
 
-    /// The view's code blocks tinted by depth under the drawn rows, in
-    /// the layer's base, and in the focused view a rule beside the
-    /// cursor's block.
+    /// The view's code blocks, tinted by depth under the drawn rows in the
+    /// layer's base.
     fn code_blocks(
         &self,
         editor: &Editor,
         view: ViewId,
-        focused: bool,
         frame: &Frame<'_>,
         layer: &mut Layer,
-    ) -> Arc<[CodeBlock]> {
+    ) -> CodeBlocks {
         let above = match self.screen.above {
             Some(ViewRow::Line { line, .. }) => line,
             Some(ViewRow::Virtual { line, .. }) => line.saturating_sub(1),
@@ -1399,19 +1459,29 @@ impl<'a> Rows<'a> {
         let colors = found.blocks.iter();
         let colors: Vec<Rgba> = colors.map(|b| frame.theme.box_background(b)).collect();
         crate::code_block::tints(&found.blocks, &place, &colors, &mut layer.base.quads);
-        if focused && let Some(cursor) = &found.cursor {
-            let gap = crate::gutter::Gutter::gap_for(editor, view, frame);
-            let clip = Rect::new(
-                self.clip.x - gap,
-                self.clip.y,
-                self.clip.width + gap,
-                self.clip.height,
-            );
-            for rect in crate::code_block::rule(&found.blocks, cursor, &place) {
-                push_clipped(&mut layer.under, rect, frame.theme.code_block_scope, clip);
-            }
+        found
+    }
+
+    /// The rule beside the cursor's block, over the bar of an agent's block
+    /// where there is one.
+    fn cursor_rule(
+        &self,
+        editor: &Editor,
+        view: ViewId,
+        (blocks, cursor): (&[CodeBlock], &CodeBlock),
+        frame: &Frame<'_>,
+        quads: &mut Vec<Quad>,
+    ) {
+        let gap = crate::gutter::Gutter::gap_for(editor, view, frame);
+        let clip = Rect::new(
+            self.clip.x - gap,
+            self.clip.y,
+            self.clip.width + gap,
+            self.clip.height,
+        );
+        for rect in crate::code_block::rule(blocks, cursor, &self.place(frame), gap) {
+            push_clipped(quads, rect, frame.theme.code_block_scope, clip);
         }
-        found.blocks
     }
 
     fn place(&self, frame: &Frame<'_>) -> crate::code_block::Place<'_> {
@@ -1442,7 +1512,7 @@ impl<'a> Rows<'a> {
     }
 
     /// The changed lines under the calls of an agent, the bars beside the
-    /// blocks of its conversation, in the gap before the text, and the line
+    /// blocks of its conversation, in the gutter's gap, and the line
     /// above the end of a turn. With `boxes`, a changed line stays inside
     /// its box, and a bar runs along the whole of one, its gaps too.
     fn agent_marks(
@@ -1455,7 +1525,7 @@ impl<'a> Rows<'a> {
     ) {
         let place = self.place(frame);
         let gap = crate::gutter::Gutter::gap_for(editor, view, frame);
-        let beside = Rect::new(self.clip.x - gap, self.clip.y, gap, self.clip.height);
+        let gutter = Rect::new(self.clip.x - gap, self.clip.y, gap, self.clip.height);
         let mut above = self.clip.y;
         for look in looks {
             let bar = if boxes.is_some() && look.failed {
@@ -1474,7 +1544,7 @@ impl<'a> Rows<'a> {
                     push_clipped(quads, rect, frame.theme.diff_mark(mark, false), self.clip);
                 }
                 if let Some(color) = bar {
-                    let x = self.clip.x - AGENT_BAR_WIDTH;
+                    let (x, width) = beside(self.clip.x, AGENT_BAR_WIDTH, gap, Beyond::Gutter);
                     let begins = look.first && self.starts_line(look.line, &row);
                     let (before, after) = match boxes {
                         Some(_) => place.gaps_around(row.y),
@@ -1486,8 +1556,8 @@ impl<'a> Rows<'a> {
                         above
                     };
                     let height = row.y + self.line_height + after - top;
-                    let rect = Rect::new(x, top, AGENT_BAR_WIDTH, height);
-                    push_clipped(quads, rect, color, beside);
+                    let rect = Rect::new(x, top, width, height);
+                    push_clipped(quads, rect, color, gutter);
                 }
                 above = row.y + self.line_height;
                 if look.look == AgentLook::TurnEnd && n == 0 && self.starts_line(look.line, &row) {
@@ -1568,9 +1638,14 @@ impl<'a> Rows<'a> {
                 };
                 let start = row.content_end + BADGE_GAP.len();
                 let end = start + badge.len();
+                let right = row.clip.x + row.clip.width;
+                let left = self.origin.0 + row.x(start);
+                if left >= right {
+                    continue;
+                }
                 layer.shapes.push(graph::badge(
-                    self.origin.0 + row.x(start),
-                    self.origin.0 + row.x(end),
+                    left,
+                    (self.origin.0 + row.x(end)).min(right),
                     row.y,
                     self.line_height,
                     theme.conflict,
@@ -1625,6 +1700,7 @@ impl<'a> Rows<'a> {
             last,
             carets: shaped.carets(),
             inlays: self.screen.map(n),
+            clip: self.clip_of(n),
         })
     }
 
@@ -1654,7 +1730,7 @@ impl<'a> Rows<'a> {
     }
 
     fn span(&self, row: &Row, x1: f32, x2: f32, color: Rgba, quads: &mut Vec<Quad>) {
-        push_clipped(quads, self.rect(row, x1, x2), color, self.clip);
+        push_clipped(quads, self.rect(row, x1, x2), color, row.clip);
     }
 
     /// The chars of the drawn lines.
@@ -1696,6 +1772,31 @@ impl<'a> Rows<'a> {
         }
     }
 
+    /// The lines under diagnostics and the tabstops of a snippet.
+    fn underlines(
+        &self,
+        editor: &Editor,
+        view: ViewId,
+        document: &Document,
+        frame: &Frame<'_>,
+        quads: &mut Vec<Quad>,
+    ) {
+        let (from, to) = self.visible();
+        for item in document.diagnostics() {
+            if item.start <= to && item.end >= from {
+                let color = frame.theme.severity(item.severity);
+                let range = (item.start, item.end);
+                self.underline(range, Stroke::Dashed, color, frame, quads);
+            }
+        }
+        for (start, end) in editor.snippet_marks(view) {
+            if start <= to && end >= from {
+                let color = frame.theme.snippet_tabstop;
+                self.underline((start, end), Stroke::Solid, color, frame, quads);
+            }
+        }
+    }
+
     /// A line under the chars `start..end`, row by row; under one cell
     /// where the range is empty or covers only a line break.
     fn underline(
@@ -1726,7 +1827,7 @@ impl<'a> Rows<'a> {
                 let (lo, hi) = (x1.min(x2), x1.max(x2));
                 for (a, b) in strokes(stroke, lo, hi, frame.cell_width) {
                     let rect = Rect::new(self.origin.0 + a, y, b - a, UNDERLINE);
-                    push_clipped(quads, rect, color, self.clip);
+                    push_clipped(quads, rect, color, row.clip);
                 }
             }
         }
@@ -1744,11 +1845,12 @@ impl<'a> Rows<'a> {
         (x1, x2)
     }
 
-    /// Over the grapheme at `pos`, or one cell on a line break or the end.
+    /// Over the grapheme at `pos`, or one cell on a line break or the end,
+    /// as far as its row shows it.
     fn block(&self, pos: usize, cell: f32) -> Option<Rect> {
         let row = self.row_at(pos)?;
         let (x1, x2) = self.block_x(&row, pos, cell);
-        Some(self.rect(&row, x1, x2))
+        clipped(self.rect(&row, x1, x2), row.clip)
     }
 
     /// The drawn rows' text, the targets of the labels, and each label on
@@ -1756,18 +1858,35 @@ impl<'a> Rows<'a> {
     /// a live one over its own background, a preview one dimmed.
     fn text(&self, marks: &[JumpMark], base: usize, frame: &Frame<'_>, layer: &mut Layer) {
         let first = self.shaped.lines().start;
+        // Only rows that reach over their box need its edge, so the others
+        // stay in one run.
+        let clip_of = |n: usize| {
+            let clip = self.clip_of(n);
+            if clip == self.clip {
+                return clip;
+            }
+            let end = self.shaped.get(n).map_or(0.0, |line| line.width());
+            if self.origin.0 + end > clip.x + clip.width {
+                clip
+            } else {
+                self.clip
+            }
+        };
         let mut from = 0;
+        let mut clip = (self.count > 0).then(|| clip_of(0));
         for n in 1..=self.count {
-            if n < self.count && !self.screen.gap_above(n) {
+            let next = (n < self.count).then(|| clip_of(n));
+            if next == clip && !self.screen.gap_above(n) {
                 continue;
             }
             layer.text.push(TextRun {
                 lines: first + from..first + n,
                 origin: (self.origin.0, self.y_of(from)),
-                clip: self.clip,
+                clip: clip.unwrap_or(self.clip),
                 color: frame.theme.foreground,
             });
             from = n;
+            clip = next;
         }
         for range in marks.iter().filter_map(|mark| mark.target) {
             self.spans(range, frame.theme.jump_target, frame, &mut layer.under);
@@ -1789,14 +1908,14 @@ impl<'a> Rows<'a> {
                     &mut layer.under,
                     self.rect(&row, x1, x2),
                     frame.theme.jump_label_background,
-                    self.clip,
+                    row.clip,
                 );
                 frame.theme.jump_label
             };
             layer.text.push(TextRun {
                 lines: first + n..first + n + 1,
                 origin: (self.origin.0 + x1, row.y),
-                clip: self.clip,
+                clip: row.clip,
                 color,
             });
         }
@@ -1804,14 +1923,14 @@ impl<'a> Rows<'a> {
 
     /// Each line's diagnostic after its last row's text, the frame's
     /// line `base` the `…` and those after it the texts in order: two
-    /// cells after the text, cut with `…` at the pane's right edge, left
-    /// out with less than [`END_OF_LINE_ROOM`] cells there.
+    /// cells after the text, cut with `…` at the right edge of the row's
+    /// innermost box, the pane's without one, left out with less than
+    /// [`END_OF_LINE_ROOM`] cells there.
     fn end_of_lines(&self, shown: &[After], base: usize, frame: &Frame<'_>, layer: &mut Layer) {
         let Some(ellipsis) = self.shaped.get(base).filter(|_| !shown.is_empty()) else {
             return;
         };
         let first = self.shaped.lines().start;
-        let right = self.clip.x + self.clip.width;
         for (k, after) in shown.iter().enumerate() {
             let n = base + 1 + k;
             let Some(line) = self.shaped.get(n) else {
@@ -1821,7 +1940,7 @@ impl<'a> Rows<'a> {
                 continue;
             };
             let x = self.origin.0 + row.x(row.content_end) + END_OF_LINE_GAP * frame.cell_width;
-            let room = right - x;
+            let room = row.clip.x + row.clip.width - x;
             if room < END_OF_LINE_ROOM * frame.cell_width {
                 continue;
             }
@@ -1843,13 +1962,12 @@ impl<'a> Rows<'a> {
                 layer.text.push(TextRun {
                     lines: first + base..first + base + 1,
                     origin: (x + end, row.y),
-                    clip: self.clip,
+                    clip: row.clip,
                     color,
                 });
                 end
             };
-            let Some(clip) = clipped(Rect::new(x, row.y, width, self.line_height), self.clip)
-            else {
+            let Some(clip) = clipped(Rect::new(x, row.y, width, self.line_height), row.clip) else {
                 continue;
             };
             layer.text.push(TextRun {
@@ -1890,7 +2008,7 @@ impl<'a> Rows<'a> {
                 let pen = Pen {
                     color,
                     scale: frame.scale,
-                    clip: self.clip,
+                    clip: self.clip_of(n),
                 };
                 let cells = Cells {
                     edges: [0, 1, 2].map(|k| self.origin.0 + carets.x(at + k)),
@@ -1911,7 +2029,7 @@ impl<'a> Rows<'a> {
             let Some(carets) = self.shaped.get(n).map(|line| line.carets()) else {
                 continue;
             };
-            let y = self.y_of(n);
+            let (y, clip) = (self.y_of(n), self.clip_of(n));
             for placed in map.placed() {
                 let Piece::Inlay(index) = placed.piece else {
                     continue;
@@ -1926,7 +2044,7 @@ impl<'a> Rows<'a> {
                             width,
                             self.line_height - 2.0 * INLAY_INSET,
                         );
-                        if let Some(rect) = clipped(rect, self.clip) {
+                        if let Some(rect) = clipped(rect, clip) {
                             shapes.push(Shape::RoundBox {
                                 rect,
                                 radius: INLAY_RADIUS,
@@ -1956,8 +2074,7 @@ impl<'a> Rows<'a> {
                             (inner, radius - SWATCH_BORDER, Rgba::rgb(red, green, blue)),
                         ];
                         for (rect, radius, color) in boxes {
-                            if let Some(rect) =
-                                clipped(rect, self.clip).filter(|rect| rect.width > 0.0)
+                            if let Some(rect) = clipped(rect, clip).filter(|rect| rect.width > 0.0)
                             {
                                 shapes.push(Shape::RoundBox {
                                     rect,
@@ -1972,18 +2089,18 @@ impl<'a> Rows<'a> {
         }
     }
 
-    /// The widest drawn row.
+    /// The widest drawn row with what its boxes take at the right edge.
     fn widest(&self) -> f32 {
         (0..self.count)
-            .filter_map(|n| self.shaped.get(n))
-            .map(|line| line.width())
+            .filter_map(|n| Some((n, self.shaped.get(n)?)))
+            .map(|(n, line)| line.width() + self.clip.width - self.clip_of(n).width)
             .fold(0.0, f32::max)
     }
 
     fn bar(&self, pos: usize) -> Option<Rect> {
         let row = self.row_at(pos)?;
         let x = row.x_caret(pos);
-        Some(self.rect(&row, x, x + BAR_WIDTH))
+        clipped(self.rect(&row, x, x + BAR_WIDTH), row.clip)
     }
 }
 
@@ -2090,11 +2207,9 @@ mod tests {
                 let screen = Screen::new(&editor, view, area, 20.0).expect("a screen");
                 let layout = editor.view_rows(view).expect("rows");
                 let top = layout.clamp(editor.view(view).expect("a view").anchor());
-                assert_eq!(
-                    screen,
-                    Screen::from_layout(&layout, top, area, 20.0),
-                    "wrap {wrap}, blocks {blocks}, top {top:?}"
-                );
+                let mut by_rope = Screen::from_layout(&layout, top, area, 20.0);
+                by_rope.place_inlays(&editor, view, &layout);
+                assert_eq!(screen, by_rope, "wrap {wrap}, blocks {blocks}, top {top:?}");
                 gaps |= (0..screen.rows.len()).any(|n| screen.gap_above(n));
                 parts |= screen
                     .rows

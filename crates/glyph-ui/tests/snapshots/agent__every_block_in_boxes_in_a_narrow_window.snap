@@ -162,69 +162,70 @@ layer 1
   base 78.80 604.00 204.80 3.00 #a8adb80b
   base 283.60 604.00 8.00 3.00 #a8adb80b corner tr square 283.60 599.00 8.00 8.00 outside #00000000
   base 70.80 607.00 220.80 17.00 #a8adb80b
-  base 70.80 624.00 4.20 5.00 #a8adb80b
-  base 75.00 624.00 8.00 5.00 #00000066 corner tl square 75.00 624.00 8.00 8.00 outside #a8adb80b
-  base 83.00 624.00 192.20 5.00 #00000066
-  base 275.20 624.00 8.00 5.00 #00000066 corner tr square 275.20 624.00 8.00 8.00 outside #a8adb80b
-  base 283.20 624.00 8.40 5.00 #a8adb80b
-  base 70.80 629.00 4.20 3.00 #a8adb80b
-  base 75.00 629.00 8.00 3.00 #00000066 corner tl square 75.00 624.00 8.00 8.00 outside #a8adb80b
-  base 83.00 629.00 192.20 3.00 #00000066
-  base 275.20 629.00 8.00 3.00 #00000066 corner tr square 275.20 624.00 8.00 8.00 outside #a8adb80b
-  base 283.20 629.00 8.40 3.00 #a8adb80b
-  base 70.80 632.00 4.20 14.00 #a8adb80b
-  base 75.00 632.00 208.20 14.00 #00000066
-  base 283.20 632.00 8.40 14.00 #a8adb80b
-  base 70.80 646.00 4.20 3.00 #a8adb80b
-  base 75.00 646.00 8.00 3.00 #00000066 corner bl square 75.00 646.00 8.00 8.00 outside #a8adb80b
-  base 83.00 646.00 192.20 3.00 #00000066
-  base 275.20 646.00 8.00 3.00 #00000066 corner br square 275.20 646.00 8.00 8.00 outside #a8adb80b
-  base 283.20 646.00 8.40 3.00 #a8adb80b
-  base 70.80 649.00 4.20 2.00 #a8adb80b
-  base 75.00 649.00 8.00 2.00 #00000066 corner bl square 75.00 646.00 8.00 8.00 outside #a8adb80b
-  base 83.00 649.00 192.20 2.00 #00000066
-  base 275.20 649.00 8.00 2.00 #00000066 corner br square 275.20 646.00 8.00 8.00 outside #a8adb80b
-  base 283.20 649.00 8.40 2.00 #a8adb80b
-  base 70.80 651.00 4.20 3.00 #a8adb80b corner bl square 70.80 651.00 8.00 8.00 outside #00000000
-  base 75.00 651.00 8.00 3.00 #00000066 corner bl square 75.00 646.00 8.00 8.00 outside #a8adb80b
-  base 83.00 651.00 192.20 3.00 #00000066
-  base 275.20 651.00 8.00 3.00 #00000066 corner br square 275.20 646.00 8.00 8.00 outside #a8adb80b
-  base 283.20 651.00 0.40 3.00 #a8adb80b
-  base 283.60 651.00 8.00 3.00 #a8adb80b corner br square 283.60 651.00 8.00 8.00 outside #00000000
-  base 70.80 654.00 8.00 5.00 #a8adb80b corner bl square 70.80 651.00 8.00 8.00 outside #00000000
-  base 78.80 654.00 204.80 5.00 #a8adb80b
-  base 283.60 654.00 8.00 5.00 #a8adb80b corner br square 283.60 651.00 8.00 8.00 outside #00000000
-  base 70.80 679.00 8.00 5.00 #f2c55c08 corner tl square 70.80 679.00 8.00 8.00 outside #00000000
-  base 78.80 679.00 204.80 5.00 #f2c55c08
-  base 283.60 679.00 8.00 5.00 #f2c55c08 corner tr square 283.60 679.00 8.00 8.00 outside #00000000
-  base 70.80 684.00 8.00 3.00 #f2c55c08 corner tl square 70.80 679.00 8.00 8.00 outside #00000000
-  base 78.80 684.00 204.80 3.00 #f2c55c08
-  base 283.60 684.00 8.00 3.00 #f2c55c08 corner tr square 283.60 679.00 8.00 8.00 outside #00000000
-  base 70.80 687.00 220.80 17.00 #f2c55c08
-  base 70.80 704.00 220.80 80.00 #f2c55c08
-  base 70.80 784.00 220.80 12.00 #f2c55c08
-  base 70.80 796.00 8.00 8.00 #f2c55c08 corner bl square 70.80 796.00 8.00 8.00 outside #00000000
-  base 78.80 796.00 204.80 8.00 #f2c55c08
-  base 283.60 796.00 8.00 8.00 #f2c55c08 corner br square 283.60 796.00 8.00 8.00 outside #00000000
+  base 70.80 624.00 220.80 20.00 #a8adb80b
+  base 70.80 644.00 4.20 5.00 #a8adb80b
+  base 75.00 644.00 8.00 5.00 #00000066 corner tl square 75.00 644.00 8.00 8.00 outside #a8adb80b
+  base 83.00 644.00 192.20 5.00 #00000066
+  base 275.20 644.00 8.00 5.00 #00000066 corner tr square 275.20 644.00 8.00 8.00 outside #a8adb80b
+  base 283.20 644.00 8.40 5.00 #a8adb80b
+  base 70.80 649.00 4.20 3.00 #a8adb80b
+  base 75.00 649.00 8.00 3.00 #00000066 corner tl square 75.00 644.00 8.00 8.00 outside #a8adb80b
+  base 83.00 649.00 192.20 3.00 #00000066
+  base 275.20 649.00 8.00 3.00 #00000066 corner tr square 275.20 644.00 8.00 8.00 outside #a8adb80b
+  base 283.20 649.00 8.40 3.00 #a8adb80b
+  base 70.80 652.00 4.20 14.00 #a8adb80b
+  base 75.00 652.00 208.20 14.00 #00000066
+  base 283.20 652.00 8.40 14.00 #a8adb80b
+  base 70.80 666.00 4.20 3.00 #a8adb80b
+  base 75.00 666.00 8.00 3.00 #00000066 corner bl square 75.00 666.00 8.00 8.00 outside #a8adb80b
+  base 83.00 666.00 192.20 3.00 #00000066
+  base 275.20 666.00 8.00 3.00 #00000066 corner br square 275.20 666.00 8.00 8.00 outside #a8adb80b
+  base 283.20 666.00 8.40 3.00 #a8adb80b
+  base 70.80 669.00 4.20 2.00 #a8adb80b
+  base 75.00 669.00 8.00 2.00 #00000066 corner bl square 75.00 666.00 8.00 8.00 outside #a8adb80b
+  base 83.00 669.00 192.20 2.00 #00000066
+  base 275.20 669.00 8.00 2.00 #00000066 corner br square 275.20 666.00 8.00 8.00 outside #a8adb80b
+  base 283.20 669.00 8.40 2.00 #a8adb80b
+  base 70.80 671.00 4.20 3.00 #a8adb80b corner bl square 70.80 671.00 8.00 8.00 outside #00000000
+  base 75.00 671.00 8.00 3.00 #00000066 corner bl square 75.00 666.00 8.00 8.00 outside #a8adb80b
+  base 83.00 671.00 192.20 3.00 #00000066
+  base 275.20 671.00 8.00 3.00 #00000066 corner br square 275.20 666.00 8.00 8.00 outside #a8adb80b
+  base 283.20 671.00 0.40 3.00 #a8adb80b
+  base 283.60 671.00 8.00 3.00 #a8adb80b corner br square 283.60 671.00 8.00 8.00 outside #00000000
+  base 70.80 674.00 8.00 5.00 #a8adb80b corner bl square 70.80 671.00 8.00 8.00 outside #00000000
+  base 78.80 674.00 204.80 5.00 #a8adb80b
+  base 283.60 674.00 8.00 5.00 #a8adb80b corner br square 283.60 671.00 8.00 8.00 outside #00000000
+  base 70.80 699.00 8.00 5.00 #f2c55c08 corner tl square 70.80 699.00 8.00 8.00 outside #00000000
+  base 78.80 699.00 204.80 5.00 #f2c55c08
+  base 283.60 699.00 8.00 5.00 #f2c55c08 corner tr square 283.60 699.00 8.00 8.00 outside #00000000
+  base 70.80 704.00 8.00 3.00 #f2c55c08 corner tl square 70.80 699.00 8.00 8.00 outside #00000000
+  base 78.80 704.00 204.80 3.00 #f2c55c08
+  base 283.60 704.00 8.00 3.00 #f2c55c08 corner tr square 283.60 699.00 8.00 8.00 outside #00000000
+  base 70.80 707.00 220.80 17.00 #f2c55c08
+  base 70.80 724.00 220.80 80.00 #f2c55c08
+  base 70.80 804.00 220.80 12.00 #f2c55c08
+  base 70.80 816.00 8.00 8.00 #f2c55c08 corner bl square 70.80 816.00 8.00 8.00 outside #00000000
+  base 78.80 816.00 204.80 8.00 #f2c55c08
+  base 283.60 816.00 8.00 8.00 #f2c55c08 corner br square 283.60 816.00 8.00 8.00 outside #00000000
   base 70.80 852.00 229.20 20.00 #26282eff
   under 0.00 0.00 70.80 824.00 #1e1f22ff
-  under 67.80 4.00 3.00 20.00 #548af7ff
-  under 67.80 24.00 3.00 25.00 #548af7ff
+  under 64.80 4.00 3.00 20.00 #548af7ff
+  under 64.80 24.00 3.00 25.00 #548af7ff
   under 78.00 254.00 202.20 20.00 #f754641f
   under 78.00 274.00 202.20 20.00 #5491592e
   under 78.00 294.00 202.20 20.00 #5491592e
-  under 67.80 324.00 3.00 25.00 #f75464ff
-  under 67.80 349.00 3.00 30.00 #f75464ff
-  under 67.80 374.00 3.00 35.00 #f75464ff
-  under 67.80 409.00 3.00 30.00 #f75464ff
+  under 64.80 324.00 3.00 25.00 #f75464ff
+  under 64.80 349.00 3.00 30.00 #f75464ff
+  under 64.80 374.00 3.00 35.00 #f75464ff
+  under 64.80 409.00 3.00 30.00 #f75464ff
   under 70.80 459.00 229.20 1.00 #393b40ff
-  under 67.80 679.00 3.00 25.00 #f2c55cff
-  under 67.80 704.00 3.00 20.00 #f2c55cff
-  under 67.80 724.00 3.00 20.00 #f2c55cff
-  under 67.80 744.00 3.00 20.00 #f2c55cff
-  under 67.80 764.00 3.00 20.00 #f2c55cff
-  under 67.80 784.00 3.00 20.00 #f2c55cff
-  under 205.20 784.00 8.40 20.00 #43454aff
+  under 64.80 699.00 3.00 25.00 #f2c55cff
+  under 64.80 724.00 3.00 20.00 #f2c55cff
+  under 64.80 744.00 3.00 20.00 #f2c55cff
+  under 64.80 764.00 3.00 20.00 #f2c55cff
+  under 64.80 784.00 3.00 20.00 #f2c55cff
+  under 64.80 804.00 3.00 20.00 #f2c55cff
+  under 205.20 804.00 8.40 20.00 #43454aff
   under 0.00 824.00 300.00 24.00 #2b2d30ff
   under 0.00 848.00 70.80 104.00 #1e1f22ff
   under 0.00 852.00 70.80 20.00 #26282eff
@@ -261,13 +262,13 @@ layer 1
     19 " 20"
   text 20..21 at 24.80 604.00 clip 0.00 0.00 70.80 824.00 #4b5059ff
     20 " 21"
-  text 21..22 at 24.80 629.00 clip 0.00 0.00 70.80 824.00 #4b5059ff
+  text 21..22 at 24.80 649.00 clip 0.00 0.00 70.80 824.00 #4b5059ff
     21 " 22"
-  text 22..23 at 24.80 659.00 clip 0.00 0.00 70.80 824.00 #4b5059ff
+  text 22..23 at 24.80 679.00 clip 0.00 0.00 70.80 824.00 #4b5059ff
     22 " 23"
-  text 23..24 at 24.80 684.00 clip 0.00 0.00 70.80 824.00 #4b5059ff
+  text 23..24 at 24.80 704.00 clip 0.00 0.00 70.80 824.00 #4b5059ff
     23 " 24"
-  text 24..28 at 24.80 724.00 clip 0.00 0.00 70.80 824.00 #4b5059ff
+  text 24..28 at 24.80 744.00 clip 0.00 0.00 70.80 824.00 #4b5059ff
     24 " 25"
     25 " 26"
     26 " 27"
@@ -290,15 +291,18 @@ layer 1
   text 35..38 at 70.80 159.00 clip 70.80 0.00 229.20 824.00 #bcbec4ff
     5 "    $ sed -i "
       4..5 #969aa2ff
-    5 "s/3/config.retry/ "
-    5 "src/net.rs"
+    5 "    s/3/config.retry/ "
+      0..4 #bcbec4ff
+    5 "    src/net.rs"
+      0..4 #bcbec4ff
   text 38..42 at 70.80 234.00 clip 70.80 0.00 229.20 824.00 #bcbec4ff
     6 "    src/net.rs +1 -1"
       4..14 #bcbec4ff bold
       14..20 #969aa2ff
     7 "      9 -let tries = 3;"
     8 "      9 +let tries = "
-    8 "config.retry;"
+    8 "      config.retry;"
+      0..6 #bcbec4ff
   text 42..43 at 70.80 329.00 clip 70.80 0.00 229.20 824.00 #bcbec4ff
     9 "● Run the tests · failed"
       0..3 #f75464ff
@@ -325,17 +329,18 @@ layer 1
     18 "    overloaded"
       0..14 #f75464ff
     19 ""
-  text 54..55 at 70.80 604.00 clip 70.80 0.00 229.20 824.00 #bcbec4ff
-    20 "● Run them again · running"
+  text 54..56 at 70.80 604.00 clip 70.80 0.00 229.20 824.00 #bcbec4ff
+    20 "● Run them again · "
       0..3 #56a8f5ff
       18..22 #969aa2ff
-      22..29 #56a8f5ff
-  text 55..56 at 70.80 629.00 clip 70.80 0.00 229.20 824.00 #bcbec4ff
+    20 "running"
+      0..7 #56a8f5ff
+  text 56..57 at 70.80 649.00 clip 70.80 0.00 229.20 824.00 #bcbec4ff
     21 "    $ cargo test --lib"
       4..5 #969aa2ff
-  text 56..57 at 70.80 659.00 clip 70.80 0.00 229.20 824.00 #bcbec4ff
+  text 57..58 at 70.80 679.00 clip 70.80 0.00 229.20 824.00 #bcbec4ff
     22 ""
-  text 57..63 at 70.80 684.00 clip 70.80 0.00 229.20 824.00 #bcbec4ff
+  text 58..64 at 70.80 704.00 clip 70.80 0.00 229.20 824.00 #bcbec4ff
     23 "**Claude asks to run a "
       0..23 #bcbec4ff bold
     23 "command**"
@@ -344,20 +349,20 @@ layer 1
     25 "    git push"
     26 ""
     27 "It says: Push it"
-  text 63..64 at 8.00 826.00 clip 0.00 824.00 300.00 24.00 #6f737aff
+  text 64..65 at 8.00 826.00 clip 0.00 824.00 300.00 24.00 #6f737aff
     0 "Claude: Make the **retry** count a setti… [RO]"
-  text 64..65 at 250.00 826.00 clip 0.00 824.00 300.00 24.00 #6f737aff
+  text 65..66 at 250.00 826.00 clip 0.00 824.00 300.00 24.00 #6f737aff
     1 "28:17"
-  text 65..66 at 24.80 852.00 clip 0.00 848.00 70.80 104.00 #a1a3abff
+  text 66..67 at 24.80 852.00 clip 0.00 848.00 70.80 104.00 #a1a3abff
     0 "  1"
-  text 66..67 at 70.80 852.00 clip 70.80 848.00 229.20 104.00 #bcbec4ff
+  text 67..68 at 70.80 852.00 clip 70.80 848.00 229.20 104.00 #bcbec4ff
     0 ""
-  text 67..68 at 8.00 954.00 clip 0.00 952.00 300.00 24.00 #9da0a8ff
+  text 68..69 at 8.00 954.00 clip 0.00 952.00 300.00 24.00 #9da0a8ff
     0 "INS  net  Claude · manual · asks"
-  text 68..69 at 266.80 954.00 clip 0.00 952.00 300.00 24.00 #9da0a8ff
+  text 69..70 at 266.80 954.00 clip 0.00 952.00 300.00 24.00 #9da0a8ff
     1 "1:1"
   over 70.80 852.00 2.00 20.00 #5a5d63ff
 layer 2
-  text 69..70 at -29.20 978.00 clip 0.00 976.00 300.00 24.00 #bcbec4ff
+  text 70..71 at -29.20 978.00 clip 0.00 976.00 300.00 24.00 #bcbec4ff
     0 "run a command? y yes, n no, esc later "
   over 290.00 978.00 2.00 20.00 #5a5d63ff

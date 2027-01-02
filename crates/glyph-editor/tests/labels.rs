@@ -737,12 +737,30 @@ fn scroll_x(editor: &mut Editor, width: u16, cells: u16) {
         width: f32::from(width) * CELL,
         widest: 1000.0,
         cell: CELL,
+        inset: 0.0,
     };
     assert_eq!(editor.follow_x(view, measured), Ok(false));
     assert_eq!(
         editor.scroll_view_x_to(view, f32::from(cells) * CELL),
         Ok(true)
     );
+}
+
+#[test]
+fn labels_go_on_what_a_box_shows() {
+    let text = "#[h|]#ead\n    ab cd ab ab\n    ab\nxxxxxxxxxxxxxxx ab";
+    let found = |editor: &mut Editor| {
+        keys(editor, "g w a");
+        let found = labels(editor).len();
+        keys(editor, "esc");
+        found
+    };
+    let mut editor = sized(Mode::Normal, text, 6, 14);
+    assert_eq!(found(&mut editor), 4, "the box ends at cell 13");
+    let mut wider = sized(Mode::Normal, text, 6, 15);
+    assert_eq!(found(&mut wider), 5);
+    let mut widest = sized(Mode::Normal, text, 6, 18);
+    assert_eq!(found(&mut widest), 6);
 }
 
 #[test]

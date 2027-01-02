@@ -190,7 +190,7 @@ impl Editor {
         if !self.is_current(document, version) {
             return Err(tree);
         }
-        let rendered = self.before_reparse(document);
+        let before_rows = self.before_reparse(document);
         let Some(doc) = self.documents.get_mut(&document) else {
             return Err(tree);
         };
@@ -216,7 +216,7 @@ impl Editor {
             line_spans.clear();
             conceals.reparsed(&doc.rope, None);
         }
-        self.document_reparsed(rendered);
+        self.reflowed(before_rows);
         Ok(replaced)
     }
 

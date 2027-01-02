@@ -355,12 +355,15 @@ In a conversation with an agent (change
 code blocks are, in the color of their kind (`Theme::box_background`)
 instead of that of their depth (change
 [385](../plans/changes/385-conversation-in-blocks.md)). Inner boxes do not
-follow the indent of the text, since its wrapped lines do not. Red and green
+follow the indent of the text: each starts half a cell in from the one around
+it. Red and green
 of changed lines lie inside the box of their file. With `code-blocks` off,
 prompts, commands and a question that waits lie on a tint across the pane, in
 the layer's base below the current line, so that the line, search hits and
-selections show on it. Bars, 3 px wide, stand in the gutter's gap, along the
-gaps of a box too; the line above the end of a turn is the top pixel of its
+selections show on it. Bars, 3 px wide, stand in the gutter's gap, 3 px left of
+the block (`code_block::beside`, change
+[394](../plans/changes/394-wrapped-text-inside-boxes.md); they touched it), along
+the gaps of a box too; the line above the end of a turn is the top pixel of its
 first row, so no row is added.
 
 With the inline changes shown (change
@@ -443,8 +446,8 @@ and panels draw none.
   cell before its first line's indent (scrolled sideways with the
   text), at least half a cell right of the block around it and never
   left of the text area; its right edge is one cell in from the text
-  area's right edge per depth (depth 1 one cell in, depth 2 two), so
-  boxes are as wide as the pane whatever the code. Change
+  area's right edge per depth (depth 1 one cell in, depth 2 two;
+  `glyph_editor::box_right`), so boxes are as wide as the pane whatever the code. Change
   [142](../plans/changes/142-code-block-width.md) ended them past the
   widest row to save fill; measured on presented frames that saving
   is gone (see [render.md](render.md)).
@@ -506,10 +509,25 @@ and panels draw none.
   where it enters or leaves the slices, across as many slices as the
   radius reaches. The code blocks asked for start at the
   line above the first row, so blocks ending there take their units.
+- Text keeps to its box (change
+  [394](../plans/changes/394-wrapped-text-inside-boxes.md)). Wrapped lines
+  break before its edge
+  ([editing-model.md](editing-model.md#editor-state)). Without wrapping a
+  long line is cut at the right edge of its innermost box with all that is
+  drawn on it: selections, search hits, underlines, hints, labels,
+  badges, diagnostics after the line and the cursor
+  (`Screen::cut`, `Rows::clip_of`). A text run is split only where a row
+  crosses its box, so most frames have as many runs as before. A click
+  right of the box goes to the last char shown. Scrolled sideways, boxes
+  past their indent all start at the text area's edge, so no text shows
+  left of an inner one.
 - In the focused view a dashed rule 2 px wide in `code-block-scope`
-  ends one pixel left of the cursor block's left edge, so it never
-  covers text (change [169](../plans/changes/169-code-block-rule-outside.md);
-  was one pixel inside): a nested block's rule lies on its parent's
+  stands 3 px left of the cursor block's left edge, as the bars do (change
+  [394](../plans/changes/394-wrapped-text-inside-boxes.md); was one pixel), so it
+  never covers text (change [169](../plans/changes/169-code-block-rule-outside.md);
+  was one pixel inside). Where the box around it is too close for that, it
+  stands in the middle between the two edges; on a bar its dashes are
+  drawn over the bar. A nested block's rule lies on its parent's
   tint, and a block whose edge is the text area's (indent 0, or cut off
   scrolled sideways) has it in the gutter's last cell, the gap between
   the diff column and the text, which the rule's clip takes in (none in
@@ -522,6 +540,10 @@ and panels draw none.
 - The UI test harness turns blocks off so earlier scenes stay as
   drawn; `Case::code_blocks()` turns them on.
 
+With text kept to its box (change
+[394](../plans/changes/394-wrapped-text-inside-boxes.md), 2027-01-02, old
+and new build run in turn): `code_blocks_4k` 116.5 → 118.8 µs off, 221.6 →
+229.2 µs on; `code_blocks_key_4k` on 437.5 → 441.9 µs.
 The 4K bench frame (`glyph-bench` `frames`, CPU only, medians,
 2026-11-15): `code_blocks_4k` 580 µs off, 617 µs on;
 `code_blocks_key_4k`, a key in a 100 000-line nested file, 692 µs
@@ -713,7 +735,8 @@ Horizontal (change [124](../plans/changes/124-horizontal-scroll.md)):
 over the bottom of the text area, 6 px tall and 2 px above its edge,
 from the text's left to 2 px left of the vertical bar, only when the
 widest drawn row is wider than the area or the view is scrolled
-(`scrollbar::h_extent`). With `extent = max(widest + cell, left +
+(`scrollbar::h_extent`); a row in boxes counts what they take at its right, so
+its last char can be scrolled into its box. With `extent = max(widest + cell, left +
 width)` the thumb is `max(width / extent × track, 2 cells)` long,
 capped to the track, its left at `left / (extent − width)` of the free
 length (`scrollbar::h_thumb`), in the same colors, no ticks. The width
@@ -1258,7 +1281,7 @@ past its top, bottom or sides the pointer is (autoscroll),
 `scrollbar_top(view, y, grab)` maps a thumb drag to a top row and
 `scrollbar_left(view, x, grab)` a horizontal thumb drag to a `left`.
 `place` shifts by `left` too and puts a char scrolled off either side
-at the nearer edge, so popups anchored at the cursor follow it. A hit
+at the nearer edge, its box's at the right, so popups anchored at the cursor follow it. A hit
 over a 4K frame of two panes costs about 6 µs (`glyph-bench`
 `typing::hit_4k`, eleven points in 66 µs).
 

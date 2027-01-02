@@ -97,9 +97,13 @@ pub struct FollowX {
     pub cursor: Option<(f32, f32)>,
     /// The text area.
     pub width: f32,
-    /// The widest drawn line.
+    /// The widest drawn line, with what the boxes around a line take at
+    /// the right edge.
     pub widest: f32,
     pub cell: f32,
+    /// What the boxes around the cursor's line take at the right edge of
+    /// the text area, where the line is cut.
+    pub inset: f32,
 }
 
 /// Cells kept between the primary cursor and the text area's side edges.
@@ -114,19 +118,21 @@ impl FollowX {
     }
 
     /// `left` moved as little as it can so the cursor lies inside the
-    /// area with the scroll-off on both sides, less in narrow areas, its
-    /// left edge first when it is wider than the area; never below 0.
+    /// area and the boxes around its line with the scroll-off on both
+    /// sides, less in narrow areas, its left edge first when it is wider
+    /// than the area; never below 0.
     #[must_use]
     pub fn followed(&self, left: f32) -> f32 {
         let Some((a, b)) = self.cursor else {
             return left;
         };
         let (start, end) = (a.min(b), a.max(b));
-        let room = (self.width - (end - start)).max(0.0) / 2.0;
+        let width = self.width - self.inset;
+        let room = (width - (end - start)).max(0.0) / 2.0;
         let off = (H_SCROLL_OFF * self.cell).min(room);
         let mut left = left;
-        if end + off > left + self.width {
-            left = end + off - self.width;
+        if end + off > left + width {
+            left = end + off - width;
         }
         if start - off < left {
             left = start - off;
@@ -305,6 +311,7 @@ mod tests {
             width,
             widest: 2000.0,
             cell: 10.0,
+            inset: 0.0,
         }
     }
 
@@ -337,6 +344,17 @@ mod tests {
             ..at((0.0, 0.0), 200.0)
         };
         assert_eq!(measured.followed(123.0), 123.0);
+    }
+
+    #[test]
+    fn a_cursor_in_a_box_is_followed_to_its_edge() {
+        let boxed = FollowX {
+            inset: 20.0,
+            ..at((300.0, 310.0), 200.0)
+        };
+        assert_eq!(at((300.0, 310.0), 200.0).followed(0.0), 140.0);
+        assert_eq!(boxed.followed(0.0), 160.0);
+        assert_eq!(boxed.followed(160.0), 160.0);
     }
 
     #[test]

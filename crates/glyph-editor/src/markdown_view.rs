@@ -18,6 +18,7 @@ use glyph_syntax::{
 
 use crate::agent::AgentPart;
 use crate::agent::conversation::Transcript;
+use crate::code_block::{BlockEdges, BlocksState};
 use crate::command::{Command, Context, Scope};
 use crate::cursor;
 use crate::document::{Document, DocumentId};
@@ -29,6 +30,7 @@ use crate::line_spans::{LineStore, touched_lines};
 use crate::mode::Mode;
 use crate::rows::Top;
 use crate::view::{View, ViewId};
+use crate::wrap::{Measure, line_width};
 use table::{TABLE_ROWS, TableLayout};
 
 const BULLET: &str = "•";
@@ -437,6 +439,8 @@ struct State {
     cells: Option<usize>,
     /// The lines of a plan before what comes with it.
     plan: Option<usize>,
+    /// What the code blocks its tables and rules are fitted to come from.
+    blocks: Option<BlocksState>,
 }
 
 /// The stand-ins of a view's lines without its cursors, kept from frame
@@ -456,6 +460,10 @@ pub(crate) struct Rendered<'a> {
     selection: &'a Selection,
     /// The cells of the text's width; `None` until it is known.
     cells: Option<usize>,
+    /// The text's width in pixels and the measure, when there is one.
+    measured: Option<(f32, &'a Measure)>,
+    /// The code blocks lines lie in, when the view draws them.
+    edges: Option<BlockEdges<'a>>,
     state: State,
     kept: &'a RefCell<RenderedLines>,
     /// The lines each range of a selection of few reaches.
@@ -492,6 +500,18 @@ impl Rendered<'_> {
         made
     }
 
+    /// The cells a row of `line` may take: fewer in a code block.
+    fn cells_of(&self, line: usize) -> Option<usize> {
+        let depth = self.edges.map_or(0, |edges| edges.depth(line));
+        if depth == 0 {
+            return self.cells;
+        }
+        match self.measured {
+            Some((width, measure)) => measure.cells_in(line_width(width, depth, measure.cell())),
+            None => self.cells.map(|cells| cells.saturating_sub(depth + 1)),
+        }
+    }
+
     fn make(&self, line: usize) -> Option<Arc<[StandIn]>> {
         let text = &self.doc.rope;
         if line >= text.len_lines() {
@@ -521,7 +541,7 @@ impl Rendered<'_> {
         let table = view
             .table
             .as_ref()
-            .filter(|(table, _)| self.cells.is_none_or(|cells| table.width < cells))
+            .filter(|(table, _)| self.cells_of(line).is_none_or(|cells| table.width < cells))
             .and_then(|(table, row)| table.rows.get(*row));
         Some(match (table, view.rule) {
             (Some(row), _) => Arc::clone(row),
@@ -537,7 +557,7 @@ impl Rendered<'_> {
         let start = stand_ins[rule].chars.start;
         let slice = self.doc.rope.line(line);
         let room = self
-            .cells
+            .cells_of(line)
             .unwrap_or_default()
             .saturating_sub(start.min(slice.len_chars()) + 1);
         stand_ins[rule].text = LINE.repeat(room.max(LEAST_RULE)).into();
@@ -730,6 +750,14 @@ fn shows(text: RopeSlice<'_>, line: usize, stand_ins: &[StandIn]) -> bool {
     at < end
 }
 
+/// A view whose rows are about to change.
+pub(crate) struct Reflow {
+    view: ViewId,
+    held: Option<Held>,
+    /// Whether it is a conversation that stays at its end.
+    along: bool,
+}
+
 /// Where a view's cursor row was on screen before its rows changed.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Held {
@@ -779,11 +807,15 @@ impl Editor {
             Some(AgentPart::Plan(_)) => Within::Plan(self.plan_lines(v.document)?),
             Some(AgentPart::Prompt(_) | AgentPart::Usage | AgentPart::Board) => return None,
         };
-        let cells = self
+        let measured = self
             .caches
             .measure()
-            .and_then(|(measure, _)| measure.cells_in(v.text_width))
+            .filter(|_| v.text_width > 0.0)
+            .map(|(measure, _)| (v.text_width, measure));
+        let cells = measured
+            .and_then(|(width, measure)| measure.cells_in(width))
             .or_else(|| (v.width > 0).then_some(v.width));
+        let edges = self.block_edges(v);
         let state = State {
             document: v.document,
             version: doc.version,
@@ -794,6 +826,7 @@ impl Editor {
                 Within::Plan(lines) => Some(lines),
                 Within::All | Within::Conversation(_) => None,
             },
+            blocks: edges.map(|edges| edges.state()),
         };
         let mut kept = v.rendered_lines.borrow_mut();
         if kept.state != Some(state) {
@@ -807,6 +840,8 @@ impl Editor {
             within,
             selection: &v.selection,
             cells,
+            measured,
+            edges,
             state,
             kept: &v.rendered_lines,
             reached: OnceCell::new(),
@@ -953,27 +988,53 @@ impl Editor {
         }
     }
 
-    /// The views showing `document` rendered and where their cursors are
-    /// on screen, for `document_reparsed` after its tree changed.
-    pub(crate) fn before_reparse(&self, document: DocumentId) -> Vec<(ViewId, Option<Held>)> {
-        let rendered = self.documents.get(&document).is_some_and(|doc| {
-            doc.syntax
-                .as_ref()
-                .is_some_and(|syntax| syntax.grammar().is_rendered())
-        });
-        if !rendered {
+    /// The views showing `document` whose rows its tree makes, rendered or
+    /// wrapped in code blocks, for `reflowed` after its tree changed.
+    pub(crate) fn before_reparse(&self, document: DocumentId) -> Vec<Reflow> {
+        let Some(syntax) = self
+            .documents
+            .get(&document)
+            .and_then(|doc| doc.syntax.as_ref())
+        else {
             return Vec::new();
-        }
+        };
+        let (rendered, blocks) = (
+            syntax.grammar().is_rendered(),
+            syntax.grammar().has_blocks(),
+        );
+        self.reflows(|v| {
+            v.document == document
+                && (rendered && self.wants_rendered(v) || blocks && self.wraps_in_blocks(v))
+        })
+    }
+
+    /// Whether the code blocks around a line decide how `v` wraps it.
+    pub(crate) fn wraps_in_blocks(&self, v: &View) -> bool {
+        self.settings.code_blocks() && v.paired.is_none() && self.wrap_of(v).is_some()
+    }
+
+    /// The views that `of` holds for and where their cursors are on screen,
+    /// before their rows change.
+    pub(crate) fn reflows(&self, of: impl Fn(&View) -> bool) -> Vec<Reflow> {
         self.views
             .iter()
-            .filter(|(_, v)| v.document == document && self.wants_rendered(v))
-            .map(|(&id, _)| (id, self.held(id)))
+            .filter(|(_, v)| of(v))
+            .map(|(&view, _)| Reflow {
+                view,
+                held: self.held(view),
+                along: self.conversation_goes_along(view),
+            })
             .collect()
     }
 
-    pub(crate) fn document_reparsed(&mut self, before: Vec<(ViewId, Option<Held>)>) {
-        for (view, held) in before {
+    /// Puts the cursor rows of the views back where they were on screen
+    /// after their rows changed; a conversation at its end stays there.
+    pub(crate) fn reflowed(&mut self, before: Vec<Reflow>) {
+        for Reflow { view, held, along } in before {
             self.rendered_again(view, held);
+            if along {
+                self.keep_at_end(view);
+            }
         }
     }
 }

@@ -11,7 +11,7 @@ use crate::line_map::StandIn;
 use crate::lsp::inlays::Inlays;
 use crate::markdown_view::Rendered;
 use crate::markup::{Role, RoleSpan};
-use crate::wrap::{self, Extras, LineInlay, Measure, WrapCache};
+use crate::wrap::{self, Extras, LineInlay, Measure, WrapCache, Wraps};
 
 /// The units of one row: heights in a view count quarter rows, so gaps
 /// stay whole numbers.
@@ -453,8 +453,8 @@ pub struct ViewRows<'a> {
     rendered: Option<Rendered<'a>>,
     /// The measure of the view's text, wrapped or not.
     measure: Option<&'a Measure>,
-    /// The breaks of each line asked for.
-    kept: RefCell<BTreeMap<usize, Arc<[usize]>>>,
+    /// How each line asked for wraps.
+    kept: RefCell<BTreeMap<usize, Wraps>>,
 }
 
 impl<'a> ViewRows<'a> {
@@ -558,6 +558,28 @@ impl<'a> ViewRows<'a> {
         let starts = starts.min(MAX_GAP - ends);
         let between = usize::from(siblings && ends > 0 && starts > 0);
         (ends, between, starts)
+    }
+
+    /// The code blocks `line` is drawn in, one in the other; 0 in a view
+    /// without them.
+    #[must_use]
+    pub fn depth(&self, line: usize) -> usize {
+        self.edges
+            .filter(|_| line < self.lines)
+            .map_or(0, |edges| edges.depth(line))
+    }
+
+    /// The code blocks what the row at `top` shows is drawn in: for a
+    /// virtual row those that go on from the line above to its own.
+    #[must_use]
+    pub fn depth_of(&self, row: ViewRow) -> usize {
+        match row {
+            ViewRow::Line { line, .. } => self.depth(line),
+            ViewRow::Virtual { line, .. } => self
+                .edges
+                .filter(|_| line < self.lines)
+                .map_or(0, |edges| edges.depth_above(line)),
+        }
     }
 
     /// The units of the row at `top` with the gap above it.
@@ -668,11 +690,31 @@ impl<'a> ViewRows<'a> {
     /// first start; none when it does not wrap.
     #[must_use]
     pub fn breaks(&self, line: usize) -> Arc<[usize]> {
+        self.wraps_of(line).breaks
+    }
+
+    /// The cells the rows of `line` after its first are moved in by: those
+    /// of the white space it starts with, in a code block.
+    #[must_use]
+    pub fn indent(&self, line: usize) -> usize {
+        self.wraps_of(line).indent
+    }
+
+    /// The x row `part` of `line` starts at.
+    #[allow(clippy::cast_precision_loss)]
+    fn lead(&self, line: usize, part: usize) -> f32 {
+        match self.measure {
+            Some(measure) if part > 0 => self.indent(line) as f32 * measure.cell(),
+            _ => 0.0,
+        }
+    }
+
+    fn wraps_of(&self, line: usize) -> Wraps {
         let Some(wrap) = self.wrap.filter(|_| line < self.lines) else {
-            return Arc::default();
+            return Wraps::default();
         };
-        if let Some(breaks) = self.kept.borrow().get(&line) {
-            return Arc::clone(breaks);
+        if let Some(wraps) = self.kept.borrow().get(&line) {
+            return wraps.clone();
         }
         let content = self.content(line);
         let inlays: Vec<LineInlay<'_>> = if wrap.inlays.is_empty() {
@@ -685,21 +727,21 @@ impl<'a> ViewRows<'a> {
                 .map(|inlay| (inlay.pos - start, inlay.affinity, inlay.content.text()))
                 .collect()
         };
-        let breaks = wrap.cache.breaks(
+        let wraps = wrap.cache.wraps(
             content,
             Extras {
                 inlays: &inlays,
                 stand_ins: &self.stand_ins(line),
             },
-            wrap.width,
+            (wrap.width, self.depth(line)),
             (wrap.measure, wrap.generation),
         );
         let mut kept = self.kept.borrow_mut();
         if kept.len() >= KEPT_LINES {
             kept.clear();
         }
-        kept.insert(line, Arc::clone(&breaks));
-        breaks
+        kept.insert(line, wraps.clone());
+        wraps
     }
 
     fn line_start(&self, line: usize) -> usize {
@@ -997,7 +1039,7 @@ impl<'a> ViewRows<'a> {
         (line, part)
     }
 
-    /// The x of the char `pos` from the start of its row, in logical
+    /// The x of the char `pos` from the left of the text, in logical
     /// pixels, stand-ins taking the room they are drawn in; `None` where
     /// motions do not keep it.
     #[must_use]
@@ -1006,19 +1048,21 @@ impl<'a> ViewRows<'a> {
         let pos = pos.min(self.text.len_chars());
         let line = self.text.char_to_line(pos);
         let offset = pos - self.text.line_to_char(line);
-        let (start, _) = self.span(line, self.part_of(line, offset));
+        let part = self.part_of(line, offset);
+        let (start, _) = self.span(line, part);
         Some(wrap::x_at(
             self.content(line),
-            start,
+            (start, self.lead(line, part)),
             offset,
             &self.stand_ins(line),
             measure,
         ))
     }
 
-    /// The char of row `part` of `line` under `x` pixels from the row's
-    /// start: the grapheme holding it, the row's last one right of its
-    /// text, the content end on the line's last row; `None` where motions
+    /// The char of row `part` of `line` under `x` pixels from the left of
+    /// the text: the row's first grapheme left of it, the grapheme holding
+    /// it, the row's last one right of its text, the content end on the
+    /// line's last row; `None` where motions
     /// do not keep it. A line that is drawn as written once a cursor is on
     /// it counts as written.
     #[must_use]
@@ -1033,7 +1077,7 @@ impl<'a> ViewRows<'a> {
         let offset = wrap::offset_at(
             self.content(line),
             (start, end),
-            x,
+            (x, self.lead(line, part)),
             last,
             &stand_ins,
             measure,

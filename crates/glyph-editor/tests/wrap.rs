@@ -368,6 +368,7 @@ fn a_new_measure_and_turning_wrap_on_show_the_cursor_and_the_left_edge() {
         width: 200.0,
         widest: 900.0,
         cell: CELL,
+        inset: 0.0,
     };
     assert_eq!(editor.follow_x(view, measured), Ok(false));
     assert_eq!(editor.scroll_view_x(view, 50.0), Ok(true));
@@ -397,4 +398,88 @@ fn a_top_inside_a_line_stays_on_its_row_when_the_block_above_changes() {
     assert_eq!(set(2), Top { line: 0, skip: 6 });
     assert_eq!(set(5), Top { line: 0, skip: 9 });
     assert_eq!(set(1), Top { line: 0, skip: 5 });
+}
+
+/// A block whose second line is indented, wrapped: depth 1, so a line has
+/// 20 - 1 - 0.5 cells and its rows are `    aaaa bbbb `, `    cccc dddd `
+/// and `    eeee`.
+const BOXED: &str = "head\n    aaaa bbbb cccc dddd eeee\n    last\nout\n";
+
+#[test]
+fn rows_in_a_box_are_moved_in_and_motions_go_by_what_is_seen() {
+    let mut editor = editor_with(BOXED, 10, 20);
+    let view = editor.focused();
+    let rows = editor.view_rows(view).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(
+        (0..4).map(|line| rows.depth(line)).collect::<Vec<_>>(),
+        [1, 1, 1, 0]
+    );
+    assert_eq!((&*rows.breaks(1), rows.indent(1)), (&[14, 24][..], 4));
+    let start = 5;
+    assert_eq!(rows.x_of(start + 14), Some(40.0));
+    assert_eq!(rows.pos_at_x(1, 1, 0.0), Some(start + 14));
+    assert_eq!(rows.pos_at_x(1, 1, 45.0), Some(start + 14));
+    assert_eq!(rows.pos_at_x(1, 1, 55.0), Some(start + 15));
+    place(&mut editor, start + 6);
+    run(&mut editor, "move_line_down", 1);
+    assert_eq!(cursor(&editor), start + 16);
+    run(&mut editor, "move_line_down", 1);
+    assert_eq!(cursor(&editor), start + 26);
+    run(&mut editor, "move_line_down", 1);
+    assert_eq!(cursor(&editor), start + 29 + 6);
+    run(&mut editor, "move_line_up", 3);
+    assert_eq!(cursor(&editor), start + 6);
+}
+
+#[test]
+fn turning_code_blocks_off_and_on_wraps_again_and_keeps_the_cursors_row() {
+    let text = format!("{}{BOXED}", BOXED.repeat(12));
+    let mut editor = editor_with(&text, 8, 20);
+    let pos = editor.focused_document().text().line_to_char(25) + 20;
+    place(&mut editor, pos);
+    let parts = |editor: &Editor| {
+        let rows = editor
+            .view_rows(editor.focused())
+            .unwrap_or_else(|err| panic!("{err}"));
+        (rows.parts(25), rows.indent(25))
+    };
+    let on = parts(&editor);
+    for blocks in [false, true] {
+        editor.set_code_blocks(blocks);
+        let rows = shown(&editor);
+        assert!(
+            rows.iter()
+                .any(|row| matches!(row, ViewRow::Line { line: 25, .. })),
+            "{rows:?}"
+        );
+        assert_eq!(parts(&editor) == on, blocks);
+    }
+}
+
+#[test]
+fn a_first_tree_keeps_the_cursors_row_where_it_is() {
+    let body = "    if a {\n        call(\"aaaa bbbb cccc dddd eeee ffff\");\n    }\n";
+    let text = format!("fn f() {{\n{}}}\n", body.repeat(12));
+    let mut editor = EditorBuilder::new().build();
+    let doc = editor.open_document(glyph_core::Rope::from_str(&text), Some("/p/a.rs".into()));
+    let view = editor.open_view(doc).unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(editor.set_view_size(view, 12, 24), Ok(()));
+    assert_eq!(editor.set_view_width(view, 241.0), Ok(()));
+    editor.set_measure(Measure::cells(CELL, 4));
+    editor.set_soft_wrap(true);
+    let pos = editor.focused_document().text().line_to_char(20) + 30;
+    place(&mut editor, pos);
+    let above = |editor: &Editor| {
+        let rows = editor.view_rows(view).unwrap_or_else(|err| panic!("{err}"));
+        let top = editor.focused_view().anchor();
+        (
+            rows.depth(20),
+            rows.units_between(top, rows.row_of_pos(pos)),
+        )
+    };
+    let (none, before) = above(&editor);
+    crate::common::parse_trees(&mut editor);
+    let (depth, after) = above(&editor);
+    assert_eq!((none, depth), (0, 2));
+    assert!(after <= before && after + 8 > before, "{before} {after}");
 }

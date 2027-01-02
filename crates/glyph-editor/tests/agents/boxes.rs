@@ -449,6 +449,37 @@ fn a_view_stays_at_the_end_while_boxes_come() {
 }
 
 #[test]
+fn a_wrapped_view_stays_at_the_end_while_a_fence_streams_in() {
+    let mut talk = Talk::started();
+    talk.editor.set_measure(Measure::cells(10.0, 4));
+    talk.size(8);
+    let view = talk.view("Claude");
+    assert_eq!(talk.editor.set_view_width(view, 241.0), Ok(()));
+    let text = format!(
+        "So:\n\n```rust\nfn f() {{\n    if a {{\n        g(\"{}\");\n    }}\n}}\n```\n\nDone, as said.",
+        "word ".repeat(12)
+    );
+    let chars: Vec<char> = text.chars().collect();
+    for part in chars.chunks(7) {
+        talk.event(piece(1, &part.iter().collect::<String>()));
+        talk.boxes();
+        let rows = talk
+            .editor
+            .view_rows(view)
+            .unwrap_or_else(|err| panic!("{err}"));
+        let shown = talk.editor.view(view).unwrap_or_else(|err| panic!("{err}"));
+        let units = rows.units_between(shown.anchor(), rows.last());
+        assert!((1..=8 * 4).contains(&units), "{units} units to the end");
+    }
+    let rows = talk
+        .editor
+        .view_rows(view)
+        .unwrap_or_else(|err| panic!("{err}"));
+    let inner = (0..rows.lines()).find(|&line| rows.indent(line) == 8);
+    assert!(inner.is_some_and(|line| rows.depth(line) == 1 && rows.parts(line) > 3));
+}
+
+#[test]
 fn keys_go_to_the_edges_of_a_box() {
     let mut talk = Talk::started();
     talk.event(call("a", bash("make", "One")));

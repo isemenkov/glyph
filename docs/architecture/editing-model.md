@@ -179,9 +179,12 @@ commands. It builds on `glyph-core` for text and transactions,
   cursor (above) and a column change in `set_view_size` set a follow
   flag. Each frame, after the lines are shaped and before they are
   drawn, the binary passes the UI's measure to `Editor::follow_x(view,
-  FollowX { cursor, width, widest, cell })`: the primary cursor's block
-  edges on its line (`None` when its line is not drawn), the text
-  area's width, the widest drawn row and the cell width, all in
+  FollowX { cursor, width, inset, widest, cell })`: the primary cursor's
+  block edges on its line (`None` when its line is not drawn), the text
+  area's width, what the boxes around the cursor's line take of it at the
+  right (`inset`, change [394](../plans/changes/394-wrapped-text-inside-boxes.md):
+  the block is kept left of its box's edge), the widest drawn row with
+  what its boxes take and the cell width, all in
   logical pixels from shaping, so CJK, emoji and icons count at their
   real width. With the flag set, `left` moves as little as it can so
   the block lies inside the area with 3 cells on each side (fewer in
@@ -203,8 +206,21 @@ commands. It builds on `glyph-core` for text and transactions,
   grapheme; tabs reach the next stop from the row's start; the line
   break takes a cell after the last grapheme, which on the last row
   breaks like a grapheme but never leaves the break alone on a row.
-  Continuation rows start at x 0. Breaks are char offsets per line,
-  computed when asked and cached per view by line text hash (cleared
+  Continuation rows of a line in no box start at x 0. In code blocks
+  and the boxes of a conversation (change
+  [394](../plans/changes/394-wrapped-text-inside-boxes.md)) a line in `depth`
+  boxes wraps half a cell before the right edge of the innermost one,
+  `wrap::box_right(width, depth, cell)`: a cell in for each depth, never
+  less than a cell left. Wrapping, cutting, sideways scrolling, labels and
+  drawing all go by that function. Its continuation rows start at the
+  white space the line starts with, in whole cells and at most half of
+  its width: the `indent` of the row's `LineMap`, drawn as spaces that
+  are in neither the text nor the map's entries, so cursor, clicks,
+  selections and search count past them and copied text has none. The
+  depth comes from the kept edges of the blocks (`BlockEdges::depth`,
+  `ViewRows::depth`), the same whichever lines are asked for; a virtual row
+  has the depth of the boxes it lies in. Breaks are char offsets per line,
+  computed when asked and cached per view by line text hash and depth (cleared
   on a new width or measure, started over past 8192 lines). Since
   change [162](../plans/changes/162-screen-rows-once.md) a `ViewRows`
   also keeps each line's breaks for its own life (started over past
@@ -277,7 +293,10 @@ commands. It builds on `glyph-core` for text and transactions,
   `j` / `k` move by rows, keeping the wanted
   x in pixels from the row's start (`View::sticky_x`); line motions
   (`x`, `%`, `gh`, `gl`, `home`, `end`) stay line based. While a view
-  wraps, `left` stays 0 and sideways scrolling does nothing.
+  wraps, `left` stays 0 and sideways scrolling does nothing. Blocks
+  change how many rows a line has, so a new tree, `code-blocks` or the
+  tab width switched keep the cursor's row where it is on screen, and a
+  conversation at its end stays there (`Editor::reflows`, `reflowed`).
 - **Inline diagnostics** (change
   [136](../plans/changes/136-inline-diagnostics.md), module
   `inline_diagnostics`). `Editor::set_inline_diagnostics(InlineDiagnostics
@@ -302,10 +321,11 @@ commands. It builds on `glyph-core` for text and transactions,
   past `width - 27` moves left to it), at most 8 rows a diagnostic, the
   8th ending in `…`. Columns count cells: tabs to the next stop of
   `tab_width`, graphemes by `unicode-width`; a wrapped line counts from
-  the start of the row holding the diagnostic. Connectors and message
+  the start of the row holding the diagnostic, past its indent in a box,
+  and the rows end at the edge of the box. Connectors and message
   take `Role::Severity`. A view rebuilds its rows when the document's
   diagnostics stamp or version, its primary cursor's line (only when
-  the two thresholds differ), its width, its wrap or the settings
+  the two thresholds differ), its width, its wrap, its blocks or the settings
   change (`View::diagnostics_key`), from `take_requests`,
   `set_diagnostics`, a resize and a rewrap. While the focused view is
   in insert mode its rows are not rebuilt and keep their lines, so a
@@ -479,8 +499,8 @@ commands. It builds on `glyph-core` for text and transactions,
     shows, and `j` / `k` keep the column drawn.
   - *Tables* (`markdown_view/table.rs`): columns padded to one width by
     `unicode-width`, the alignment of the delimiter row kept; as written
-    when wider than the view, over 1 000 rows, or with a part the grammar
-    does not know.
+    when wider than the view or the box around it, over 1 000 rows, or
+    with a part the grammar does not know.
   - *Kept*: `Document::conceals` holds the lines read from the tree,
     moved by edits and dropped as highlights are (`LineStore`, shared with
     `line_spans.rs`); the labels links may name are read again only after

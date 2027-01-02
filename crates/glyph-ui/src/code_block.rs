@@ -7,7 +7,7 @@
 //! per span. A corner's square may cross several slices; each slice cuts
 //! out its piece, which names the whole square so the arc runs on.
 
-use glyph_editor::{CodeBlock, ROW_UNITS, ViewRow};
+use glyph_editor::{CodeBlock, ROW_UNITS, ViewRow, box_right};
 use glyph_render::{Corner, CornerAt, Quad, Rect, Rgba};
 
 use crate::component::{clipped, push_clipped};
@@ -18,6 +18,32 @@ pub(crate) const CORNER: f32 = 8.0;
 
 /// The width of the rule beside the cursor's block.
 const RULE_WIDTH: f32 = 2.0;
+
+/// Between a line beside a block and the block.
+const LINE_GAP: f32 = 3.0;
+
+/// What a line beside a block has on its other side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Beyond {
+    /// The gutter.
+    Gutter,
+    /// The edge of the box around the block.
+    Box,
+}
+
+/// The x and the width of a line up to `width` wide left of a block whose
+/// left edge is `left`, with `room` pixels before it: [`LINE_GAP`] from the
+/// block. With less room the gap gives way before the line does; between
+/// the edges of two boxes the line stands in the middle then.
+pub(crate) fn beside(left: f32, width: f32, room: f32, beyond: Beyond) -> (f32, f32) {
+    let width = width.min(room).max(0.0);
+    let free = room - width;
+    let gap = match beyond {
+        Beyond::Gutter => LINE_GAP.min(free),
+        Beyond::Box => LINE_GAP.min(free / 2.0),
+    };
+    (left - gap.max(0.0) - width, width)
+}
 
 /// Where a view's rows are drawn.
 pub(crate) struct Place<'a> {
@@ -50,11 +76,14 @@ struct Edge {
 impl Place<'_> {
     /// Each block's edges, in the order of `blocks`: the left a cell
     /// before its indent, at least half a cell right of the block around
-    /// it and never left of the text area; the right a cell in from the
-    /// text area's right edge per depth.
+    /// it and never left of the text area, where all boxes scrolled
+    /// sideways past their indent start; the right as [`box_right`] has it.
     #[allow(clippy::cast_precision_loss)]
     fn edges(&self, blocks: &[CodeBlock]) -> Vec<Edge> {
+        let scrolled = self.origin < self.clip.x - 0.01;
         let mut edges: Vec<Edge> = Vec::with_capacity(blocks.len());
+        // The left edges as they are without the text area's.
+        let mut lefts: Vec<f32> = Vec::with_capacity(blocks.len());
         let mut open: Vec<usize> = Vec::new();
         for (n, block) in blocks.iter().enumerate() {
             while open.last().is_some_and(|&outer| {
@@ -64,11 +93,15 @@ impl Place<'_> {
                 open.pop();
             }
             let indent = self.origin + block.indent as f32 * self.cell;
-            let mut left = (indent - self.cell).max(self.clip.x);
+            let mut at = (indent - self.cell).max(self.origin.min(self.clip.x));
+            let mut left = self.clip.x;
             if let Some(&outer) = open.last() {
-                left = left.max(edges[outer].left + self.cell / 2.0);
+                at = at.max(lefts[outer] + self.cell / 2.0);
+                left = edges[outer].left;
             }
-            let right = self.clip.x + self.clip.width - block.depth.max(1) as f32 * self.cell;
+            left = left.max(if scrolled { at.min(indent) } else { at });
+            lefts.push(at);
+            let right = self.clip.x + box_right(self.clip.width, block.depth.max(1), self.cell);
             edges.push(Edge {
                 left,
                 right,
@@ -573,17 +606,48 @@ pub(crate) fn inside(blocks: &[CodeBlock], line: usize, place: &Place<'_>) -> Op
     Some((edge.left, edge.right))
 }
 
-/// A dashed rule [`RULE_WIDTH`] wide ending one pixel left of the left
-/// edge of `cursor`, one of `blocks`, so it never covers text: in the
-/// box around it, or left of the text area where the box's edge is the
-/// text area's. On each of its drawn rows one dash three
+/// A dashed rule [`RULE_WIDTH`] wide [`beside`] `cursor`, one of `blocks`,
+/// so it never covers text: in the box around it, or in the `gutter`
+/// pixels left of the text area where the box's edge is the text area's.
+/// On each of its drawn rows one dash three
 /// quarters of a line high, an eighth of a line down, so the dashes
 /// stay put as the view scrolls.
-pub(crate) fn rule(blocks: &[CodeBlock], cursor: &CodeBlock, place: &Place<'_>) -> Vec<Rect> {
+pub(crate) fn rule(
+    blocks: &[CodeBlock],
+    cursor: &CodeBlock,
+    place: &Place<'_>,
+    gutter: f32,
+) -> Vec<Rect> {
     let Some(at) = blocks.iter().position(|block| block.lines == cursor.lines) else {
         return Vec::new();
     };
-    let left = place.edges(blocks)[at].left - 1.0 - RULE_WIDTH;
+    let edges = place.edges(blocks);
+    let left = edges[at].left;
+    let around = blocks
+        .iter()
+        .zip(&edges)
+        .filter(|(block, _)| {
+            block.depth < cursor.depth
+                && block.lines.start() <= cursor.lines.start()
+                && block.lines.end() >= cursor.lines.end()
+        })
+        .map(|(_, edge)| edge.left)
+        .fold(None, |most: Option<f32>, left| {
+            Some(most.map_or(left, |most| most.max(left)))
+        });
+    let (x, width) = if left <= place.clip.x + EPSILON {
+        beside(left, RULE_WIDTH, gutter, Beyond::Gutter)
+    } else {
+        match around {
+            Some(around) => beside(left, RULE_WIDTH, left - around, Beyond::Box),
+            None => beside(
+                left,
+                RULE_WIDTH,
+                left - place.clip.x + gutter,
+                Beyond::Gutter,
+            ),
+        }
+    };
     let last = drawn_ends(blocks)[at];
     place
         .rows
@@ -592,9 +656,9 @@ pub(crate) fn rule(blocks: &[CodeBlock], cursor: &CodeBlock, place: &Place<'_>) 
         .filter(|&(&row, _)| covers(cursor, last, row))
         .map(|(_, &y)| {
             Rect::new(
-                left,
+                x,
                 y + place.line_height / 8.0,
-                RULE_WIDTH,
+                width,
                 place.line_height * 0.75,
             )
         })
@@ -855,7 +919,7 @@ mod tests {
             Rect::new(132.0, third - 5.0, 8.0, 8.0),
             COLORS[0]
         )));
-        let ifs = rule(&blocks, &blocks[1], &rows.place());
+        let ifs = rule(&blocks, &blocks[1], &rows.place(), 10.0);
         assert_eq!(
             ifs.iter().map(|r| r.y).collect::<Vec<_>>(),
             [rows.ys[1] + 2.5, rows.ys[2] + 2.5],
@@ -965,6 +1029,42 @@ mod tests {
             .map(|(at, _, _)| at)
             .collect();
         assert_eq!(corners, [CornerAt::TopRight, CornerAt::BottomRight]);
+    }
+
+    #[test]
+    fn scrolled_sideways_boxes_past_their_indent_start_at_the_text() {
+        let rows = Drawn::plain(4);
+        let blocks = [block(0..=3, 1, 0), block(0..=3, 2, 0), block(1..=2, 3, 8)];
+        let lefts = |scrolled: f32| {
+            let place = Place {
+                origin: 100.0 - scrolled,
+                ..rows.place()
+            };
+            let edges = place.edges(&blocks);
+            edges.iter().map(|edge| edge.left).collect::<Vec<_>>()
+        };
+        assert_eq!(lefts(0.0), [100.0, 104.0, 156.0]);
+        assert_eq!(lefts(1.0), [100.0, 100.0, 155.0]);
+        assert_eq!(lefts(60.0), [100.0, 100.0, 100.0]);
+        assert_eq!(lefts(200.0), [100.0, 100.0, 100.0]);
+    }
+
+    #[test]
+    fn a_line_beside_a_block_keeps_a_gap() {
+        assert_eq!(beside(100.0, 3.0, 8.0, Beyond::Gutter), (94.0, 3.0));
+        assert_eq!(beside(100.0, 3.0, 4.0, Beyond::Gutter), (96.0, 3.0));
+        assert_eq!(beside(100.0, 3.0, 2.0, Beyond::Gutter), (98.0, 2.0));
+        assert_eq!(beside(100.0, 2.0, 40.0, Beyond::Box), (95.0, 2.0));
+        assert_eq!(beside(100.0, 2.0, 4.0, Beyond::Box), (97.0, 2.0));
+        assert_eq!(beside(100.0, 3.0, 0.0, Beyond::Gutter), (100.0, 0.0));
+    }
+
+    #[test]
+    fn a_rule_between_two_near_edges_stands_in_the_middle() {
+        let rows = Drawn::plain(3);
+        let blocks = [block(0..=2, 1, 0), block(1..=1, 2, 0)];
+        let rule = rule(&blocks, &blocks[1], &rows.place(), 8.0);
+        assert_eq!(rule, [Rect::new(101.0, rows.ys[1] + 2.5, 2.0, 15.0)]);
     }
 
     #[test]
@@ -1146,18 +1246,18 @@ mod tests {
     fn the_rule_dashes_each_row_of_the_cursors_block() {
         let rows = Drawn::new(lines(6), vec![(0, 0, 0), (0, 0, 1)]);
         let blocks = [block(0..=5, 1, 0), block(1..=4, 2, 4)];
-        let rule = rule(&blocks, &blocks[1], &rows.place());
+        let rule = rule(&blocks, &blocks[1], &rows.place(), 10.0);
         let expect: Vec<Rect> = rows.ys[1..=4]
             .iter()
-            .map(|&y| Rect::new(129.0, y + 2.5, 2.0, 15.0))
+            .map(|&y| Rect::new(127.0, y + 2.5, 2.0, 15.0))
             .collect();
         assert_eq!(rule, expect);
         let top: Vec<Rect> = rows.ys[..6]
             .iter()
-            .map(|&y| Rect::new(97.0, y + 2.5, 2.0, 15.0))
+            .map(|&y| Rect::new(95.0, y + 2.5, 2.0, 15.0))
             .collect();
-        assert_eq!(super::rule(&blocks, &blocks[0], &rows.place()), top);
+        assert_eq!(super::rule(&blocks, &blocks[0], &rows.place(), 10.0), top);
         let gone = block(9..=12, 1, 0);
-        assert_eq!(super::rule(&blocks, &gone, &rows.place()), []);
+        assert_eq!(super::rule(&blocks, &gone, &rows.place(), 10.0), []);
     }
 }

@@ -14,7 +14,7 @@ use glyph_editor::{
     HunkKind, Inlay, InlayContent, Invocation, Mode, RANK_CAP, ReadOnly, Request, Role, RoleSpan,
     SearchRequest, SemanticToken, Severity, Stage, TokenKind, VirtualRow,
 };
-use glyph_render::Rgba;
+use glyph_render::{Rect, Rgba};
 use glyph_ui::{
     HostState, LineNumbers, Minibuffer, Options, StatusBar, SyntaxStyle, TabBarMode, Theme,
 };
@@ -757,6 +757,73 @@ fn shown_inline(mut case: Case, items: Vec<Diagnostic>) -> Case {
         .unwrap_or_else(|err| panic!("{err}"));
     case.editor.take_requests();
     case
+}
+
+/// Three boxes around a line longer than the pane, with search hits,
+/// hints, a diagnostic and the selection on it, not scrolled.
+fn marked_in_boxes() -> Case {
+    let long = "abcdefghi ".repeat(12);
+    let text =
+        format!("fn f() {{\n    if a {{\n        g(\n            {long}\n        );\n    }}\n}}\n");
+    let start = text.find("abc").unwrap_or_default();
+    let case = Case::sized(&text, Some("main.rs"), (common::SIZE.0, 500.0))
+        .code_blocks()
+        .parsed()
+        .search("def")
+        .inlays(
+            (0..11)
+                .map(|n| hint(start + n * 10 + 9, Affinity::Before, ": hint"))
+                .collect(),
+        );
+    let mut case = with_diagnostics(
+        case,
+        vec![diagnostic(
+            start + 2,
+            start + 110,
+            Severity::Error,
+            "no such name",
+        )],
+    )
+    .select(Selection::single(start + 1, start + 100));
+    let view = case.editor.focused();
+    case.scene(true);
+    let _ = case.editor.scroll_view_x_to(view, 0.0);
+    case
+}
+
+#[test]
+fn all_that_is_drawn_on_a_long_line_is_cut_at_its_box() {
+    let mut case = marked_in_boxes();
+    let view = case.editor.focused();
+    let area = case.text_area(view);
+    let right = |rect: Rect| rect.x + rect.width;
+    let (layer, run, (height, cell)) = case.run_with("abcdefghi");
+    let cut = right(area) - 3.0 * cell;
+    assert!((right(run.clip) - cut).abs() < 0.01, "{:?} {cut}", run.clip);
+    let row = run.origin.1..run.origin.1 + height;
+    let marks: Vec<Rect> = layer
+        .under
+        .iter()
+        .chain(&layer.over)
+        .map(|quad| quad.rect)
+        .filter(|rect| row.contains(&(rect.y + rect.height / 2.0)) && rect.x >= area.x)
+        .filter(|rect| rect.x < area.x + area.width - 20.0 || rect.width > 8.0)
+        .collect();
+    assert!(marks.len() > 10, "{marks:?}");
+    assert!(
+        marks.iter().all(|&rect| right(rect) <= cut + 0.01),
+        "{cut} {marks:?}"
+    );
+    assert!(marks.iter().any(|&rect| (right(rect) - cut).abs() < 0.01));
+}
+
+#[test]
+fn a_line_with_less_indent_than_its_block_keeps_its_start() {
+    let text = "fn f() {\n    if a {\n        g(\"one\ntwo\");\n    }\n}\n";
+    let mut case = Case::new(text, Some("main.rs")).code_blocks().parsed();
+    let (_, run, _) = case.run_with("two");
+    let area = case.text_area(case.editor.focused());
+    assert!(run.clip.x <= area.x && (run.origin.0 - area.x).abs() < 0.01);
 }
 
 const INLINE_DIAGNOSTICS: &str = "let total = parse(input) + offset;\nlet x = 1;\nlet y = 2;\n";

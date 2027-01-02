@@ -116,6 +116,8 @@ struct Drawn {
     shown: Vec<(ViewRow, usize, usize, bool)>,
     /// Each drawn row's inlays and stand-ins; none without any.
     maps: Vec<LineMap>,
+    /// Where each drawn row in a box is cut, from the text area's left.
+    cuts: Vec<Option<f32>>,
     area: Rect,
     gutter: Rect,
     text: Rect,
@@ -229,7 +231,8 @@ impl Drawn {
 
     /// The char offset nearest `point` inside the text area; the start
     /// of the line below a virtual row. Right of a row that is not its
-    /// line's last, the row's last grapheme.
+    /// line's last, the row's last grapheme, and right of the box that cuts
+    /// a row, the last one that shows.
     fn pos(&self, editor: &Editor, shaped: &TextSystem, (x, y): (f32, f32)) -> Option<usize> {
         let document = editor.document(self.document).ok()?;
         let text = document.text().slice(..);
@@ -246,8 +249,17 @@ impl Drawn {
         let (_, start, end, last) = self.shown[n];
         let carets = shaped.visible_line(self.rows.start + n)?.carets();
         let left = editor.view(self.view).map_or(0.0, View::left);
-        let shaped = carets.offset(x - self.text.x + left);
-        let at = start + self.map(n).to_buffer(shaped).min(end - start);
+        let cut = self.cuts.get(n).copied().flatten().map(|cut| cut + left);
+        let x = x - self.text.x + left;
+        let shaped = carets.offset(cut.map_or(x, |cut| x.min(cut)));
+        let mut at = start + self.map(n).to_buffer(shaped).min(end - start);
+        if let Some(cut) = cut
+            && carets.x(self.map(n).end(end - start)) > cut
+        {
+            while at > start && carets.x(self.map(n).start(at - start)) >= cut {
+                at = prev_grapheme_boundary(text, at);
+            }
+        }
         if !last && at >= end && end > start {
             return Some(prev_grapheme_boundary(text, end));
         }
@@ -463,6 +475,12 @@ impl Panes {
             wraps: screen.wraps,
             shown: drawn,
             maps: screen.maps.clone(),
+            cuts: (0..count)
+                .map(|n| {
+                    let cut = screen.cut(n, pane.text.width, frame.cell_width);
+                    (cut < pane.text.width).then_some(cut)
+                })
+                .collect(),
             area: pane.area,
             gutter: pane.gutter,
             text: pane.text,
@@ -865,9 +883,9 @@ impl Component for Panes {
         let left = editor.view(view).ok()?.left();
         let cell = text.cell_width();
         let x = drawn.text.x - left + carets.x(drawn.map(n).start(pos - start));
-        let x = x
-            .min(drawn.text.x + drawn.text.width - cell)
-            .max(drawn.text.x);
+        let width = drawn.cuts.get(n).copied().flatten();
+        let width = width.unwrap_or(drawn.text.width);
+        let x = x.min(drawn.text.x + width - cell).max(drawn.text.x);
         let y = *drawn.ys.get(n)?;
         (y < drawn.text.y + drawn.text.height).then(|| Rect::new(x, y, cell, drawn.line_height))
     }
