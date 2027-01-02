@@ -1,0 +1,61 @@
+---
+source: crates/glyph-ui/tests/agent.rs
+expression: case.layer(3)
+---
+background #1e1f22ff
+layer 0
+  under 330.00 10.00 354.00 1.00 #43454aff
+  under 330.00 139.00 354.00 1.00 #43454aff
+  under 322.00 18.00 1.00 114.00 #43454aff
+  under 691.00 18.00 1.00 114.00 #43454aff
+  under 322.00 10.00 8.00 8.00 #43454aff corner tl square 322.00 10.00 8.00 8.00 outside #00000000
+  under 684.00 10.00 8.00 8.00 #43454aff corner tr square 684.00 10.00 8.00 8.00 outside #00000000
+  under 322.00 132.00 8.00 8.00 #43454aff corner bl square 322.00 132.00 8.00 8.00 outside #00000000
+  under 684.00 132.00 8.00 8.00 #43454aff corner br square 684.00 132.00 8.00 8.00 outside #00000000
+  under 330.00 11.00 354.00 128.00 #2b2d30ed
+  under 323.00 18.00 7.00 114.00 #2b2d30ed
+  under 684.00 18.00 7.00 114.00 #2b2d30ed
+  under 323.00 11.00 7.00 7.00 #2b2d30ed corner tl square 323.00 11.00 7.00 7.00 outside #00000000
+  under 684.00 11.00 7.00 7.00 #2b2d30ed corner tr square 684.00 11.00 7.00 7.00 outside #00000000
+  under 323.00 132.00 7.00 7.00 #2b2d30ed corner bl square 323.00 132.00 7.00 7.00 outside #00000000
+  under 684.00 132.00 7.00 7.00 #2b2d30ed corner br square 684.00 132.00 7.00 7.00 outside #00000000
+  under 331.00 41.00 4.00 4.00 #56a8f5ff corner tl square 331.00 41.00 4.00 4.00 outside #00000000
+  under 335.00 41.00 4.00 4.00 #56a8f5ff corner tr square 335.00 41.00 4.00 4.00 outside #00000000
+  under 331.00 45.00 4.00 4.00 #56a8f5ff corner bl square 331.00 45.00 4.00 4.00 outside #00000000
+  under 335.00 45.00 4.00 4.00 #56a8f5ff corner br square 335.00 45.00 4.00 4.00 outside #00000000
+  under 331.00 61.00 4.00 4.00 #56a8f5ff corner tl square 331.00 61.00 4.00 4.00 outside #00000000
+  under 335.00 61.00 4.00 4.00 #56a8f5ff corner tr square 335.00 61.00 4.00 4.00 outside #00000000
+  under 331.00 65.00 4.00 4.00 #56a8f5ff corner bl square 331.00 65.00 4.00 4.00 outside #00000000
+  under 335.00 65.00 4.00 4.00 #56a8f5ff corner br square 335.00 65.00 4.00 4.00 outside #00000000
+  under 331.00 101.00 4.00 4.00 #73bd79ff corner tl square 331.00 101.00 4.00 4.00 outside #00000000
+  under 335.00 101.00 4.00 4.00 #73bd79ff corner tr square 335.00 101.00 4.00 4.00 outside #00000000
+  under 331.00 105.00 4.00 4.00 #73bd79ff corner bl square 331.00 105.00 4.00 4.00 outside #00000000
+  under 335.00 105.00 4.00 4.00 #73bd79ff corner br square 335.00 105.00 4.00 4.00 outside #00000000
+  under 331.00 121.00 4.00 4.00 #f75464ff corner tl square 331.00 121.00 4.00 4.00 outside #00000000
+  under 335.00 121.00 4.00 4.00 #f75464ff corner tr square 335.00 121.00 4.00 4.00 outside #00000000
+  under 331.00 125.00 4.00 4.00 #f75464ff corner bl square 331.00 125.00 4.00 4.00 outside #00000000
+  under 335.00 125.00 4.00 4.00 #f75464ff corner br square 335.00 125.00 4.00 4.00 outside #00000000
+  text 8..9 at 330.40 15.00 clip 322.00 10.00 370.00 130.00 #bcbec4ff
+    0 "2 in background · 1 done · 1 failed"
+  text 9..10 at 683.20 15.00 clip 322.00 10.00 370.00 130.00 #bcbec4ff
+    1 ""
+  text 10..11 at 330.40 35.00 clip 322.00 10.00 370.00 130.00 #bcbec4ff
+    2 "  Serve the docs"
+  text 11..12 at 641.20 35.00 clip 322.00 10.00 370.00 130.00 #969aa2ff
+    3 "12:40"
+  text 12..13 at 330.40 55.00 clip 322.00 10.00 370.00 130.00 #bcbec4ff
+    4 "  Find the callers"
+  text 13..14 at 649.60 55.00 clip 322.00 10.00 370.00 130.00 #969aa2ff
+    5 "1:00"
+  text 14..15 at 330.40 75.00 clip 322.00 10.00 370.00 130.00 #969aa2ff
+    6 "  Reading progress.rs"
+  text 15..16 at 683.20 75.00 clip 322.00 10.00 370.00 130.00 #bcbec4ff
+    7 ""
+  text 16..17 at 330.40 95.00 clip 322.00 10.00 370.00 130.00 #bcbec4ff
+    8 "  Build it"
+  text 17..18 at 599.20 95.00 clip 322.00 10.00 370.00 130.00 #969aa2ff
+    9 "done  0:20"
+  text 18..19 at 330.40 115.00 clip 322.00 10.00 370.00 130.00 #bcbec4ff
+    10 "  Run the tests"
+  text 19..20 at 582.40 115.00 clip 322.00 10.00 370.00 130.00 #f75464ff
+    11 "failed  1:00"

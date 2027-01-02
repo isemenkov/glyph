@@ -14,6 +14,7 @@ use crate::error::EditorError;
 use crate::mode::Mode;
 use crate::picker::{ActionId, Cell, CellStyle, Item, Items, Picker, PickerKind, Target};
 use crate::prompt::{Prompt, PromptKind};
+use crate::view::ViewId;
 
 /// Before the number and the task in the id of a request to stop one.
 pub(super) const TASK_ID: &str = "glyph-task-";
@@ -161,9 +162,16 @@ impl Editor {
 
     fn go_to_agent_task(&mut self, conversation: u64, call: Option<String>) {
         self.go_to_agent(conversation);
+        let open = self.agents.open.as_ref();
+        let view = open.and_then(|open| self.view_here(open.document));
+        self.show_agent_task(view, call);
+    }
+
+    /// Goes to the row of `call` of the current conversation in `view`.
+    pub(super) fn show_agent_task(&mut self, view: Option<ViewId>, call: Option<String>) {
         let row = self.agents.open.as_ref().and_then(|open| {
             let place = open.transcript.place(&Key::Call(call?))?;
-            Some((self.view_here(open.document)?, place.start))
+            Some((view?, place.start))
         });
         let Some((view, start)) = row else {
             self.set_message("the conversation has no row for it");

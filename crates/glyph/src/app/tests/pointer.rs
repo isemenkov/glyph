@@ -486,3 +486,57 @@ fn the_status_box_lets_the_wheel_through_and_opens_the_usage_page() {
         .map(glyph_editor::View::document);
     assert_eq!(shown.ok(), page);
 }
+
+#[test]
+fn the_box_with_the_tasks_lets_the_wheel_through_and_goes_to_a_task() {
+    let init = r#"{"type":"system","subtype":"init","cwd":"/w","session_id":"s","model":"m","permissionMode":"default","claude_code_version":"2.1.358"}"#;
+    let serve = r#"{"type":"assistant","message":{"id":"c","model":"m","role":"assistant","content":[{"type":"tool_use","id":"a","name":"Bash","input":{"command":"serve","description":"Serve it","run_in_background":true}}]},"parent_tool_use_id":null}"#;
+    let listed = r#"{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"t","description":"serve"}]}"#;
+    let started = r#"{"type":"system","subtype":"task_started","task_id":"t","tool_use_id":"a","description":"serve","is_backgrounded":true}"#;
+    let lines = r"line\n\n".repeat(80);
+    let text = format!(
+        r#"{{"type":"assistant","message":{{"id":"m","model":"m","role":"assistant","content":[{{"type":"text","text":"{lines}"}}]}},"parent_tool_use_id":null}}"#
+    );
+    let done = r#"{"type":"result","subtype":"success","is_error":false,"result":""}"#;
+    let mut bench = Setup::new()
+        .program(
+            "claude",
+            &format!("read -r line\nread -r line\ncat <<'EOF'\n{init}\n{serve}\n{listed}\n{started}\n{text}\n{done}\nEOF\ncat > /dev/null\n"),
+        )
+        .file("a.txt")
+        .opened("a.txt");
+    bench.keys("space i n");
+    bench.until("the trust question", |bench| {
+        bench.prompts(|kind| *kind == PromptKind::AgentTrust)
+    });
+    bench.keys("y i");
+    bench.text("hi");
+    bench.keys("ret");
+    bench.until("the answer", |bench| {
+        let mut docs = bench.app.editor.documents();
+        docs.any(|(_, doc)| doc.text().len_lines() > 100)
+    });
+    bench.keys("esc");
+    let at = bench.find(|hit| matches!(hit, Hit::AgentTasks { task: Some(_), .. }));
+    let Hit::AgentTasks { view, .. } = bench.app.compositor.hit(
+        &bench.app.editor,
+        bench.app.text.as_ref().unwrap_or_else(|| panic!("no text")),
+        at,
+    ) else {
+        panic!("no box");
+    };
+    let top = |bench: &Bench| {
+        let view = bench.app.editor.view(view);
+        view.map_or(0, glyph_editor::View::top)
+    };
+    bench.point(at);
+    let before = top(&bench);
+    bench.event(notch(3.0));
+    assert!(top(&bench) < before, "{before}");
+    bench.click(at);
+    assert_eq!(bench.app.editor.focused(), view);
+    let doc = bench.app.editor.focused_document();
+    let head = bench.app.editor.focused_view().selection().primary().from();
+    let line = doc.text().line(doc.text().char_to_line(head)).to_string();
+    assert!(line.starts_with("- Serve it"), "{line}");
+}

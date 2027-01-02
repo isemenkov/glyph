@@ -89,6 +89,11 @@ const KEYS: &[(&str, SettingValues, &str)] = &[
         Switch,
         "Show how Claude stands and its limits in a box over a conversation",
     ),
+    (
+        "agent-tasks-box",
+        Switch,
+        "Show what Claude runs in the background in a box over a conversation",
+    ),
     ("mouse", Switch, "Pointer buttons and the wheel work"),
     (
         "scroll-lines",

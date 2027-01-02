@@ -26,6 +26,8 @@ pub(crate) struct Settings {
     color_preview: bool,
     /// Whether `agent-status` is on.
     agent_status: bool,
+    /// Whether `agent-tasks-box` is on.
+    agent_tasks_box: bool,
     /// Whether `[lsp] semantic-tokens` is on.
     semantic_tokens: bool,
     /// Whether `[lsp] inlay-hints` is on.
@@ -58,6 +60,7 @@ impl Default for Settings {
             primary_selection: true,
             color_preview: true,
             agent_status: false,
+            agent_tasks_box: false,
             semantic_tokens: true,
             inlay_hints: false,
             code_lens: true,
@@ -183,6 +186,14 @@ impl Settings {
 
     pub(crate) const fn set_agent_status(&mut self, on: bool) {
         self.agent_status = on;
+    }
+
+    pub(crate) const fn agent_tasks_box(&self) -> bool {
+        self.agent_tasks_box
+    }
+
+    pub(crate) const fn set_agent_tasks_box(&mut self, on: bool) {
+        self.agent_tasks_box = on;
     }
 
     pub(crate) const fn breadcrumbs(&self) -> bool {

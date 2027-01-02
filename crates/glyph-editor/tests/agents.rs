@@ -35,6 +35,7 @@ mod status_box;
 mod step_row;
 mod stop;
 mod talk;
+mod tasks_box;
 mod usage;
 mod views;
 

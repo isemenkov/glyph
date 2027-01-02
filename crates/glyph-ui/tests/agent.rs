@@ -8,7 +8,7 @@ use common::Case;
 use glyph_agent::{
     Action, ChangedFile, ChangedLine, Changes as FileChanges, End, Event, FailureKind, Fate, Fill,
     Keep, LimitState, Limits, Login, Mode, Part, Piece, Plan, PlanUse, Question, Reader, Rule,
-    Session, Span, Step, Task, Text, Tool, ToolCall, ToolResult, Usage, Window,
+    Session, Span, Step, Task, TaskEnd, Text, Tool, ToolCall, ToolResult, Usage, Window,
 };
 use glyph_config::{AgentAccount, Key, KeyCode, Modifiers};
 use glyph_core::Rope;
@@ -1318,4 +1318,113 @@ fn the_pointer_finds_the_status_box_and_what_is_beside_it() {
         case.hit((right - 4.0, top + 40.0)),
         Hit::Scrollbar { .. }
     ));
+}
+
+/// Starts `Serve the docs`, a helper agent with a step, and two that end: one
+/// done and one failed.
+fn start_tasks(case: &mut Case) {
+    let task = |id: &str, what: &str| Task {
+        id: id.to_owned(),
+        what: what.to_owned(),
+        ambient: false,
+    };
+    let (serve, find) = (
+        task("a", "Serve the docs"),
+        task("h", "helper agent: Find the callers"),
+    );
+    let (build, test) = (task("b", "Build it"), task("t", "Run the tests"));
+    let ended = |id: &str, how| Event::TaskEnded {
+        task: id.to_owned(),
+        call: None,
+        how: Some(how),
+    };
+    let step = Event::TaskStep {
+        task: "h".to_owned(),
+        what: "Reading progress.rs".to_owned(),
+    };
+    let now = Instant::now() + Duration::from_secs(5);
+    for (event, seconds) in [
+        (Event::Tasks(vec![serve.clone()]), 0),
+        (
+            Event::Tasks(vec![serve.clone(), find.clone(), build, test]),
+            700,
+        ),
+        (step, 700),
+        (ended("b", TaskEnd::Done), 720),
+        (ended("t", TaskEnd::Failed), 760),
+        (Event::Tasks(vec![serve, find]), 760),
+    ] {
+        let now = now + Duration::from_secs(seconds);
+        case.editor.agent_events(1, vec![event], now);
+    }
+}
+
+fn with_both(size: (f32, f32)) -> Case {
+    let mut case = with_status(size);
+    case.editor.set_agent_tasks_box(true);
+    start_tasks(&mut case);
+    let view = conversation_view(&case);
+    case.editor
+        .scroll_view_to(view, 0)
+        .unwrap_or_else(|err| panic!("{err}"));
+    case
+}
+
+#[test]
+fn the_box_with_the_tasks_under_the_status_box() {
+    assert_snapshot!(with_both((700.0, 760.0)).layer(3));
+}
+
+#[test]
+fn the_box_with_the_tasks_alone() {
+    let mut case = conversation_in((700.0, 560.0)).with_agent_tasks();
+    start_tasks(&mut case);
+    assert_snapshot!(case.layer(3));
+}
+
+#[test]
+fn the_box_with_the_tasks_in_less_and_less_room() {
+    let mut boxes = Vec::new();
+    for size in [
+        (700.0, 400.0),
+        (700.0, 340.0),
+        (700.0, 300.0),
+        (360.0, 560.0),
+    ] {
+        let mut case = conversation_in(size).with_agent_tasks();
+        start_tasks(&mut case);
+        boxes.push(format!("{size:?}\n{}", case.layer(3)));
+    }
+    assert_snapshot!(boxes.join("\n"));
+}
+
+#[test]
+fn the_pointer_finds_each_task() {
+    let mut case = with_both((700.0, 760.0));
+    case.scene(true);
+    let view = conversation_view(&case);
+    let area = case.text_area(view);
+    let x = area.x + area.width - 60.0;
+    let hits: Vec<Hit> = (0..320_u16)
+        .map(|y| case.hit((x, area.y + f32::from(y))))
+        .collect();
+    let mut found: Vec<Option<u64>> = hits
+        .iter()
+        .filter_map(|hit| match hit {
+            Hit::AgentTasks { view: of, task } if *of == view => Some(*task),
+            _ => None,
+        })
+        .collect();
+    found.dedup();
+    let shown = case.editor.agent_tasks_box(view);
+    let mut tasks = shown.map_or_default(|shown| shown.tasks);
+    assert_eq!(tasks.len(), 6);
+    tasks.dedup();
+    assert_eq!(found, tasks);
+    let first = |wanted: fn(&Hit) -> bool| hits.iter().position(wanted);
+    let status = first(|hit| matches!(hit, Hit::AgentStatus { .. }));
+    let box_of_tasks = first(|hit| matches!(hit, Hit::AgentTasks { .. }));
+    assert!(status < box_of_tasks, "{status:?} {box_of_tasks:?}");
+    let between = box_of_tasks.map(|y| hits[y - 1]);
+    assert!(matches!(between, Some(Hit::Text { .. })), "{between:?}");
 }

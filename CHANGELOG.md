@@ -4,6 +4,17 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.12] - 2027-01-02 (untagged)
+
+### Added
+
+- A box over a conversation with Claude, under the one with the status, lists
+  the commands and helper agents it runs in the background: what each is, how
+  long it runs, what a helper agent does now, and until the next prompt which
+  were done, failed or stopped. A click on one goes to its row.
+  `toggle_agent_tasks_box` (`space t t`) hides or shows it, and
+  `agent-tasks-box = false` in `config.toml` turns it off.
+
 ## [0.14.11] - 2027-01-02 (untagged)
 
 ### Fixed

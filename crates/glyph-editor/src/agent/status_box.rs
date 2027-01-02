@@ -12,6 +12,7 @@ use super::conversation::Key;
 use super::look::AgentTone;
 use super::progress::{self, Over};
 use super::report::Standing;
+use super::tasks_box::AgentTasksBox;
 use super::usage::{self, Known, used};
 use super::{AgentPart, Conversation, State, page};
 use crate::command::Context;
@@ -36,6 +37,8 @@ const SHORT_TIME: usize = 7;
 const MODEL: usize = 12;
 /// Cells beside the text and between the box and the scrollbar.
 const AROUND: usize = 4;
+/// Cells of a box with everything.
+pub(super) const WIDE: usize = LABEL + PERCENT + 1 + BAR + 1 + LONG_TIME;
 const WARNS: f64 = 0.75;
 const FULL: f64 = 0.9;
 
@@ -78,10 +81,12 @@ pub struct AgentStatusBar {
 pub(super) struct Boxes {
     /// What the command chose for this run, over the setting.
     on: Option<bool>,
+    /// The same for the box with the tasks.
+    pub(super) tasks_on: Option<bool>,
     /// The conversations whose box is in view, their limits asked for.
     asked: BTreeSet<u64>,
     /// The boxes as last told to be drawn.
-    told: Vec<(ViewId, AgentStatusBox)>,
+    told: Vec<(ViewId, Option<AgentStatusBox>, Option<AgentTasksBox>)>,
 }
 
 impl Boxes {
@@ -170,6 +175,11 @@ pub(super) fn limit_tone(share: Option<f64>, state: Option<LimitState>, old: boo
 
 pub(super) fn padded(text: &str, cells: usize) -> String {
     format!("{text}{:1$}", "", cells.saturating_sub(text.width()))
+}
+
+/// Whether a box of `cells` leaves enough of the view's width free.
+pub(super) const fn is_narrow_enough(cells: usize, view: &View) -> bool {
+    4 * (cells + AROUND) <= 3 * view.width
 }
 
 fn counted(count: u64, one: &str) -> String {
@@ -342,9 +352,11 @@ impl Editor {
 
     /// The conversation the view shows, if it is to have a box.
     fn boxed(&self, view: ViewId) -> Option<(&Conversation, &View)> {
-        if !self.agent_status_on() {
-            return None;
-        }
+        self.agent_status_on().then(|| self.conversation_in(view))?
+    }
+
+    /// The conversation the view shows.
+    pub(super) fn conversation_in(&self, view: ViewId) -> Option<(&Conversation, &View)> {
         let view = self.views.get(&view)?;
         let part = self.documents.get(&view.document)?.agent;
         if part != Some(AgentPart::Conversation) {
@@ -357,22 +369,36 @@ impl Editor {
         Some((open, view))
     }
 
+    /// The status box of the view, if it has one.
+    pub(super) fn status_box_over(&self, view: ViewId) -> Option<AgentStatusBox> {
+        let (open, view) = self.boxed(view)?;
+        Some(self.box_in(open, view)?.1)
+    }
+
     fn box_in(&self, open: &Conversation, view: &View) -> Option<(Form, AgentStatusBox)> {
         let now = usage::now();
         let (form, shown) = [Form::Whole, Form::Bars, Form::Short, Form::Row]
             .into_iter()
-            .map(|form| (form, self.box_as(open, form, now)))
+            .map(|form| (form, self.box_as(open, form, now, false)))
             .find(|(_, shown)| {
-                4 * (shown.cells + AROUND) <= 3 * view.width
-                    && 2 * (shown.rows.len() + 1) <= view.height
+                is_narrow_enough(shown.cells, view) && 2 * (shown.rows.len() + 1) <= view.height
             })?;
-        (!self.covers_question(open, view, shown.rows.len())).then_some((form, shown))
+        if self.covers_question(open, view, shown.rows.len()) {
+            return None;
+        }
+        let counts = form == Form::Whole
+            && open.progress.working_tasks() > 0
+            && self.tasks_box_in(open, view, Some(&shown)).is_none();
+        if counts {
+            return Some((form, self.box_as(open, form, now, true)));
+        }
+        Some((form, shown))
     }
 
     /// Whether a box of `rows` rows reaches over one of a question. With its
     /// edges it is one row higher; gaps between the rows of the view only
     /// move them down, away from it.
-    fn covers_question(&self, open: &Conversation, view: &View, rows: usize) -> bool {
+    pub(super) fn covers_question(&self, open: &Conversation, view: &View, rows: usize) -> bool {
         let Some(layout) = self.layout_of(view) else {
             return false;
         };
@@ -386,7 +412,9 @@ impl Editor {
             })
     }
 
-    fn box_as(&self, open: &Conversation, form: Form, now: u64) -> AgentStatusBox {
+    /// The box in this form, with how many tasks there are in the background
+    /// if it `counts` them.
+    fn box_as(&self, open: &Conversation, form: Form, now: u64, counts: bool) -> AgentStatusBox {
         let known = self.known_of(open);
         let gauges = open.gauges(known, now);
         let worked = self.agents.clock;
@@ -436,10 +464,7 @@ impl Editor {
         }
         let mut rows = vec![first];
         if form == Form::Whole {
-            let tasks = match open.progress.working_tasks() {
-                0 => None,
-                count => Some(format!("{count} in background")),
-            };
+            let tasks = counts.then(|| format!("{} in background", open.progress.working_tasks()));
             let parts: Vec<String> = open
                 .model
                 .as_deref()
@@ -502,11 +527,15 @@ impl Editor {
     }
 
     /// Whether a box says something else than at the last call.
-    pub(super) fn status_boxes_changed(&mut self) -> bool {
-        let shown: Vec<(ViewId, AgentStatusBox)> = self
+    pub(super) fn agent_boxes_changed(&mut self) -> bool {
+        let shown: Vec<_> = self
             .views
             .keys()
-            .filter_map(|&view| Some((view, self.agent_status_box(view)?)))
+            .map(|&view| {
+                let status = self.agent_status_box(view);
+                (view, status, self.agent_tasks_box(view))
+            })
+            .filter(|(_, status, tasks)| status.is_some() || tasks.is_some())
             .collect();
         let changed = shown != self.agents.boxes.told;
         self.agents.boxes.told = shown;

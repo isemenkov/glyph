@@ -1,0 +1,139 @@
+---
+source: crates/glyph-ui/tests/agent.rs
+expression: "with_both((700.0, 760.0)).layer(3)"
+---
+background #1e1f22ff
+layer 0
+  under 313.00 10.00 370.00 1.00 #43454aff
+  under 313.00 139.00 370.00 1.00 #43454aff
+  under 305.00 18.00 1.00 114.00 #43454aff
+  under 690.00 18.00 1.00 114.00 #43454aff
+  under 305.00 10.00 8.00 8.00 #43454aff corner tl square 305.00 10.00 8.00 8.00 outside #00000000
+  under 683.00 10.00 8.00 8.00 #43454aff corner tr square 683.00 10.00 8.00 8.00 outside #00000000
+  under 305.00 132.00 8.00 8.00 #43454aff corner bl square 305.00 132.00 8.00 8.00 outside #00000000
+  under 683.00 132.00 8.00 8.00 #43454aff corner br square 683.00 132.00 8.00 8.00 outside #00000000
+  under 313.00 11.00 370.00 128.00 #2b2d30ed
+  under 306.00 18.00 7.00 114.00 #2b2d30ed
+  under 683.00 18.00 7.00 114.00 #2b2d30ed
+  under 306.00 11.00 7.00 7.00 #2b2d30ed corner tl square 306.00 11.00 7.00 7.00 outside #00000000
+  under 683.00 11.00 7.00 7.00 #2b2d30ed corner tr square 683.00 11.00 7.00 7.00 outside #00000000
+  under 306.00 132.00 7.00 7.00 #2b2d30ed corner bl square 306.00 132.00 7.00 7.00 outside #00000000
+  under 683.00 132.00 7.00 7.00 #2b2d30ed corner br square 683.00 132.00 7.00 7.00 outside #00000000
+  under 314.00 21.00 4.00 4.00 #969aa2ff corner tl square 314.00 21.00 4.00 4.00 outside #00000000
+  under 318.00 21.00 4.00 4.00 #969aa2ff corner tr square 318.00 21.00 4.00 4.00 outside #00000000
+  under 314.00 25.00 4.00 4.00 #969aa2ff corner bl square 314.00 25.00 4.00 4.00 outside #00000000
+  under 318.00 25.00 4.00 4.00 #969aa2ff corner br square 318.00 25.00 4.00 4.00 outside #00000000
+  under 400.50 62.00 94.00 7.00 #969aa240
+  under 397.00 62.00 3.50 3.50 #969aa240 corner tl square 397.00 62.00 3.50 3.50 outside #00000000
+  under 494.50 62.00 3.50 3.50 #969aa240 corner tr square 494.50 62.00 3.50 3.50 outside #00000000
+  under 397.00 65.50 3.50 3.50 #969aa240 corner bl square 397.00 65.50 3.50 3.50 outside #00000000
+  under 494.50 65.50 3.50 3.50 #969aa240 corner br square 494.50 65.50 3.50 3.50 outside #00000000
+  under 400.50 82.00 94.00 7.00 #969aa240
+  under 397.00 82.00 3.50 3.50 #969aa240 corner tl square 397.00 82.00 3.50 3.50 outside #00000000
+  under 494.50 82.00 3.50 3.50 #969aa240 corner tr square 494.50 82.00 3.50 3.50 outside #00000000
+  under 397.00 85.50 3.50 3.50 #969aa240 corner bl square 397.00 85.50 3.50 3.50 outside #00000000
+  under 494.50 85.50 3.50 3.50 #969aa240 corner br square 494.50 85.50 3.50 3.50 outside #00000000
+  under 400.50 82.00 72.00 7.00 #f2c55cff
+  under 397.00 82.00 3.50 3.50 #f2c55cff corner tl square 397.00 82.00 3.50 3.50 outside #00000000
+  under 472.50 82.00 3.50 3.50 #f2c55cff corner tr square 472.50 82.00 3.50 3.50 outside #00000000
+  under 397.00 85.50 3.50 3.50 #f2c55cff corner bl square 397.00 85.50 3.50 3.50 outside #00000000
+  under 472.50 85.50 3.50 3.50 #f2c55cff corner br square 472.50 85.50 3.50 3.50 outside #00000000
+  under 400.50 102.00 94.00 7.00 #969aa240
+  under 397.00 102.00 3.50 3.50 #969aa240 corner tl square 397.00 102.00 3.50 3.50 outside #00000000
+  under 494.50 102.00 3.50 3.50 #969aa240 corner tr square 494.50 102.00 3.50 3.50 outside #00000000
+  under 397.00 105.50 3.50 3.50 #969aa240 corner bl square 397.00 105.50 3.50 3.50 outside #00000000
+  under 494.50 105.50 3.50 3.50 #969aa240 corner br square 494.50 105.50 3.50 3.50 outside #00000000
+  under 400.50 102.00 86.00 7.00 #f75464ff
+  under 397.00 102.00 3.50 3.50 #f75464ff corner tl square 397.00 102.00 3.50 3.50 outside #00000000
+  under 486.50 102.00 3.50 3.50 #f75464ff corner tr square 486.50 102.00 3.50 3.50 outside #00000000
+  under 397.00 105.50 3.50 3.50 #f75464ff corner bl square 397.00 105.50 3.50 3.50 outside #00000000
+  under 486.50 105.50 3.50 3.50 #f75464ff corner br square 486.50 105.50 3.50 3.50 outside #00000000
+  under 400.50 122.00 94.00 7.00 #969aa240
+  under 397.00 122.00 3.50 3.50 #969aa240 corner tl square 397.00 122.00 3.50 3.50 outside #00000000
+  under 494.50 122.00 3.50 3.50 #969aa240 corner tr square 494.50 122.00 3.50 3.50 outside #00000000
+  under 397.00 125.50 3.50 3.50 #969aa240 corner bl square 397.00 125.50 3.50 3.50 outside #00000000
+  under 494.50 125.50 3.50 3.50 #969aa240 corner br square 494.50 125.50 3.50 3.50 outside #00000000
+  under 400.50 122.00 24.00 7.00 #56a8f5ff
+  under 397.00 122.00 3.50 3.50 #56a8f5ff corner tl square 397.00 122.00 3.50 3.50 outside #00000000
+  under 424.50 122.00 3.50 3.50 #56a8f5ff corner tr square 424.50 122.00 3.50 3.50 outside #00000000
+  under 397.00 125.50 3.50 3.50 #56a8f5ff corner bl square 397.00 125.50 3.50 3.50 outside #00000000
+  under 424.50 125.50 3.50 3.50 #56a8f5ff corner br square 424.50 125.50 3.50 3.50 outside #00000000
+  under 313.00 150.00 370.00 1.00 #43454aff
+  under 313.00 279.00 370.00 1.00 #43454aff
+  under 305.00 158.00 1.00 114.00 #43454aff
+  under 690.00 158.00 1.00 114.00 #43454aff
+  under 305.00 150.00 8.00 8.00 #43454aff corner tl square 305.00 150.00 8.00 8.00 outside #00000000
+  under 683.00 150.00 8.00 8.00 #43454aff corner tr square 683.00 150.00 8.00 8.00 outside #00000000
+  under 305.00 272.00 8.00 8.00 #43454aff corner bl square 305.00 272.00 8.00 8.00 outside #00000000
+  under 683.00 272.00 8.00 8.00 #43454aff corner br square 683.00 272.00 8.00 8.00 outside #00000000
+  under 313.00 151.00 370.00 128.00 #2b2d30ed
+  under 306.00 158.00 7.00 114.00 #2b2d30ed
+  under 683.00 158.00 7.00 114.00 #2b2d30ed
+  under 306.00 151.00 7.00 7.00 #2b2d30ed corner tl square 306.00 151.00 7.00 7.00 outside #00000000
+  under 683.00 151.00 7.00 7.00 #2b2d30ed corner tr square 683.00 151.00 7.00 7.00 outside #00000000
+  under 306.00 272.00 7.00 7.00 #2b2d30ed corner bl square 306.00 272.00 7.00 7.00 outside #00000000
+  under 683.00 272.00 7.00 7.00 #2b2d30ed corner br square 683.00 272.00 7.00 7.00 outside #00000000
+  under 314.00 181.00 4.00 4.00 #56a8f5ff corner tl square 314.00 181.00 4.00 4.00 outside #00000000
+  under 318.00 181.00 4.00 4.00 #56a8f5ff corner tr square 318.00 181.00 4.00 4.00 outside #00000000
+  under 314.00 185.00 4.00 4.00 #56a8f5ff corner bl square 314.00 185.00 4.00 4.00 outside #00000000
+  under 318.00 185.00 4.00 4.00 #56a8f5ff corner br square 318.00 185.00 4.00 4.00 outside #00000000
+  under 314.00 201.00 4.00 4.00 #56a8f5ff corner tl square 314.00 201.00 4.00 4.00 outside #00000000
+  under 318.00 201.00 4.00 4.00 #56a8f5ff corner tr square 318.00 201.00 4.00 4.00 outside #00000000
+  under 314.00 205.00 4.00 4.00 #56a8f5ff corner bl square 314.00 205.00 4.00 4.00 outside #00000000
+  under 318.00 205.00 4.00 4.00 #56a8f5ff corner br square 318.00 205.00 4.00 4.00 outside #00000000
+  under 314.00 241.00 4.00 4.00 #73bd79ff corner tl square 314.00 241.00 4.00 4.00 outside #00000000
+  under 318.00 241.00 4.00 4.00 #73bd79ff corner tr square 318.00 241.00 4.00 4.00 outside #00000000
+  under 314.00 245.00 4.00 4.00 #73bd79ff corner bl square 314.00 245.00 4.00 4.00 outside #00000000
+  under 318.00 245.00 4.00 4.00 #73bd79ff corner br square 318.00 245.00 4.00 4.00 outside #00000000
+  under 314.00 261.00 4.00 4.00 #f75464ff corner tl square 314.00 261.00 4.00 4.00 outside #00000000
+  under 318.00 261.00 4.00 4.00 #f75464ff corner tr square 318.00 261.00 4.00 4.00 outside #00000000
+  under 314.00 265.00 4.00 4.00 #f75464ff corner bl square 314.00 265.00 4.00 4.00 outside #00000000
+  under 318.00 265.00 4.00 4.00 #f75464ff corner br square 318.00 265.00 4.00 4.00 outside #00000000
+  text 32..33 at 313.40 15.00 clip 305.00 10.00 386.00 130.00 #969aa2ff
+    0 "  stopped"
+  text 33..34 at 649.40 15.00 clip 305.00 10.00 386.00 130.00 #bcbec4ff
+    1 "work"
+  text 34..35 at 313.40 35.00 clip 305.00 10.00 386.00 130.00 #bcbec4ff
+    2 "Opus 5.6 · manual"
+  text 35..36 at 683.00 35.00 clip 305.00 10.00 386.00 130.00 #bcbec4ff
+    3 ""
+  text 36..37 at 313.40 55.00 clip 305.00 10.00 386.00 130.00 #bcbec4ff
+    4 "5h                         "
+  text 37..38 at 641.00 55.00 clip 305.00 10.00 386.00 130.00 #969aa2ff
+    5 "reset"
+  text 38..39 at 313.40 75.00 clip 305.00 10.00 386.00 130.00 #bcbec4ff
+    6 "week                    78%"
+  text 39..40 at 565.40 75.00 clip 305.00 10.00 386.00 130.00 #969aa2ff
+    7 "1 day, 5 hours"
+  text 40..41 at 313.40 95.00 clip 305.00 10.00 386.00 130.00 #bcbec4ff
+    8 "week Opus               92%"
+  text 41..42 at 565.40 95.00 clip 305.00 10.00 386.00 130.00 #969aa2ff
+    9 "1 day, 5 hours"
+  text 42..43 at 313.40 115.00 clip 305.00 10.00 386.00 130.00 #bcbec4ff
+    10 "context                 31%"
+  text 43..44 at 683.00 115.00 clip 305.00 10.00 386.00 130.00 #969aa2ff
+    11 ""
+  text 44..45 at 313.40 155.00 clip 305.00 150.00 386.00 130.00 #bcbec4ff
+    12 "2 in background · 1 done · 1 failed"
+  text 45..46 at 683.00 155.00 clip 305.00 150.00 386.00 130.00 #bcbec4ff
+    13 ""
+  text 46..47 at 313.40 175.00 clip 305.00 150.00 386.00 130.00 #bcbec4ff
+    14 "  Serve the docs"
+  text 47..48 at 641.00 175.00 clip 305.00 150.00 386.00 130.00 #969aa2ff
+    15 "12:40"
+  text 48..49 at 313.40 195.00 clip 305.00 150.00 386.00 130.00 #bcbec4ff
+    16 "  Find the callers"
+  text 49..50 at 649.40 195.00 clip 305.00 150.00 386.00 130.00 #969aa2ff
+    17 "1:00"
+  text 50..51 at 313.40 215.00 clip 305.00 150.00 386.00 130.00 #969aa2ff
+    18 "  Reading progress.rs"
+  text 51..52 at 683.00 215.00 clip 305.00 150.00 386.00 130.00 #bcbec4ff
+    19 ""
+  text 52..53 at 313.40 235.00 clip 305.00 150.00 386.00 130.00 #bcbec4ff
+    20 "  Build it"
+  text 53..54 at 599.00 235.00 clip 305.00 150.00 386.00 130.00 #969aa2ff
+    21 "done  0:20"
+  text 54..55 at 313.40 255.00 clip 305.00 150.00 386.00 130.00 #bcbec4ff
+    22 "  Run the tests"
+  text 55..56 at 582.20 255.00 clip 305.00 150.00 386.00 130.00 #f75464ff
+    23 "failed  1:00"

@@ -398,7 +398,8 @@ corner of each view of a conversation, on by default (`agent-status`,
 `toggle_agent_status`).
 
 - **What it says**: how the agent stands and the account, where accounts are
-  told apart; model, mode and tasks in the background; a bar with the share
+  told apart; model and mode, and how many tasks run in the background unless
+  [their box](#the-box-with-the-tasks) is shown; a bar with the share
   used and the time until the reset for the five hours, the week and a weekly
   limit of the model in use; a bar for the context. `Editor::agent_status_box`
   gives the rows, `glyph-ui` draws them.
@@ -423,6 +424,32 @@ corner of each view of a conversation, on by default (`agent-status`,
   conversation.
 - **Waking up**: `activity_deadline` is the next change of a time in a box in
   view, each second only for a turn or a timer.
+
+### The box with the tasks
+
+`agent/tasks_box.rs`, drawn by `agent_status.rs` in `glyph-ui`, change
+[393](../plans/changes/393-agent-tasks-box.md). What runs [in the
+background](#in-the-background) in one box half a row under the status box and
+as wide, at least 20 cells, or in its place when there is none. On by default
+(`agent-tasks-box`, `toggle_agent_tasks_box`).
+
+- **The first row** counts those that run, then those `done`, `failed`,
+  `stopped`, `paused`, and `ended` when nobody said how.
+- **A task** has a dot in the color of how it stands, its purpose, the calls
+  of a helper agent and its time, the running ones first, the oldest first. A
+  second, muted row says what a helper agent does now: the last
+  `Event::TaskStep`, read from `task_progress`.
+- **Those that ended** stay with the time they took until the user sends the
+  next prompt or the process ends. Paused ones stay over a prompt.
+- **Room**: both boxes together take at most half the height of the view, the
+  status box first. With less room those that ended go, then the second rows,
+  then all but the oldest with `+3 more`, then the box.
+- **A question** that waits is never under it, as with the status box.
+- **The pointer**: a click on a task goes to its row in the conversation, on
+  the first row or on `+3 more` it opens `agent_tasks`. `Hit::AgentTasks`
+  carries the number of the task, not its row, so a task that ended since the
+  last frame is still the one meant. The wheel scrolls the conversation.
+- **Waking up**: each second only while a running task is in a box in view.
 
 ## Rows of calls
 
@@ -1049,6 +1076,9 @@ another agent can give the same events.
   a new process, which sends none at its start; its order against
   `Background` is not promised. A paused task is told as an end that may
   not last. A list that cannot be read is passed over.
+- **`TaskStep`** says what a helper agent does now, in the background or not,
+  from `task_progress`, which is not documented. One without a text is passed
+  over.
 - **`Usage`, `Context` and `Login`** answer `usage`, `context` and `login`.
   The ids of those requests start with a fixed word each
   (`glyph-usage-`, …), by which `usage.rs` knows the answers; the events

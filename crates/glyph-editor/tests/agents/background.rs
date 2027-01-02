@@ -8,7 +8,7 @@ use super::*;
 const BACKGROUND: &str = include_str!("../../../glyph-agent/tests/fixtures/background.out.jsonl");
 const ASKS: &str = include_str!("../../../glyph-agent/tests/fixtures/background-asks.out.jsonl");
 
-fn task(id: &str) -> Task {
+pub(super) fn task(id: &str) -> Task {
     Task {
         id: id.to_owned(),
         what: String::new(),
@@ -17,18 +17,18 @@ fn task(id: &str) -> Task {
 }
 
 /// The task `id`, started by the call of the same name.
-fn goes_on(id: &str) -> Event {
+pub(super) fn goes_on(id: &str) -> Event {
     Event::Background {
         task: task(id),
         call: Some(id.to_owned()),
     }
 }
 
-fn tasks(ids: &[&str]) -> Event {
+pub(super) fn tasks(ids: &[&str]) -> Event {
     Event::Tasks(ids.iter().map(|id| task(id)).collect())
 }
 
-fn ended(id: &str, how: TaskEnd) -> Event {
+pub(super) fn ended(id: &str, how: TaskEnd) -> Event {
     Event::TaskEnded {
         task: id.to_owned(),
         call: Some(id.to_owned()),
@@ -36,14 +36,14 @@ fn ended(id: &str, how: TaskEnd) -> Event {
     }
 }
 
-fn helper() -> Action {
+pub(super) fn helper() -> Action {
     Action::Other {
         name: "Agent".to_owned(),
         input: r#"{"description":"Find it","prompt":"p"}"#.to_owned(),
     }
 }
 
-fn gone() -> AgentEnd {
+pub(super) fn gone() -> AgentEnd {
     AgentEnd::Ended {
         reason: "gone".to_owned(),
         stderr: Vec::new(),
@@ -53,7 +53,7 @@ fn gone() -> AgentEnd {
 impl Talk {
     /// Starts the call `id` in the background, with a list of what runs
     /// there then.
-    fn starts(&mut self, id: &str, action: Action, live: &[&str]) {
+    pub(super) fn starts(&mut self, id: &str, action: Action, live: &[&str]) {
         self.after(0, call(id, action));
         self.after(0, tasks(live));
         self.after(0, goes_on(id));

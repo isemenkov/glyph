@@ -632,6 +632,13 @@ impl Case {
         self.compositor.push(Box::new(AgentStatusBox::new()));
         self
     }
+
+    /// As `with_agent_status`, with the box of the tasks alone.
+    pub(crate) fn with_agent_tasks(mut self) -> Self {
+        self.editor.set_agent_tasks_box(true);
+        self.compositor.push(Box::new(AgentStatusBox::new()));
+        self
+    }
 }
 
 /// Only the popup tests use these.

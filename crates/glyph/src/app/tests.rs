@@ -214,6 +214,25 @@ fn the_status_of_the_agent_comes_from_the_config_and_reload_keeps_the_toggle() {
 }
 
 #[test]
+fn the_box_with_the_tasks_comes_from_the_config_and_reload_keeps_the_toggle() {
+    let mut editor = Editor::with_builtin_commands();
+    let mut config = Config::defaults();
+    apply_settings(&mut editor, &config, &Host::of_process());
+    assert!(editor.agent_tasks_box_on());
+    config.agent_tasks_box = false;
+    apply_settings(&mut editor, &config, &Host::of_process());
+    assert!(!editor.agent_tasks_box_on());
+    editor
+        .run(
+            "toggle_agent_tasks_box",
+            glyph_editor::Invocation::new(Instant::now()),
+        )
+        .expect("toggled");
+    apply_settings(&mut editor, &config, &Host::of_process());
+    assert!(editor.agent_tasks_box_on());
+}
+
+#[test]
 fn inlay_hints_come_from_the_config_and_a_new_value_ends_the_toggle() {
     let mut editor = Editor::with_builtin_commands();
     let mut config = Config::defaults();

@@ -12,8 +12,8 @@ use glyph_agent::{Action, Changes, Question, Step, TakenBack, Tool, ToolCall, To
 use glyph_config::Languages;
 use glyph_core::Selection;
 
-pub(super) use self::tasks::RunningTask;
 use self::tasks::{Ended, Tasks};
+pub(super) use self::tasks::{RunningTask, TaskStand, ToldTask, second_after};
 use super::changes;
 use super::code::Around;
 use super::conversation::{self, Key};
@@ -1181,13 +1181,13 @@ impl Editor {
             (steps, editor.tasks_as_shown())
         };
         let before = shown(self);
-        let boxes = self.has_status_boxes();
+        let boxes = self.has_status_boxes() || self.has_tasks_boxes();
         let board = self.board_is_in_view();
         if before.0.is_empty() && before.1.is_empty() && !boxes && !board {
             return false;
         }
         self.agents.tell_time(now);
-        let box_changed = boxes && self.status_boxes_changed();
+        let box_changed = boxes && self.agent_boxes_changed();
         let board_changed = board && self.write_board();
         let changed = shown(self) != before;
         if changed {
@@ -1206,6 +1206,7 @@ impl Editor {
             .filter_map(|open| open.progress.next_second(now))
             .chain(self.tasks_second(now))
             .chain(self.status_boxes_second(now))
+            .chain(self.tasks_boxes_second(now))
             .chain(self.board_second(now))
             .min()
     }

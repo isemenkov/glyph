@@ -126,7 +126,7 @@ impl Talk {
             .collect()
     }
 
-    fn cursor_line(&self) -> usize {
+    pub(super) fn cursor_line(&self) -> usize {
         let view = self
             .editor
             .view(self.view("Claude"))

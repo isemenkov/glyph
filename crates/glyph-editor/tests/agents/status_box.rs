@@ -104,7 +104,7 @@ impl Talk {
     }
 
     /// The rows of the box, the two sides parted by ` | `.
-    fn box_rows(&self) -> Vec<String> {
+    pub(super) fn box_rows(&self) -> Vec<String> {
         let rows = self.status_box().map_or_default(|shown| shown.rows);
         rows.iter()
             .map(|row| {
@@ -123,13 +123,13 @@ impl Talk {
         first.to_owned()
     }
 
-    fn status_line(&self) -> (String, Vec<String>) {
+    pub(super) fn status_line(&self) -> (String, Vec<String>) {
         self.editor
             .agent_status(self.document("prompt to Claude"))
             .map_or_default(|status| (status.text, status.usage))
     }
 
-    fn box_sized(&mut self, rows: usize, columns: usize) {
+    pub(super) fn box_sized(&mut self, rows: usize, columns: usize) {
         let view = self.view("Claude");
         self.editor
             .set_view_size(view, rows, columns)

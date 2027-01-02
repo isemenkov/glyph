@@ -1660,6 +1660,39 @@ fn a_task_may_pause_and_go_on() {
 }
 
 #[test]
+fn what_a_helper_agent_does_as_recorded() {
+    for (stream, task, what) in [
+        (BACKGROUND, "task_3", "Running Sleep for 15 seconds"),
+        (
+            BACKGROUND_ASKS,
+            "task_1",
+            "Running Run sleep 5 then exit with status 3",
+        ),
+        (STOP_TASK, "task_3", "Running Sleep for 90 seconds"),
+    ] {
+        let mut events = read_all(stream);
+        events.retain(|event| matches!(event, Event::TaskStep { .. }));
+        let step = Event::TaskStep {
+            task: task.to_owned(),
+            what: what.to_owned(),
+        };
+        assert_eq!(events, [step]);
+    }
+}
+
+#[test]
+fn a_step_without_a_text_is_none() {
+    for more in [
+        json!({}),
+        json!({ "description": null }),
+        json!({ "description": " " }),
+        json!({ "description": 7 }),
+    ] {
+        assert_eq!(read_all(&task("task_progress", &more)), [], "{more}");
+    }
+}
+
+#[test]
 fn a_list_of_tasks_names_the_ambient_ones() {
     let list = |tasks: Value| {
         let message = json!({
@@ -1701,6 +1734,7 @@ fn progress_that_cannot_be_read_is_passed_over() {
         json!({ "type": "system", "subtype": "thinking_tokens", "estimated_tokens": -1 }),
         json!({ "type": "system", "subtype": "thinking_tokens" }),
         json!({ "type": "system", "subtype": "task_started", "task_id": 7 }),
+        json!({ "type": "system", "subtype": "task_progress", "description": "x" }),
         json!({ "type": "tool_progress", "tool_use_id": "a", "elapsed_time_seconds": -1 }),
         json!({ "type": "tool_progress" }),
     ] {

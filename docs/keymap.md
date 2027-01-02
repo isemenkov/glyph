@@ -280,10 +280,10 @@ Not in `keymap.toml`; no binding may start with them.
 ### Toggles (`space t`)
 
 `space t w` and `space t b` flip a `config.toml` setting until the
-next reload; `space t d`, `space t c`, `space t a` and `space t s` last for
-the rest of the run; `space t i` lasts until its setting changes and the session
-keeps it; `space t h` changes the focused file alone, and `space t m` the
-focused view of its document alone.
+next reload; `space t d`, `space t c`, `space t a`, `space t s` and
+`space t t` last for the rest of the run; `space t i` lasts until its setting
+changes and the session keeps it; `space t h` changes the focused file alone,
+and `space t m` the focused view of its document alone.
 
 | Keys | Command | What it does |
 |---|---|---|
@@ -294,6 +294,7 @@ focused view of its document alone.
 | `space t i` | `toggle_inlay_hints` | Show the language server's type and parameter hints inside lines, or stop showing them |
 | `space t m` | `toggle_markdown_view` | Show Markdown rendered in the view, or as it is written; from the prompt to an agent, in the conversation above |
 | `space t s` | `toggle_agent_status` | Show in a box over conversations with Claude how it stands and what is left of the limits, or hide it |
+| `space t t` | `toggle_agent_tasks_box` | Show in a box over conversations with Claude what it runs in the background and how that ended, or hide it |
 | `space t h` | `hex_toggle` | Read the file again as its hex dump, or from the dump back as text |
 | `space t a` | `toggle_inline_blame` | Show who last changed the cursor's line after its text, or stop showing it |
 

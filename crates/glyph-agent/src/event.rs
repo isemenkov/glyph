@@ -38,6 +38,12 @@ pub enum Event {
         call: Option<String>,
         how: Option<TaskEnd>,
     },
+    /// What the helper agent that runs as this task does now, in the
+    /// background or not.
+    TaskStep {
+        task: String,
+        what: String,
+    },
     /// The call with this id is still under way, for this long.
     Runs {
         call: String,

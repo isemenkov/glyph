@@ -1,11 +1,10 @@
-//! The box with the status of the agent over each view of a conversation.
+//! The boxes over each view of a conversation: the status of the agent, and
+//! under it its tasks in the background.
 
 use std::cell::RefCell;
 use std::ops::Range;
 
-use glyph_editor::{
-    AgentStatusBar, AgentStatusBox as Shown, AgentStatusRow, AgentTone, Editor, ViewId,
-};
+use glyph_editor::{AgentStatusBar, AgentStatusRow, AgentTone, Editor, ViewId};
 use glyph_render::{Layer, Quad, Rect, Rgba, TextRun, TextSystem};
 
 use crate::code_block::CORNER;
@@ -20,8 +19,8 @@ use crate::theme::Theme;
 const BORDER: f32 = 1.0;
 /// Cells between the box's edge and its text, and right of the box.
 const PADDING: f32 = 1.0;
-/// Rows above the box, and above and below its text, as
-/// `Editor::agent_status_box` counts them.
+/// Rows above each box, and above and below its text, as
+/// `Editor::agent_status_box` and `agent_tasks_box` count them.
 const GAP: f32 = 0.5;
 const PADDING_ROWS: f32 = 0.25;
 const BAR_HEIGHT: f32 = 1.0 / 3.0;
@@ -29,7 +28,7 @@ const DOT: f32 = 0.5;
 /// How much of its color the free part of a bar has.
 const TRACK: u8 = 0x40;
 
-/// A rounded box in the top right corner of each conversation, which lets
+/// Rounded boxes in the top right corner of each conversation, which let
 /// its text shine through: the frame, the dot and the bars are shapes, the
 /// words text.
 #[derive(Debug, Default)]
@@ -42,7 +41,10 @@ pub struct AgentStatusBox {
 #[derive(Debug)]
 struct Placed {
     view: ViewId,
-    shown: Shown,
+    rows: Vec<AgentStatusRow>,
+    cells: usize,
+    /// The task each row is about, in the box with the tasks.
+    tasks: Option<Vec<Option<u64>>>,
     at: Rect,
     /// The view's text area.
     clip: Rect,
@@ -57,15 +59,36 @@ impl AgentStatusBox {
     }
 }
 
+impl Placed {
+    /// What lies under a point of the box at the height `y`.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss
+    )]
+    fn hit(&self, y: f32) -> Hit {
+        let view = self.view;
+        let Some(tasks) = &self.tasks else {
+            return Hit::AgentStatus { view };
+        };
+        let line = self.at.height / 2.0f32.mul_add(PADDING_ROWS, tasks.len() as f32);
+        let row = ((y - self.at.y) / line - PADDING_ROWS).max(0.0) as usize;
+        let task = tasks.get(row).or(tasks.last()).copied().flatten();
+        Hit::AgentTasks { view, task }
+    }
+}
+
+/// Where a box of so many rows and cells goes, `above` rows below the top of
+/// the view's text.
 #[allow(clippy::cast_precision_loss)]
-fn place(shown: &Shown, text: Rect, frame: &Frame<'_>) -> Rect {
+fn place(rows: usize, cells: usize, above: f32, text: Rect, frame: &Frame<'_>) -> Rect {
     let (cell, line) = (frame.cell_width, frame.line_height);
-    let width = 2.0f32.mul_add(PADDING, shown.cells as f32) * cell;
-    let height = 2.0f32.mul_add(PADDING_ROWS, shown.rows.len() as f32) * line;
+    let width = 2.0f32.mul_add(PADDING, cells as f32) * cell;
+    let height = 2.0f32.mul_add(PADDING_ROWS, rows as f32) * line;
     let right = (text.x + text.width - PADDING * cell).min(scrollbar::bar_x(text));
     Rect::new(
         (right - width).round(),
-        GAP.mul_add(line, text.y).round(),
+        (GAP + above).mul_add(line, text.y).round(),
         width.round(),
         height.round(),
     )
@@ -171,27 +194,36 @@ impl Component for AgentStatusBox {
         Size::Overlay(Over::Panes)
     }
 
+    #[allow(clippy::cast_precision_loss)]
     fn lines(&self, editor: &Editor, area: Rect, frame: &Frame<'_>, lines: &mut Lines) {
         let mut boxes = self.boxes.borrow_mut();
         boxes.clear();
         let start = lines.len();
         for pane in Panes::panes(editor, area, frame) {
-            let Some(shown) = editor.agent_status_box(pane.view) else {
-                continue;
-            };
-            let first = lines.len() - start;
-            for row in &shown.rows {
-                for text in [&row.left, &row.right] {
-                    lines.push(lines.len() - start, text);
+            let status = editor.agent_status_box(pane.view);
+            let status = status.map(|shown| (shown.rows, shown.cells, None));
+            let tasks = editor.agent_tasks_box(pane.view);
+            let tasks = tasks.map(|shown| (shown.rows, shown.cells, Some(shown.tasks)));
+            let mut above = 0.0;
+            for (rows, cells, tasks) in status.into_iter().chain(tasks) {
+                let first = lines.len() - start;
+                for row in &rows {
+                    for text in [&row.left, &row.right] {
+                        lines.push(lines.len() - start, text);
+                    }
                 }
+                let at = place(rows.len(), cells, above, pane.text, frame);
+                above += 2.0f32.mul_add(PADDING_ROWS, rows.len() as f32) + GAP;
+                boxes.push(Placed {
+                    view: pane.view,
+                    at,
+                    clip: pane.text,
+                    lines: first..lines.len() - start,
+                    rows,
+                    cells,
+                    tasks,
+                });
             }
-            boxes.push(Placed {
-                view: pane.view,
-                at: place(&shown, pane.text, frame),
-                clip: pane.text,
-                lines: first..lines.len() - start,
-                shown,
-            });
         }
     }
 
@@ -219,13 +251,13 @@ impl Component for AgentStatusBox {
                 );
             }
             let first = start + placed.lines.start;
-            for (n, row) in placed.shown.rows.iter().enumerate() {
+            for (n, row) in placed.rows.iter().enumerate() {
                 let at = Rect::new(
                     PADDING.mul_add(frame.cell_width, placed.at.x),
                     (n as f32 + PADDING_ROWS)
                         .mul_add(frame.line_height, placed.at.y)
                         .round(),
-                    placed.shown.cells as f32 * frame.cell_width,
+                    placed.cells as f32 * frame.cell_width,
                     frame.line_height,
                 );
                 let lines = shaped.part(first + 2 * n..first + 2 * n + 2);
@@ -246,7 +278,7 @@ impl Component for AgentStatusBox {
             .borrow()
             .iter()
             .find(|placed| contains(placed.at, point) && contains(placed.clip, point))
-            .map(|placed| Hit::AgentStatus { view: placed.view })
+            .map(|placed| placed.hit(point.1))
     }
 }
 

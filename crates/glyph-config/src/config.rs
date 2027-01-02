@@ -952,6 +952,9 @@ pub struct Config {
     pub color_preview: bool,
     /// Whether a box over a conversation with the agent says how it stands.
     pub agent_status: bool,
+    /// Whether a box over a conversation with the agent lists its tasks in
+    /// the background.
+    pub agent_tasks_box: bool,
     /// Whether pointer buttons and the wheel do anything.
     pub mouse: bool,
     /// Lines one wheel notch scrolls.
@@ -1043,6 +1046,7 @@ impl Config {
             code_blocks: true,
             color_preview: true,
             agent_status: true,
+            agent_tasks_box: true,
             mouse: true,
             scroll_lines: 3,
             jump_labels: JUMP_LABELS_DEFAULT.chars().collect(),
@@ -1097,6 +1101,7 @@ pub struct UserConfig {
     pub code_blocks: Option<bool>,
     pub color_preview: Option<bool>,
     pub agent_status: Option<bool>,
+    pub agent_tasks_box: Option<bool>,
     pub mouse: Option<bool>,
     pub scroll_lines: Option<ScrollLines>,
     pub jump_labels: Option<JumpLabels>,
@@ -1421,6 +1426,7 @@ impl UserConfig {
             code_blocks: self.code_blocks.unwrap_or(below.code_blocks),
             color_preview: self.color_preview.unwrap_or(below.color_preview),
             agent_status: self.agent_status.unwrap_or(below.agent_status),
+            agent_tasks_box: self.agent_tasks_box.unwrap_or(below.agent_tasks_box),
             mouse: self.mouse.unwrap_or(below.mouse),
             scroll_lines: self
                 .scroll_lines
@@ -1540,7 +1546,7 @@ mod tests {
     use super::*;
 
     const FILE: &str = "/c/glyph/config.toml";
-    const KEYS: &str = "`log-level`, `font-family`, `font-size`, `line-height`, `tab-width`, `ligatures`, `primary-selection`, `auto-pairs`, `soft-wrap`, `code-blocks`, `color-preview`, `agent-status`, `mouse`, `scroll-lines`, `jump-labels`, `search-labels`, `auto-completion`, `completion-trigger-len`, `completion-delay`, `word-completion`, `path-completion`, `syntax-completion`, `restore-session`, `undo-history`, `dashboard-on-last-close`, `auto-format`, `shell`, `line-numbers`, `tab-bar`, `breadcrumbs`, `picker-preview`, `picker-hints`, `icons`, `theme`, `colors`, `panels`, `diagnostics`, `lsp`, `experimental`, `agent-accounts`";
+    const KEYS: &str = "`log-level`, `font-family`, `font-size`, `line-height`, `tab-width`, `ligatures`, `primary-selection`, `auto-pairs`, `soft-wrap`, `code-blocks`, `color-preview`, `agent-status`, `agent-tasks-box`, `mouse`, `scroll-lines`, `jump-labels`, `search-labels`, `auto-completion`, `completion-trigger-len`, `completion-delay`, `word-completion`, `path-completion`, `syntax-completion`, `restore-session`, `undo-history`, `dashboard-on-last-close`, `auto-format`, `shell`, `line-numbers`, `tab-bar`, `breadcrumbs`, `picker-preview`, `picker-hints`, `icons`, `theme`, `colors`, `panels`, `diagnostics`, `lsp`, `experimental`, `agent-accounts`";
     const COLOR_KEYS: &str = "`background`, `foreground`, `current-line`, `selection`, `search-hit`, `cursor`, `secondary-cursor`, `status-background`, `status-foreground`, `status-inactive-foreground`, `separator`, `border`, `error`, `warning`, `info`, `hint`, `picker-background`, `picker-group`, `picker-match`, `tree-guide`, `gutter-background`, `line-number`, `line-number-current`, `mark`, `scrollbar`, `scrollbar-focused`, `scrollbar-hit`, `popup-background`, `markup-heading`, `markup-code`, `markup-link`, `signature-active`, `explorer-dir`, `explorer-error`, `panel-background`, `git-lane-1`, `git-lane-2`, `git-lane-3`, `git-lane-4`, `git-lane-5`, `git-lane-6`, `git-lane-7`, `git-lane-8`, `git-head`, `git-branch`, `git-remote`, `git-tag`, `diff-added`, `diff-changed`, `diff-deleted`, `diff-added-background`, `diff-added-word`, `diff-deleted-background`, `diff-deleted-word`, `conflict`, `conflict-ours-background`, `conflict-theirs-background`, `conflict-base-background`, `code-block-1`, `code-block-2`, `code-block-3`, `code-block-4`, `code-block-scope`, `agent-prompt`, `agent-prompt-background`, `agent-call-background`, `agent-question-background`, `agent-command-background`, `agent-done`, `agent-muted`, `agent-status-background`, `jump-label`, `jump-label-background`, `jump-label-preview`, `jump-target`, `snippet-tabstop`, `inlay-foreground`, `inlay-background`, `file-icon`, `file-icon-rust`, `file-icon-config`, `file-icon-json`, `file-icon-markdown`, `file-icon-shell`, `file-icon-python`, `file-icon-javascript`, `file-icon-typescript`, `file-icon-vue`, `file-icon-html`, `file-icon-css`, `file-icon-c`, `file-icon-go`, `file-icon-lua`, `file-icon-php`, `file-icon-git`, `file-icon-docker`, `file-icon-make`, `file-icon-image`, `file-icon-archive`, `file-icon-lock`, `file-icon-license`";
 
     fn parse(source: &str) -> Result<UserConfig, String> {
@@ -2609,6 +2615,22 @@ mod tests {
             parse("agent-status = 1\n"),
             Err(format!(
                 "{FILE}:1: agent-status: invalid type: integer `1`, expected a boolean"
+            ))
+        );
+    }
+
+    #[test]
+    fn the_box_with_the_tasks_is_shown_until_turned_off() {
+        assert!(Config::defaults().agent_tasks_box);
+        for (text, on) in [("false", false), ("true", true)] {
+            let user = parse(&format!("agent-tasks-box = {text}\n"));
+            let config = user.map(|user| user.apply(&Config::defaults()));
+            assert_eq!(config.map(|config| config.agent_tasks_box), Ok(on));
+        }
+        assert_eq!(
+            parse("agent-tasks-box = 1\n"),
+            Err(format!(
+                "{FILE}:1: agent-tasks-box: invalid type: integer `1`, expected a boolean"
             ))
         );
     }

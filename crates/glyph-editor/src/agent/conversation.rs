@@ -719,6 +719,9 @@ pub(crate) fn verbatim(text: &str) -> String {
     prefixed(&plain(text), "    ")
 }
 
+/// Before what a helper agent is for in its label.
+pub(super) const HELPER: &str = "helper agent: ";
+
 /// What a call is for, on one line; paths and code set as such with
 /// `code`.
 pub(crate) fn label(action: &Action, root: &Path, marks: bool) -> String {
@@ -760,7 +763,7 @@ pub(crate) fn label_parts(action: &Action, root: &Path, marks: bool) -> (String,
             Some(Purpose::Web(query)) => {
                 format!("search the web for {}", set(clipped(&query)))
             }
-            Some(Purpose::Helper(task)) => format!("helper agent: {}", clipped(&task)),
+            Some(Purpose::Helper(task)) => format!("{HELPER}{}", clipped(&task)),
             Some(Purpose::Tools) => "look up its tools".to_owned(),
             None => format!("use {}", one_line(name)),
         },

@@ -52,6 +52,7 @@ pub(crate) mod status_box;
 mod step_row;
 pub(crate) mod talk;
 mod tasks;
+pub(crate) mod tasks_box;
 mod usage;
 pub(crate) mod views;
 
@@ -88,7 +89,7 @@ const MODE_ID: &str = "glyph-mode-";
 /// What the agent reads when its request cannot be shown.
 const UNREADABLE: &str = "Glyph cannot read this request, so it was refused.";
 
-pub(crate) const BUILTIN: [Command; 32] = [
+pub(crate) const BUILTIN: [Command; 33] = [
     Command {
         name: "agent_new",
         doc: "Start a conversation with Claude in the project.",
@@ -177,6 +178,12 @@ pub(crate) const BUILTIN: [Command; 32] = [
         name: "toggle_agent_status",
         doc: "Show in a box over conversations with Claude how it stands and what is left of the limits, or hide it.",
         run: status_box::toggle,
+        scope: Scope::Global,
+    },
+    Command {
+        name: "toggle_agent_tasks_box",
+        doc: "Show in a box over conversations with Claude what it runs in the background and how that ended, or hide it.",
+        run: tasks_box::toggle,
         scope: Scope::Global,
     },
     Command {
@@ -1046,7 +1053,10 @@ impl Editor {
                     open.progress.step(step, now);
                 }
             }
-            Event::Background { .. } | Event::Tasks(_) | Event::TaskEnded { .. } => {
+            Event::Background { .. }
+            | Event::Tasks(_)
+            | Event::TaskEnded { .. }
+            | Event::TaskStep { .. } => {
                 self.agent_tasks(&event, now);
             }
             Event::Runs { call, took } => {

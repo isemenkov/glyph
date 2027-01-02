@@ -76,6 +76,7 @@ pub use agent::report::{
 pub use agent::review::saved::{SavedConversation, SavedReview};
 pub use agent::review::{ChangedBy, ReviewAsk, ReviewFile, ReviewList, ReviewRange, Snapshot};
 pub use agent::status_box::{AgentStatusBar, AgentStatusBox, AgentStatusRow};
+pub use agent::tasks_box::AgentTasksBox;
 pub use agent::{AgentEnd, AgentStatus};
 pub use breadcrumbs::{BreadcrumbPart, Breadcrumbs, Crumb, SYMBOLS_DEBOUNCE};
 pub use code_block::{BlockEdges, CodeBlock, CodeBlocks};

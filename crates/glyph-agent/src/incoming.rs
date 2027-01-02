@@ -198,7 +198,10 @@ impl Reader {
                 out.extend(tasks(&raw));
                 Ok(())
             }
-            ("system", Some("task_progress")) => Ok(()),
+            ("system", Some("task_progress")) => {
+                out.extend(task_step(&raw));
+                Ok(())
+            }
             ("tool_progress", _) => {
                 out.extend(under_way(&raw));
                 Ok(())
@@ -523,6 +526,16 @@ fn tasks(raw: &str) -> Option<Event> {
         ambient: task.ambient.unwrap_or_default(),
     });
     Some(Event::Tasks(tasks.collect()))
+}
+
+/// What a helper agent does; `None` when it does not say.
+fn task_step(raw: &str) -> Option<Event> {
+    let wire: TaskNews = serde_json::from_str(raw).ok()?;
+    let what = wire.description.filter(|what| !what.trim().is_empty())?;
+    Some(Event::TaskStep {
+        task: wire.id,
+        what,
+    })
 }
 
 fn repeats(end: &End, text: &Text) -> bool {

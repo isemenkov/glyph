@@ -388,6 +388,7 @@ fn apply_settings(editor: &mut Editor, config: &Config, host: &Host) {
     editor.set_tab_width(config.tab_width.into());
     editor.set_color_preview(config.color_preview);
     editor.set_agent_status(config.agent_status);
+    editor.set_agent_tasks_box(config.agent_tasks_box);
     editor.set_semantic_tokens(config.lsp.semantic_tokens);
     editor.set_inlay_hints(config.lsp.inlay_hints);
     editor.set_code_lens(config.lsp.code_lens);
@@ -1649,6 +1650,7 @@ impl App {
             }
             Hit::Status { view } => (self.editor.click_status(view), None),
             Hit::AgentStatus { view } => (self.editor.click_agent_status(view, now), None),
+            Hit::AgentTasks { view, task } => (self.editor.click_agent_tasks(view, task), None),
             Hit::Breadcrumb { view, part } => (self.editor.click_breadcrumb(view, part, now), None),
             Hit::Tab { document } | Hit::TabEdge { document, .. } => {
                 (self.editor.click_tab(document), None)
@@ -1720,6 +1722,7 @@ impl App {
         | Hit::HScrollbar { view, .. }
         | Hit::Status { view }
         | Hit::AgentStatus { view }
+        | Hit::AgentTasks { view, .. }
         | Hit::Breadcrumb { view, .. }) = self.hit()
         else {
             return;

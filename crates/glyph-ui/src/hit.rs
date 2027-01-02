@@ -43,6 +43,13 @@ pub enum Hit {
     AgentStatus {
         view: ViewId,
     },
+    /// The box with the agent's tasks in the background; `task` is the
+    /// number of the one under the point, `None` on a row about no single
+    /// one.
+    AgentTasks {
+        view: ViewId,
+        task: Option<u64>,
+    },
     /// A part of the breadcrumbs over the view; a `…` stands for the
     /// innermost part it hides.
     Breadcrumb {

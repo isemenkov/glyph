@@ -189,6 +189,7 @@ impl Editor {
         let Some(open) = &mut self.agents.open else {
             return;
         };
+        open.progress.forget_ended();
         let starts = open.state.rests();
         if starts {
             if let Some(now) = now {
