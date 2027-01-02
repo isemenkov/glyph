@@ -350,8 +350,8 @@ impl Screen {
         let indents = rows
             .iter()
             .map(|row| match *row {
-                ViewRow::Line { line, part } if part > 0 => layout.indent(line),
-                _ => 0,
+                ViewRow::Line { line, part } => layout.indent(line, part),
+                ViewRow::Virtual { .. } => 0,
             })
             .collect();
         Self {

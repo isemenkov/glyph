@@ -179,6 +179,12 @@ impl Transcript {
         (self.version, self.shape)
     }
 
+    /// Whether `text` is that of the conversation, not one from before its
+    /// last change.
+    pub(crate) fn is_shown_by(&self, text: &Rope) -> bool {
+        text.len_chars() == self.chars
+    }
+
     /// What `lines` of `text`, which shows the conversation, are boxed in;
     /// `waits` as for `looks_in`.
     pub(crate) fn shape_in(
@@ -188,7 +194,7 @@ impl Transcript {
         waits: impl Fn(&Key) -> bool,
     ) -> Shape {
         let mut shape = Shape::default();
-        if text.len_chars() != self.chars || lines.start >= text.len_lines() {
+        if !self.is_shown_by(text) || lines.start >= text.len_lines() {
             return shape;
         }
         let from = text.line_to_char(lines.start);
@@ -273,7 +279,7 @@ impl Transcript {
         waits: impl Fn(&Key) -> bool,
     ) -> Vec<AgentLine> {
         let mut found = Vec::new();
-        if text.len_chars() != self.chars || lines.start >= text.len_lines() {
+        if !self.is_shown_by(text) || lines.start >= text.len_lines() {
             return found;
         }
         let from = text.line_to_char(lines.start);

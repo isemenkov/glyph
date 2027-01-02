@@ -4,6 +4,14 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.14] - 2027-01-02 (untagged)
+
+### Fixed
+
+- The colored dot of a call in a conversation with an agent keeps a cell of gap
+  to the left edge of its box, and the further rows of a long call start under
+  its words.
+
 ## [0.14.13] - 2027-01-02 (untagged)
 
 ### Fixed

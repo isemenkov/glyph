@@ -414,7 +414,7 @@ fn rows_in_a_box_are_moved_in_and_motions_go_by_what_is_seen() {
         (0..4).map(|line| rows.depth(line)).collect::<Vec<_>>(),
         [1, 1, 1, 0]
     );
-    assert_eq!((&*rows.breaks(1), rows.indent(1)), (&[14, 24][..], 4));
+    assert_eq!((&*rows.breaks(1), rows.indent(1, 1)), (&[14, 24][..], 4));
     let start = 5;
     assert_eq!(rows.x_of(start + 14), Some(40.0));
     assert_eq!(rows.pos_at_x(1, 1, 0.0), Some(start + 14));
@@ -441,7 +441,7 @@ fn turning_code_blocks_off_and_on_wraps_again_and_keeps_the_cursors_row() {
         let rows = editor
             .view_rows(editor.focused())
             .unwrap_or_else(|err| panic!("{err}"));
-        (rows.parts(25), rows.indent(25))
+        (rows.parts(25), rows.indent(25, 1))
     };
     let on = parts(&editor);
     for blocks in [false, true] {

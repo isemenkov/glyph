@@ -34,11 +34,12 @@ layer 1
     9 " 10"
     10 " 11"
   text 11..25 at 70.80 4.00 clip 70.80 0.00 489.20 294.00 #bcbec4ff
-    0 "- Run the tests again · done · 2 files +1 -2"
-      0..1 #73bd79ff
-      21..25 #969aa2ff
-      25..29 #73bd79ff
-      29..46 #969aa2ff
+    0 " - Run the tests again · done · 2 files +1 -2"
+      0..1 #bcbec4ff
+      1..2 #73bd79ff
+      22..26 #969aa2ff
+      26..30 #73bd79ff
+      30..47 #969aa2ff
     1 "    $ cargo nextest run -p net"
       4..5 #969aa2ff
     2 "    src/net.rs +1 -1"

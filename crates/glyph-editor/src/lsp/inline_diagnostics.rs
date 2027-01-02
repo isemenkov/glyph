@@ -144,7 +144,7 @@ fn column(
 fn drawn_column(
     line: RopeSlice<'_>,
     (start, offset): (usize, usize),
-    (breaks, indent): (&[usize], usize),
+    (breaks, indents): (&[usize], [usize; 2]),
     (inlays, stand_ins): (&Inlays, &[StandIn]),
     tab_width: usize,
 ) -> usize {
@@ -170,7 +170,7 @@ fn drawn_column(
         })
         .collect();
     let row = line.slice(part..);
-    let indent = if part > 0 { indent } else { 0 };
+    let indent = indents[usize::from(part > 0)];
     column(row, offset - part, (indent, tab_width), &inlays, &stand_ins)
 }
 
@@ -595,7 +595,7 @@ impl Editor {
             }
             let start = chars.start;
             let breaks = wrapped.map(|rows| rows.breaks(line));
-            let indent = wrapped.map_or(0, |rows| rows.indent(line));
+            let indents = wrapped.map_or([0; 2], |rows| [0, 1].map(|part| rows.indent(line, part)));
             let stand_ins = laid_out
                 .as_ref()
                 .map_or_default(|rows| rows.stand_ins(line));
@@ -604,7 +604,7 @@ impl Editor {
                     column: drawn_column(
                         text.slice(chars.clone()),
                         (start, item.start - start),
-                        (breaks.as_deref().unwrap_or_default(), indent),
+                        (breaks.as_deref().unwrap_or_default(), indents),
                         (&doc.inlays, &stand_ins),
                         self.settings.tab_width(),
                     ),

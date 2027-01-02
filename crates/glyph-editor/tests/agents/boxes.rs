@@ -475,8 +475,144 @@ fn a_wrapped_view_stays_at_the_end_while_a_fence_streams_in() {
         .editor
         .view_rows(view)
         .unwrap_or_else(|err| panic!("{err}"));
-    let inner = (0..rows.lines()).find(|&line| rows.indent(line) == 8);
+    let inner = (0..rows.lines()).find(|&line| rows.indent(line, 1) == 8);
     assert!(inner.is_some_and(|line| rows.depth(line) == 1 && rows.parts(line) > 3));
+}
+
+/// Calls alone, in a shared box, failed and of a helper agent, with an
+/// output and an answer that have marks of their own.
+fn calls() -> Talk {
+    let mut talk = Talk::started();
+    talk.event(call("a", bash("make", "One")));
+    talk.event(result("a", "- no call\n  - nor this", false));
+    talk.event(piece(1, "- a list\n- of two\n\n"));
+    talk.event(call("b", read("/w/x")));
+    talk.event(call("c", read("/w/y")));
+    talk.event(result("c", "gone", true));
+    talk.event(call(
+        "h",
+        bash(&"words ".repeat(12), &"and more ".repeat(8)),
+    ));
+    talk.event(helper_call("i", read("/w/z"), Some("h")));
+    talk.boxes();
+    talk
+}
+
+impl Talk {
+    /// Each line with the cells its first row and its others start in.
+    fn indents(&self) -> Vec<(String, usize, usize)> {
+        let rows = self
+            .editor
+            .view_rows(self.view("Claude"))
+            .unwrap_or_else(|err| panic!("{err}"));
+        self.said()
+            .split('\n')
+            .enumerate()
+            .map(|(n, text)| (text.to_owned(), rows.indent(n, 0), rows.indent(n, 1)))
+            .collect()
+    }
+
+    fn measured(&mut self, width: f32) {
+        self.editor.set_measure(Measure::cells(10.0, 4));
+        let view = self.view("Claude");
+        assert_eq!(self.editor.set_view_width(view, width), Ok(()));
+    }
+}
+
+#[test]
+fn the_rows_of_calls_start_a_cell_in_and_no_others() {
+    let mut talk = calls();
+    let moved = |talk: &Talk| -> Vec<String> {
+        let indents = talk.indents().into_iter();
+        indents
+            .filter(|&(_, first, _)| first > 0)
+            .map(|(text, first, _)| {
+                assert_eq!(first, 1, "{text}");
+                text
+            })
+            .collect()
+    };
+    let found = moved(&talk);
+    assert_eq!(found.len(), 5, "{found:?}");
+    assert!(
+        found.iter().all(|text| text.trim_start().starts_with("- ")
+            && !text.contains("no call")
+            && !text.contains("nor this")
+            && !text.contains("list")),
+        "{found:?}"
+    );
+    assert!(found[4].starts_with("  - "), "{found:?}");
+    talk.measured(601.0);
+    assert_eq!(moved(&talk), found);
+    talk.editor.set_code_blocks(false);
+    assert_eq!(moved(&talk), found);
+    run(&mut talk.editor, "toggle_markdown_view", 1, talk.now);
+    assert_eq!(moved(&talk), found);
+    talk.editor.set_code_blocks(true);
+    assert_eq!(moved(&talk), found);
+}
+
+#[test]
+fn a_long_call_goes_on_under_its_words() {
+    let mut talk = calls();
+    for (width, blocks, helper) in [(241.0, true, 5), (241.0, false, 5), (101.0, true, 4)] {
+        talk.editor.set_code_blocks(blocks);
+        talk.measured(width);
+        let indents = talk.indents();
+        let long = indents.iter().find(|(text, ..)| text.contains("and more"));
+        assert!(
+            long.is_some_and(|&(_, first, others)| (first, others) == (1, 3)),
+            "{width} {indents:?}"
+        );
+        let inner = indents
+            .iter()
+            .find(|(text, ..)| text.starts_with("  - read"));
+        assert!(
+            inner
+                .is_some_and(|&(_, first, others)| first == 1 && (others == helper || others == 0)),
+            "{width} {indents:?}"
+        );
+    }
+}
+
+#[test]
+fn motions_and_copies_on_a_call_do_not_count_the_gap() {
+    let mut talk = calls();
+    talk.measured(241.0);
+    let said = talk.said();
+    let at = |text: &str| {
+        let byte = said.find(text).unwrap_or_else(|| panic!("{said}"));
+        said[..byte].chars().count()
+    };
+    let (view, start) = (talk.view("Claude"), at("- read"));
+    let line = said[..said.find("- read").unwrap_or_default()]
+        .matches('\n')
+        .count();
+    let rows = talk
+        .editor
+        .view_rows(view)
+        .unwrap_or_else(|err| panic!("{err}"));
+    assert_eq!(rows.x_of(start), Some(10.0));
+    assert_eq!(rows.x_of(start + 2), Some(30.0));
+    for (x, pos) in [(0.0, 0), (15.0, 0), (25.0, 1), (35.0, 2)] {
+        assert_eq!(rows.pos_at_x(line, 0, x), Some(start + pos), "{x}");
+    }
+    talk.on_line(line);
+    talk.keys("l l");
+    let head = |talk: &Talk| {
+        let view = talk.editor.view(view).unwrap_or_else(|err| panic!("{err}"));
+        view.selection().primary().from()
+    };
+    let before = head(&talk);
+    talk.keys("j");
+    assert_ne!(head(&talk), before);
+    talk.keys("k");
+    assert_eq!(head(&talk), before);
+    talk.keys("x y");
+    let copied = talk.editor.registers().get('"').map(<[_]>::to_vec);
+    let whole = said.split('\n').nth(line).unwrap_or_default();
+    assert!(whole.starts_with("- read"), "{whole}");
+    assert_eq!(copied, Some(vec![format!("{whole}\n").into()]));
 }
 
 #[test]

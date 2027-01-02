@@ -174,12 +174,17 @@ fn inlays_width(inlays: &[LineInlay<'_>], x: f32, measure: &Measure) -> f32 {
 pub(crate) type LineInlay<'a> = (usize, Affinity, &'a str);
 
 /// What a line shows besides its own chars: its inlays, sorted as they
-/// show, and its stand-ins, sorted and not overlapping.
+/// show, and its stand-ins, sorted and not overlapping; on the row of a
+/// call in a conversation, the char its mark stands at.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Extras<'a> {
     pub(crate) inlays: &'a [LineInlay<'a>],
     pub(crate) stand_ins: &'a [StandIn],
+    pub(crate) call: Option<usize>,
 }
+
+/// The cells between the left edge of a call's box and the row in it.
+pub(crate) const CALL_GAP: usize = 1;
 
 /// The right edge of a box at `depth` in a text area `width` wide, from
 /// the area's left: a cell further in for each box around it and its own,
@@ -223,6 +228,19 @@ fn hanging(line: RopeSlice<'_>, stand_ins: &[StandIn], width: f32, measure: &Mea
     0
 }
 
+/// The cells the first row of a call and the others start in, its mark at
+/// the char `mark`: the others under the words after the mark; each at most
+/// half of the width.
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn call_indents(mark: usize, width: f32, cell: f32) -> (usize, usize) {
+    if cell <= 0.0 {
+        return (0, 0);
+    }
+    let most = (width / 2.0 / cell).floor() as usize;
+    let words = CALL_GAP + mark + "- ".len();
+    (CALL_GAP.min(most), words.min(most))
+}
+
 /// Whether an inlay of `affinity` at the char offset `at` of a line
 /// shows on the row `start..end` of it: at the row's start for `After`
 /// or on the line's first row, at its end for `Before` or on the line's
@@ -247,8 +265,8 @@ pub fn inlay_on_row(
 }
 
 /// The char offsets in `line`, a line without its break, where its rows
-/// after the first start when it wraps at `width` pixels, those rows
-/// moved in by `lead` pixels: after the last
+/// after the first start when it wraps at `width` pixels, the first row
+/// moved in by `first_lead` pixels and those by `lead`: after the last
 /// space or tab on a row before the grapheme that would cross the edge,
 /// else at that grapheme. The line break takes a cell after the last
 /// grapheme on the last row, which breaks as if a grapheme stood there
@@ -261,8 +279,10 @@ pub fn inlay_on_row(
 #[must_use]
 pub(crate) fn breaks(
     line: RopeSlice<'_>,
-    Extras { inlays, stand_ins }: Extras<'_>,
-    (width, lead): (f32, f32),
+    Extras {
+        inlays, stand_ins, ..
+    }: Extras<'_>,
+    (width, first_lead, lead): (f32, f32, f32),
     measure: &Measure,
 ) -> Vec<usize> {
     let mut out = Vec::new();
@@ -271,7 +291,7 @@ pub(crate) fn breaks(
     }
     let width = (width - SLACK).max(0.0);
     let mut row = 0;
-    let mut x = 0.0;
+    let mut x = first_lead;
     let mut blank: Option<(usize, f32)> = None;
     let mut last: Option<usize> = None;
     let mut next = 0;
@@ -381,16 +401,18 @@ pub(crate) fn offset_at(
     if to_end { to } else { last }
 }
 
-/// Where a line wraps: the char offsets its rows after the first start at
-/// and the cells those rows are moved in by.
+/// Where a line wraps: the char offsets its rows after the first start at,
+/// the cells the first row is moved in by and those the others are.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Wraps {
     pub(crate) breaks: Arc<[usize]>,
+    pub(crate) first: usize,
     pub(crate) indent: usize,
 }
 
 /// `line` wrapped in a text area `width` wide inside `depth` boxes; only
-/// in a box are its rows after the first moved in.
+/// in a box are its rows after the first moved in, all those of a call
+/// anywhere.
 #[allow(clippy::cast_precision_loss)]
 pub(crate) fn wraps(
     line: RopeSlice<'_>,
@@ -399,15 +421,20 @@ pub(crate) fn wraps(
     measure: &Measure,
 ) -> Wraps {
     let width = line_width(width, depth, measure.cell);
-    let indent = if depth == 0 {
-        0
-    } else {
-        hanging(line, extras.stand_ins, width, measure)
+    let (first, indent) = match extras.call {
+        Some(mark) => call_indents(mark, width, measure.cell),
+        None if depth == 0 => (0, 0),
+        None => (0, hanging(line, extras.stand_ins, width, measure)),
     };
-    let lead = indent as f32 * measure.cell;
-    let breaks: Arc<[usize]> = breaks(line, extras, (width, lead), measure).into();
+    let lead = |cells: usize| cells as f32 * measure.cell;
+    let breaks: Arc<[usize]> =
+        breaks(line, extras, (width, lead(first), lead(indent)), measure).into();
     let indent = if breaks.is_empty() { 0 } else { indent };
-    Wraps { breaks, indent }
+    Wraps {
+        breaks,
+        first,
+        indent,
+    }
 }
 
 /// A view's wraps by line text and the boxes around the line, for one
@@ -466,6 +493,10 @@ impl WrapCache {
             hasher.write_u8(0xfe);
             stand_in.hash(&mut hasher);
         }
+        if let Some(mark) = extras.call {
+            hasher.write_u8(0xfd);
+            hasher.write_usize(mark);
+        }
         let key = (hasher.finish(), line.len_bytes(), depth);
         let mut inner = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         if inner.width != width.to_bits() || inner.measure != generation {
@@ -498,7 +529,7 @@ mod tests {
         width: f32,
         measure: &Measure,
     ) -> Vec<usize> {
-        super::breaks(line, extras, (width, 0.0), measure)
+        super::breaks(line, extras, (width, 0.0, 0.0), measure)
     }
 
     fn at(text: &str, cells: usize) -> Vec<usize> {
@@ -611,7 +642,7 @@ mod tests {
             rope.slice(..),
             Extras {
                 inlays,
-                stand_ins: &[],
+                ..Extras::default()
             },
             width,
             &Measure::cells(10.0, 4),
@@ -678,7 +709,7 @@ mod tests {
                 rope.slice(..),
                 Extras {
                     inlays: &tab,
-                    stand_ins: &[]
+                    ..Extras::default()
                 },
                 61.0,
                 &measure
@@ -720,7 +751,7 @@ mod tests {
                     line,
                     Extras {
                         inlays: &[(1, Affinity::After, "x")],
-                        stand_ins: &[]
+                        ..Extras::default()
                     },
                     (81.0, 0),
                     (&measure, 1)
@@ -837,6 +868,57 @@ mod tests {
         assert_eq!((&*tab.breaks, tab.indent), (&[5, 9][..], 4));
     }
 
+    fn call(text: &str, width: f32, depth: usize) -> Wraps {
+        let rope = Rope::from_str(text);
+        let extras = Extras {
+            call: Some(text.chars().take_while(|&c| c == ' ').count()),
+            ..Extras::default()
+        };
+        let measure = Measure::cells(10.0, 4);
+        wraps(rope.slice(..), extras, (width, depth), &measure)
+    }
+
+    #[test]
+    fn a_call_starts_a_cell_in_and_goes_on_under_its_words() {
+        for (width, depth) in [(111.0, 0), (126.0, 1)] {
+            let found = call("- aaa bbb ccc", width, depth);
+            assert_eq!(
+                (&*found.breaks, found.first, found.indent),
+                (&[10][..], 1, 3)
+            );
+        }
+        let helper = call("  - aaa bbb", 111.0, 0);
+        assert_eq!(
+            (&*helper.breaks, helper.first, helper.indent),
+            (&[8][..], 1, 5)
+        );
+        let short = call("- aaa", 111.0, 0);
+        assert_eq!((&*short.breaks, short.first, short.indent), (&[][..], 1, 0));
+    }
+
+    #[test]
+    fn a_call_in_few_cells_starts_at_most_half_of_them_in() {
+        let narrow = call("- aaa", 41.0, 0);
+        assert_eq!((narrow.first, narrow.indent), (1, 2));
+        let one = call("- aaa", 41.0, 5);
+        assert_eq!((one.first, one.indent), (0, 0));
+    }
+
+    #[test]
+    fn the_cache_tells_a_call_from_the_same_text() {
+        let cache = WrapCache::default();
+        let measure = Measure::cells(10.0, 4);
+        let line = RopeSlice::from("- aaa");
+        let ask = |call| {
+            let extras = Extras {
+                call,
+                ..Extras::default()
+            };
+            cache.wraps(line, extras, (81.0, 0), (&measure, 1)).first
+        };
+        assert_eq!([ask(None), ask(Some(0)), ask(None)], [0, 1, 0]);
+    }
+
     #[test]
     fn an_indent_takes_at_most_half_of_the_width() {
         let deep = boxed(&format!("{}aaaa bbbb", " ".repeat(9)), 116.0, 1);
@@ -883,18 +965,21 @@ mod tests {
             text in "[ \t]{0,12}[a b\t日]{0,60}",
             cells in 1usize..20,
             depth in 0usize..6,
+            call in any::<bool>(),
         ) {
             let measure = Measure::new(|g| if g == "日" { 20.0 } else { 10.0 }, 40.0, 10.0);
             let rope = Rope::from_str(&text);
             let line = rope.slice(..);
             #[allow(clippy::cast_precision_loss)]
             let width = cells as f32 * 10.0 + SLACK;
-            let Wraps { breaks: found, indent } =
-                wraps(line, Extras::default(), (width, depth), &measure);
+            let mark = text.chars().take_while(|&c| c == ' ').count();
+            let extras = Extras { call: call.then_some(mark), ..Extras::default() };
+            let Wraps { breaks: found, first, indent } =
+                wraps(line, extras, (width, depth), &measure);
             let width = line_width(width, depth, 10.0);
             #[allow(clippy::cast_precision_loss)]
-            let lead = indent as f32 * 10.0;
-            prop_assert!(lead <= width / 2.0 + 0.1);
+            let [first, lead] = [first, indent].map(|cells| cells as f32 * 10.0);
+            prop_assert!(first.max(lead) <= width / 2.0 + 0.1);
             let len = line.len_chars();
             let mut starts = vec![0];
             starts.extend(&*found);
@@ -903,7 +988,7 @@ mod tests {
             let mut ends = found.to_vec();
             ends.push(len);
             for (&start, &end) in starts.iter().zip(&ends) {
-                let lead = if start == 0 { 0.0 } else { lead };
+                let lead = if start == 0 { first } else { lead };
                 let x = x_at(line, (start, lead), end, &[], &measure);
                 let one = end <= start + 1;
                 prop_assert!(one || x <= width - SLACK, "{text:?} {start}..{end} {x}");

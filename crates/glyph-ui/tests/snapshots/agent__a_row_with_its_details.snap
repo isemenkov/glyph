@@ -11,7 +11,7 @@ layer 1
   base 70.80 4.00 489.20 20.00 #26282eff
   under 0.00 0.00 70.80 294.00 #1e1f22ff
   under 0.00 4.00 70.80 20.00 #26282eff
-  under 70.80 4.00 8.40 20.00 #5a5d63ff
+  under 79.20 4.00 8.40 20.00 #5a5d63ff
   under 0.00 294.00 560.00 24.00 #2b2d30ff
   under 0.00 318.00 70.80 94.00 #1e1f22ff
   under 70.80 322.00 8.40 20.00 #43454aff
@@ -27,10 +27,11 @@ layer 1
     5 "  6"
     6 "  7"
   text 7..16 at 70.80 4.00 clip 70.80 0.00 489.20 294.00 #bcbec4ff
-    0 "- Run the tests again · done"
-      0..1 #73bd79ff
-      21..25 #969aa2ff
-      25..29 #73bd79ff
+    0 " - Run the tests again · done"
+      0..1 #bcbec4ff
+      1..2 #73bd79ff
+      22..26 #969aa2ff
+      26..30 #73bd79ff
     1 "    Command:"
     2 "      cargo nextest run -p net"
     3 "    It says: Run the tests again"

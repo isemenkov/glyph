@@ -209,10 +209,11 @@ layer 1
     7 "      9 -let tries = 3;"
     8 "      9 +let tries = config.retry;"
   text 25..26 at 70.80 79.00 clip 70.80 0.00 489.20 584.00 #bcbec4ff
-    9 "● Run the tests · failed"
-      0..3 #f75464ff
-      17..21 #969aa2ff
-      21..27 #f75464ff
+    9 " ● Run the tests · failed"
+      0..1 #bcbec4ff
+      1..4 #f75464ff
+      18..22 #969aa2ff
+      22..28 #f75464ff
   text 26..27 at 70.80 104.00 clip 70.80 0.00 489.20 584.00 #bcbec4ff
     10 "    $ cargo test"
       4..5 #969aa2ff
@@ -233,10 +234,11 @@ layer 1
       0..14 #f75464ff
     19 ""
   text 36..37 at 70.80 334.00 clip 70.80 0.00 489.20 584.00 #bcbec4ff
-    20 "● Run them again · running"
-      0..3 #56a8f5ff
-      18..22 #969aa2ff
-      22..29 #56a8f5ff
+    20 " ● Run them again · running"
+      0..1 #bcbec4ff
+      1..4 #56a8f5ff
+      19..23 #969aa2ff
+      23..30 #56a8f5ff
   text 37..38 at 70.80 359.00 clip 70.80 0.00 489.20 584.00 #bcbec4ff
     21 "    $ cargo test --lib"
       4..5 #969aa2ff

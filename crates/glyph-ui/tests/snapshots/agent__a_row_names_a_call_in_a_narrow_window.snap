@@ -21,12 +21,16 @@ layer 1
   text 1..2 at 24.80 64.00 clip 0.00 0.00 70.80 294.00 #4b5059ff
     1 "  2"
   text 2..8 at 70.80 4.00 clip 70.80 0.00 229.20 294.00 #bcbec4ff
-    0 "● Run all the tests of the "
-      0..3 #56a8f5ff
-    0 "project once again · "
-      18..22 #969aa2ff
-    0 "running"
-      0..7 #56a8f5ff
+    0 " ● Run all the tests of "
+      0..1 #bcbec4ff
+      1..4 #56a8f5ff
+    0 "   the project once again "
+      0..3 #bcbec4ff
+      25..26 #969aa2ff
+    0 "   · running"
+      0..3 #bcbec4ff
+      3..6 #969aa2ff
+      6..13 #56a8f5ff
     1 "    $ make"
       4..5 #969aa2ff
     2 ""

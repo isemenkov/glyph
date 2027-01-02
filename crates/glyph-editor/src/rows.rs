@@ -6,12 +6,13 @@ use std::sync::Arc;
 use glyph_core::RopeSlice;
 use glyph_core::line_table::LineTable;
 
+use crate::agent::conversation::Transcript;
 use crate::code_block::BlockEdges;
 use crate::line_map::StandIn;
 use crate::lsp::inlays::Inlays;
 use crate::markdown_view::Rendered;
 use crate::markup::{Role, RoleSpan};
-use crate::wrap::{self, Extras, LineInlay, Measure, WrapCache, Wraps};
+use crate::wrap::{self, CALL_GAP, Extras, LineInlay, Measure, WrapCache, Wraps};
 
 /// The units of one row: heights in a view count quarter rows, so gaps
 /// stay whole numbers.
@@ -451,6 +452,8 @@ pub struct ViewRows<'a> {
     table: Option<LineTable<'a>>,
     /// What the view draws otherwise, when it renders its document.
     rendered: Option<Rendered<'a>>,
+    /// The conversation the text is, whose rows of calls are moved in.
+    conversation: Option<&'a Transcript>,
     /// The measure of the view's text, wrapped or not.
     measure: Option<&'a Measure>,
     /// How each line asked for wraps.
@@ -467,6 +470,7 @@ impl<'a> ViewRows<'a> {
             edges: None,
             table: None,
             rendered: None,
+            conversation: None,
             measure: wrap.map(|wrap| wrap.measure),
             kept: RefCell::default(),
         }
@@ -484,6 +488,13 @@ impl<'a> ViewRows<'a> {
     #[must_use]
     pub(crate) const fn with_edges(mut self, edges: BlockEdges<'a>) -> Self {
         self.edges = Some(edges);
+        self
+    }
+
+    /// The rows of a view on the text of `conversation`.
+    #[must_use]
+    pub(crate) const fn with_conversation(mut self, conversation: &'a Transcript) -> Self {
+        self.conversation = Some(conversation);
         self
     }
 
@@ -693,29 +704,57 @@ impl<'a> ViewRows<'a> {
         self.wraps_of(line).breaks
     }
 
-    /// The cells the rows of `line` after its first are moved in by: those
-    /// of the white space it starts with, in a code block.
+    /// The cells row `part` of `line` is moved in by: on the first one the
+    /// gap before the mark of a call; on the others those of the white space
+    /// the line starts with, in a code block, or up to the words of a call.
     #[must_use]
-    pub fn indent(&self, line: usize) -> usize {
-        self.wraps_of(line).indent
+    pub fn indent(&self, line: usize, part: usize) -> usize {
+        let wraps = self.wraps_of(line);
+        if part == 0 { wraps.first } else { wraps.indent }
     }
 
     /// The x row `part` of `line` starts at.
     #[allow(clippy::cast_precision_loss)]
     fn lead(&self, line: usize, part: usize) -> f32 {
-        match self.measure {
-            Some(measure) if part > 0 => self.indent(line) as f32 * measure.cell(),
-            _ => 0.0,
+        self.measure.map_or(0.0, |measure| {
+            self.indent(line, part) as f32 * measure.cell()
+        })
+    }
+
+    /// Where on `line` the mark of a call stands, in chars from its start.
+    fn call(&self, line: usize) -> Option<usize> {
+        let conversation = self.conversation?;
+        let mut chars = self.content(line).chars().skip_while(|&c| c == ' ');
+        if chars.next() != Some('-') {
+            return None;
         }
+        conversation.dot(self.line_start(line))
     }
 
     fn wraps_of(&self, line: usize) -> Wraps {
-        let Some(wrap) = self.wrap.filter(|_| line < self.lines) else {
+        if line >= self.lines || (self.wrap.is_none() && self.conversation.is_none()) {
             return Wraps::default();
-        };
+        }
         if let Some(wraps) = self.kept.borrow().get(&line) {
             return wraps.clone();
         }
+        let wraps = self.find_wraps(line);
+        let mut kept = self.kept.borrow_mut();
+        if kept.len() >= KEPT_LINES {
+            kept.clear();
+        }
+        kept.insert(line, wraps.clone());
+        wraps
+    }
+
+    fn find_wraps(&self, line: usize) -> Wraps {
+        let call = self.call(line);
+        let Some(wrap) = self.wrap else {
+            return Wraps {
+                first: call.map_or(0, |_| CALL_GAP),
+                ..Wraps::default()
+            };
+        };
         let content = self.content(line);
         let inlays: Vec<LineInlay<'_>> = if wrap.inlays.is_empty() {
             Vec::new()
@@ -727,21 +766,16 @@ impl<'a> ViewRows<'a> {
                 .map(|inlay| (inlay.pos - start, inlay.affinity, inlay.content.text()))
                 .collect()
         };
-        let wraps = wrap.cache.wraps(
+        wrap.cache.wraps(
             content,
             Extras {
                 inlays: &inlays,
                 stand_ins: &self.stand_ins(line),
+                call,
             },
             (wrap.width, self.depth(line)),
             (wrap.measure, wrap.generation),
-        );
-        let mut kept = self.kept.borrow_mut();
-        if kept.len() >= KEPT_LINES {
-            kept.clear();
-        }
-        kept.insert(line, wraps.clone());
-        wraps
+        )
     }
 
     fn line_start(&self, line: usize) -> usize {

@@ -30,14 +30,16 @@ layer 1
   text 8..17 at 70.80 4.00 clip 70.80 0.00 489.20 294.00 #bcbec4ff
     0 "> Read the retry count from the settings."
     1 ""
-    2 "- read `src/net.rs` · done"
-      0..1 #73bd79ff
-      19..23 #969aa2ff
-      23..27 #73bd79ff
-    3 "- edit `src/net.rs` +1 -1 · done"
-      0..1 #73bd79ff
-      19..29 #969aa2ff
-      29..33 #73bd79ff
+    2 " - read `src/net.rs` · done"
+      0..1 #bcbec4ff
+      1..2 #73bd79ff
+      20..24 #969aa2ff
+      24..28 #73bd79ff
+    3 " - edit `src/net.rs` +1 -1 · done"
+      0..1 #bcbec4ff
+      1..2 #73bd79ff
+      20..30 #969aa2ff
+      30..34 #73bd79ff
     4 ""
     5 "The count comes from the settings now, three when none is "
     5 "given."

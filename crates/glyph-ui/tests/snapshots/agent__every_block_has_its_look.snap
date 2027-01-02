@@ -64,11 +64,12 @@ layer 1
     1 ""
     2 "I change it in net.rs."
     3 ""
-    4 "● Set the count · done · +1 -1"
-      0..3 #73bd79ff
-      17..21 #969aa2ff
-      21..25 #73bd79ff
-      25..34 #969aa2ff
+    4 " ● Set the count · done · +1 -1"
+      0..1 #bcbec4ff
+      1..4 #73bd79ff
+      18..22 #969aa2ff
+      22..26 #73bd79ff
+      26..35 #969aa2ff
     5 "    $ sed -i s/3/config.retry/ src/net.rs"
       4..5 #969aa2ff
     6 "    src/net.rs +1 -1"
@@ -76,10 +77,11 @@ layer 1
       14..20 #969aa2ff
     7 "      9 -let tries = 3;"
     8 "      9 +let tries = config.retry;"
-    9 "● Run the tests · failed"
-      0..3 #f75464ff
-      17..21 #969aa2ff
-      21..27 #f75464ff
+    9 " ● Run the tests · failed"
+      0..1 #bcbec4ff
+      1..4 #f75464ff
+      18..22 #969aa2ff
+      22..28 #f75464ff
     10 "    $ cargo test"
       4..5 #969aa2ff
     11 "    # 1 failed"
@@ -96,10 +98,11 @@ layer 1
     18 "    overloaded"
       0..14 #f75464ff
     19 ""
-    20 "● Run them again · running"
-      0..3 #56a8f5ff
-      18..22 #969aa2ff
-      22..29 #56a8f5ff
+    20 " ● Run them again · running"
+      0..1 #bcbec4ff
+      1..4 #56a8f5ff
+      19..23 #969aa2ff
+      23..30 #56a8f5ff
     21 "    $ cargo test --lib"
       4..5 #969aa2ff
     22 ""

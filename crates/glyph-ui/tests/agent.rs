@@ -1176,6 +1176,81 @@ fn the_text_of_every_block_stays_in_its_box() {
 }
 
 #[test]
+fn a_call_is_hit_and_has_its_cursor_where_it_is_drawn() {
+    for on in [false, true] {
+        let mut case = every_block((300.0, 1000.0)).keys("esc");
+        if on {
+            case = case.code_blocks();
+        }
+        case.resize();
+        let view = conversation_view(&case);
+        case.editor
+            .focus(view)
+            .unwrap_or_else(|err| panic!("{err}"));
+        let text = case.editor.focused_document().text().to_string();
+        let byte = text
+            .find("- Set the count")
+            .unwrap_or_else(|| panic!("{text}"));
+        let start = text[..byte].chars().count();
+        let len = text[byte..].chars().take_while(|&c| c != '\n').count();
+        case.editor.set_mode(glyph_editor::Mode::Normal);
+        let block = |case: &mut Case, pos: usize| {
+            let at = glyph_core::Selection::single(pos, pos + 1);
+            case.editor
+                .set_selection(view, at)
+                .unwrap_or_else(|err| panic!("{err}"));
+            let caret = case.caret().unwrap_or_else(|| panic!("no caret at {pos}"));
+            let parts: Vec<f32> = caret.split(' ').filter_map(|n| n.parse().ok()).collect();
+            (parts[0], parts[1] + parts[3] / 2.0, parts[2])
+        };
+        let (x, mut y, cell) = block(&mut case, start);
+        let left = case.text_area(view).x;
+        assert!((x - left - cell).abs() < 0.1, "{on}: {x} {left} {cell}");
+        for point in [left + 1.0, x + 1.0] {
+            let pos = start;
+            assert_eq!(case.hit((point, y)), Hit::Text { view, pos });
+        }
+        let words = block(&mut case, start + 2).0;
+        assert!((words - left - 3.0 * cell).abs() < 0.1, "{on}: {words}");
+        let mut rows = 1;
+        for pos in start + 2..start + len {
+            let (x, middle, _) = block(&mut case, pos);
+            assert_eq!(case.hit((x + 1.0, middle)), Hit::Text { view, pos });
+            if middle > y + 1.0 {
+                assert!((x - words).abs() < 0.1, "{on}: {x} {words}");
+                (y, rows) = (middle, rows + 1);
+            }
+        }
+        assert!(rows > 1, "{on}: one row");
+    }
+}
+
+#[test]
+fn a_selection_and_a_search_hit_on_a_call_lie_on_their_words() {
+    for on in [false, true] {
+        let mut case = every_block((560.0, 1000.0)).keys("esc esc C-w k g g");
+        if on {
+            case = case.code_blocks();
+        }
+        let mut case = case.search("Set the count");
+        case.editor.take_requests();
+        for keys in ["", "g g"] {
+            if !keys.is_empty() {
+                case = case.keys(keys);
+            }
+            let scene = case.scene(true);
+            let left = case.text_area(case.editor.focused()).x;
+            let cell = case.cell_width();
+            let quads = scene.layers.iter().flat_map(|layer| &layer.under);
+            let on_words = quads
+                .filter(|quad| (quad.rect.x - left - 3.0 * cell).abs() < 0.1)
+                .any(|quad| (quad.rect.width - 13.0 * cell).abs() < 0.2);
+            assert!(on_words, "{on} {keys:?}");
+        }
+    }
+}
+
+#[test]
 fn fences_quotes_and_tables_of_an_answer_stay_in_their_boxes() {
     let words = "words that go on for longer than a window is wide ".repeat(3);
     let text = format!(

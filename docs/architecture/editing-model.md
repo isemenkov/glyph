@@ -217,10 +217,16 @@ commands. It builds on `glyph-core` for text and transactions,
   its width: the `indent` of the row's `LineMap`, drawn as spaces that
   are in neither the text nor the map's entries, so cursor, clicks,
   selections and search count past them and copied text has none. The
+  rows of a call in a conversation (change
+  [399](../plans/changes/399-gap-before-call-dots.md)), which
+  `Transcript::dot` names, are moved in the same way in a box or not,
+  the first one too: it by `wrap::CALL_GAP`, a cell, the others up to the
+  words after the mark, each at most half of the width
+  (`ViewRows::indent(line, part)`). The
   depth comes from the kept edges of the blocks (`BlockEdges::depth`,
   `ViewRows::depth`), the same whichever lines are asked for; a virtual row
   has the depth of the boxes it lies in. Breaks are char offsets per line,
-  computed when asked and cached per view by line text hash and depth (cleared
+  computed when asked and cached per view by line text hash, depth and the mark of a call (cleared
   on a new width or measure, started over past 8192 lines). Since
   change [162](../plans/changes/162-screen-rows-once.md) a `ViewRows`
   also keeps each line's breaks for its own life (started over past

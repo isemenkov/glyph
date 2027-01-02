@@ -2,6 +2,7 @@ use std::ops;
 use std::sync::Arc;
 
 use super::{Editor, Inlaid};
+use crate::agent::AgentPart;
 use crate::cursor;
 use crate::document::DocumentId;
 use crate::error::EditorError;
@@ -72,6 +73,14 @@ impl Editor {
         let rows = ViewRows::new(&v.rows, doc.rope.slice(..), self.wrap_of(v));
         let rows = match self.block_edges(v) {
             Some(edges) => rows.with_edges(edges),
+            None => rows,
+        };
+        let conversation = (doc.agent == Some(AgentPart::Conversation))
+            .then(|| self.transcript_of(v.document))
+            .flatten()
+            .filter(|transcript| transcript.is_shown_by(&doc.rope));
+        let rows = match conversation {
+            Some(conversation) => rows.with_conversation(conversation),
             None => rows,
         };
         Some(match self.rendered_of(v) {

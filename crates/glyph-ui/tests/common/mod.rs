@@ -759,6 +759,10 @@ impl Case {
             .text_at(&self.editor, &self.text, view, point)
     }
 
+    pub(crate) fn cell_width(&self) -> f32 {
+        self.text.cell_width()
+    }
+
     pub(crate) fn text_area(&self, view: ViewId) -> Rect {
         self.compositor
             .text_area(view)
