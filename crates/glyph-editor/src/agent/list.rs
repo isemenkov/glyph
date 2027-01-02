@@ -208,6 +208,18 @@ impl Conversation {
         self.state == State::Untrusted || !self.questions.is_empty()
     }
 
+    /// Since when the first thing that waits for the user does.
+    pub(super) fn waits_since(&self) -> Option<Instant> {
+        let asked = self.questions.front();
+        asked.map_or(self.opened, |asked| asked.since)
+    }
+
+    /// The turn that can be stopped.
+    pub(super) fn turn_to_stop(&self) -> Option<u64> {
+        let works = matches!(self.state, State::Working | State::Stopping);
+        self.progress.turn().filter(|_| works)
+    }
+
     /// Whether something changed that is not kept yet. Until an earlier one
     /// is read again its review is empty, which must not replace the kept
     /// one.
@@ -478,6 +490,8 @@ impl Editor {
         })
     }
 
+    /// Those of this editor come first, others are asked for theirs when none
+    /// of it waits.
     fn go_to_waiting_agent(&mut self, now: Instant) {
         let current = self.agents.current();
         let mut waiting: Vec<u64> = self
@@ -492,7 +506,10 @@ impl Editor {
             .find(|&&id| id > current)
             .or_else(|| waiting.first());
         let Some(&next) = next else {
-            self.set_message("no conversation waits for you");
+            let ask = self.agents.next_ask();
+            self.agents.finding = Some(ask);
+            self.requests
+                .push(Request::Agent(AgentRequest::FindWaiting { ask }));
             return;
         };
         self.go_to_agent(next);

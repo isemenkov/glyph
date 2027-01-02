@@ -175,9 +175,23 @@ impl Editor {
         self.conversation_placed(view);
     }
 
+    /// The answer to the question `kind` whether to stop something.
+    pub(crate) fn answer_stop(&mut self, kind: &PromptKind, yes: bool) {
+        match kind {
+            PromptKind::AgentTaskStop { conversation, task } => {
+                self.answer_agent_task_stop(yes, *conversation, task);
+            }
+            PromptKind::AgentStop {
+                editor,
+                conversation,
+            } => self.answer_agent_stop(yes, editor.as_deref(), *conversation),
+            _ => {}
+        }
+    }
+
     /// Asks the agent to stop the task when it still runs; its row says so
     /// once the agent does.
-    pub(crate) fn answer_agent_task_stop(&mut self, yes: bool, conversation: u64, task: &str) {
+    fn answer_agent_task_stop(&mut self, yes: bool, conversation: u64, task: &str) {
         if !yes {
             return;
         }

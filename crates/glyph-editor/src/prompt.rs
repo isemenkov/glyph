@@ -134,6 +134,12 @@ pub enum PromptKind {
     /// Whether to stop the task the agent runs in the background: `y` stops
     /// it, any other key lets it go on.
     AgentTaskStop { conversation: u64, task: String },
+    /// Whether to stop what the agent does in the conversation of the editor,
+    /// `None` being this one: `y` stops it, any other key lets it go on.
+    AgentStop {
+        editor: Option<String>,
+        conversation: u64,
+    },
     /// Why the agent's request with this id is refused.
     AgentRefusal { id: String },
     /// The user's own answer to a question of the choice with this id.
@@ -199,6 +205,7 @@ impl PromptKind {
             | Self::AgentTrust
             | Self::AgentClear { .. }
             | Self::AgentTaskStop { .. }
+            | Self::AgentStop { .. }
             | Self::AgentTalkTrust { .. }
             | Self::AgentFile { .. }
             | Self::AgentQuestion { .. }
@@ -215,6 +222,7 @@ impl PromptKind {
             Self::AgentTrust
                 | Self::AgentClear { .. }
                 | Self::AgentTaskStop { .. }
+                | Self::AgentStop { .. }
                 | Self::AgentQuestion { .. }
                 | Self::AgentRules { .. }
                 | Self::AgentRefusal { .. }

@@ -427,6 +427,8 @@ pub(super) struct Progress {
     calls: Vec<Call>,
     index: HashMap<String, usize>,
     turn: Option<Turn>,
+    /// The turns begun so far.
+    turns: u64,
     /// What it does while no call runs.
     step: Option<Step>,
     since: Option<Instant>,
@@ -440,6 +442,7 @@ impl Progress {
     /// A turn begins, unless one is under way.
     pub(super) fn begin(&mut self, now: Instant) {
         if self.turn.is_none() {
+            self.turns += 1;
             self.turn = Some(Turn {
                 since: now,
                 waited: Duration::ZERO,
@@ -726,6 +729,11 @@ impl Progress {
 
     pub(super) const fn last(&self) -> Option<(Over, Duration)> {
         self.last
+    }
+
+    /// Which turn is under way, counted from 1.
+    pub(super) fn turn(&self) -> Option<u64> {
+        self.turn.as_ref().map(|_| self.turns)
     }
 
     /// When the turn would have begun without waiting for the user; `None`

@@ -125,12 +125,24 @@ pub enum AgentRequest {
     /// Have the editor of the project at `root`, started if there is none, go
     /// on with its conversation `session` in a window with the focus.
     TakeUp { root: PathBuf, session: String },
-    /// Have the editor `editor` open a window with the focus, which shows its
-    /// conversation `conversation` if given.
+    /// Have the editor `editor`, of the project called `project`, open a
+    /// window with the focus, which shows its conversation `conversation` if
+    /// given and what that asks.
     OpenElsewhere {
         editor: String,
         conversation: Option<u64>,
+        project: String,
     },
+    /// Have the editor `editor` stop the turn `turn` of its conversation
+    /// `conversation`, unless it is over.
+    StopElsewhere {
+        editor: String,
+        conversation: u64,
+        turn: u64,
+    },
+    /// Ask all other running editors once how their conversations stand; the
+    /// answer goes to `Editor::agent_waiting_elsewhere` with `ask`.
+    FindWaiting { ask: u64 },
     /// Say what the disk holds at `paths`, added in a conversation in
     /// `root`; the answer goes to `Editor::agent_files` with `ask`.
     LookAt {

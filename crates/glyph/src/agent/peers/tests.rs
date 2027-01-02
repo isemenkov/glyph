@@ -337,3 +337,66 @@ fn only_the_newest_report_is_sent_and_not_too_often() {
     drop(newest);
     assert!(sending.join().is_ok_and(|sent| sent.is_ok()));
 }
+
+#[test]
+fn editors_asked_once_answer_or_are_counted() {
+    let dir = TestDir::new("peers-once");
+    let socket = |name: &str| instance::socket_of(dir.path(), name);
+    let names = [
+        NAME,
+        "00000000000000bb",
+        "00000000000000cc",
+        "00000000000000dd",
+    ];
+    let answers = fake(&socket(names[0]), 1, |_| {
+        format!("{YES}{}\n", line("far-away")).into_bytes()
+    });
+    let _silent = UnixListener::bind(socket(names[1])).unwrap_or_else(|err| panic!("{err}"));
+    drop(UnixListener::bind(socket(names[2])).unwrap_or_else(|err| panic!("{err}")));
+    fake(&socket(names[3]), 1, |_| {
+        b"{\"ok\":false,\"error\":\"no\"}\n".to_vec()
+    });
+    let workers = workers();
+    let started = Instant::now();
+    find_waiting(&workers, 5, dir.path().to_path_buf(), None).unwrap_or_else(|err| panic!("{err}"));
+    let mut said = Vec::new();
+    wait("the answers", || {
+        said.extend(workers.take());
+        !said.is_empty()
+    });
+    let took = started.elapsed();
+    let [
+        AgentDone::Peer(PeerDone::Said {
+            ask: 5,
+            reports,
+            silent: 2,
+        }),
+    ] = &said[..]
+    else {
+        panic!("{said:?}");
+    };
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0].0, NAME);
+    assert_eq!(reports[0].1.project, "far-away");
+    assert!(took >= AT_ONCE, "{took:?}");
+    answers.join().unwrap_or_else(|_| panic!("the editor"));
+}
+
+#[test]
+fn the_editor_that_asks_is_not_asked() {
+    let dir = TestDir::new("peers-own");
+    let _own = UnixListener::bind(instance::socket_of(dir.path(), NAME))
+        .unwrap_or_else(|err| panic!("{err}"));
+    let workers = workers();
+    find_waiting(&workers, 5, dir.path().to_path_buf(), Some(NAME.to_owned()))
+        .unwrap_or_else(|err| panic!("{err}"));
+    let mut said = Vec::new();
+    wait("the answer", || {
+        said.extend(workers.take());
+        !said.is_empty()
+    });
+    assert!(
+        matches!(&said[..], [AgentDone::Peer(PeerDone::Said { reports, silent: 0, .. })] if reports.is_empty()),
+        "{said:?}"
+    );
+}

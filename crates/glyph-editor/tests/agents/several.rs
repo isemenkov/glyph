@@ -259,7 +259,11 @@ fn the_one_that_waits_is_named_and_gone_to() {
     talk.keys("y");
     talk.requests();
     talk.command("agent_next_waiting");
-    assert_eq!(talk.editor.message(), Some("no conversation waits for you"));
+    let asks = talk.requests();
+    assert!(
+        matches!(asks[..], [AgentRequest::FindWaiting { .. }]),
+        "{asks:?}"
+    );
 }
 
 #[test]

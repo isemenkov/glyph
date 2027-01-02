@@ -431,6 +431,12 @@ impl Transcript {
         self.items.iter().rev().any(|item| item.key == *key)
     }
 
+    /// The text of the last item of `key`.
+    pub(crate) fn content(&self, key: &Key) -> Option<&str> {
+        let (n, _) = self.find(key)?;
+        Some(&self.items[n].content)
+    }
+
     /// The chars of the last item of `key`, without the break before it.
     pub(crate) fn place(&self, key: &Key) -> Option<Range<usize>> {
         let (n, end) = self.find(key)?;

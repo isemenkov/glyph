@@ -118,7 +118,11 @@ Running Glyphs use the same sockets for the
 [387](../plans/changes/387-agents-of-all-editors.md)). An `open` with a
 conversation is answered by the editor, which opens a window only if it
 has that conversation; the asker waits 2 s. One with a `session` opens a
-window and goes on with that closed conversation there. `{"ask": "watch", "version": 1}`
+window and goes on with that closed conversation there. `{"ask": "stop",
+"version": 1, "conversation": <id>, "turn": <count>}` (change
+[389](../plans/changes/389-acting-from-the-agents-page.md)) is answered by
+the editor too: with a yes once it told the agent to stop that turn, else
+with why not. No message answers a question of an agent. `{"ask": "watch", "version": 1}`
 is answered with `{"ok": true}` and then with one report a line for as long
 as the connection is open. The sockets in the dir are the list of running
 editors; one that nobody answers on is passed over.

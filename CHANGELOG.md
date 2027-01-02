@@ -4,6 +4,22 @@ All notable changes to this project are documented here. Format:
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions:
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.14.8] - 2027-01-02 (untagged)
+
+### Added
+
+- On the page `space i L` `tab` shows the whole question of a conversation that
+  waits, and `x` stops what its agent does, in any running editor, after a `y`.
+  Editors started before this version cannot be told to stop.
+- `ret` there also opens the question of the conversation it goes to, which
+  takes no key for the first 0.3 s.
+- `space i w` goes on to conversations that wait in other running editors when
+  none of this one does, also over ssh.
+
+### Fixed
+
+- A question of Claude answered in one window closes in the others too.
+
 ## [0.14.7] - 2027-01-01 (untagged)
 
 ### Added

@@ -3,7 +3,7 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use glyph_editor::AgentRequest;
+use glyph_editor::{AgentRequest, WindowId};
 use log::{debug, info, warn};
 
 use super::host::Host;
@@ -11,9 +11,9 @@ use super::ssh::Route;
 use super::window::TokenId;
 use super::{App, Ctx, Then};
 use crate::activity::Shown;
-use crate::agent::peers::{PeerDone, Peers, Watchers};
+use crate::agent::peers::{self, PeerDone, Peers, Watchers};
 use crate::agent::{AgentDone, AgentFiles, Agents, is_session};
-use crate::instance::{self, Listening, Show};
+use crate::instance::{self, Listening, Show, Stop};
 use crate::lsp::Groups;
 use crate::outcome::Outcome;
 use crate::{RESUME, project, session};
@@ -29,6 +29,8 @@ pub(super) struct AgentDomain {
     own: Option<String>,
     /// Windows to ask other editors for, each once its token arrives.
     going: Vec<Going>,
+    /// Windows opened for other editors that never had the focus.
+    unseen: Vec<WindowId>,
 }
 
 /// A window of another editor that waits for the activation token asked for
@@ -42,10 +44,12 @@ struct Going {
 
 #[derive(Debug)]
 pub(super) enum Elsewhere {
-    /// Of the editor `editor`, with its conversation if one is given.
+    /// Of the editor `editor`, whose project is called `project`, with its
+    /// conversation if one is given.
     Window {
         editor: String,
         conversation: Option<u64>,
+        project: String,
     },
     /// Of the editor of the project at `root`, which goes on with the
     /// conversation `session`.
@@ -76,6 +80,7 @@ impl AgentDomain {
             watchers: Watchers::default(),
             own: listening.and_then(Listening::name),
             going: Vec::new(),
+            unseen: Vec::new(),
         }
     }
 
@@ -95,6 +100,23 @@ impl AgentDomain {
                 self.peers.leave();
                 self.agents.terminals.leave();
             }
+            AgentRequest::StopElsewhere {
+                editor,
+                conversation,
+                turn,
+            } => stop_elsewhere(ctx, editor, conversation, turn),
+            AgentRequest::FindWaiting { ask } => match sockets(ctx.host) {
+                Ok(dir) => {
+                    let own = self.own.clone();
+                    if let Err(message) = peers::find_waiting(ctx.workers, ask, dir, own) {
+                        ctx.editor.set_message(message);
+                    }
+                }
+                Err(err) => {
+                    warn!("cannot look for running editors: {err}");
+                    ctx.editor.agent_waiting_elsewhere(ask, &[], 0);
+                }
+            },
             request => self.agents.request(ctx.editor, ctx.workers, request),
         }
     }
@@ -161,14 +183,16 @@ fn go(ctx: &mut Ctx<'_>, to: Elsewhere, token: Option<String>) {
                 Elsewhere::Window {
                     editor,
                     conversation,
+                    project,
                 } => dir.and_then(|dir| {
                     let path = instance::socket_of(&dir, &editor);
-                    instance::go_to(&path, conversation, token.as_deref())
+                    instance::go_to(&path, conversation, token.as_deref())?;
+                    Ok(token.is_none().then_some(project))
                 }),
                 Elsewhere::TakeUp { root, session } => {
                     match take_up(dir.ok().as_deref(), exe, &root, &session, token.as_deref()) {
                         Ok(true) => return done(PeerDone::Started(root)),
-                        Ok(false) => Ok(()),
+                        Ok(false) => Ok(None),
                         Err(why) => Err(why),
                     }
                 }
@@ -176,6 +200,24 @@ fn go(ctx: &mut Ctx<'_>, to: Elsewhere, token: Option<String>) {
             done(PeerDone::Went(went))
         },
         move |message| done(PeerDone::Went(Err(message))),
+    );
+    if let Err(message) = started {
+        ctx.editor.set_message(message);
+    }
+}
+
+/// Has the other editor stop the turn, on a worker.
+fn stop_elsewhere(ctx: &mut Ctx<'_>, editor: String, conversation: u64, turn: u64) {
+    let done = |stopped| Outcome::from(AgentDone::Peer(PeerDone::Stopped(stopped)));
+    let dir = sockets(ctx.host).map_err(|err| err.to_string());
+    let started = ctx.workers.blocking(
+        move || {
+            done(dir.and_then(|dir| {
+                let path = instance::socket_of(&dir, &editor);
+                instance::stop_turn(&path, conversation, turn)
+            }))
+        },
+        move |message| done(Err(message)),
     );
     if let Err(message) = started {
         ctx.editor.set_message(message);
@@ -242,12 +284,38 @@ impl App {
         if let Some(token) = token {
             self.joined_tokens.insert(window, token);
         }
+        self.agent.unseen.push(window);
         self.in_window(window, false, |app| {
-            app.editor.show_agent_here(conversation);
+            app.editor.show_agent_here(conversation, Instant::now());
             app.requests();
         });
         self.requests();
         asker.answer(Ok(()));
+    }
+
+    /// The window has the focus: keys typed until now were meant for another
+    /// one if it is the first time.
+    pub(super) fn agent_window_focused(&mut self, window: WindowId) {
+        let unseen = &mut self.agent.unseen;
+        if let Some(at) = unseen.iter().position(|of| *of == window) {
+            unseen.swap_remove(at);
+            self.editor.agent_question_seen(Instant::now());
+        }
+    }
+
+    /// Stops the turn another editor asked to stop, and tells it if there is
+    /// no such turn.
+    pub(super) fn stop_asked(&mut self, stop: Stop) {
+        let Stop {
+            conversation,
+            turn,
+            asker,
+        } = stop;
+        info!("another Glyph asked to stop an agent");
+        let stopped = self.editor.stop_agent_turn(conversation, turn);
+        self.requests();
+        self.redraw_soon();
+        asker.answer(stopped.map_err(str::to_owned));
     }
 }
 
@@ -279,6 +347,8 @@ pub(crate) fn shown(request: &AgentRequest) -> Shown {
         | AgentRequest::WatchEditors
         | AgentRequest::LeaveEditors
         | AgentRequest::OpenElsewhere { .. }
+        | AgentRequest::StopElsewhere { .. }
+        | AgentRequest::FindWaiting { .. }
         | AgentRequest::WatchTerminals { .. }
         | AgentRequest::ListClosed { .. }
         | AgentRequest::TakeUp { .. }
@@ -295,7 +365,9 @@ pub(super) const fn route(request: &AgentRequest) -> Route {
         | AgentRequest::WatchTerminals { .. }
         | AgentRequest::ListClosed { .. }
         | AgentRequest::TakeUp { .. }
-        | AgentRequest::OpenElsewhere { .. } => Route::Here,
+        | AgentRequest::OpenElsewhere { .. }
+        | AgentRequest::StopElsewhere { .. }
+        | AgentRequest::FindWaiting { .. } => Route::Here,
         _ => Route::Refused("agents are not available over ssh"),
     }
 }

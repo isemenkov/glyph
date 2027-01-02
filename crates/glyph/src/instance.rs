@@ -3,10 +3,13 @@
 //! and activation token to it and exits, so the running Glyph opens a
 //! linked window instead; so does one that is to go on with a conversation
 //! of the project. Other running Glyphs ask it there to show a
-//! conversation, and what it says of its conversations.
+//! conversation, to stop what the agent does in one, and what it says of its
+//! conversations. All the user starts can write to the socket, also commands
+//! of an agent, so nothing here may answer a question of an agent.
 //!
 //! Each connection begins with one JSON line, `{"ask": "open", "version":
-//! 1, "files": [...], "token": ..., "conversation": ..., "session": ...}` or `{"ask":
+//! 1, "files": [...], "token": ..., "conversation": ..., "session": ...}`, `{"ask":
+//! "stop", "version": 1, "conversation": ..., "turn": ...}` or `{"ask":
 //! "watch", "version": 1}`, and gets one back, `{"ok": true}` or `{"ok":
 //! false, "error": ...}`. After a `watch` the reports follow, a line each,
 //! for as long as the connection is open.
@@ -61,6 +64,12 @@ enum Handoff {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         session: Option<String>,
     },
+    /// Stop this turn of the conversation, unless it is over.
+    Stop {
+        version: u32,
+        conversation: u64,
+        turn: u64,
+    },
     /// Say what becomes of the conversations.
     Watch { version: u32 },
 }
@@ -102,7 +111,9 @@ impl Handoff {
 
     const fn version(&self) -> u32 {
         match self {
-            Self::Open { version, .. } | Self::Watch { version } => *version,
+            Self::Open { version, .. } | Self::Stop { version, .. } | Self::Watch { version } => {
+                *version
+            }
         }
     }
 }
@@ -132,7 +143,15 @@ pub(crate) struct Show {
     pub(crate) asker: Asker,
 }
 
-/// Who waits to be told whether there is such a conversation.
+/// Another Glyph asks to stop a turn.
+#[derive(Debug)]
+pub(crate) struct Stop {
+    pub(crate) conversation: u64,
+    pub(crate) turn: u64,
+    pub(crate) asker: Asker,
+}
+
+/// Who waits to be told whether there is such a conversation or turn.
 #[derive(Debug)]
 pub(crate) struct Asker(UnixStream);
 
@@ -148,6 +167,7 @@ impl Asker {
 pub(crate) enum Arrival {
     Joined(Joined),
     Show(Show),
+    Stop(Stop),
     /// Wants the reports, told already that it gets them.
     Watch(UnixStream),
 }
@@ -328,6 +348,18 @@ pub(crate) fn go_to(
         .ok_or_else(|| "that Glyph has ended".to_owned())
 }
 
+/// Has the Glyph listening at `path` stop this turn of its conversation.
+pub(crate) fn stop_turn(path: &Path, conversation: u64, turn: u64) -> Result<(), String> {
+    let stop = Handoff::Stop {
+        version: VERSION,
+        conversation,
+        turn,
+    };
+    ask(path, &stop)?
+        .then_some(())
+        .ok_or_else(|| "that Glyph has ended".to_owned())
+}
+
 /// Has the Glyph listening at `path` go on with the conversation `session`
 /// in a window that takes the focus with `token`; false when none listens.
 pub(crate) fn take_up(path: &Path, session: &str, token: Option<&str>) -> Result<bool, String> {
@@ -486,8 +518,8 @@ fn reply(mut stream: &UnixStream, result: Result<(), String>) {
     }
 }
 
-/// Reads the first line of a connection and answers it, but for a question
-/// about a conversation, which the editor answers; a peer of another user,
+/// Reads the first line of a connection and answers it, but for what is asked
+/// of one conversation, which the editor answers; a peer of another user,
 /// or a line that is not a hand-off of this version, is refused.
 fn answer(stream: UnixStream, uid: Uid, take: impl FnOnce(Arrival)) {
     match rustix::net::sockopt::socket_peercred(&stream) {
@@ -538,6 +570,13 @@ fn answer(stream: UnixStream, uid: Uid, take: impl FnOnce(Arrival)) {
             }));
             reply(&stream, Ok(()));
         }
+        Ok(Handoff::Stop {
+            conversation, turn, ..
+        }) => take(Arrival::Stop(Stop {
+            conversation,
+            turn,
+            asker: Asker(stream),
+        })),
         Ok(Handoff::Watch { .. }) => {
             reply(&stream, Ok(()));
             take(Arrival::Watch(stream));

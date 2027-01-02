@@ -15,7 +15,7 @@ use glyph_core::Rope;
 use glyph_editor::{
     AccountReport, AgentAccounts, AgentReport, AgentRequest, Changes, Closed, ConversationReport,
     Editor, FileFacts, FileText, Found, GitRequest, Invocation, KeyPress, LimitReport, LimitSpan,
-    OnDisk, Place, Request, Standing, Terminal, TerminalStand, ViewId,
+    OnDisk, Place, Request, Standing, Terminal, TerminalStand, ViewId, WholeQuestion,
 };
 use glyph_ui::Hit;
 use insta::assert_snapshot;
@@ -821,6 +821,10 @@ fn board(size: (f32, f32)) -> String {
 
 /// As `board`, once `more` was told.
 fn board_with(size: (f32, f32), more: impl FnOnce(&mut Editor)) -> String {
+    board_case(size, more).snapshot(true)
+}
+
+fn board_case(size: (f32, f32), more: impl FnOnce(&mut Editor)) -> Case {
     let mut case = conversation_in(size);
     case.editor.set_agent_accounts(AgentAccounts {
         own: Some(PathBuf::from("/h/work")),
@@ -866,6 +870,12 @@ fn board_with(size: (f32, f32), more: impl FnOnce(&mut Editor)) -> String {
         stands: Standing::NeedsUser,
         since: None,
         question: Some("run `php artisan migrate`".to_owned()),
+        whole: Some(WholeQuestion {
+            text: "**Claude asks to run a command**\n\n    php artisan migrate\n\nWhy it asks: it changes the database".to_owned(),
+            cut: false,
+        }),
+        waits: None,
+        turn: Some(1),
         step: None,
         tasks: 0,
     };
@@ -875,6 +885,7 @@ fn board_with(size: (f32, f32), more: impl FnOnce(&mut Editor)) -> String {
         mode: "auto".to_owned(),
         stands: Standing::Works,
         question: None,
+        whole: None,
         step: Some("run cargo nextest".to_owned()),
         tasks: 2,
         ..asks.clone()
@@ -906,12 +917,19 @@ fn board_with(size: (f32, f32), more: impl FnOnce(&mut Editor)) -> String {
     more(&mut case.editor);
     case.editor.take_requests();
     case.resize();
-    case.snapshot(true)
+    case
 }
 
 #[test]
 fn the_page_of_all_projects() {
     assert_snapshot!(board((1_000.0, 560.0)));
+}
+
+#[test]
+fn the_page_of_all_projects_with_a_question_unfolded() {
+    let case = board_case((1_000.0, 560.0), |_| {});
+    let mut case = case.keys("g g 6 j tab");
+    assert_snapshot!(case.snapshot(true));
 }
 
 #[test]

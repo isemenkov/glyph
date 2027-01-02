@@ -270,15 +270,15 @@ impl Editor {
                 Ok(())
             }
             PromptKind::AgentTrust => {
-                self.agent_trust_key(press);
+                self.agent_trust_key(press, now);
                 Ok(())
             }
             PromptKind::AgentClear { conversation } => {
                 self.agent_clear_key(press, *conversation, now)
             }
-            PromptKind::AgentTaskStop { conversation, task } => {
+            PromptKind::AgentTaskStop { .. } | PromptKind::AgentStop { .. } => {
                 self.window.prompt = None;
-                self.answer_agent_task_stop(yes_key(press), *conversation, task);
+                self.answer_stop(kind, yes_key(press));
                 Ok(())
             }
             PromptKind::AgentQuestion { id, since } => {
@@ -575,6 +575,7 @@ impl Editor {
             | PromptKind::AgentTrust
             | PromptKind::AgentClear { .. }
             | PromptKind::AgentTaskStop { .. }
+            | PromptKind::AgentStop { .. }
             | PromptKind::AgentQuestion { .. }
             | PromptKind::AgentRules { .. }
             | PromptKind::AgentFile { .. }

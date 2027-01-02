@@ -2,13 +2,13 @@
 //! those of all running editors. Times are points in time, so that nothing
 //! is said anew only because time passes.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use glyph_agent::{LimitState, Login, Span, Window};
 use serde::{Deserialize, Serialize};
 
-use super::conversation::{self, name_of, one_line};
+use super::conversation::{self, Key, name_of, one_line};
 use super::progress::clock;
 use super::usage::Known;
 use super::{Asks, Conversation, State};
@@ -18,6 +18,10 @@ use crate::path_text;
 
 /// Chars of a first prompt and of what an agent does or asks.
 const TEXT_CHARS: usize = 200;
+/// Bytes of one whole question, and of those of all conversations together:
+/// a report is one line, which the reader takes only up to a length.
+const WHOLE_BYTES: usize = 64 << 10;
+const ALL_BYTES: usize = 4 * WHOLE_BYTES;
 /// How far the clocks may move apart before they are compared anew: the
 /// system's was set, or the computer slept.
 const DRIFT: Duration = Duration::from_secs(2);
@@ -114,10 +118,36 @@ pub struct ConversationReport {
     pub since: Option<u64>,
     /// What waits for the user.
     pub question: Option<String>,
+    /// The same as the conversation shows it.
+    #[serde(default)]
+    pub whole: Option<WholeQuestion>,
+    /// Since when it waits, in milliseconds since 1970.
+    #[serde(default)]
+    pub waits: Option<u64>,
+    /// Which turn is under way, counted from 1.
+    #[serde(default)]
+    pub turn: Option<u64>,
     /// What it does now.
     pub step: Option<String>,
     /// How many tasks work in the background.
     pub tasks: usize,
+}
+
+/// A question with all a yes to it allows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WholeQuestion {
+    pub text: String,
+    /// Its end is left out.
+    pub cut: bool,
+}
+
+impl WholeQuestion {
+    /// `text` in at most `bytes`.
+    fn of(mut text: String, bytes: usize) -> Self {
+        let cut = text.len() > bytes;
+        text.truncate(text.floor_char_boundary(bytes));
+        Self { text, cut }
+    }
 }
 
 /// How a conversation stands.
@@ -256,6 +286,21 @@ impl Conversation {
         Some(name_of(&text, TEXT_CHARS))
     }
 
+    /// What waits for the user, as the conversation shows it, with the plan
+    /// it is about; `trust` asks whether to start in a folder.
+    fn question_in_full(&self, trust: impl FnOnce(&Path) -> String) -> Option<String> {
+        if self.state == State::Untrusted {
+            return Some(trust(&self.root));
+        }
+        let asked = self.questions.front()?;
+        let key = Key::Question(asked.id.clone());
+        let text = self.transcript.content(&key)?;
+        Some(match (&asked.kind, self.plans.text()) {
+            (Asks::Plan, Some(plan)) => format!("{text}\n\n{plan}"),
+            _ => text.to_owned(),
+        })
+    }
+
     fn report(&self, account: Option<PathBuf>, anchor: Anchor) -> ConversationReport {
         let stands = self.standing();
         let works = stands == Standing::Works;
@@ -282,6 +327,12 @@ impl Conversation {
                 .filter(|_| works)
                 .map(|since| anchor.millis_of(since)),
             question: self.question_in_short(),
+            whole: None,
+            waits: self
+                .waits_since()
+                .filter(|_| self.waits_for_user())
+                .map(|since| anchor.millis_of(since)),
+            turn: self.turn_to_stop(),
             step: self
                 .turn_step(None)
                 .filter(|_| works)
@@ -310,10 +361,16 @@ impl Editor {
             let name = self.account_name(folder.as_deref()).unwrap_or_default();
             account(folder, name, known)
         });
-        let conversations = self
-            .agents
-            .all()
-            .map(|open| open.report(self.usage_account(open.account.as_deref()), anchor));
+        let mut left = ALL_BYTES;
+        let conversations = self.agents.all().map(|open| {
+            let whole = open.question_in_full(|root| self.trust_text(root));
+            let whole = whole.map(|text| WholeQuestion::of(text, left.min(WHOLE_BYTES)));
+            left -= whole.as_ref().map_or(0, |whole| whole.text.len());
+            ConversationReport {
+                whole,
+                ..open.report(self.usage_account(open.account.as_deref()), anchor)
+            }
+        });
         AgentReport {
             project: conversation::one_line(&self.project_name().unwrap_or_else(|| place.clone())),
             accounts: accounts.collect(),
@@ -383,6 +440,12 @@ mod tests {
                 stands: Standing::Done { seconds: 61 },
                 since: None,
                 question: None,
+                whole: Some(WholeQuestion {
+                    text: "a\n\"b\"".to_owned(),
+                    cut: true,
+                }),
+                waits: Some(8),
+                turn: Some(2),
                 step: None,
                 tasks: 1,
             }],
@@ -391,6 +454,18 @@ mod tests {
         assert!(!text.contains('\n'));
         let read: AgentReport = serde_json::from_str(&text).unwrap_or_else(|err| panic!("{err}"));
         assert_eq!(read, report);
+    }
+
+    #[test]
+    fn a_question_is_cut_between_chars() {
+        let of = |text: &str, bytes| WholeQuestion::of(text.to_owned(), bytes);
+        let question = |text: &str, cut| WholeQuestion {
+            text: text.to_owned(),
+            cut,
+        };
+        assert_eq!(of("aä", 3), question("aä", false));
+        assert_eq!(of("aä", 2), question("a", true));
+        assert_eq!(of("aä", 0), question("", true));
     }
 
     #[test]

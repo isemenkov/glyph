@@ -181,7 +181,7 @@ pub(crate) const BUILTIN: [Command; 32] = [
     },
     Command {
         name: "agent_next_waiting",
-        doc: "Go to the next conversation with Claude that waits for you.",
+        doc: "Go to the next conversation with Claude that waits for you, in another running editor when none of this one does.",
         run: list::next_waiting,
         scope: Scope::Global,
     },
@@ -351,6 +351,8 @@ struct Asked {
     deed: String,
     /// Lines the question takes in the conversation.
     lines: usize,
+    /// When it came.
+    since: Option<Instant>,
     kind: Asks,
     offer: Offer,
 }
@@ -373,6 +375,7 @@ impl Asked {
             call: call.to_owned(),
             deed: deed.into(),
             lines: 0,
+            since: None,
             kind,
             offer: Offer::default(),
         }
@@ -441,6 +444,8 @@ struct Conversation {
     /// When it was last used, in seconds since 1970.
     used: i64,
     process: Process,
+    /// When it was opened, by the clock of the conversations.
+    opened: Option<Instant>,
     /// When something was last said in it.
     seen: Option<Instant>,
     /// The earlier conversation it goes on with, until its text is there.
@@ -504,6 +509,8 @@ pub(crate) struct Agents {
     listing: Option<u64>,
     /// The earlier one asked for from elsewhere, until it is found.
     taking: Option<Taking>,
+    /// The question to other editors what waits in them.
+    finding: Option<u64>,
     /// The rows an open list shows, and what they say.
     listed: Vec<Listed>,
     listed_tasks: Vec<tasks::ListedTasks>,
@@ -515,6 +522,9 @@ pub(crate) struct Agents {
     clock: Option<Instant>,
     /// When the list of a choice opened, or last took a key too soon.
     choice_since: Option<Instant>,
+    /// The same of the question whether to trust a folder, when it was gone
+    /// to.
+    trust_since: Option<Instant>,
     review: Option<Review>,
     pub(crate) comments: Comments,
     talks: Talks,
@@ -735,7 +745,7 @@ impl Editor {
                 editor.agent_is_trusted();
             } else {
                 editor.say_as(Block::Question, editor.trust_text(root));
-                editor.ask_agent_trust();
+                editor.ask_agent_trust(None);
             }
         });
     }
@@ -796,6 +806,7 @@ impl Editor {
                 .as_ref()
                 .map_or_else(list::seconds, |found| found.used),
             process: Process::None,
+            opened: self.agents.clock,
             seen: None,
             resumes,
             lost: false,

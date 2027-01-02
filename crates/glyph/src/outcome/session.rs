@@ -29,6 +29,8 @@ pub(crate) enum SessionOutcome {
     Joined(instance::Joined),
     /// Another Glyph asked for a window with a conversation.
     Show(instance::Show),
+    /// Another Glyph asked to stop a turn.
+    Stop(instance::Stop),
     /// Another Glyph wants to follow the conversations.
     Watch(UnixStream),
     /// The socket of the project at `root` claimed for a switch; `None`

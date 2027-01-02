@@ -610,7 +610,10 @@ the current one meanwhile.
   those that wait on top, then earlier ones of this project: `closed`,
   `from a terminal`, `cannot be resumed`. An open list keeps up with them.
 - **`agent_next_waiting`** goes to the next that waits and opens its
-  question.
+  question. When none of this editor waits, all other editors are asked once,
+  for at most 500 ms, and the one that has waited longest is gone to as with
+  `ret` on the [page](#of-all-running-editors). One that did not answer is
+  told when nothing else waits.
 - **Showing** one takes the place of the conversation shown in the window.
 - **Two that write** in the same folder: the second is told so in its
   text, with the other's name, once a turn. Commands that ask count, those
@@ -674,6 +677,23 @@ is in view.
   token of this one: on Wayland an open window cannot be raised. On the name
   of another project it opens a window of that project. A conversation closed
   meanwhile is told, and no window opens.
+- **What it asks opens** with that (change
+  [389](../plans/changes/389-acting-from-the-agents-page.md)), to be answered
+  there. It takes no key for 0.3 s, counted again from when the new window
+  first has the focus. Without a token the window may open without the focus,
+  so a message names its project.
+- **`tab`** shows the whole question below the row, as in the conversation,
+  a plan with its text; `tab` again hides it, and so does an answer. It is in
+  the report while it waits, at most 64 KB and 256 KB for all of an editor, so
+  that a report stays under the 1 MiB a reader takes; one that is cut says so.
+- **`x`** stops what the agent does, as `agent_stop`, after a question with
+  the conversation and its project. The turn under way at the `y` is named, by
+  a count the report has: when it is over meanwhile, nothing is stopped, and
+  that is said.
+- **Nothing is answered from the page**: all the user starts can write to the
+  socket, also a command of an agent, so an answer sent over it could be its
+  own. The socket can show, stop and watch, never allow.
+- **Answered in one window**, a question closes in all others.
 - **The cursor** stays on its conversation when rows move, or goes to the
   nearest when it is gone.
 - **What an editor tells** is an `AgentReport`, whole each time: never answers
@@ -682,7 +702,8 @@ is in view.
   report is made while nobody follows.
 - **How it is told**: over the socket of each editor ([files.md](files.md),
   [concurrency.md](concurrency.md)). One without a socket is not seen.
-- **Over ssh** the page works too, the only agent command that does: it shows
+- **Over ssh** the page and `agent_next_waiting` work too, as the only agent
+  commands: it shows
   the editors of this computer.
 
 ### Open in no editor

@@ -552,6 +552,7 @@ const fn ime_prompt(kind: &PromptKind) -> bool {
         | PromptKind::AgentTrust
         | PromptKind::AgentClear { .. }
         | PromptKind::AgentTaskStop { .. }
+        | PromptKind::AgentStop { .. }
         | PromptKind::AgentQuestion { .. }
         | PromptKind::AgentRules { .. }
         | PromptKind::AgentFile { .. }
@@ -1155,9 +1156,11 @@ impl App {
                 Request::Agent(AgentRequest::OpenElsewhere {
                     editor,
                     conversation,
+                    project,
                 }) => self.go_elsewhere(Elsewhere::Window {
                     editor,
                     conversation,
+                    project,
                 }),
                 Request::Agent(AgentRequest::TakeUp { root, session }) => {
                     self.go_elsewhere(Elsewhere::TakeUp { root, session });
@@ -2052,6 +2055,7 @@ impl App {
                 if focused {
                     self.focused = window;
                     self.in_window(window, true, |app| {
+                        app.agent_window_focused(window);
                         domain!(app.file.check_files());
                         domain!(app.git.refresh());
                         app.editor.refresh_git_log();

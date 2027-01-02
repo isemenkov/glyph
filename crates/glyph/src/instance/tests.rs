@@ -375,3 +375,53 @@ fn a_start_for_a_conversation_hands_it_to_the_owner() {
     drop(listening);
     assert_eq!(take_up(&socket(&dir), "5e-a", None), Ok(false));
 }
+
+#[test]
+fn another_glyph_hears_whether_its_turn_is_stopped() {
+    let dir = TestDir::new("instance-stop");
+    let listening = own(&dir);
+    let got = arrivals(&listening);
+    let editor = thread::spawn(move || {
+        for answer in [Ok(()), Err("it has ended".to_owned())] {
+            match got.recv_timeout(Duration::from_secs(5)) {
+                Ok(Arrival::Stop(stop)) => {
+                    assert_eq!((stop.conversation, stop.turn), (7, 3));
+                    stop.asker.answer(answer);
+                }
+                other => panic!("{other:?}"),
+            }
+        }
+    });
+    let path = socket(&dir);
+    assert_eq!(stop_turn(&path, 7, 3), Ok(()));
+    assert_eq!(stop_turn(&path, 7, 3), Err("it has ended".to_owned()));
+    editor.join().unwrap_or_else(|_| panic!("the editor"));
+    drop(listening);
+    assert_eq!(
+        stop_turn(&path, 7, 3),
+        Err("that Glyph has ended".to_owned())
+    );
+}
+
+#[test]
+fn no_message_answers_a_question_of_an_agent() {
+    let dir = TestDir::new("instance-answer");
+    let listening = own(&dir);
+    let got = arrivals(&listening);
+    let path = socket(&dir);
+    for line in [
+        r#"{"ask":"answer","version":1,"conversation":1,"yes":true}"#,
+        r#"{"ask":"allow","version":1,"conversation":1,"question":"q"}"#,
+        r#"{"ask":"trust","version":1,"conversation":1}"#,
+        r#"{"ask":"send","version":1,"conversation":1,"message":"y"}"#,
+        r#"{"ask":"stop","version":1,"conversation":1,"turn":1,"yes":true}"#,
+        r#"{"ask":"open","version":1,"files":[],"conversation":1,"yes":true}"#,
+    ] {
+        assert!(!exchange(&path, &format!("{line}\n")).ok, "{line}");
+    }
+    assert!(got.try_recv().is_err());
+    match (Handoff::Watch { version: VERSION }) {
+        // None of these may ever let an agent do something.
+        Handoff::Open { .. } | Handoff::Stop { .. } | Handoff::Watch { .. } => {}
+    }
+}

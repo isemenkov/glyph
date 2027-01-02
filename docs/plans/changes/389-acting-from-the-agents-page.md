@@ -114,11 +114,19 @@ Docs, changelog, version, `make lint`, incremental cache cleared.
 
 | Planned | Implemented | Why |
 |---|---|---|
+| A question up to 64 KB | Also at most 256 KB for all of an editor | A report is one line, and the reader refuses one over 1 MiB |
+| "As written in the conversation" | For a plan its text too | The conversation only says that there is one |
+| Keys ignored for the first 0.3 s | Also whether to trust the folder, and again from when the new window first has the focus | That question took keys at once, and a window can take longer than 0.3 s to open |
+| | A question answered in one window closes in the others | `ret` now opens a second one of the same question often; a `y` or `n` to one left open could have cleared or closed the conversation |
+| | `agent_next_waiting` works over ssh | It finds conversations of this computer, as the page does |
+| | An editor that gives no answer in 500 ms is told when nothing else waits | "None waits" would not be known |
+| Files listed | Also `agent/{choice,conversation,plan,progress,prompt,tasks}.rs`, `prompt.rs`, `editor/prompt.rs`, `remote.rs`, `lib.rs`, and `glyph`'s `agent.rs`, `app/{agent,session}.rs` and `outcome/session.rs`; `concurrency.md`, `remote.md` | The question's text and its keys, the count of turns, the ssh rule, wiring |
 
 ## Status
 
-Planned.
+Done, but for trying it by hand. Landed as 0.14.8 (untagged).
 
 | Deferred | Why | Where it would go |
 |---|---|---|
+| Trying it with two projects and the real `claude` | Uses the maintainer's plan, so it is asked for first | After approval |
 | Answering on the page | Agents could answer themselves over the socket | A change of its own, if a safe way is found |

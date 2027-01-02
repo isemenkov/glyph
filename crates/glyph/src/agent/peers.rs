@@ -15,7 +15,7 @@ use log::{debug, info, warn};
 use smol::channel::{self, Receiver, Sender};
 use smol::future::{self, FutureExt};
 use smol::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use smol::{Async, Timer};
+use smol::{Async, Executor, Timer};
 
 use super::AgentDone;
 use crate::files::watch::{Changed, Dir, Filter, Sink, Spec, Watcher};
@@ -28,6 +28,8 @@ const PACE: Duration = Duration::from_millis(250);
 const SLOW: Duration = Duration::from_millis(500);
 /// How long an editor may take to answer, and to go on with a line begun.
 const ANSWER: Duration = Duration::from_secs(2);
+/// How long an editor asked once has to say how its conversations stand.
+const AT_ONCE: Duration = Duration::from_millis(500);
 /// How long until an editor that let go is asked again.
 const AGAIN: Duration = Duration::from_secs(1);
 
@@ -58,8 +60,18 @@ pub(crate) enum PeerDone {
         run: u64,
         refused: Option<String>,
     },
-    /// Whether another editor opened the window asked for.
-    Went(Result<(), String>),
+    /// Whether another editor opened the window asked for; with the name of
+    /// its project when the window may not have the focus.
+    Went(Result<Option<String>, String>),
+    /// Whether another editor stopped what its agent did.
+    Stopped(Result<(), String>),
+    /// What the editors asked once with `ask` said, and how many that are
+    /// there said nothing in time.
+    Said {
+        ask: u64,
+        reports: Vec<(String, AgentReport)>,
+        silent: usize,
+    },
     /// None had the project in this folder open, so one was started there.
     Started(PathBuf),
 }
@@ -309,7 +321,7 @@ impl Peers {
     {
         let now = self.looking.as_ref().map(|looking| looking.watch);
         match done {
-            PeerDone::Over | PeerDone::Went(Ok(())) => {}
+            PeerDone::Over | PeerDone::Went(Ok(None)) | PeerDone::Stopped(Ok(())) => {}
             PeerDone::Changed { watch, paths } => {
                 if now == Some(watch) {
                     for name in paths.iter().filter_map(|path| instance::name_of(path)) {
@@ -353,6 +365,18 @@ impl Peers {
                 let label = editor.root_label(&root);
                 editor.set_message(format!("started Glyph in {label}"));
             }
+            PeerDone::Went(Ok(Some(project))) => {
+                editor.set_message(format!("opened in a new window of {project}"));
+            }
+            PeerDone::Stopped(Err(why)) => {
+                info!("another Glyph stopped nothing: {why}");
+                editor.set_message(format!("cannot stop it: {why}"));
+            }
+            PeerDone::Said {
+                ask,
+                reports,
+                silent,
+            } => editor.agent_waiting_elsewhere(ask, &reports, silent),
             PeerDone::Went(Err(why)) => {
                 info!("another Glyph opened no window: {why}");
                 editor.set_message(format!("cannot go there: {why}"));
@@ -429,6 +453,105 @@ struct Following<T> {
     reports: Spawner<T>,
 }
 
+/// Connects to the editor listening at `path` and asks for its reports.
+async fn connect(path: &Path) -> Result<BufReader<Async<UnixStream>>, End> {
+    let stream = match Async::<UnixStream>::connect(path).await {
+        Ok(stream) => stream,
+        Err(err) if is_closed(&err) => return Err(End::Gone),
+        Err(err) => return Err(End::Cut(err)),
+    };
+    let asks = instance::watch_line()?;
+    within(ANSWER, (&stream).write_all(&asks)).await?;
+    let mut reader = BufReader::new(stream);
+    let mut line = Vec::new();
+    within(ANSWER, read_line(&mut reader, &mut line)).await?;
+    instance::accepted(&line).map_err(End::Refused)?;
+    Ok(reader)
+}
+
+async fn next_report(
+    reader: &mut (impl AsyncBufRead + Unpin),
+    line: &mut Vec<u8>,
+) -> Result<AgentReport, End> {
+    read_line(reader, line).await?;
+    serde_json::from_slice(line).map_err(|err| End::Refused(err.to_string()))
+}
+
+/// Asks every editor with a socket in `dir` but `own` once how its
+/// conversations stand, on a worker.
+///
+/// # Errors
+///
+/// As `Workers::blocking`.
+pub(crate) fn find_waiting<T>(
+    workers: &Workers<T>,
+    ask: u64,
+    dir: PathBuf,
+    own: Option<String>,
+) -> Result<(), String>
+where
+    T: From<AgentDone> + Send + 'static,
+{
+    let said = move |(reports, silent)| {
+        T::from(AgentDone::Peer(PeerDone::Said {
+            ask,
+            reports,
+            silent,
+        }))
+    };
+    workers.blocking(
+        move || {
+            let mut editors = running(&dir);
+            editors.retain(|name| Some(name) != own.as_ref());
+            said(smol::block_on(ask_once(&dir, editors)))
+        },
+        move |_| said((Vec::new(), 0)),
+    )
+}
+
+/// The first report of each of the editors, and how many that are there gave
+/// none in time.
+async fn ask_once(dir: &Path, editors: BTreeSet<String>) -> (Vec<(String, AgentReport)>, usize) {
+    let asking = Executor::new();
+    let asked: Vec<_> = editors
+        .into_iter()
+        .map(|name| {
+            let path = instance::socket_of(dir, &name);
+            asking.spawn(async move {
+                let first = async {
+                    let mut reader = connect(&path).await?;
+                    next_report(&mut reader, &mut Vec::new()).await
+                };
+                let late = async {
+                    Timer::after(AT_ONCE).await;
+                    Err(End::Cut(io::ErrorKind::TimedOut.into()))
+                };
+                (name, first.or(late).await)
+            })
+        })
+        .collect();
+    asking
+        .run(async {
+            let (mut reports, mut silent) = (Vec::new(), 0);
+            for task in asked {
+                match task.await {
+                    (name, Ok(report)) => reports.push((name, report)),
+                    (_, Err(End::Gone)) => {}
+                    (name, Err(End::Cut(err))) => {
+                        debug!("the Glyph {name} did not say how it stands: {err}");
+                        silent += 1;
+                    }
+                    (name, Err(End::Refused(why))) => {
+                        warn!("the Glyph {name} cannot be asked how it stands: {why}");
+                        silent += 1;
+                    }
+                }
+            }
+            (reports, silent)
+        })
+        .await
+}
+
 impl<T: From<AgentDone> + Send + 'static> Following<T> {
     async fn run(self, closed: Receiver<()>) -> T {
         let refused = self
@@ -476,22 +599,11 @@ impl<T: From<AgentDone> + Send + 'static> Following<T> {
     }
 
     async fn read(&self) -> Result<std::convert::Infallible, End> {
-        let stream = match Async::<UnixStream>::connect(&self.path).await {
-            Ok(stream) => stream,
-            Err(err) if is_closed(&err) => return Err(End::Gone),
-            Err(err) => return Err(End::Cut(err)),
-        };
-        let asks = instance::watch_line()?;
-        within(ANSWER, (&stream).write_all(&asks)).await?;
-        let mut reader = BufReader::new(&stream);
+        let mut reader = connect(&self.path).await?;
         let mut line = Vec::new();
-        within(ANSWER, read_line(&mut reader, &mut line)).await?;
-        instance::accepted(&line).map_err(End::Refused)?;
         loop {
-            read_line(&mut reader, &mut line).await?;
-            let report =
-                serde_json::from_slice(&line).map_err(|err| End::Refused(err.to_string()))?;
-            self.tell(Some(report));
+            let report = next_report(&mut reader, &mut line).await?;
+            self.tell(Some(Box::new(report)));
         }
     }
 }

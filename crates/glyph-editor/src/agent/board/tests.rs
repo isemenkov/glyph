@@ -31,6 +31,9 @@ fn open(id: u64, stands: Standing) -> ConversationReport {
         stands,
         since: None,
         question: None,
+        whole: None,
+        waits: None,
+        turn: None,
         step: None,
         tasks: 0,
     }
@@ -67,7 +70,9 @@ fn editor(project: &str, conversations: Vec<ConversationReport>) -> AgentReport 
 }
 
 fn shown(reports: &[(Option<&str>, &AgentReport)]) -> String {
-    text_of(reports, &Others::default(), &now()).marked.text
+    text_of(reports, &Others::default(), &Unfolded::new(), &now())
+        .marked
+        .text
 }
 
 #[test]
@@ -159,6 +164,7 @@ fn who_needs_the_user_comes_first_then_who_works_then_the_last_used() {
     let text = text_of(
         &[(None, &a), (Some("b"), &b), (Some("c"), &c)],
         &Others::default(),
+        &Unfolded::new(),
         &now(),
     );
     let rows: Vec<(Option<String>, Option<u64>)> = text
@@ -273,7 +279,12 @@ fn nothing_another_editor_says_breaks_a_line() {
         project: "p\nq".to_owned(),
         ..editor("p", vec![odd])
     };
-    let text = text_of(&[(Some("x"), &report)], &Others::default(), &now());
+    let text = text_of(
+        &[(Some("x"), &report)],
+        &Others::default(),
+        &Unfolded::new(),
+        &now(),
+    );
     assert_eq!(text.marked.text.lines().count(), text.rows.len());
     assert!(
         !text
@@ -294,6 +305,7 @@ fn a_line_is_followed_to_its_conversation_or_the_nearest() {
         text_of(
             &[(None, &editor("a", conversations))],
             &Others::default(),
+            &Unfolded::new(),
             &now(),
         )
     };
@@ -418,7 +430,12 @@ fn what_is_open_in_no_editor_has_its_rows() {
     kept[0].found.edited = Some(3);
     kept[1].found.resumable = false;
     let reports = [(None, &glyph)];
-    let text = text_of(&reports, &others(&reports, &terminals, &kept), &now());
+    let text = text_of(
+        &reports,
+        &others(&reports, &terminals, &kept),
+        &Unfolded::new(),
+        &now(),
+    );
     let expected = "\
 Claude in all projects                  1 work
 

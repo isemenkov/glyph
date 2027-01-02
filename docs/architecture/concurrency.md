@@ -371,7 +371,9 @@ The terminal blueprint's `tokio` is not used.
   view, watches the dir of the sockets with inotify and has a task for each
   editor, which connects again 1 s after it was cut off, gives an answer or
   a line begun 2 s, and refuses lines over 1 MiB. Dropping the sender a task
-  holds the other end of ends it.
+  holds the other end of ends it. `agent_next_waiting` has one
+  blocking job that reads the first report of every editor at once, for at
+  most 500 ms.
 - **Agents in terminals** (change
   [388](../plans/changes/388-agents-not-open.md), `agent/terminals.rs`): while
   the page is in view the `sessions` folder of each account is watched with

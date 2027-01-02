@@ -341,8 +341,8 @@ and the boxes are under
 | `space i n` | `agent_new` | Start a conversation with Claude in the project |
 | `space i N` | `agent_clear` | Go to a fresh conversation with Claude in place of this one, which closes and can be taken up again from the list; as /clear in the prompt |
 | `space i l` | `agent_list` | Pick a conversation with Claude in the project: an open one, an earlier one or one from the terminal |
-| `space i L` | `agent_dashboard` | Show the conversations with Claude of all running editors, Claude in terminals and the latest closed conversations; `ret` goes to the one at the cursor, in its editor, takes a closed one up again, or opens a window of the project at the cursor |
-| `space i w` | `agent_next_waiting` | Go to the next conversation with Claude that waits for you |
+| `space i L` | `agent_dashboard` | Show the conversations with Claude of all running editors, Claude in terminals and the latest closed conversations; `ret` goes to the one at the cursor, in its editor, and opens what it asks, takes a closed one up again, or opens a window of the project at the cursor; `tab` shows its whole question, `x` stops what the agent does, after a `y` |
+| `space i w` | `agent_next_waiting` | Go to the next conversation with Claude that waits for you, in another running editor when none of this one does |
 | `space i x` | `agent_stop` | Stop what Claude is doing; the conversation goes on |
 | `space i b` | `agent_tasks` | Pick one of the commands and helper agents Claude runs in the background, to go to its row or to stop it |
 | `space i S-tab` | `agent_mode` | Go to Claude's next mode: manual, where it asks before edits and commands, edits unasked, auto, where it decides itself what to ask, and plan, where it changes nothing and offers a plan first |

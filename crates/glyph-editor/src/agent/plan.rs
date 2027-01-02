@@ -50,6 +50,16 @@ impl Plans {
         self.versions.len()
     }
 
+    /// The last version is shown at `now`.
+    pub(super) const fn seen(&mut self, now: Instant) {
+        self.since = Some(now);
+    }
+
+    /// The last text.
+    pub(super) fn text(&self) -> Option<&Rope> {
+        self.versions.last()
+    }
+
     /// The last text and the one before it.
     fn last(&self) -> Option<(&Rope, Option<&Rope>)> {
         let (last, before) = self.versions.split_last()?;

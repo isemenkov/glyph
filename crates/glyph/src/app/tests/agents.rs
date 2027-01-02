@@ -5,8 +5,10 @@ use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use glyph_editor::{ProjectOpen, PromptKind};
+use glyph_config::{Key, KeyCode, Modifiers};
+use glyph_editor::{KeyPress, ProjectOpen, PromptKind};
 
+use super::super::window::Event;
 use super::harness::{Bench, Setup, write};
 
 const LIMIT: Duration = Duration::from_secs(20);
@@ -75,6 +77,11 @@ impl Two {
 
     /// Goes to the line with `part`, and with `ret` on from there.
     fn go_to(&mut self, part: &str) {
+        self.go_to_line(part);
+        self.here.keys("ret");
+    }
+
+    fn go_to_line(&mut self, part: &str) {
         let page = self.page();
         let line = page.lines().position(|line| line.contains(part));
         let line = line.unwrap_or_else(|| panic!("no {part}: {page}"));
@@ -82,7 +89,6 @@ impl Two {
         for _ in 0..line {
             self.here.keys("j");
         }
-        self.here.keys("ret");
     }
 }
 
@@ -113,6 +119,87 @@ fn a_token_that_does_not_come_is_not_waited_for() {
     two.go_to("● needs you");
     two.until("the window", |two| two.far.open_windows() == 2);
     assert_eq!(two.far.window(2).token, None);
+    two.until("where it is", |two| !two.here.message().is_empty());
+    assert_eq!(two.here.message(), "opened in a new window of far");
+}
+
+#[test]
+fn what_it_asks_opens_there_and_takes_no_key_until_the_window_is_seen() {
+    let mut two = Two::talking();
+    two.go_to("● needs you");
+    two.here.token("focus");
+    two.until("the window", |two| two.far.open_windows() == 2);
+    let trusts = |far: &Bench| far.prompts(|kind| *kind == PromptKind::AgentTrust);
+    assert!(trusts(&two.far));
+    thread::sleep(Duration::from_millis(350));
+    two.far.event_in(2, Event::Focused(true));
+    two.far.event_in(
+        2,
+        Event::Key(Some(KeyPress::new(Key::new(
+            KeyCode::Char('y'),
+            Modifiers::NONE,
+        )))),
+    );
+    assert!(trusts(&two.far));
+    thread::sleep(Duration::from_millis(350));
+    two.far.event_in(
+        2,
+        Event::Key(Some(KeyPress::new(Key::new(
+            KeyCode::Char('y'),
+            Modifiers::NONE,
+        )))),
+    );
+    assert!(!trusts(&two.far));
+    two.until("it is ready", |two| two.page().contains("● ready"));
+}
+
+#[test]
+fn the_next_that_waits_is_found_in_another_editor() {
+    let mut two = Two::talking();
+    two.here.command("buffer-close");
+    two.here.keys("space i w");
+    two.until("the token asked for", |two| {
+        !two.here.window(1).asked.is_empty()
+    });
+    two.here.token("focus");
+    two.until("the window", |two| two.far.open_windows() == 2);
+    assert_eq!(two.far.window(2).token.as_deref(), Some("focus"));
+    two.far.keys("n");
+}
+
+#[test]
+fn nothing_waits_in_any_editor() {
+    let mut two = Two::new();
+    two.here.keys("space i w");
+    two.until("the answer", |two| !two.here.message().is_empty());
+    assert_eq!(two.here.message(), "no conversation waits for you");
+}
+
+#[test]
+fn a_turn_of_another_editor_is_stopped() {
+    let here = start("here", None);
+    let setup = Setup::new().program(
+        "claude",
+        "while read -r line; do echo \"$line\" >> \"$here/got\"; done\n",
+    );
+    let far = start_in(setup, "far", Some(&here.setup.path("run")));
+    let mut two = Two { far, here };
+    two.here.keys("space i L");
+    two.far.keys("space i n");
+    two.far.until("the trust question", |far| {
+        far.prompts(|kind| *kind == PromptKind::AgentTrust)
+    });
+    two.far.keys("y i");
+    two.far.text("hi");
+    two.far.keys("ret");
+    two.until("the turn", |two| two.page().contains("● working"));
+    two.until("the prompt", |two| two.far.written("got").contains("hi"));
+    two.go_to_line("● working");
+    two.here.keys("x y");
+    two.until("the stop", |two| {
+        two.far.written("got").contains("interrupt") && two.page().contains("● stopping")
+    });
+    assert_eq!(two.here.message(), "");
 }
 
 #[test]

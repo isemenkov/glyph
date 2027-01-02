@@ -399,9 +399,10 @@ fn a_remote_glyph_starts_none() {
         .registry()
         .iter()
         .map(|command| command.name)
-        .filter(|name| name.starts_with("agent_") && *name != "agent_dashboard")
+        .filter(|name| name.starts_with("agent_"))
+        .filter(|name| !matches!(*name, "agent_dashboard" | "agent_next_waiting"))
         .collect();
-    assert_eq!(commands.len(), 30);
+    assert_eq!(commands.len(), 29);
     for command in commands {
         talk.editor.set_message("");
         talk.do_command(command);
@@ -412,6 +413,8 @@ fn a_remote_glyph_starts_none() {
         );
         assert_eq!(talk.requests(), [], "{command}");
     }
+    talk.do_command("agent_next_waiting");
+    assert_eq!(talk.requests(), [AgentRequest::FindWaiting { ask: 1 }]);
 }
 
 #[test]

@@ -333,7 +333,9 @@ impl Agents {
             AgentRequest::WatchEditors
             | AgentRequest::LeaveEditors
             | AgentRequest::TakeUp { .. }
-            | AgentRequest::OpenElsewhere { .. } => {}
+            | AgentRequest::OpenElsewhere { .. }
+            | AgentRequest::StopElsewhere { .. }
+            | AgentRequest::FindWaiting { .. } => {}
         }
     }
 

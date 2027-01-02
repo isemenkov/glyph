@@ -19,6 +19,7 @@ use crate::mode::Mode;
 use crate::picker::PickerKind;
 use crate::prompt::{Prompt, PromptKind};
 use crate::request::{AgentRequest, Request};
+use crate::window::WindowId;
 
 /// How long no key was pressed before a question opens by itself.
 const IDLE: Duration = Duration::from_secs(1);
@@ -46,7 +47,7 @@ impl Editor {
         if let Some(result) = self.usage_key(press, document, now) {
             return Some(result);
         }
-        if let Some(result) = self.board_key(press, document) {
+        if let Some(result) = self.board_key(press, document, now) {
             return Some(result);
         }
         let open = self.agents.open.as_mut()?;
@@ -227,6 +228,7 @@ impl Editor {
         let plan = matches!(asked.kind, Asks::Plan);
         let asked = Asked {
             lines: text.lines().count(),
+            since: Some(now),
             ..asked
         };
         self.with_transcript(|open| {
@@ -301,7 +303,7 @@ impl Editor {
             return;
         };
         if open.state == State::Untrusted {
-            self.ask_agent_trust();
+            self.ask_agent_trust(Some(now));
             return;
         }
         let Some(asked) = open.questions.front() else {
@@ -350,7 +352,9 @@ impl Editor {
         }
     }
 
-    pub(super) fn ask_agent_trust(&mut self) {
+    /// With `since` the question takes no key right after it opened then.
+    pub(super) fn ask_agent_trust(&mut self, since: Option<Instant>) {
+        self.agents.trust_since = since;
         let Some(open) = &self.agents.open else {
             return;
         };
@@ -361,13 +365,67 @@ impl Editor {
         self.open_prompt(Prompt::new(PromptKind::AgentTrust, question));
     }
 
+    /// The window is seen for the first time: what the agent asks in it takes
+    /// no key yet, as when it opens.
+    pub fn agent_question_seen(&mut self, now: Instant) {
+        self.agents.trust_since = Some(now);
+        self.agents.choice_since = Some(now);
+        let document = self.focused_view().document;
+        if let Some(open) = &mut self.agents.open
+            && open.plans.document == Some(document)
+        {
+            open.plans.seen(now);
+        }
+        if let Some(prompt) = &mut self.window.prompt
+            && let PromptKind::AgentQuestion { id, .. } = prompt.kind()
+        {
+            let id = id.clone();
+            prompt.set_kind(PromptKind::AgentQuestion { id, since: now });
+        }
+    }
+
+    /// Closes the question whether to trust the folder of the current
+    /// conversation in every window that is at it.
+    fn close_agent_trust(&mut self) {
+        self.window.prompt = None;
+        let Some(open) = &self.agents.open else {
+            return;
+        };
+        let views = &self.views;
+        let at: Vec<WindowId> = self
+            .all_windows()
+            .filter(|window| {
+                let view = views.get(&window.focused);
+                view.is_some_and(|view| open.shows(view.document))
+            })
+            .map(|window| window.id)
+            .collect();
+        for window in self.all_windows_mut() {
+            if at.contains(&window.id) {
+                window
+                    .prompt
+                    .take_if(|prompt| *prompt.kind() == PromptKind::AgentTrust);
+            }
+        }
+    }
+
     /// `y` starts the agent, `n` and `esc` close the conversation; other
-    /// keys do nothing.
-    pub(crate) fn agent_trust_key(&mut self, press: &KeyPress) {
+    /// keys do nothing, nor do any too soon after it was gone to.
+    pub(crate) fn agent_trust_key(&mut self, press: &KeyPress, now: Instant) {
         self.follow_agent_focus();
+        let open = self.agents.open.as_ref();
+        if open.is_none_or(|open| open.state != State::Untrusted) {
+            self.window.prompt = None;
+            return;
+        }
+        let since = self.agents.trust_since;
+        if since.is_some_and(|since| now.saturating_duration_since(since) < DEAF) {
+            self.agents.trust_since = Some(now);
+            return;
+        }
         match answer_of(press) {
             Some(Answer::Yes) => {
-                self.window.prompt = None;
+                self.close_agent_trust();
                 self.sync_steps_before_change();
                 let Some(open) = &mut self.agents.open else {
                     return;
@@ -450,6 +508,7 @@ impl Editor {
             open.plans.waits = None;
             self.close_choice(id);
         }
+        self.close_agent_question(id);
         let (message, said) = match reply {
             Reply::Yes if plan => (
                 glyph_agent::allow(&asked.id, &asked.call),
@@ -494,6 +553,21 @@ impl Editor {
         self.tell_agent(message);
     }
 
+    /// Closes what was opened in any window to answer the question `id`.
+    pub(super) fn close_agent_question(&mut self, id: &str) {
+        for window in self.all_windows_mut() {
+            window.prompt.take_if(|prompt| {
+                matches!(
+                    prompt.kind(),
+                    PromptKind::AgentQuestion { id: of, .. }
+                    | PromptKind::AgentRules { id: of, .. }
+                    | PromptKind::AgentRefusal { id: of }
+                    | PromptKind::AgentAnswer { id: of } if of == id
+                )
+            });
+        }
+    }
+
     /// The agent no longer waits for the answer to `id`.
     pub(super) fn agent_withdraws(&mut self, id: &str) {
         self.withdraw(|asked| asked.id == id);
@@ -527,17 +601,7 @@ impl Editor {
         for asked in withdrawn {
             let id = &asked.id;
             self.close_choice(id);
-            for window in self.all_windows_mut() {
-                window.prompt.take_if(|prompt| {
-                    matches!(
-                        prompt.kind(),
-                        PromptKind::AgentQuestion { id: of, .. }
-                        | PromptKind::AgentRules { id: of, .. }
-                        | PromptKind::AgentRefusal { id: of }
-                        | PromptKind::AgentAnswer { id: of } if of == id
-                    )
-                });
-            }
+            self.close_agent_question(id);
             let said = "\n\nIt was not answered and is no longer asked.";
             if matches!(asked.kind, Asks::Leave) {
                 if let Some(open) = &mut self.agents.open {

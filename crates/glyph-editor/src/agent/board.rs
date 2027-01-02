@@ -1,6 +1,6 @@
 //! The page with the conversations of all running editors: what each editor
-//! told last, the text of it, and going to a conversation. Those open in none
-//! come from `elsewhere`.
+//! told last, the text of it, going to a conversation, reading its question
+//! and stopping it. Those open in none come from `elsewhere`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -13,16 +13,16 @@ use glyph_core::Rope;
 use jiff::ZonedDateTime;
 use unicode_width::UnicodeWidthStr;
 
-use super::conversation::name_of;
+use super::conversation::{name_of, prose};
 use super::elsewhere::{self, Closed, Others, Placed, Terminal};
 use super::look::{AgentLine, AgentLook, AgentTone, Marked, Toned};
 use super::report::{
     AccountNote, AccountReport, AgentReport, ConversationReport, LimitReport, LimitSpan,
-    LimitStand, Standing,
+    LimitStand, Standing, WholeQuestion,
 };
 use super::status_box::{changes_in, limit_tone, padded, until};
 use super::usage::{Account, moved_line};
-use super::{AgentPart, page};
+use super::{AgentPart, Conversation, NAME, page};
 use crate::command::Context;
 use crate::document::{DocumentId, ReadOnly};
 use crate::editor::Editor;
@@ -30,6 +30,7 @@ use crate::error::EditorError;
 use crate::git::blame::age;
 use crate::input::KeyPress;
 use crate::mode::Mode;
+use crate::prompt::{Prompt, PromptKind};
 use crate::request::{AgentRequest, Request};
 use crate::view::ViewId;
 
@@ -44,6 +45,25 @@ const TEXT_CHARS: usize = 100;
 /// How old limits are shown without the time they were told at, in seconds.
 const OLD: u64 = 15 * 60;
 const SECOND: u64 = 1_000;
+/// Before each line of a question unfolded.
+const SET_IN: &str = "      ";
+/// What a project without a name is called in a message.
+const UNNAMED: &str = "another Glyph";
+
+/// Why nothing was stopped.
+const CLOSED: &str = "that conversation is closed";
+const ENDED: &str = "what it did has ended already";
+
+/// What a key of the page does.
+#[derive(Debug, Clone, Copy)]
+enum Act {
+    Go,
+    Unfold,
+    Stop,
+}
+
+/// The conversations whose questions are unfolded, by editor and id.
+type Unfolded = BTreeSet<(Option<String>, u64)>;
 
 /// What is kept for the page.
 #[derive(Debug, Default)]
@@ -63,6 +83,7 @@ pub(super) struct Board {
     listing: Option<u64>,
     /// What was open in editors when it was.
     open: BTreeSet<String>,
+    unfolded: Unfolded,
     shown: Text,
 }
 
@@ -88,6 +109,29 @@ impl Board {
         let others = others.map(|(name, report)| (Some(name.as_str()), report));
         std::iter::once((None, &self.own)).chain(others).collect()
     }
+
+    /// What the editor said last, `None` being this one.
+    fn report_of(&self, editor: Option<&str>) -> Option<&AgentReport> {
+        match editor {
+            Some(editor) => self.others.get(editor),
+            None => Some(&self.own),
+        }
+    }
+
+    fn conversation(&self, editor: Option<&str>, id: u64) -> Option<&ConversationReport> {
+        let open = &self.report_of(editor)?.conversations;
+        open.iter().find(|open| open.id == id)
+    }
+
+    /// Folds the questions that are no longer asked.
+    fn fold_answered(&mut self) {
+        let mut unfolded = std::mem::take(&mut self.unfolded);
+        unfolded.retain(|(editor, id)| {
+            self.conversation(editor.as_deref(), *id)
+                .is_some_and(|open| open.whole.is_some())
+        });
+        self.unfolded = unfolded;
+    }
 }
 
 /// What a line is of; `editor` is `None` for this one.
@@ -98,8 +142,9 @@ enum Row {
     Conversation {
         editor: Option<String>,
         id: u64,
-        /// It is the one below, with what the agent does or asks.
-        below: bool,
+        /// 0 is its row, 1 the one below with what the agent does or asks,
+        /// then come the lines of its question.
+        line: usize,
     },
     /// A project no editor has open.
     Folder(PathBuf),
@@ -340,6 +385,16 @@ fn prompt(open: &ConversationReport) -> String {
     name_of(first.unwrap_or("new conversation"), PROMPT_CHARS)
 }
 
+/// The name of its project in a message.
+fn project_of(report: &AgentReport) -> String {
+    let name = name_of(&report.project, NAME_CHARS);
+    if name.is_empty() {
+        UNNAMED.to_owned()
+    } else {
+        name
+    }
+}
+
 fn needs_user(open: &ConversationReport) -> bool {
     open.stands == Standing::NeedsUser
 }
@@ -351,12 +406,13 @@ fn write_conversation(
     account: Option<&str>,
     columns: &Columns,
     now: &Now,
+    unfolded: bool,
 ) {
-    let row = |below| {
+    let row = |line| {
         Some(Row::Conversation {
             editor: editor.map(str::to_owned),
             id: open.id,
-            below,
+            line,
         })
     };
     let (stands, tone) = stands(open, now);
@@ -374,7 +430,7 @@ fn write_conversation(
         padded(&prompt(open), columns.prompt + 3),
     );
     text.add(
-        row(false),
+        row(0),
         [
             ("  ", None),
             ("●", Some(tone)),
@@ -404,13 +460,30 @@ fn write_conversation(
     let (doing, tone) = doing.unwrap_or((String::new(), AgentTone::Muted));
     let tasks = format!("{between}{}", tasks.unwrap_or_default());
     text.add(
-        row(true),
+        row(1),
         [
-            ("      ", None),
+            (SET_IN, None),
             (&doing, Some(tone)),
             (&tasks, Some(AgentTone::Muted)),
         ],
     );
+    if let Some(whole) = open.whole.as_ref().filter(|_| unfolded) {
+        write_question(text, whole, row);
+    }
+}
+
+fn write_question(text: &mut Text, whole: &WholeQuestion, row: impl Fn(usize) -> Option<Row>) {
+    let question = prose(whole.text.trim_end());
+    let mut next = 2;
+    for line in question.split('\n') {
+        let set_in = if line.is_empty() { "" } else { SET_IN };
+        text.add(row(next), [(set_in, None), (line, None)]);
+        next += 1;
+    }
+    if whole.cut {
+        let note = "… too long for this page, ret goes to all of it";
+        text.add(row(next), [(SET_IN, None), (note, Some(AgentTone::Asks))]);
+    }
 }
 
 fn first_prompt(terminal: &Terminal) -> String {
@@ -600,7 +673,12 @@ fn head(
     work.into_iter().chain(need).collect()
 }
 
-fn text_of(reports: &[(Option<&str>, &AgentReport)], others: &Others<'_>, now: &Now) -> Text {
+fn text_of(
+    reports: &[(Option<&str>, &AgentReport)],
+    others: &Others<'_>,
+    unfolded: &Unfolded,
+    now: &Now,
+) -> Text {
     let mut text = Text::default();
     let all = || reports.iter().flat_map(|(_, report)| &report.conversations);
     let free = || others.terminals.iter().map(|placed| placed.of);
@@ -664,7 +742,8 @@ fn text_of(reports: &[(Option<&str>, &AgentReport)], others: &Others<'_>, now: &
         for open in open {
             let account = accounts.get(&open.account).filter(|_| several);
             let account = account.map(|account| account.name.as_str());
-            write_conversation(&mut text, editor, open, account, &columns, now);
+            let unfolded = unfolded.contains(&(editor.map(str::to_owned), open.id));
+            write_conversation(&mut text, editor, open, account, &columns, now, unfolded);
         }
         for terminal in &section.terminals {
             write_terminal(&mut text, terminal, &columns, now);
@@ -855,8 +934,10 @@ impl Editor {
         };
         let now = self.agents.clock.unwrap_or_else(Instant::now);
         self.agents.board.own = self.agent_report(now);
+        self.agents.board.fold_answered();
         let board = &self.agents.board;
-        let new = text_of(&board.reports(), &self.board_others(), &Now::read());
+        let others = self.board_others();
+        let new = text_of(&board.reports(), &others, &board.unfolded, &Now::read());
         let text = new.marked.text.clone();
         let old = std::mem::replace(&mut self.agents.board.shown, new);
         let in_sight: Vec<ViewId> = self
@@ -911,25 +992,53 @@ impl Editor {
             board.terminals.clear();
             board.closed.clear();
             board.listing = None;
+            board.unfolded.clear();
             board.shown = Text::default();
         }
     }
 
-    /// `ret` on the page goes to the conversation or the project under the
-    /// cursor; `None` for other keys and documents.
+    /// On the page `ret` goes to the conversation or the project under the
+    /// cursor, `tab` shows or hides its question, `x` stops what the agent
+    /// does; `None` for other keys and documents.
     pub(super) fn board_key(
         &mut self,
         press: &KeyPress,
         document: DocumentId,
+        now: Instant,
     ) -> Option<Result<(), EditorError>> {
-        let goes = std::iter::once(press.key)
-            .chain(press.fallback)
-            .any(|key| key.code == KeyCode::Enter && key.mods.is_empty());
-        if self.agents.board.page != Some(document) || self.window.mode != Mode::Normal || !goes {
+        if self.agents.board.page != Some(document) || self.window.mode != Mode::Normal {
             return None;
         }
+        let act = std::iter::once(press.key)
+            .chain(press.fallback)
+            .filter(|key| key.mods.is_empty())
+            .find_map(|key| match key.code {
+                KeyCode::Enter => Some(Act::Go),
+                KeyCode::Tab => Some(Act::Unfold),
+                KeyCode::Char('x') => Some(Act::Stop),
+                _ => None,
+            })?;
         let line = self.cursor_line(self.window.focused);
         let row = self.agents.board.shown.rows.get(line).cloned().flatten();
+        match (act, row) {
+            (Act::Go, row) => self.go_to_row(row, now),
+            (Act::Unfold, Some(Row::Conversation { editor, id, .. })) => {
+                self.unfold_question(editor, id);
+            }
+            (Act::Stop, Some(Row::Conversation { editor, id, .. })) => {
+                self.ask_agent_stop(editor, id);
+            }
+            (Act::Stop, Some(Row::Terminal { .. })) => {
+                self.set_message("no Glyph started this agent, stop it where it runs");
+            }
+            (Act::Unfold | Act::Stop, _) => {
+                self.set_message("no conversation open in an editor is on this line");
+            }
+        }
+        Some(Ok(()))
+    }
+
+    fn go_to_row(&mut self, row: Option<Row>, now: Instant) {
         match row {
             None => self.set_message("no conversation or project is on this line"),
             Some(Row::Conversation {
@@ -940,7 +1049,10 @@ impl Editor {
             Some(Row::Project {
                 editor: Some(editor),
             }) => self.go_elsewhere(editor, None),
-            Some(Row::Conversation { id, .. }) => self.go_to_agent(id),
+            Some(Row::Conversation { id, .. }) => {
+                self.go_to_agent(id);
+                self.open_agent_question(now);
+            }
             Some(Row::Project { .. }) => self.set_message("you are in this project"),
             Some(Row::Folder(_)) => self.set_message("no Glyph has this project open"),
             Some(Row::Terminal {
@@ -951,15 +1063,114 @@ impl Editor {
             }
             Some(Row::Closed(session)) => self.take_up_closed(session),
         }
-        Some(Ok(()))
     }
 
     fn go_elsewhere(&mut self, editor: String, conversation: Option<u64>) {
+        let report = self.agents.board.report_of(Some(&editor));
+        let project = report.map_or_else(|| UNNAMED.to_owned(), project_of);
         self.requests
             .push(Request::Agent(AgentRequest::OpenElsewhere {
                 editor,
                 conversation,
+                project,
             }));
+    }
+
+    /// Shows the whole question of the conversation below its row, or hides
+    /// it again.
+    fn unfold_question(&mut self, editor: Option<String>, id: u64) {
+        let open = self.agents.board.conversation(editor.as_deref(), id);
+        let why = match open {
+            Some(open) if open.whole.is_some() => {
+                let unfolded = &mut self.agents.board.unfolded;
+                let place = (editor, id);
+                if !unfolded.remove(&place) {
+                    unfolded.insert(place);
+                }
+                self.write_board();
+                return;
+            }
+            Some(open) if needs_user(open) => {
+                "the question can only be read in its editor, ret goes there"
+            }
+            _ => "this conversation asks nothing",
+        };
+        self.set_message(why);
+    }
+
+    /// Asks whether to stop what the agent does.
+    fn ask_agent_stop(&mut self, editor: Option<String>, id: u64) {
+        let board = &self.agents.board;
+        let (Some(report), Some(open)) = (
+            board.report_of(editor.as_deref()),
+            board.conversation(editor.as_deref(), id),
+        ) else {
+            return;
+        };
+        if open.turn.is_none() {
+            let why = if open.stands.works() {
+                "its Glyph is of an earlier version, stop it there".to_owned()
+            } else {
+                format!("{NAME} is not working there")
+            };
+            self.set_message(why);
+            return;
+        }
+        let of = match &open.first {
+            Some(_) => format!("\"{}\"", prompt(open)),
+            None => "the new conversation".to_owned(),
+        };
+        let question = format!("stop {of} in {}? y yes, n no ", project_of(report));
+        let kind = PromptKind::AgentStop {
+            editor,
+            conversation: id,
+        };
+        self.open_prompt(Prompt::new(kind, question));
+    }
+
+    /// Stops the turn under way now when the answer is yes.
+    pub(super) fn answer_agent_stop(&mut self, yes: bool, editor: Option<&str>, id: u64) {
+        if !yes {
+            return;
+        }
+        let turn = match editor {
+            Some(_) => {
+                let open = self.agents.board.conversation(editor, id);
+                open.map(|open| open.turn)
+            }
+            None => self.conversation(id).map(Conversation::turn_to_stop),
+        };
+        let stopped = match (turn, editor) {
+            (None, _) => Err(CLOSED),
+            (Some(None), _) => Err(ENDED),
+            (Some(Some(turn)), Some(editor)) => {
+                self.requests
+                    .push(Request::Agent(AgentRequest::StopElsewhere {
+                        editor: editor.to_owned(),
+                        conversation: id,
+                        turn,
+                    }));
+                Ok(())
+            }
+            (Some(Some(turn)), None) => self.stop_agent_turn(id, turn),
+        };
+        if let Err(why) = stopped {
+            self.set_message(why);
+        }
+    }
+
+    /// Stops the turn of the conversation, unless another one is under way.
+    ///
+    /// # Errors
+    ///
+    /// Why nothing was stopped.
+    pub fn stop_agent_turn(&mut self, conversation: u64, turn: u64) -> Result<(), &'static str> {
+        let open = self.conversation(conversation).ok_or(CLOSED)?;
+        if open.turn_to_stop() != Some(turn) {
+            return Err(ENDED);
+        }
+        self.in_conversation(conversation, Self::stop_agent);
+        Ok(())
     }
 
     /// Goes on with a closed conversation, here when it is of this project.
@@ -983,9 +1194,45 @@ impl Editor {
         self.agents.all().any(|open| open.id == conversation)
     }
 
-    /// Shows the conversation with its prompt in the active window.
-    pub fn show_agent_here(&mut self, conversation: u64) {
+    /// Shows the conversation with its prompt in the active window, and opens
+    /// what it asks.
+    pub fn show_agent_here(&mut self, conversation: u64, now: Instant) {
         self.go_to_agent(conversation);
+        self.open_agent_question(now);
+    }
+
+    /// Goes to the conversation of another editor that has waited longest, of
+    /// what the editors asked with `ask` said; `silent` gave no answer.
+    pub fn agent_waiting_elsewhere(
+        &mut self,
+        ask: u64,
+        reports: &[(String, AgentReport)],
+        silent: usize,
+    ) {
+        if self.agents.finding.take_if(|of| *of == ask).is_none() {
+            return;
+        }
+        let longest = reports
+            .iter()
+            .flat_map(|(editor, report)| {
+                let open = report.conversations.iter().filter(|open| needs_user(open));
+                open.map(move |open| (open.waits.is_none(), open.waits, editor, open.id, report))
+            })
+            .min_by_key(|&(unknown, since, editor, id, _)| (unknown, since, editor, id));
+        if let Some((.., editor, id, report)) = longest {
+            self.requests
+                .push(Request::Agent(AgentRequest::OpenElsewhere {
+                    editor: editor.clone(),
+                    conversation: Some(id),
+                    project: project_of(report),
+                }));
+            return;
+        }
+        self.set_message(match silent {
+            0 => "no conversation waits for you".to_owned(),
+            1 => "no conversation waits for you, but one Glyph did not answer".to_owned(),
+            n => format!("no conversation waits for you, but {n} Glyphs did not answer"),
+        });
     }
 }
 

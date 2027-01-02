@@ -432,6 +432,7 @@ impl App {
             SessionOutcome::ConfigWatched(changed) => domain!(self.session.config_watched(changed)),
             SessionOutcome::Joined(joined) => self.joined(joined),
             SessionOutcome::Show(show) => self.show_asked(show),
+            SessionOutcome::Stop(stop) => self.stop_asked(stop),
             SessionOutcome::Watch(stream) => domain!(self.agent.watched(stream)),
             SessionOutcome::Claimed { root, claim } => self.claimed(&root, claim),
         }
@@ -1005,6 +1006,7 @@ pub(super) fn deliver(listening: &instance::Listening, workers: &Workers<Outcome
         spawner.deliver(Outcome::Session(match arrival {
             Arrival::Joined(joined) => SessionOutcome::Joined(joined),
             Arrival::Show(show) => SessionOutcome::Show(show),
+            Arrival::Stop(stop) => SessionOutcome::Stop(stop),
             Arrival::Watch(stream) => SessionOutcome::Watch(stream),
         }));
     });
@@ -1020,6 +1022,7 @@ pub(super) const fn job_kind(outcome: &SessionOutcome) -> Option<JobKind> {
         SessionOutcome::ConfigWatched(_)
         | SessionOutcome::Joined(_)
         | SessionOutcome::Show(_)
+        | SessionOutcome::Stop(_)
         | SessionOutcome::Watch(_)
         | SessionOutcome::Claimed { .. } => return None,
     })

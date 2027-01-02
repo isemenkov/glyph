@@ -138,7 +138,9 @@ impl Editor {
             Some("project search is not available over ssh")
         } else if name.starts_with("format") {
             Some("formatting is not available over ssh")
-        } else if name.starts_with("agent_") && name != "agent_dashboard" {
+        } else if name.starts_with("agent_")
+            && !matches!(name, "agent_dashboard" | "agent_next_waiting")
+        {
             Some("agents are not available over ssh")
         } else {
             None
